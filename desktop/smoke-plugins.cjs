@@ -71,13 +71,15 @@ async function checkView(window) {
     alone.destroy();
   }
 
+  await wait("document.querySelector('[data-cursor-id=\"activity:derived-demo.derived-view\"]')");
   await js(
     "document.querySelector('[data-cursor-id=\"activity:derived-demo.derived-view\"]').click()",
   );
   const frame = await viewFrame(window, wait);
-  const received = () => frame.executeJavaScript("window.view.events.map((event) => event.type)");
-  for (let i = 0; i < 500 && !(await received()).includes("context"); i++) await delay(20);
-  assert.ok((await received()).includes("context"), "The view gets context over its port");
+  const eventsOf = (target) =>
+    target.executeJavaScript("(window.view?.events ?? []).map((event) => event.type)");
+  for (let i = 0; i < 500 && !(await eventsOf(frame)).includes("context"); i++) await delay(20);
+  assert.ok((await eventsOf(frame)).includes("context"), "The view gets context over its port");
   assert.equal(await frame.executeJavaScript("window.view.origin"), "null");
 
   // A frame may load nothing but views: a page of the app is refused, and the view keeps its page.
@@ -115,6 +117,7 @@ async function checkView(window) {
     "document.querySelector('[data-cursor-id=\"activity:derived-demo.derived-view\"]').click()",
   );
   const again = await viewFrame(window, wait);
+  for (let i = 0; i < 500 && !(await eventsOf(again)).includes("context"); i++) await delay(20);
   await again.executeJavaScript("location.href = `${location.href}?again`").catch(() => {});
   await wait("document.body.innerText.includes('View left its page')");
   await wait("!document.querySelector('iframe')");
