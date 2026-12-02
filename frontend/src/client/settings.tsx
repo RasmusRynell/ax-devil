@@ -207,11 +207,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const savedDevice = useSavedDeviceValues();
   const recoveredDevice = useRecoveredDeviceKeys();
   // The shortcuts follow the installed plugins' commands, so a plugin change reads them again.
-  const settings = useResource<SettingsState>(
-    ["settings", "plugins"],
-    owner ? "/api/settings" : null,
-    { revisionOf: (state) => state.revision },
-  );
+  const settings = useResource(["settings", "plugins"], owner ? "GET /api/settings" : null, {
+    revisionOf: (state) => state.revision,
+  });
   // A page that holds only a join link kept a copy of the Personal settings here; nothing stale stays behind.
   useEffect(() => {
     try {
@@ -241,7 +239,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     if (!isEmpty(server)) {
       if (!owner)
         return { code: "Forbidden", params: {}, reason: "Only the Owner can change this" };
-      const answer = await ask<SettingsState>("/api/settings", { method: "PATCH", json: server });
+      const answer = await ask("PATCH /api/settings", { request: server });
       if (!answer.ok) return answer.error;
       settings.apply(answer.value);
     }

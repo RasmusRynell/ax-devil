@@ -79,6 +79,7 @@ fn a_plugin_command_is_rebindable_and_a_taken_default_ships_unbound() {
         id: Cow::Borrowed(id),
         label: Cow::Borrowed(id),
         category: Category::Plugins,
+        scope: CommandScope::Content,
         key: Some(Cow::Borrowed(key)),
         repeats: false,
         description: None,

@@ -156,6 +156,11 @@ impl Interrupt {
 /// shell, even one that crashed. Unset, a closed standard input (a service, a container) changes nothing.
 const EXIT_ON_STDIN_CLOSE_VARIABLE: &str = "AX_DEVIL_EXIT_ON_STDIN_CLOSE";
 
+/// Set to the packaged launcher's PID when it forwards a CLI command synchronously with inherited stdio: on Unix, the
+/// backend stops once its parent PID changes, so terminating the launcher also stops `serve`.
+#[cfg(unix)]
+const LAUNCHER_PID_VARIABLE: &str = "AX_DEVIL_LAUNCHER_PID";
+
 /// What both backends start from: the services their routes are adapters over, and the stop signal.
 pub(super) struct Services {
     pub(super) settings: Arc<settings::Settings>,
@@ -199,6 +204,18 @@ impl Services {
             std::thread::spawn(move || {
                 let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
                 stop_on_eof.send_replace(true);
+            });
+        }
+        #[cfg(unix)]
+        if let Some(launcher) = std::env::var_os(LAUNCHER_PID_VARIABLE)
+            .and_then(|value| value.to_str().and_then(|text| text.parse::<u32>().ok()))
+        {
+            let stop_on_launcher_exit = stop.clone();
+            std::thread::spawn(move || {
+                while std::os::unix::process::parent_id() == launcher {
+                    std::thread::sleep(std::time::Duration::from_millis(25));
+                }
+                stop_on_launcher_exit.send_replace(true);
             });
         }
         let live = Arc::new(LiveSources::cameras(Arc::clone(&settings)));

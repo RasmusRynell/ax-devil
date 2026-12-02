@@ -6,7 +6,6 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { usePickPath } from "../client/pickPath";
 import type { LaneReaderInfo, TaskProgressInfo } from "../generated/api";
 import { Dialog, DialogBody } from "../kit/Dialog";
 import { Select } from "../kit/Fields";
@@ -77,7 +76,7 @@ export function RunDialog({
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
 
-  const form = plainForm(draft, setDraft, usePickPath());
+  const form = plainForm(draft, setDraft);
   const options = settingsOf(reader.options, draft);
   const incomplete =
     Object.values(picks).includes(NONE) ||

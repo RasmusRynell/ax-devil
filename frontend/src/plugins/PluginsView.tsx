@@ -6,10 +6,9 @@ import { reasonOf } from "../client/errors";
 import type {
   ContributionRow,
   ErrorWire,
-  FieldInfo,
+  Field,
   InstallRequest,
   PluginInfo,
-  PluginsInfo,
   RemoveRequest,
   SettingsRequest,
   UpdateRequest,
@@ -112,13 +111,13 @@ function SettingsForm({
   onSave,
 }: {
   name: string;
-  fields: readonly FieldInfo[];
+  fields: readonly Field[];
   values: Settings;
   busy: boolean;
   onSave: (values: Settings) => void;
 }) {
   const [draft, setDraft] = useState(() => textOf(fields, values));
-  const form = plainForm(draft, setDraft, usePickPath());
+  const form = plainForm(draft, setDraft);
   const sent = settingsOf(fields, draft);
   const unchanged =
     JSON.stringify(sent) === JSON.stringify(settingsOf(fields, textOf(fields, values)));
@@ -222,13 +221,13 @@ export function PluginsView() {
   const pick = usePickPath();
 
   const change = async (
-    url: string,
-    body: InstallRequest | RemoveRequest | UpdateRequest | SettingsRequest,
+    route: `POST /api/plugins/${"install" | "remove" | "update" | "settings"}`,
+    request: InstallRequest | RemoveRequest | UpdateRequest | SettingsRequest,
   ) => {
     setBusy(true);
     setRefused(null);
     try {
-      const answer = await ask<PluginsInfo>(url, { json: body });
+      const answer = await ask(route, { request });
       if (answer.ok) {
         apply(answer.value);
         return true;
@@ -245,7 +244,7 @@ export function PluginsView() {
   };
   const install = (event: FormEvent) => {
     event.preventDefault();
-    void change("/api/plugins/install", { path: path.trim() }).then((installed) => {
+    void change("POST /api/plugins/install", { path: path.trim() }).then((installed) => {
       if (installed) setPath("");
     });
   };
@@ -307,12 +306,12 @@ export function PluginsView() {
                     plugin={plugin}
                     busy={busy}
                     onSave={(plugin, values) =>
-                      void change("/api/plugins/settings", { plugin, values })
+                      void change("POST /api/plugins/settings", { plugin, values })
                     }
                     onChange={
                       mayChange
                         ? (action, manifest) =>
-                            void change(`/api/plugins/${action}`, { target: manifest })
+                            void change(`POST /api/plugins/${action}`, { target: manifest })
                         : undefined
                     }
                   />

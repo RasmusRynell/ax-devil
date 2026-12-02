@@ -2,13 +2,14 @@
 
 use crate::plugins::Plugins;
 use api_types::handlers::CommandInfo;
-use settings::shortcuts::{COMMANDS, Category, Command, with_plugins};
+use settings::shortcuts::{COMMANDS, Category, Command, CommandScope, with_plugins};
 
 fn command(info: &CommandInfo) -> Command {
     Command {
         id: info.id.clone().into(),
         label: info.title.clone().into(),
         category: Category::Plugins,
+        scope: CommandScope::Content,
         key: info.key.clone().map(Into::into),
         repeats: false,
         description: None,

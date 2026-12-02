@@ -150,12 +150,20 @@ function stubScans(ignoreAbort = false) {
 const found = (...names: string[]) =>
   names.map((name) => ({ value: name, label: name, detail: "64×48 · 25 fps" }));
 
-function Harness({ initial, resolver = MOT }: { initial?: Settings; resolver?: ResolverInfo }) {
+function Harness({
+  initial,
+  resolver = MOT,
+  tried,
+}: {
+  initial?: Settings;
+  resolver?: ResolverInfo;
+  tried?: boolean;
+}) {
   const form = useResolverForm(resolver, DECODERS, initial);
   const [after, setAfter] = useState("unset");
   return (
     <>
-      <ResolverForm form={form} />
+      <ResolverForm form={form} tried={tried} />
       <div data-testid="settings">{JSON.stringify(form.settings)}</div>
       <button
         disabled={!form.settingsAfterScan}
@@ -203,6 +211,16 @@ describe("resolver form", () => {
     expect(settings()).toEqual({ root: "/data", stride: 2, sequences: [] });
   });
 
+  it("says a list of found values still has to be scanned, at its Scan button, once the form was tried", () => {
+    render(<Harness tried />);
+    type("/data");
+    const button = screen.getByRole("button", { name: "Scan" });
+    expect(button.getAttribute("aria-invalid")).toBe("true");
+    expect(
+      document.getElementById(button.getAttribute("aria-describedby") ?? "")?.textContent,
+    ).toBe("Required");
+  });
+
   it("empties the list when the root is edited, and stops the scan it started", async () => {
     const scans = stubScans();
     render(<Harness />);
@@ -248,7 +266,10 @@ describe("resolver form", () => {
     );
     const alert = screen.getByRole("alert");
     expect(alert.textContent).toContain("No such folder");
-    expect(alert.parentElement?.contains(screen.getByLabelText("Dataset folder"))).toBe(true);
+    // The refusal sits in the row of the field it names.
+    expect(
+      alert.parentElement?.parentElement?.contains(screen.getByLabelText("Dataset folder")),
+    ).toBe(true);
     expect(settings()).toBeNull();
 
     scan();
@@ -271,7 +292,7 @@ describe("resolver form", () => {
     const scans = stubScans();
     window.axDevilWindow = { pickFolder: () => Promise.resolve("/picked") } as WindowBridge;
     render(<Harness />);
-    fireEvent.click(screen.getByRole("button", { name: "Browse Dataset folder" }));
+    fireEvent.click(screen.getByRole("button", { name: "Choose Dataset folder" }));
     await waitFor(() => expect(scans).toHaveLength(1));
     expect(scans[0].body.settings).toEqual({ root: "/picked" });
     expect((screen.getByLabelText("Dataset folder") as HTMLInputElement).value).toBe("/picked");
@@ -280,7 +301,7 @@ describe("resolver form", () => {
   it("offers Browse only where a path can be picked, not in a window on another machine's server", () => {
     window.axDevilWindow = { disconnect: () => Promise.resolve() } as WindowBridge;
     render(<Harness />);
-    expect(screen.queryByRole("button", { name: "Browse Dataset folder" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Choose Dataset folder" })).toBeNull();
   });
 
   it("restores saved settings: scans, keeps unknown keys, and marks saved names that are gone", async () => {

@@ -1,6 +1,6 @@
 //! Routes for the decoders and playlist resolvers the app knows and the plugins that provide them.
 
-use crate::{AppState, Failure, plugins::field_infos};
+use crate::{AppState, Failure};
 use api_types::{
     Audience,
     handlers::{DecoderInfo, HandlersInfo, PluginSource, PluginStatus, PluginsInfo, ResolverInfo},
@@ -38,7 +38,7 @@ pub(crate) async fn get_handlers(State(state): State<AppState>) -> Json<Handlers
             display_name: spec.name.clone(),
             description: spec.description.clone(),
             extensions: spec.extensions.clone(),
-            options: field_infos(&spec.options),
+            options: spec.options.fields.clone(),
             live: decoder.reads_live(),
         }
     });
@@ -53,7 +53,7 @@ pub(crate) async fn get_handlers(State(state): State<AppState>) -> Json<Handlers
             plugin: names
                 .get(spec.plugin.as_str())
                 .map(|name| (*name).to_owned()),
-            fields: field_infos(&spec.form),
+            fields: spec.form.fields.clone(),
         }
     });
     Json(HandlersInfo {
@@ -74,9 +74,8 @@ mod tests {
     use api_types::handlers::PluginInfo;
     use axum::{body::Body, http::Request};
     use foundation::{CancelToken, Interrupt};
-    use handler_api::Form;
     use handler_api::{
-        DecodeError, DecodeSummary, Decoder, Framing, Input, SceneSink, Spec, Values,
+        DecodeError, DecodeSummary, Decoder, Form, Framing, Input, SceneSink, Spec, Values,
     };
     use handlers::Handlers;
     use scene::MatchBasis;

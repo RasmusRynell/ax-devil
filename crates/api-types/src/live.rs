@@ -96,6 +96,8 @@ pub enum LiveReason {
     Lost,
     /// The stream stopped delivering.
     Silent,
+    /// Video frames arrived without capture timestamps, so they cannot be synchronized.
+    NoCaptureTime,
     /// The device sent something that does not parse.
     Malformed,
     /// The device is turning requests away for now.
@@ -224,22 +226,4 @@ pub struct LiveGapWire {
     /// When the loss began, on the video clock in microseconds.
     #[ts(type = "number")]
     pub time_us: i64,
-}
-
-/// Visits the types this module sends to the frontend, and its modules' types.
-pub(crate) fn visit_api_types(types: &mut impl ts_rs::TypeVisitor) {
-    types.visit::<LiveOverlayKind>();
-    types.visit::<LiveReason>();
-    types.visit::<LiveFeedStatus>();
-    types.visit::<LiveAction>();
-    types.visit::<LiveOpenedWire>();
-    types.visit::<LiveStatusWire>();
-    types.visit::<LiveEventWire>();
-    types.visit::<LiveSampleEventsWire>();
-    types.visit::<LiveEventsWire>();
-    types.visit::<LiveGapWire>();
-    discovery::visit_api_types(types);
-    glance::visit_api_types(types);
-    kept::visit_api_types(types);
-    new_live::visit_api_types(types);
 }

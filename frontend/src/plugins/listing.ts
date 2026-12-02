@@ -73,10 +73,7 @@ const ListingContext = createContext<Listing>(NOTHING);
  */
 export function PluginViewsProvider({ children }: { children: ReactNode }) {
   const { owner } = useAccess();
-  const { value, error, apply, reload } = useResource<PluginsInfo>(
-    "plugins",
-    owner ? "/api/plugins" : null,
-  );
+  const { value, error, apply, reload } = useResource("plugins", owner ? "GET /api/plugins" : null);
   const listing = useMemo(
     () => ({ value, error, apply, reload, ...listedOf(value) }),
     [value, error, apply, reload],

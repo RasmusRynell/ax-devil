@@ -1,8 +1,6 @@
-import { useEffect, useLayoutEffect, useReducer, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useReducer, useRef } from "react";
 import { reasonOf } from "../client/errors";
-import type { ChoiceInfo, DecoderInfo, ErrorWire, FieldInfo, ResolverInfo } from "../generated/api";
-import { Refusal } from "../kit/Refusal";
-import { usePickPath } from "../client/pickPath";
+import type { Choice, DecoderInfo, ErrorWire, Field, ResolverInfo } from "../generated/api";
 import { decoderOptions, FieldControl, misread, needsValue, shown, type FieldForm } from "./fields";
 import {
   checkedCount,
@@ -35,8 +33,8 @@ type Action = { resolver: ResolverInfo } & (
 
 const blank = (value: unknown) => typeof value !== "string" || value.trim() === "";
 
-const isScan = (field: FieldInfo) => field.kind.kind === "Scan";
-const isCount = (field: FieldInfo) => field.kind.kind === "Scan" && !!field.kind.count;
+const isScan = (field: Field) => field.kind.kind === "Scan";
+const isCount = (field: Field) => field.kind.kind === "Scan" && !!field.kind.count;
 /** The scans whose found values are checked, which gate loading and scan on their own. */
 const scanFields = (resolver: ResolverInfo) =>
   resolver.fields.filter((field) => isScan(field) && !isCount(field));
@@ -90,7 +88,7 @@ function reduce(forms: Forms, action: Action): Forms {
 }
 
 /** The text of a field as it is sent: a number for an `Integer` field, a folder without its padding, nothing while blank. */
-const typed = (field: FieldInfo, text: unknown) =>
+const typed = (field: Field, text: unknown) =>
   blank(text)
     ? undefined
     : field.kind.kind === "Integer"
@@ -181,7 +179,7 @@ function unchosenOf(resolver: ResolverInfo, state: State): string | null {
 function failuresAt(
   resolver: ResolverInfo,
   scans: Readonly<Record<string, ScanView>>,
-  field: FieldInfo,
+  field: Field,
 ): ErrorWire[] {
   const names = (location: string | undefined) =>
     resolver.fields.some((other) => other.key === location);
@@ -265,7 +263,6 @@ export function useResolverForm(
   );
   // A resolver not opened yet starts blank; its form is stored with its first edit.
   const state = forms.get(resolver.id) ?? start(resolver);
-  const pick = usePickPath();
   // Scans by `<resolver id>/<field key>`: a resolver left for another keeps scanning into its own form.
   const controllers = useRef(new Map<string, AbortController>());
   const slot = (key: string) => `${resolver.id}/${key}`;
@@ -273,7 +270,7 @@ export function useResolverForm(
   const latest = useRef<{ resolver: string; settings: Settings | null } | null>(null);
 
   const canScanWith = (key: string, values: Settings) => scanReady(resolver, decoders, key, values);
-  const run = (key: string, values: Settings): Promise<readonly ChoiceInfo[] | null> => {
+  const run = (key: string, values: Settings): Promise<readonly Choice[] | null> => {
     controllers.current.get(slot(key))?.abort();
     const controller = new AbortController();
     controllers.current.set(slot(key), controller);
@@ -349,7 +346,6 @@ export function useResolverForm(
   return {
     resolver,
     decoders,
-    pickPath: pick,
     values: state.values,
     scans: state.scans,
     forms,
@@ -399,24 +395,21 @@ export function draftForm(form: ResolverFormState, resolver: ResolverInfo): Reso
 }
 
 /**
- * The fields of a resolver, each with the failed scans that are about it. `action` is the dialog's own button: it
- * sits beside the Scan button of a count-only scan, or else closes the form on a row of its own.
+ * The rows of a resolver's fields, each with the failed scans that are about it. `tried` marks the required fields
+ * still blank.
  */
-export function ResolverForm({ form, action }: { form: ResolverFormState; action?: ReactNode }) {
-  const fieldForm = { ...form, action };
+export function ResolverForm({ form, tried }: { form: ResolverFormState; tried?: boolean }) {
+  const fieldForm = { ...form, tried };
   return (
     <>
       {form.resolver.fields.map((field) => (
-        <div key={field.key} className="flex flex-col gap-s">
-          <FieldControl field={field} form={fieldForm} />
-          {failuresAt(form.resolver, form.scans, field).map((problem) => (
-            <Refusal key={reasonOf(problem)} reason={reasonOf(problem)} />
-          ))}
-        </div>
+        <FieldControl
+          key={field.key}
+          field={field}
+          form={fieldForm}
+          failures={failuresAt(form.resolver, form.scans, field).map(reasonOf)}
+        />
       ))}
-      {action && countFields(form.resolver).length === 0 && (
-        <div className="flex justify-end">{action}</div>
-      )}
     </>
   );
 }

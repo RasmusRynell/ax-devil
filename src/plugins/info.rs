@@ -1,50 +1,13 @@
 //! What [`PluginsInfo`](api_types::handlers::PluginsInfo) lists: one entry per plugin, built-in or installed.
 
 use api_types::handlers::{
-    CommandInfo, ContributionRow, FieldInfo, FieldKindWire, LaneReaderInfo, PluginInfo,
-    PluginSource, PluginStatus, ReaderKind, ScanCountInfo, ViewInfo,
+    CommandInfo, ContributionRow, LaneReaderInfo, PluginInfo, PluginSource, PluginStatus,
+    ReaderKind, ViewInfo,
 };
-use handler_api::{Decoder, FieldKind, Form, PlaylistResolver};
+use handler_api::{Decoder, PlaylistResolver};
 use handlers::Handlers;
 use plugins::{DecoderInput, Handler, Loaded, LoadedPlugin, PluginTask};
 use std::{collections::HashMap, fmt::Write as _, path::PathBuf, sync::Arc};
-
-fn field_kind(kind: &FieldKind) -> FieldKindWire {
-    match kind {
-        FieldKind::Folder => FieldKindWire::Folder,
-        FieldKind::File { extensions } => FieldKindWire::File {
-            extensions: extensions.clone(),
-        },
-        FieldKind::Text => FieldKindWire::Text,
-        FieldKind::Integer { min } => FieldKindWire::Integer { min: *min },
-        FieldKind::Handler => FieldKindWire::Handler,
-        FieldKind::DecoderOptions { handler_field } => FieldKindWire::DecoderOptions {
-            handler_field: handler_field.clone(),
-        },
-        FieldKind::Scan { depends_on, count } => FieldKindWire::Scan {
-            depends_on: depends_on.clone(),
-            count: count.as_ref().map(|count| ScanCountInfo {
-                missing: count.missing.clone(),
-                found: count.found.clone(),
-                none: count.none.clone(),
-            }),
-        },
-    }
-}
-
-/// The wire form of each field of `form`, in order.
-pub(crate) fn field_infos(form: &Form) -> Vec<FieldInfo> {
-    form.fields
-        .iter()
-        .map(|field| FieldInfo {
-            key: field.key.clone(),
-            label: field.label.clone(),
-            kind: field_kind(&field.kind),
-            required: field.required,
-            default: field.default.clone(),
-        })
-        .collect()
-}
 
 fn row(kind: &str, id: &str, name: &str, detail: String) -> ContributionRow {
     ContributionRow {
@@ -144,7 +107,7 @@ fn loaded_status(plugin: &LoadedPlugin, token: &str) -> PluginStatus {
                         name: decoder.name.clone(),
                         lanes: decoder.inputs.lanes.clone(),
                         video: decoder.inputs.video,
-                        options: field_infos(&decoder.options),
+                        options: decoder.options.fields.clone(),
                     });
                 }
                 (&decoder.name, decoder.extensions.join(" "))
@@ -157,7 +120,7 @@ fn loaded_status(plugin: &LoadedPlugin, token: &str) -> PluginStatus {
                     name: task.name.clone(),
                     lanes: task.inputs.lanes.clone(),
                     video: task.inputs.video,
-                    options: field_infos(&task.options),
+                    options: task.options.fields.clone(),
                 });
                 (&task.name, task.description.clone().unwrap_or_default())
             }
@@ -199,7 +162,7 @@ fn loaded_status(plugin: &LoadedPlugin, token: &str) -> PluginStatus {
         name: manifest.name.clone(),
         version: manifest.version.clone(),
         rows,
-        settings: field_infos(&manifest.settings),
+        settings: manifest.settings.fields.clone(),
         values: plugin.settings.declared(),
         views,
         commands,

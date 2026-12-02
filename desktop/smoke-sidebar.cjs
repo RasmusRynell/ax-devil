@@ -88,7 +88,7 @@ module.exports.run = async ({ window }) => {
         "document.querySelector('dialog[open] input')",
         path.join(folder, site, "clip.mp4"),
       );
-      await wait(`${dialogButton("Add")}?.disabled === false`);
+      await wait(`${dialogButton("Add")}?.matches(':enabled:not([aria-disabled=true])')`);
       await js(`${dialogButton("Add")}.click()`);
       await wait(
         `!document.querySelector('dialog') && ${clips}.length === ${site === "north" ? 1 : 2}`,
@@ -166,7 +166,8 @@ module.exports.run = async ({ window }) => {
     // Offline lists what to add under its sections: a video, then a row per playlist source, which opens its dialog.
     await setView(window, [1200, 800], 1);
     await js("document.querySelector('[aria-label=Offline]').click()");
-    const add = "[...document.querySelectorAll('[aria-label=Sidebar] [data-cursor-id^=\"row:\"]')]";
+    const add =
+      "[...document.querySelectorAll('[aria-label=Sidebar] [data-cursor-id^=\"row:\"]:not([role=treeitem])')]";
     await wait(
       `${add}.map((b) => b.textContent).join() === 'Single video,Folder Pair,MOT Challenge'`,
     );

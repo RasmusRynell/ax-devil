@@ -10,7 +10,6 @@ use api_types::handlers::{CommandInfo, PluginSource, PluginStatus, PluginsInfo};
 use foundation::{ErrorCode, UserError};
 use handler_api::Settings;
 use handlers::{HandlerSet, Handlers};
-pub(crate) use info::field_infos;
 use info::{Installed, built_in_info, installed_info};
 use plugins::{Manifest, PluginTask, Registry, Reserved};
 use problems::log_new_problems;

@@ -3,7 +3,8 @@ import { createContext, useContext, useRef, useState, type ReactNode } from "rea
 import { useAccess } from "./access";
 import { ask } from "./ask";
 import { reasonOf } from "./errors";
-import type { FolderListing, PathExists } from "../generated/api";
+import type { FolderListing } from "../generated/api";
+import { FormPath } from "../kit/Form";
 import { FolderProblem, PathPicker, type CheckExists } from "../kit/PathPicker";
 import { SUFFIX } from "./recents";
 import { type WindowBridge } from "./windowBridge";
@@ -68,15 +69,14 @@ export const exportFile = (
 
 /** Lists a folder of the backend's machine, or where to start when `path` is absent. */
 async function listFolder(path: string | undefined, signal: AbortSignal): Promise<FolderListing> {
-  const query = path === undefined ? "" : `?path=${encodeURIComponent(path)}`;
-  const answer = await ask<FolderListing>(`/api/files/folder${query}`, { signal });
+  const answer = await ask("GET /api/files/folder", { request: { path }, signal });
   if (answer.ok) return answer.value;
   throw new FolderProblem(reasonOf(answer.error), answer.error.code === "InvalidPath");
 }
 
 /** Whether the backend's machine has anything at `path`, hidden files and other-case names included. */
 const pathExists: CheckExists = async (path) => {
-  const answer = await ask<PathExists>(`/api/files/exists?path=${encodeURIComponent(path)}`);
+  const answer = await ask("GET /api/files/exists", { request: { path } });
   if (answer.ok) return answer.value.exists;
   throw new Error(reasonOf(answer.error));
 };
@@ -141,4 +141,32 @@ export function usePickPath(): PickPath | undefined {
   return bridge && Object.keys(bridge).some((name) => name.startsWith("pick"))
     ? (request) => request.native(bridge) ?? Promise.resolve(null)
     : served;
+}
+
+/**
+ * The action that chooses a path for a control and hands it to `onPicked`, or undefined where {@link usePickPath}
+ * offers no way, so the control shows no button.
+ */
+export function useBrowse(request: PathRequest, onPicked: (path: string) => void) {
+  const pick = usePickPath();
+  return pick && (() => void pick(request).then((path) => path !== null && onPicked(path)));
+}
+
+/**
+ * A form row of a text box for a path on the backend's machine, with a button to choose it wherever
+ * {@link usePickPath} offers a way. `onChange` says whether the path was picked rather than typed, so it is final.
+ */
+export function PathField(props: {
+  label: string;
+  what: string;
+  value: string;
+  placeholder?: string;
+  request: PathRequest;
+  required?: boolean;
+  error?: string;
+  onChange: (path: string, picked: boolean) => void;
+}): ReactNode {
+  const { request, onChange, ...row } = props;
+  const browse = useBrowse(request, (path) => onChange(path, true));
+  return <FormPath {...row} browse={browse} onChange={(path) => onChange(path, false)} />;
 }
