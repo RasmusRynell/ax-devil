@@ -68,22 +68,51 @@ fresh_home() {
 echo "launching $exe"
 ls -l "$exe"
 
-# The package declares the ax-devil:// scheme, which is how the system learns to hand it links: the AppImage's desktop
-# entry on Linux, the bundle's Info.plist on macOS. A Windows zip declares nothing; the app registers at run time.
-scheme_declared() {
+# The package declares the ax-devil:// scheme, which is how the system learns to hand it links: the AppImage's and
+# .deb's desktop entries on Linux, the bundle's Info.plist on macOS. A Windows zip declares nothing; the NSIS installer
+# and the app itself register at install/run time.
+verify_package() {
   case "$os" in
   linux)
-    local extracted
+    local extracted deb deb_files postinst
     extracted="$(mktemp -d)"
+    trap 'rm -rf "$extracted"' RETURN
     (cd "$extracted" && "$exe" --appimage-extract '*.desktop' >/dev/null)
     grep -q 'x-scheme-handler/ax-devil' "$extracted"/squashfs-root/*.desktop
+    deb="$(echo "$dist"/ax-devil-*-linux-*.deb)"
+    test -f "$deb"
+    test "$(dpkg-deb -f "$deb" Package)" = ax-devil
+    deb_files="$(dpkg-deb -c "$deb")"
+    grep -q 'opt/ax-devil/ax-devil$' <<<"$deb_files"
+    postinst="$(dpkg-deb -I "$deb" postinst)"
+    grep -q "'/usr/bin/ax-devil'" <<<"$postinst"
+    dpkg-deb -x "$deb" "$extracted/deb"
+    grep -q 'x-scheme-handler/ax-devil' "$extracted"/deb/usr/share/applications/*.desktop
     ;;
   mac) grep -A3 CFBundleURLSchemes "$dist/mac-arm64/ax-devil.app/Contents/Info.plist" | grep -q '<string>ax-devil</string>' ;;
+  win)
+    local installer
+    installer="$(echo "$dist"/ax-devil-*-win-*.exe)"
+    test -f "$installer"
+    ;;
   esac
 }
-if ! scheme_declared; then
-  echo "FAIL: the package does not declare the ax-devil:// scheme" | tee "$logs/result-scheme.txt"
-  exit 1
+verify_package
+
+# Terminal-only CLI commands must run through the packaged executable without opening a GUI window or needing a display.
+# Windows GUI subsystem executables do not attach to stdout pipes reliably; POSIX verifies directly.
+if [[ $os == linux ]]; then
+  cli_run=(scripts/isolated env -u DISPLAY -u WAYLAND_DISPLAY APPIMAGE_EXTRACT_AND_RUN=1 "$exe")
+elif [[ $os == mac ]]; then
+  fresh_home
+  cli_run=("$exe")
+fi
+if [[ $os != win ]]; then
+  cli_out="$("${cli_run[@]}" --version 2>&1)"
+  echo "cli --version: $cli_out"
+  grep -q 'ax-devil' <<<"$cli_out"
+  handlers_out="$("${cli_run[@]}" list-handlers 2>&1)"
+  grep -qi 'mot' <<<"$handlers_out"
 fi
 
 # Signals only a job this shell still owns. Never send a delayed signal to an exited leader.

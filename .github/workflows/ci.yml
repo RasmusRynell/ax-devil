@@ -115,12 +115,16 @@ jobs:
             runner: ubuntu-22.04
             ffmpeg: scripts/ffmpeg-fetch.sh linux
             ffmpeg_script: scripts/ffmpeg-fetch.sh
-            artifact: desktop/dist/*.AppImage
+            artifact: |
+              desktop/dist/*.AppImage
+              desktop/dist/*.deb
           - name: win
             runner: windows-2022
             ffmpeg: scripts/ffmpeg-fetch.sh win
             ffmpeg_script: scripts/ffmpeg-fetch.sh
-            artifact: desktop/dist/*.zip
+            artifact: |
+              desktop/dist/*.exe
+              desktop/dist/*.zip
           - name: mac
             runner: macos-15
             ffmpeg: scripts/ffmpeg-build-mac.sh

@@ -1,13 +1,45 @@
 // What the command line asks of the shell and what the local backend gets from it.
 
+// The backend's global options that take a value; the command after them is the first argument without a dash.
+const GLOBAL_OPTIONS = new Set(["--config", "--cache-dir", "--log-level"]);
+
+// Backend subcommands that run in the terminal and never open a desktop window.
+const CLI_COMMANDS = new Set([
+  "list-handlers",
+  "clear-cache",
+  "catalog",
+  "plugins",
+  "serve",
+  "help",
+]);
+
+// Flags that make clap print help or version and exit immediately.
+const HELP_OR_VERSION = new Set(["-h", "--help", "-V", "--version"]);
+
+// Shell / Chromium switches accepted ahead of a CLI command and stripped before forwarding to the backend.
+const SHELL_SWITCHES = new Set(["--no-sandbox"]);
+
+function isShellSwitch(arg) {
+  return SHELL_SWITCHES.has(arg) || arg.startsWith("--ozone-platform=");
+}
+
+/** Whether `flag` appears in `args` before any `--` operand separator. */
+function hasLeadingSwitch(args, flag) {
+  const stop = args.indexOf("--");
+  const limit = stop < 0 ? args.length : stop;
+  return args.slice(0, limit).includes(flag);
+}
+
 /**
  * The server the command line opens (`--server URL`) and the `ax-devil://` link it carries, and the arguments left
  * over, which are not the shell's: `{ launch: { server, link }, rest }`. A link wins over `--server`. Throws when `--server`
- * has no address.
+ * has no address. A leading `app` subcommand (the CLI spelling `ax-devil app --server URL`) is stripped so it opens
+ * the shell directly.
  */
 function parseLaunch(args) {
   const launch = {};
   const rest = [];
+  let commandSeen = false;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (arg === "--server") {
@@ -15,15 +47,43 @@ function parseLaunch(args) {
       if (!launch.server) throw new Error("--server needs a server address.");
     } else if (arg.startsWith("--server=")) launch.server = arg.slice("--server=".length);
     else if (arg.startsWith("ax-devil://")) launch.link = arg;
-    else rest.push(arg);
+    else if (!commandSeen && arg === "app" && !isGlobalValue(args, i)) {
+      commandSeen = true;
+    } else {
+      if (!arg.startsWith("-") && !isGlobalValue(args, i)) commandSeen = true;
+      rest.push(arg);
+    }
   }
   // A link launch is the system's, which a stray `--server` among its arguments must not redirect.
   if (launch.link) delete launch.server;
   return { launch, rest };
 }
 
-// The backend's global options that take a value; the command after them is the first argument without a dash.
-const GLOBAL_OPTIONS = new Set(["--config", "--cache-dir", "--log-level"]);
+/**
+ * Arguments for a terminal-only backend command (`--help`, `--version`, `plugins`, `catalog`, `list-handlers`,
+ * `clear-cache`, `serve`, or `<subcommand> --help`), or `undefined` when the launch should open the desktop shell.
+ * Preserves argument order, unknown flags, and `--` so the backend's clap parser validates them as typed.
+ */
+function cliPassthroughArgs(args) {
+  if (hasLeadingSwitch(args, "--smoke-test") || hasLeadingSwitch(args, "--render-host"))
+    return undefined;
+  const stop = args.indexOf("--");
+  const limit = stop < 0 ? args.length : stop;
+  const first = args
+    .slice(0, limit)
+    .findIndex(
+      (arg, i) => !arg.startsWith("-") && !isGlobalValue(args, i) && !arg.startsWith("ax-devil://"),
+    );
+  const asksHelpOrVersion = args.slice(0, limit).some((arg) => HELP_OR_VERSION.has(arg));
+  const isCliCommand = first >= 0 && CLI_COMMANDS.has(args[first]);
+  if (!isCliCommand && !asksHelpOrVersion) return undefined;
+  // Strip only recognized Chromium/shell switches that appeared ahead of the command (or `--`).
+  const prefixEnd = first >= 0 ? first : limit;
+  const prefix = args
+    .slice(0, prefixEnd)
+    .filter((arg, i) => !isShellSwitch(arg) || isGlobalValue(args, i));
+  return [...prefix, ...args.slice(prefixEnd)];
+}
 
 /**
  * The backend's arguments from the shell's other arguments (the `rest` of [parseLaunch], so that a server address or
@@ -90,4 +150,12 @@ function relaunchArgs(argv, defaultApp) {
   return [...app, ...kept];
 }
 
-module.exports = { backendArgs, commandArgs, parseLaunch, relaunchArgs, userArgs };
+module.exports = {
+  backendArgs,
+  cliPassthroughArgs,
+  commandArgs,
+  hasLeadingSwitch,
+  parseLaunch,
+  relaunchArgs,
+  userArgs,
+};
