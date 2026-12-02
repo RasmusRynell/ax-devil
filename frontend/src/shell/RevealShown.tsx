@@ -35,7 +35,7 @@ const NO_TRACK: Track = { opened: new Set(), revealed: new Set() };
 /** What the Live view keeps of its section reveals. */
 export const useLiveTrack = () => useKept("live:track", NO_TRACK);
 
-/** Unfolds the Live section when a stream comes to the front, as `RevealShown` does for the trees. */
+/** Unfolds the Live view's Added section when a stream comes to the front, as `RevealShown` does for the trees. */
 export function RevealLive(): null {
   const open = useStreaming() > 0;
   const [track, setTrack] = useLiveTrack();

@@ -122,24 +122,21 @@ export function LiveTree({
               action={
                 section.adds && (
                   <Button
-                    size="small"
                     icon="plus"
+                    label="Add stream"
                     title="Add a camera and start its stream"
                     data-cursor-id="live:add"
                     disabled={!mayAct}
                     onClick={onAddStream}
-                  >
-                    Add stream
-                  </Button>
+                  />
                 )
               }
             />
             {section.rows.length === 0 && section.empty && (
-              <p className="m-0 ml-l px-m pb-s text-small text-muted">{section.empty}</p>
+              <p className="m-0 px-m pb-s text-small text-muted">{section.empty}</p>
             )}
             {unfolded && rows.length > 0 && (
               <TreeList
-                variant="live"
                 label={section.title}
                 prefix={`${prefix}-${section.id}`}
                 rows={rows}

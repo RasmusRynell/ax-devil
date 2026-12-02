@@ -1,3 +1,4 @@
+import arrowUpDown from "../../../assets/icons/arrow-up-down.svg";
 import bookmark from "../../../assets/icons/bookmark.svg";
 import check from "../../../assets/icons/check.svg";
 import chevronDown from "../../../assets/icons/chevron-down.svg";
@@ -53,6 +54,7 @@ import x from "../../../assets/icons/x.svg";
 
 /** The bundled Lucide icons the UI uses (`pin-filled`, `video-filled` and `square-filled` are `pin`, `video` and `square` with a solid shape; `play` and `pause` are solid too, as Python draws them); add one from `assets/icons/` here when a component needs it. */
 export const ICONS = {
+  "arrow-up-down": arrowUpDown,
   bookmark,
   check,
   "chevron-down": chevronDown,

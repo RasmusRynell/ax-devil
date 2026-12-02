@@ -25,7 +25,7 @@ export function ViewPanel({ title, tooltip, cursorId, action, edit, children }: 
       aria-labelledby={titleId}
       className="flex min-h-0 min-w-0 flex-1 flex-col bg-panel text-fg"
     >
-      <header className="flex h-header shrink-0 items-center gap-m border-b border-line pl-l pr-m">
+      <header className="flex h-header shrink-0 items-center gap-m border-b border-line px-l">
         <h2
           id={titleId}
           title={tooltip ?? title}

@@ -202,7 +202,7 @@ export function WorkspaceTree({
       aria-label="Workspace items"
       className="flex min-h-list-least flex-1 flex-col gap-xs"
     >
-      <div className="flex shrink-0 flex-wrap items-center gap-s px-s pt-s">
+      <div className="flex shrink-0 items-center gap-s px-m pt-s">
         <SearchField
           placeholder={search}
           query={{
@@ -216,6 +216,7 @@ export function WorkspaceTree({
         />
         <MenuButton
           label="Sort"
+          icon="arrow-up-down"
           alignEnd
           title="The order of the rows"
           entries={ORDERS.filter(([id]) => orders.includes(id)).map(([id, label]): MenuEntry => ({
@@ -256,7 +257,6 @@ export function WorkspaceTree({
                 />
                 {unfolded && shown.length > 0 && (
                   <TreeList
-                    variant="workspace"
                     label={section.title}
                     prefix={`${prefix}-${section.id}`}
                     rows={placed[index]}

@@ -30,9 +30,6 @@ export const MARK_COLOR: Record<MarkColor, string> = {
   muted: "text-muted",
 };
 
-/** Which view's looks a tree wears. */
-export type Variant = "live" | "workspace";
-
 /** A button at the right of a row's first line. */
 export type RowButton = {
   id: string;
@@ -82,47 +79,14 @@ export type Placed<S> = TreeKeyRow & {
   row: S;
 };
 
-/** How one view draws its rows. */
-type VariantLook = {
-  /** The box the window measures, indented by level, with the fold button in it; none: the row itself is measured. */
-  wrapper: ((level: number) => string) | null;
-  indent: (level: number) => CSSProperties | undefined;
-  item: string;
-  /** The first line of a row, the gap in the lines under it, and their columns of icon width before the text. */
-  line: string;
-  gap: string;
-  columns: number;
-  /** Whether the fold arrow is a button of its own outside the row, or a part of its first line. */
-  button: boolean;
-};
-
-const VARIANTS: Record<Variant, VariantLook> = {
-  live: {
-    wrapper: (level) => `relative pl-l ${level > 1 ? "ml-l" : ""}`,
-    indent: () => undefined,
-    item: "flex min-h-row flex-col gap-xs border-l-edge border-transparent py-xs pr-m pl-m hover:bg-hover",
-    line: "flex items-center gap-m",
-    gap: "gap-m",
-    columns: 1,
-    button: true,
-  },
-  workspace: {
-    wrapper: null,
-    indent: (level) => ({
-      paddingLeft: `calc(var(--spacing-m) + var(--spacing-xl) * ${level - 1})`,
-    }),
-    item: "group/row flex min-h-row shrink-0 cursor-pointer flex-col justify-center border-l-edge border-transparent pr-s hover:bg-hover",
-    line: "flex h-row items-center gap-s",
-    gap: "gap-s",
-    columns: 2,
-    button: false,
-  },
-};
+/** Rows indent one fold arrow's width per level below the first. */
+const indentOf = (level: number): CSSProperties => ({
+  paddingLeft: `calc(var(--spacing-m) + var(--spacing-xl) * ${level - 1})`,
+});
 
 const halt = (event: SyntheticEvent) => event.stopPropagation();
 
 interface Props<S> {
-  variant: Variant;
   label: string;
   /** Makes the ids of the rows unique among the trees of the page. */
   prefix: string;
@@ -164,7 +128,18 @@ export function TreeList<S>(props: Props<S>) {
   const picture = useHoverPicture(
     useMemo(() => new Set(rows.flatMap(({ look }) => look.picture ?? [])), [rows]),
   );
-  const look = VARIANTS[props.variant];
+  // The asides start in one column as wide as the longest, after room for the most buttons any row has.
+  const { asideChars, trailing } = useMemo(
+    () =>
+      rows.reduce(
+        (most, { look }) => ({
+          asideChars: Math.max(most.asideChars, look.aside?.length ?? 0),
+          trailing: Math.max(most.trailing, look.buttons.length + (look.warnings?.length ? 1 : 0)),
+        }),
+        { asideChars: 0, trailing: 0 },
+      ),
+    [rows],
+  );
   const at = rows.findIndex(({ key }) => key === current);
   const idOf = (index: number) => `${props.prefix}-${index}`;
 
@@ -204,8 +179,8 @@ export function TreeList<S>(props: Props<S>) {
 
   /** A line of muted text under a row's first line, starting where its label does. */
   const lineOf = (text: string, spoken: boolean, warning = false) => (
-    <div key={text} className={`flex ${look.gap}`}>
-      {Array.from({ length: look.columns }, (_, column) => (
+    <div key={text} className="flex gap-s">
+      {Array.from({ length: 2 }, (_, column) => (
         <span key={column} aria-hidden className="size-icon shrink-0" />
       ))}
       {spoken && <span className="sr-only">, </span>}
@@ -240,17 +215,14 @@ export function TreeList<S>(props: Props<S>) {
           const isCurrent = index === at;
           const fold = () => onFold(placed, expanded === true);
           const chevron = expanded !== null && (
-            <Icon
-              name={expanded ? "chevron-down" : "chevron-right"}
-              className={look.button ? "scale-75" : undefined}
-            />
+            <Icon name={expanded ? "chevron-down" : "chevron-right"} />
           );
-          const item = (
+          return (
             <div
               key={key}
               id={idOf(index)}
               role="treeitem"
-              data-span={look.wrapper ? undefined : key}
+              data-span={key}
               data-cursor-id={`row:${key}`}
               aria-level={level}
               aria-posinset={position}
@@ -279,36 +251,37 @@ export function TreeList<S>(props: Props<S>) {
                 picture.enter(shown.picture ?? null, event.clientX, event.clientY)
               }
               onPointerLeave={picture.leave}
-              style={look.indent(level)}
-              className={`${look.item} ${shown.dim ? "text-muted" : "text-fg"} aria-[current=true]:border-accent aria-[current=true]:bg-hover ${
+              style={indentOf(level)}
+              className={`group/row flex min-h-row shrink-0 cursor-pointer flex-col justify-center border-l-edge border-transparent pr-m hover:bg-hover ${shown.dim ? "text-muted" : "text-fg"} aria-[current=true]:border-accent aria-[current=true]:bg-hover ${
                 isCurrent
                   ? "bg-hover group-focus-visible/tree:outline-(length:--stroke-focus) group-focus-visible/tree:-outline-offset-(--stroke-focus) group-focus-visible/tree:outline-accent"
                   : ""
               }`}
             >
-              <div className={look.line}>
-                {!look.button &&
-                  (chevron ? (
-                    <span
-                      aria-hidden
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        fold();
-                      }}
-                      onDoubleClick={halt}
-                    >
-                      {chevron}
-                    </span>
-                  ) : (
-                    <span aria-hidden className="size-icon shrink-0" />
-                  ))}
+              <div className="flex h-row items-center gap-s">
+                {chevron ? (
+                  <span
+                    aria-hidden
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      fold();
+                    }}
+                    onDoubleClick={halt}
+                  >
+                    {chevron}
+                  </span>
+                ) : (
+                  <span aria-hidden className="size-icon shrink-0" />
+                )}
                 <Icon name={shown.mark.icon} className={shown.mark.className} />
                 {shown.tag && <Chip>{shown.tag}</Chip>}
-                <span className="min-w-title-least shrink truncate">{shown.label}</span>
-                <span aria-hidden className="min-w-0 flex-1" />
+                <span className="min-w-title-least flex-auto truncate">{shown.label}</span>
                 {shown.note && <span className="sr-only">{`, ${shown.note}`}</span>}
                 {shown.aside && (
-                  <span className="min-w-0 shrink-1000 truncate text-small text-muted">
+                  <span
+                    style={{ "--chars": asideChars } as CSSProperties}
+                    className="chars-column truncate text-small text-muted"
+                  >
                     {shown.aside}
                   </span>
                 )}
@@ -357,28 +330,18 @@ export function TreeList<S>(props: Props<S>) {
                     />
                   );
                 })}
+                {Array.from(
+                  {
+                    length: trailing - shown.buttons.length - (shown.warnings?.length ? 1 : 0),
+                  },
+                  (_, slot) => (
+                    <span key={slot} aria-hidden className="square-row shrink-0" />
+                  ),
+                )}
               </div>
               {shown.detail && lineOf(shown.detail, true, shown.detailWarning)}
               {shown.lines?.map((line) => lineOf(line, false))}
             </div>
-          );
-          return look.wrapper ? (
-            <div key={key} data-span={key} className={look.wrapper(level)}>
-              {chevron && (
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  aria-label={`${expanded ? "Fold" : "Unfold"} ${shown.label}`}
-                  onClick={fold}
-                  className="absolute top-0 left-0 flex h-row w-l items-center justify-center text-muted"
-                >
-                  {chevron}
-                </button>
-              )}
-              {item}
-            </div>
-          ) : (
-            item
           );
         })}
       </div>
