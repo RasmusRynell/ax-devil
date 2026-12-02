@@ -12,7 +12,7 @@ use api_types::playback::{
 use ax_devil::plugins::Plugins;
 use common::{Backend, Event, fixture};
 use foundation::{CancelToken, ErrorCode};
-use handler_api::OverlayRef;
+use handler_api::{LaneSource, OverlayRef};
 use handlers::Handlers;
 use plugins::{Registry, Reserved};
 use scene::MatchBasis;
@@ -26,11 +26,11 @@ use std::{
 };
 
 /// A backend over the plugins the registry at `registry` lists.
-async fn started(plugins: &Arc<Plugins>) -> Backend {
+pub(crate) async fn started(plugins: &Arc<Plugins>) -> Backend {
     Backend::start_with(false, Arc::clone(plugins), |_| {}).await
 }
 
-fn plugin(name: &str) -> PathBuf {
+pub(crate) fn plugin(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("fixtures/plugins")
         .join(name)
@@ -69,7 +69,7 @@ fn ax_devil(home: &Path, args: &[&std::ffi::OsStr]) -> Output {
 }
 
 /// Installs the fixture plugin `name` into the registry under `home` without the command line.
-fn install(home: &Path, name: &str) -> PathBuf {
+pub(crate) fn install(home: &Path, name: &str) -> PathBuf {
     let file = home.join("data/ax-devil/plugins.json");
     let mut registry = Registry::read(&file).unwrap();
     registry
@@ -196,7 +196,7 @@ fn a_plugin_that_writes_out_of_order_has_its_samples_sorted_and_the_replaced_one
     let overlay = OverlayRef {
         label: "times".into(),
         slot: "times".into(),
-        path: plugin("shell-times/sample.times.txt"),
+        source: LaneSource::File(plugin("shell-times/sample.times.txt")),
         handler: "shell-times".into(),
         options: Default::default(),
         metadata: Default::default(),
@@ -242,7 +242,7 @@ fn a_records_plugin_reads_a_file_line_by_line_and_a_bad_line_costs_one_record() 
     let overlay = OverlayRef {
         label: "records".into(),
         slot: "records".into(),
-        path: plugin("shell-records/sample.records.txt"),
+        source: LaneSource::File(plugin("shell-records/sample.records.txt")),
         handler: "shell-records".into(),
         options: Default::default(),
         metadata: Default::default(),
@@ -285,7 +285,7 @@ async fn the_plugins_route_lists_the_plugins_that_loaded_and_the_one_that_did_no
     assert_eq!(loaded["source"]["kind"], "installed");
     assert_eq!(loaded["status"]["state"], "loaded");
     assert_eq!(loaded["status"]["id"], "python-runs");
-    assert_eq!(loaded["status"]["handlers"][0]["kind"], "playlist_resolver");
+    assert_eq!(loaded["status"]["rows"][0]["kind"], "playlist_resolver");
     assert_eq!(failed["status"]["state"], "failed");
     let reason = failed["status"]["reason"].as_str().unwrap();
     assert!(reason.starts_with("Cannot read"), "{reason}");

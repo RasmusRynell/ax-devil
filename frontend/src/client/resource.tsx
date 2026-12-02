@@ -91,8 +91,9 @@ interface Options<T> {
   /** Reads the answer of the route; the default is `ask`, which throws the backend's `ErrorWire`. */
   read?: Read<T>;
   /**
-   * The revision a value already reflects, for an answer that carries its own (of one topic): a notice of that
-   * revision asks for nothing, and `apply` ignores a value with a lower one.
+   * The revision a value already reflects, for an answer that carries its own (of the first of `topics`): a notice of
+   * that revision asks for nothing while no other topic changed since the last read, and `apply` ignores a value with
+   * a lower one.
    */
   revisionOf?: (value: T) => number;
 }
@@ -117,12 +118,21 @@ interface Held {
   /** What the topics were announced as when the read started, and the revision the answer itself carries. */
   started: string | undefined;
   own: number | undefined;
+  /** What the topics after the first were announced as when the last read started. */
+  others: string | undefined;
   /** The connection the answer was read or applied under. */
   backend: number;
 }
 
-const reflects = (held: Held | null, key: ReadKey, noticed: string | undefined): boolean =>
-  held?.key === key && (held.started === noticed || String(held.own) === noticed);
+const reflects = (
+  held: Held | null,
+  key: ReadKey,
+  noticed: string | undefined,
+  first: string | undefined,
+  others: string | undefined,
+): boolean =>
+  held?.key === key &&
+  (held.started === noticed || (String(held.own) === first && held.others === others));
 
 /**
  * The answer of `key`, read when the component mounts or `key` changes and again whenever the backend announces
@@ -138,6 +148,7 @@ export function useResource<K extends ReadKey, T = Routes[K]["response"]>(
 ): Resource<T> {
   const revisions = useContext(RevisionsContext);
   const names = typeof topics === "string" ? [topics] : topics;
+  const first = names[0];
   const noticed = useSyncExternalStore(revisions?.subscribe ?? never, () => revisions?.key(names));
   const notices = useSyncExternalStore(revisions?.subscribe ?? never, () => revisions?.notices());
   const [shown, setShown] = useState<{ key: ReadKey | null; value?: T; error?: unknown }>({
@@ -147,11 +158,13 @@ export function useResource<K extends ReadKey, T = Routes[K]["response"]>(
   const running = useRef<{ key: ReadKey; request: AbortController } | null>(null);
   const retry = useRef<{ timer?: ReturnType<typeof setTimeout>; attempt: number }>({ attempt: 0 });
   const newest = useRef(noticed);
+  const rest = useRef(names.slice(1));
   const options = useRef(given);
   const [reloads, setReloads] = useState(0);
   useEffect(() => {
     newest.current = noticed;
     options.current = given;
+    rest.current = names.slice(1);
   });
 
   const stop = useCallback(() => {
@@ -167,13 +180,14 @@ export function useResource<K extends ReadKey, T = Routes[K]["response"]>(
       const request = new AbortController();
       running.current = { key, request };
       const started = newest.current;
+      const others = revisions?.key(rest.current);
       const { read = readJson as Read<T>, revisionOf } = options.current;
       read(key, request.signal).then(
         (value) => {
           if (request.signal.aborted) return;
           running.current = null;
           const own = revisionOf?.(value);
-          held.current = { key, started, own, backend: revisions?.backends() ?? 0 };
+          held.current = { key, started, own, others, backend: revisions?.backends() ?? 0 };
           setShown({ key, value });
           // Notices that came during the read: one more for the newest.
           if (newest.current !== started) begin(key);
@@ -196,9 +210,13 @@ export function useResource<K extends ReadKey, T = Routes[K]["response"]>(
       held.current = null;
       return;
     }
-    if (reflects(held.current, key, noticed) || running.current?.key === key) return;
+    if (
+      reflects(held.current, key, noticed, revisions?.key([first]), revisions?.key(rest.current)) ||
+      running.current?.key === key
+    )
+      return;
     begin(key);
-  }, [key, noticed, notices, reloads, begin, stop]);
+  }, [key, first, noticed, notices, reloads, revisions, begin, stop]);
   useEffect(() => stop, [stop]);
 
   const apply = useCallback(
@@ -219,11 +237,11 @@ export function useResource<K extends ReadKey, T = Routes[K]["response"]>(
         begin(key);
         return;
       }
-      held.current = { key, started: undefined, own, backend };
+      held.current = { key, started: undefined, own, others: now?.others, backend };
       // A notice newer than the answer came while a read it replaced was running.
-      if (Number(newest.current) > own) begin(key);
+      if (Number(revisions?.key([first])) > own) begin(key);
     },
-    [key, revisions, begin, stop],
+    [key, first, revisions, begin, stop],
   );
   const reload = useCallback(() => {
     held.current = null;

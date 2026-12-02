@@ -54,6 +54,39 @@ export function misread(field: Field, values: Settings): string | undefined {
 /** Whether the field must be filled in: required, with no default for the backend to use. */
 export const needsValue = (field: Field) => field.required && field.default == null;
 
+/** The text each field of `fields` shows for the stored `values`. */
+export const textOf = (fields: readonly Field[], values: Settings): Settings =>
+  Object.fromEntries(
+    fields.flatMap(({ key }) => (values[key] == null ? [] : [[key, String(values[key])]])),
+  );
+
+/** What a form's text sends: a value per filled field, a number for an `Integer` one. */
+export function settingsOf(fields: readonly Field[], text: Settings): Settings {
+  const values: Settings = {};
+  for (const field of fields) {
+    const typed = String(text[field.key] ?? "").trim();
+    if (typed !== "") values[field.key] = field.kind.kind === "Integer" ? Number(typed) : typed;
+  }
+  return values;
+}
+
+/** A form of plain fields, with no scans or decoders, over the typed text `draft`. */
+export function plainForm(
+  draft: Settings,
+  setDraft: (change: (current: Settings) => Settings) => void,
+): FieldForm {
+  return {
+    decoders: [],
+    values: draft,
+    scans: {},
+    set: (key, value) => setDraft((current) => ({ ...current, [key]: value })),
+    canScan: () => false,
+    scan: () => undefined,
+    toggle: () => undefined,
+    toggleAll: () => undefined,
+  };
+}
+
 const text = (form: FieldForm, field: Field) => shown(field, form.values);
 
 /** What an empty box says: the default the backend uses, else that the field is required. */

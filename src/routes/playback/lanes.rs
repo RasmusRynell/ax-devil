@@ -70,6 +70,7 @@ impl Lanes {
             data_bytes,
             audience,
             overlays,
+            admission,
             ..
         } = *setup;
         let sources: Vec<_> = if entry.overlays.is_empty() {
@@ -84,7 +85,7 @@ impl Lanes {
             .collect();
         let count = sources.len();
         Self {
-            overlays: overlays.open_viewer(sources, timeline, data_bytes),
+            overlays: overlays.open_viewer(sources, timeline, data_bytes, admission),
             live: true,
             count,
             working,

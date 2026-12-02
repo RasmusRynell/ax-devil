@@ -144,8 +144,12 @@ mod tests {
                 id: id.to_owned(),
                 name: name.to_owned(),
                 version: "1".to_owned(),
-                handlers: Vec::new(),
-                skipped: Vec::new(),
+                rows: Vec::new(),
+                settings: Vec::new(),
+                values: Default::default(),
+                views: Vec::new(),
+                commands: Vec::new(),
+                readers: Vec::new(),
             },
         };
         let installed = || PluginSource::Installed {
@@ -223,8 +227,8 @@ mod tests {
             info.plugins
                 .iter()
                 .find_map(|entry| match &entry.status {
-                    PluginStatus::Loaded { id, handlers, .. } if id == plugin => {
-                        Some(handlers.iter().map(|handler| handler.id.clone()).collect())
+                    PluginStatus::Loaded { id, rows, .. } if id == plugin => {
+                        Some(rows.iter().map(|row| row.id.clone()).collect())
                     }
                     _ => None,
                 })

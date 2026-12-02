@@ -10,7 +10,7 @@ use crate::{
     },
     handlers::{
         HandlersInfo, InstallRequest, PluginsInfo, RemoveRequest, ResolveRequest, ResolvedInfo,
-        ScanRequest, UpdateRequest,
+        ScanRequest, SettingsRequest, UpdateRequest,
     },
     live::{
         ExpansionsRequest, LiveCheckRequest, LiveExpansions, LiveResolutions, NetworkRow,
@@ -128,6 +128,7 @@ endpoints! {
     InstallPlugin: POST "/api/plugins/install", InstallRequest => PluginsInfo;
     RemovePlugin: POST "/api/plugins/remove", RemoveRequest => PluginsInfo;
     UpdatePlugin: POST "/api/plugins/update", UpdateRequest => PluginsInfo;
+    PluginSettings: POST "/api/plugins/settings", SettingsRequest => PluginsInfo;
     CopyCatalog: POST "/api/catalogs/copy", CopyCatalogRequest => CopiedCatalog;
     ReloadCatalog: POST "/api/catalogs/reload", ReloadCatalogRequest => FreshCatalog;
     DeleteCatalog: POST "/api/catalogs/delete", DeleteCatalogRequest => ();

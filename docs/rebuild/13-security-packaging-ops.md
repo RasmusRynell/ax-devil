@@ -121,7 +121,7 @@ release.
 
 Builds are unsigned; per-OS install steps live in [README.md](../../README.md#install).
 
-D6 and D29: plugins are the user's own programs and bring their own environment (`command`), so a bundle ships no interpreter for them.
+D6 and D29: plugins are the user's own programs and bring their own environment (`program`), so a bundle ships no interpreter for them.
 
 ## Observability
 

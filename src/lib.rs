@@ -11,13 +11,14 @@ mod routes;
 pub mod runtime;
 pub mod session;
 pub mod share;
+mod shortcut_commands;
 #[cfg(test)]
 mod test_support;
 mod thumbnails;
 pub mod video_cache;
 pub mod video_sources;
 
-use access::{Admission, Limits, Policy, Principal, bearer};
+use access::{ConnectionGate, Limits, Policy, Principal, bearer};
 use api_types::{
     AppInfo, Audience, ErrorWire, SHELL_API, SettingsFile, SettingsPatch, SettingsState,
     api_version, project,
@@ -90,7 +91,7 @@ pub struct AppState {
     /// How this listener decides who is asking.
     pub policy: Arc<Policy>,
     /// Counts the open sockets.
-    pub admission: Arc<Admission>,
+    pub gate: Arc<ConnectionGate>,
     /// Every session this backend holds, whichever listener its socket arrives on.
     pub sessions: Sessions,
     /// Playlist items resolved by the resolve route and waiting for `addResolved`.
@@ -161,7 +162,7 @@ impl AppState {
             stopping,
             log_file: None,
             policy: Arc::new(policy),
-            admission: Arc::new(Admission::new(limits)),
+            gate: Arc::new(ConnectionGate::new(limits)),
             staged: Arc::default(),
             launch: Arc::new(LaunchQueue::default()),
             files: Arc::new(WorkspaceFiles::new(None)),
@@ -186,7 +187,7 @@ impl AppState {
     /// The same state with these socket limits.
     #[must_use]
     pub fn with_limits(mut self, limits: Limits) -> Self {
-        self.admission = Arc::new(Admission::new(limits));
+        self.gate = Arc::new(ConnectionGate::new(limits));
         self
     }
 
@@ -254,7 +255,7 @@ impl AppState {
     pub(crate) fn shared_with(&self, policy: Policy) -> Self {
         Self {
             policy: Arc::new(policy),
-            admission: Arc::new(Admission::new(Limits::default())),
+            gate: Arc::new(ConnectionGate::new(Limits::default())),
             hosting: Arc::new(Hosting::None),
             ..self.clone()
         }
@@ -295,13 +296,15 @@ fn snapshot(
     state: &settings::State,
     policy: &Policy,
     credential: Option<&str>,
+    commands: &[settings::shortcuts::Command],
 ) -> SettingsState {
     let principal = policy.principal_in(credential, state);
     SettingsState {
         revision: state.revision(),
         values: state.values(),
         recovered: Some(state.recovered()).filter(|keys| !keys.is_empty()),
-        recovered_shortcuts: Some(state.recovered_shortcuts()).filter(|keys| !keys.is_empty()),
+        recovered_shortcuts: Some(state.recovered_shortcuts(commands))
+            .filter(|keys| !keys.is_empty()),
         // What a reference gives is the server's environment: only Full access is told.
         resolved: principal
             .full_access()
@@ -312,11 +315,7 @@ fn snapshot(
             version: state.version(),
             log: log_file.map(|file| file.display().to_string()),
         }),
-        shortcuts: state
-            .shortcuts()
-            .into_iter()
-            .map(|(id, key)| (id.to_owned(), key))
-            .collect(),
+        shortcuts: state.shortcuts(commands),
     }
 }
 
@@ -326,6 +325,7 @@ pub(crate) async fn get_settings(
         settings,
         policy,
         log_file,
+        plugins,
         ..
     }): State<AppState>,
 ) -> Json<SettingsState> {
@@ -335,6 +335,7 @@ pub(crate) async fn get_settings(
         &settings.state(),
         &policy,
         bearer(&headers),
+        &shortcut_commands::of(&plugins),
     ))
 }
 
@@ -347,6 +348,7 @@ pub(crate) async fn patch_settings(
         policy,
         catalogs: library,
         log_file,
+        plugins,
         ..
     }): State<AppState>,
     Json(body): Json<SettingsPatch>,
@@ -361,12 +363,13 @@ pub(crate) async fn patch_settings(
             .into_iter()
             .collect(),
     };
+    let commands = shortcut_commands::of(&plugins);
     // The file write blocks, so it stays off the async workers.
     let saved = tokio::task::spawn_blocking(move || {
         // The default catalog is checked under the lock that writes it, against the value stored by then, so a
         // catalog deleted meanwhile (which resets the default under the same lock) is not stored again.
         settings
-            .patch_if(&patch, |current| {
+            .patch_if(&patch, &commands, |current| {
                 admit_save(&policy, bearer(&headers), current, &patch)?;
                 // Only after admission, which refuses what a caller without Full access may not read or write.
                 let full_access = policy.principal_in(bearer(&headers), current).full_access();
@@ -394,6 +397,7 @@ pub(crate) async fn patch_settings(
                     &state,
                     &policy,
                     bearer(&headers),
+                    &commands,
                 )
             })
     })

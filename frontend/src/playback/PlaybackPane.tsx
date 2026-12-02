@@ -15,10 +15,14 @@ import { Icon } from "../kit/Icon";
 import { NoticeList } from "../kit/NoticeList";
 import { Popover } from "../kit/Popover";
 import { useAllowed, useOverlays, useOwnerSeat } from "../session/session";
+import { isPluginCommand } from "../client/commands";
 import { useSettings } from "../client/settings";
 import { MediaToolsPanel } from "../tools/MediaToolsPanel";
 import { useMediaTools } from "../tools/useMediaTools";
 import { PaneActiveContext, useHeaderDetails, useViewerActions } from "../viewer/actions";
+import { usePluginCommands } from "../plugins/listing";
+import { RunCommandContext } from "../plugins/RunDialog";
+import { bindViewer, type BoundViewer } from "../viewer/bound";
 import { registerExport } from "../viewer/exportTargets";
 import type { Hidden } from "../viewer/hidden";
 import { useLaneFocus } from "../viewer/laneFocus";
@@ -76,6 +80,8 @@ export function Playback({
   const { objectDetails, laneNames } = useOverlays();
   const inspectable = useOwnerSeat() || objectDetails;
   const allowed = useAllowed();
+  const plugins = usePluginCommands();
+  const runCommand = useContext(RunCommandContext);
   const pane = useRef<HTMLDivElement>(null);
   const objects = useRef<ObjectLayerHandle>(null);
   const geometry = useRef<Geometry | null>(null);
@@ -164,6 +170,12 @@ export function Playback({
     [ready, viewer, item, entry, exportLane],
   );
   useHeaderDetails(view.details);
+  // The plugin views the sidebar shows drive this viewer while it plays.
+  const bound = useMemo<BoundViewer>(
+    () => ({ viewer, item, entry, stream }),
+    [viewer, item, entry, stream],
+  );
+  useEffect(() => (ready ? bindViewer(bound) : undefined), [ready, bound]);
   const addBookmark = useAddBookmark(stream, item, entry);
   useSeekRequest(stream, view.status, entry);
   // Opening the tools shows the lane the shortcuts act on.
@@ -232,6 +244,7 @@ export function Playback({
                   shortcuts,
                   onHideLane !== undefined,
                   !!cold,
+                  plugins,
                 );
               }}
               onSelect={({ id }) => {
@@ -239,6 +252,12 @@ export function Playback({
                 if (id === HIDE_LANE) {
                   if (lane !== null) onHideLane?.(view.lanes[lane].label);
                 } else if (id === "export-video") exportLane(lane);
+                else if (isPluginCommand(id))
+                  runCommand(id, {
+                    item,
+                    entry,
+                    slot: lane === null ? undefined : view.lanes[lane].slot,
+                  });
                 else actions[id]?.();
               }}
             >
@@ -247,6 +266,7 @@ export function Playback({
                 view={view}
                 name={name}
                 title={title}
+                bound={bound}
                 anchor={`frame:${item}`}
                 entry={entry}
                 hidden={hidden}

@@ -1,5 +1,4 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { SidebarView } from "../generated/api";
 import { MenuButton } from "../kit/Button";
 import { SearchField } from "../kit/Fields";
 import { IconToggle } from "../kit/IconToggle";
@@ -23,6 +22,7 @@ import {
 import { useRowActions } from "./useRowActions";
 import { TreeList } from "./tree/TreeList";
 import { useTreeMenu } from "./tree/useTreeMenu";
+import type { BuiltinView } from "./views";
 import { placeWorkspace } from "./workspaceLook";
 
 const NO_CLOSED: ReadonlySet<string> = new Set();
@@ -42,7 +42,7 @@ export function WorkspaceTree({
   search,
   empty,
 }: {
-  view: SidebarView;
+  view: BuiltinView;
   listed: readonly SectionId[];
   orders: readonly Order[];
   search: string;

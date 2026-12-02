@@ -12,6 +12,7 @@ mod folder;
 mod glance;
 mod handlers;
 mod intake;
+mod lane_scenes;
 mod launch;
 mod live;
 mod network;
@@ -19,20 +20,26 @@ pub mod playback;
 mod plugins;
 pub(crate) mod resolve;
 mod scan;
+mod tasks;
 mod thumbnails;
+mod views;
 mod workspaces;
 
 #[cfg(test)]
 mod conformance;
 
 use crate::{
-    AppState,
-    access::{self, Who},
+    AppState, Failure,
+    access::{self, Principal, Who},
     rejected,
 };
-use api_types::endpoints::{self, Endpoint, Method};
+use api_types::{
+    Audience,
+    endpoints::{self, Endpoint, Method},
+    project,
+};
 use axum::{
-    Router,
+    Json, Router,
     body::Body,
     extract::Request,
     http::{StatusCode, header},
@@ -40,9 +47,10 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{MethodFilter, MethodRouter, on},
 };
-use foundation::CancelToken;
+use foundation::{CancelToken, ErrorCode, ItemId, UserError};
 use futures_util::StreamExt;
 use std::sync::Arc;
+use workspace::Entry;
 
 /// Cancels the blocking work of a request or socket when its future is dropped, as the server does when the client
 /// goes away.
@@ -52,6 +60,44 @@ impl Drop for CancelOnDrop {
     fn drop(&mut self) {
         self.0.cancel();
     }
+}
+
+/// A refused request: the status and `error` as `audience` may read it.
+pub(super) fn refuse(audience: Audience, status: StatusCode, error: &UserError) -> Failure {
+    (status, Json(project(error, audience)))
+}
+
+/// What an Owner may read of a failure: the host's paths and reasons only with Full access.
+pub(super) fn audience(principal: Principal) -> Audience {
+    Audience {
+        host_details: principal.full_access(),
+    }
+}
+
+/// The 404 for something a request names that the workspace does not have.
+pub(super) fn not_found(what: &str) -> (StatusCode, UserError) {
+    (
+        StatusCode::NOT_FOUND,
+        UserError::new(ErrorCode::ContentNotFound, format!("No such {what}")),
+    )
+}
+
+/// The entry `entry` of the item `item`, in whichever session holds the item.
+pub(super) fn find_entry(
+    state: &AppState,
+    item: &str,
+    entry: &str,
+) -> Result<Entry, (StatusCode, UserError)> {
+    let held = ItemId::parse(item)
+        .and_then(|id| state.sessions.find_item(id))
+        .ok_or_else(|| not_found("item"))?;
+    let content = held.content.ok_or_else(|| not_found("item"))?;
+    content
+        .entries()
+        .iter()
+        .find(|candidate| candidate.id.as_str() == entry)
+        .cloned()
+        .ok_or_else(|| not_found("entry"))
 }
 
 /// The listeners of one backend.
@@ -160,6 +206,13 @@ pub(crate) const ROUTES: &[Route] = &[
         listeners: MEMBERS,
         who: Who::FullAccess,
         handler: |method| on(method, plugins::update),
+    },
+    Route {
+        method: filter(endpoints::PluginSettings::METHOD),
+        path: endpoints::PluginSettings::PATH,
+        listeners: MEMBERS,
+        who: Who::Owner,
+        handler: |method| on(method, plugins::settings),
     },
     Route {
         method: filter(endpoints::CopyCatalog::METHOD),
@@ -300,6 +353,27 @@ pub(crate) const ROUTES: &[Route] = &[
         listeners: MEMBERS,
         who: Who::Owner,
         handler: |method| on(method, thumbnails::get),
+    },
+    Route {
+        method: MethodFilter::POST,
+        path: "/api/tasks/{id}/run",
+        listeners: MEMBERS,
+        who: Who::Owner,
+        handler: |method| on(method, tasks::run).layer(tasks::limit()),
+    },
+    Route {
+        method: MethodFilter::GET,
+        path: "/api/lanes/scenes",
+        listeners: MEMBERS,
+        who: Who::Owner,
+        handler: |method| on(method, lane_scenes::get),
+    },
+    Route {
+        method: MethodFilter::GET,
+        path: "/views/{token}/{*path}",
+        listeners: MEMBERS,
+        who: Who::Public,
+        handler: |method| on(method, views::get),
     },
     Route {
         method: filter(endpoints::ListSessions::METHOD),

@@ -52,6 +52,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     registry.visit::<api_types::render::PageMessage>();
     registry.visit::<api_types::render::HostMessage>();
     api_types::endpoints::visit_types(&mut registry);
+    // Streaming and NDJSON routes outside `endpoints`.
+    registry.visit::<api_types::handlers::TaskRunRequest>();
+    registry.visit::<api_types::handlers::TaskLine>();
+    registry.visit::<api_types::handlers::LaneScenesQuery>();
     // Named only inside `#[ts(type = "...")]` strings on the settings types, which the walk cannot see.
     registry.visit::<api_types::SecretState>();
     registry.visit::<api_types::LoginEdit>();

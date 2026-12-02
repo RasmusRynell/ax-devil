@@ -9,7 +9,7 @@ mod viewer_model;
 
 use std::{
     fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
         mpsc::{Sender, channel},
@@ -18,11 +18,11 @@ use std::{
 };
 
 use foundation::{CancelToken, FrameRate, Interrupt, Timeline, UserError};
-use handler_api::{Decoder, OverlayRef};
+use handler_api::{Decoder, LaneSource, OverlayRef};
 use handlers::Handlers;
 use playback::{Direction, Priority, Want};
 use scene::matching::MatchPolicy;
-use scene_store::{TrackRead, TrackRegistry};
+use scene_store::{Admission, TrackRead, TrackRegistry};
 use tempfile::TempDir;
 
 use crate::{
@@ -45,9 +45,13 @@ impl TrackSource for Tracks {
     fn open(
         &self,
         overlay: &OverlayRef,
+        admission: Admission,
         cancel: &CancelToken,
     ) -> Result<Arc<dyn TrackRead>, Interrupt<UserError>> {
-        let name = overlay.path.file_name().and_then(|name| name.to_str());
+        let name = overlay
+            .file()
+            .and_then(Path::file_name)
+            .and_then(|name| name.to_str());
         assert!(name != Some("panic.txt"), "the source thread dies");
         if name == self.held {
             while !cancel.is_cancelled() {
@@ -57,7 +61,7 @@ impl TrackSource for Tracks {
             let _ = self.cancelled.lock().expect("sender").send(());
             return Err(Interrupt::Cancelled);
         }
-        TrackSource::open(&self.registry, overlay, cancel)
+        TrackSource::open(&self.registry, overlay, admission, cancel)
     }
 }
 
@@ -135,7 +139,7 @@ impl Env {
 
     pub(super) fn open(&self, lanes: Vec<Option<OverlayRef>>, frames: u64) -> ViewerOverlays {
         self.service
-            .open_viewer(lanes, timeline(frames), SAMPLE_BUDGET)
+            .open_viewer(lanes, timeline(frames), SAMPLE_BUDGET, Admission::Compute)
     }
 }
 
@@ -145,7 +149,7 @@ pub(super) fn overlay_at(label: &str, handler: &str, path: PathBuf) -> OverlayRe
     OverlayRef {
         label: label.into(),
         slot: label.into(),
-        path,
+        source: LaneSource::File(path),
         handler: handler.into(),
         options: ["width", "height"].into_iter().filter_map(size).collect(),
         metadata: Default::default(),

@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { useAccess } from "../client/access";
 import { scopeOf } from "../client/commands";
-import type { SidebarView, WorkspaceCommand } from "../generated/api";
+import type { WorkspaceCommand } from "../generated/api";
 import { COMMANDS } from "../generated/settings";
 import { reasonOf } from "../client/errors";
 import { Button } from "../kit/Button";
@@ -31,10 +31,12 @@ import { RECENT_ID } from "../client/recents";
 import { SettingsDialog } from "./SettingsDialog";
 import { ShortcutsDialog } from "./ShortcutsDialog";
 import { KeptStateProvider } from "../kit/keptState";
+import { PluginViewsProvider, usePluginCommands } from "../plugins/listing";
+import { RunCommandContext, useRunPlugin, type RunAt } from "../plugins/RunDialog";
 import { RevealLive, RevealShown } from "./RevealShown";
 import { LISTED_VIEWS, Sidebar } from "./Sidebar";
 import { Welcome } from "./Welcome";
-import type { ActivityItem } from "./views";
+import { viewId, viewOf, type ActivityItem } from "./views";
 import { toggleAppFullscreen, useAppFullscreen } from "../client/windowBridge";
 import { OPEN_WORKSPACE, saveWorkspace, usePickPath } from "../client/pickPath";
 
@@ -52,7 +54,10 @@ function viewerOwnsPlainKeys(target: EventTarget | null): boolean {
 
 /** The View menu checks that are overlays of the Session's view, by command, and the setting each starts a Session from. */
 const OVERLAY_CHECKS = {
-  "object-details": { overlay: "objectDetails", setting: "overlays.object_details" },
+  "object-details": {
+    overlay: "objectDetails",
+    setting: "overlays.object_details",
+  },
   "lane-names": { overlay: "laneNames", setting: "overlays.lane_names" },
 } as const;
 
@@ -67,11 +72,39 @@ type Dialog =
   | "add-live-stream"
   | "add-playlist";
 
+/** The application layout, with the plugins' views and commands listed for it. */
+export function Shell({ version }: { version: string }) {
+  return (
+    <PluginViewsProvider>
+      <ShellBody version={version} />
+    </PluginViewsProvider>
+  );
+}
+
+/** What the shell offers the views below it: the commands it runs and a way to add to its menus. */
+function ShellOffers({
+  run,
+  setViewerActions,
+  children,
+}: {
+  run: (id: string, at?: RunAt) => void;
+  setViewerActions: Dispatch<SetStateAction<ViewerActions>>;
+  children: ReactNode;
+}) {
+  return (
+    <RunCommandContext value={run}>
+      <ViewerActionsContext.Provider value={setViewerActions}>
+        {children}
+      </ViewerActionsContext.Provider>
+    </RunCommandContext>
+  );
+}
+
 /**
  * The application layout: menu bar over the activity bar, sidebar and central area. What the window shows comes from
  * the session's view, so a Guest that follows the presenter shows the presenter's. `version` is the backend's.
  */
-export function Shell({ version }: { version: string }) {
+function ShellBody({ version }: { version: string }) {
   const [sidebar, setSidebar] = useView("sidebar");
   const fullscreen = useAppFullscreen();
   const { viewers, active } = useViewers();
@@ -85,7 +118,10 @@ export function Shell({ version }: { version: string }) {
   const [cleared, setCleared] = useState<string | null>(null);
   useFrontViewer(() => setNotice(`Cap at ${MAX_PANES} panes`));
   // A failed save of a setting: a notice the user acknowledges, as the app's own dialogs do.
-  const [refused, setRefused] = useState<{ title: string; message: string } | null>(null);
+  const [refused, setRefused] = useState<{
+    title: string;
+    message: string;
+  } | null>(null);
   const [viewerActions, setViewerActions] = useState<ViewerActions>(NO_ACTIONS);
   const { values, shortcuts, set } = useSettings();
   const overlays = useOverlays();
@@ -118,14 +154,24 @@ export function Shell({ version }: { version: string }) {
 
   const startSharing = () => {
     setSidebar({ view: "sessions", open: true });
-    command({ type: "control", control: { type: "share", access: "watch" } }).then(
+    command({
+      type: "control",
+      control: { type: "share", access: "watch" },
+    }).then(
       () => setNotice(null),
       (error: unknown) => setNotice(error instanceof Error ? error.message : String(error)),
     );
   };
 
   // Commands with behavior; every other command is a placeholder that does nothing yet. The open viewer adds its own.
-  const actions: Record<string, () => void> = {
+  const plugins = usePluginCommands();
+  const runner = useRunPlugin(plugins, {
+    front: active?.id,
+    reveal: (view) => setSidebar({ view: { plugin: { view } }, open: true }),
+    notify: setNotice,
+  });
+  const actions: Record<string, (at?: RunAt) => void> = {
+    ...Object.fromEntries(plugins.map(({ id }) => [id, (at?: RunAt) => runner.run(id, at)])),
     sidebar: () => setSidebar({ ...sidebar, open: !sidebar.open }),
     fullscreen: toggleAppFullscreen,
     // A browser tab cannot close itself.
@@ -165,10 +211,12 @@ export function Shell({ version }: { version: string }) {
       )),
   };
   // A modal dialog owns the keyboard and the window: no command, from a shortcut or a menu, runs while one is open.
-  const find = (id: string) =>
-    dialog || refused || !allowed[scopeOf(id)] ? undefined : (actions[id] ?? viewerActions[id]);
-  const run = (id: string) => {
-    if (!id.startsWith(RECENT_ID)) return find(id)?.();
+  const find = (id: string): ((at?: RunAt) => void) | undefined =>
+    dialog || refused || runner.running || !allowed[scopeOf(id)]
+      ? undefined
+      : (actions[id] ?? viewerActions[id]);
+  const run = (id: string, at?: RunAt) => {
+    if (!id.startsWith(RECENT_ID)) return find(id)?.(at);
     if (!dialog && allowed.host) void ask({ type: "open", path: id.slice(RECENT_ID.length) });
   };
   // The sidebar's Add opens the dialog from a seed; the menu and shortcut open it without one.
@@ -189,11 +237,15 @@ export function Shell({ version }: { version: string }) {
   };
   const activate = (item: ActivityItem) => {
     if (item.opens === "command") run(item.id);
-    else if (sidebar.open && sidebar.view === item.id) setSidebar({ ...sidebar, open: false });
-    else setSidebar({ view: item.id as SidebarView, open: true });
+    else if (sidebar.open && viewId(sidebar.view) === item.id)
+      setSidebar({ ...sidebar, open: false });
+    else setSidebar({ view: viewOf(item), open: true });
   };
   // What each region of this window shows, so a cursor lands by region only where the same thing is shown.
-  const scopes: Scopes = { sidebar: sidebar.view, main: active?.item.id ?? "welcome" };
+  const scopes: Scopes = {
+    sidebar: viewId(sidebar.view),
+    main: active?.item.id ?? "welcome",
+  };
 
   useEffect(() => {
     /** The command this key press runs, if the shell handles it. */
@@ -202,7 +254,10 @@ export function Shell({ version }: { version: string }) {
       if (document.querySelector("dialog[open]")) return undefined;
       const pressed = shortcutOf(event);
       const match =
-        pressed && COMMANDS.find((item) => shortcuts[item.id] === pressed && find(item.id));
+        pressed &&
+        [...COMMANDS, ...plugins.map(({ id }) => ({ id, repeats: false }))].find(
+          (item) => shortcuts[item.id] === pressed && find(item.id),
+        );
       const plain = !event.ctrlKey && !event.altKey && !event.metaKey;
       return match && !(plain && !viewerOwnsPlainKeys(event.target)) ? match : undefined;
     };
@@ -248,7 +303,7 @@ export function Shell({ version }: { version: string }) {
         <RevealShown key={view} view={view} />
       ))}
       <RevealLive />
-      <ViewerActionsContext.Provider value={setViewerActions}>
+      <ShellOffers run={run} setViewerActions={setViewerActions}>
         <div className="flex min-h-0 flex-1 flex-col">
           <h1 className="sr-only">ax-devil</h1>
           <TitleBar
@@ -300,7 +355,7 @@ export function Shell({ version }: { version: string }) {
             </Banner>
           )}
           <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
-            <ActivityBar active={sidebar.open ? sidebar.view : null} onSelect={activate} />
+            <ActivityBar active={sidebar.open ? viewId(sidebar.view) : null} onSelect={activate} />
             {sidebar.open && <Sidebar view={sidebar.view} onRun={run} onAddLive={addLive} />}
             <main
               data-cursor-region="main"
@@ -354,6 +409,7 @@ export function Shell({ version }: { version: string }) {
             />
           )}
           {dialog === "add-playlist" && <AddPlaylistDialog onClose={closer("add-playlist")} />}
+          {runner.dialog}
           {dialog === "shortcuts" && <ShortcutsDialog onClose={closer("shortcuts")} />}
           {dialog === "clear-cache" && (
             <ClearCacheDialog
@@ -372,7 +428,7 @@ export function Shell({ version }: { version: string }) {
             />
           )}
         </div>
-      </ViewerActionsContext.Provider>
+      </ShellOffers>
     </KeptStateProvider>
   );
 }

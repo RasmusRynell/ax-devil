@@ -34,7 +34,7 @@ fn entry_with_a_lane(folder: &Path) -> Entry {
         overlays: vec![OverlayRef {
             label: "GT".into(),
             slot: "GT".into(),
-            path: gt,
+            source: handler_api::LaneSource::File(gt),
             handler: "MOT_FILE".into(),
             options: handler_api::Settings::from_iter([
                 ("width".to_owned(), 64.into()),
@@ -109,6 +109,7 @@ impl Rig {
             start_frame: Some(start_frame),
             data_bytes: SAMPLE_BUDGET,
             audience: Audience::HOST,
+            admission: scene_store::Admission::Compute,
             session: sessions::SessionId::generate(),
             size: FrameSize {
                 width: 64,

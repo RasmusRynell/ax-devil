@@ -30,7 +30,7 @@ async fn viewer(folder: &Path) -> (ViewerOverlays, u32) {
     let overlay = OverlayRef {
         label: "GT".into(),
         slot: "GT".into(),
-        path: gt,
+        source: workspace::LaneSource::File(gt),
         handler: "MOT_FILE".into(),
         options: handler_api::Settings::from_iter([
             ("width".to_owned(), 64.into()),
@@ -46,7 +46,12 @@ async fn open_overlay(overlay: OverlayRef) -> (ViewerOverlays, u32) {
         handlers::Handlers::built_in().decoder_lookup(),
         None,
     ));
-    let mut viewer = service.open_viewer(vec![Some(overlay)], timeline(), SAMPLE_BUDGET);
+    let mut viewer = service.open_viewer(
+        vec![Some(overlay)],
+        timeline(),
+        SAMPLE_BUDGET,
+        scene_store::Admission::Compute,
+    );
     loop {
         match event(&mut viewer).await {
             OverlayEvent::Status {
