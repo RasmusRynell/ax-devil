@@ -119,9 +119,7 @@ build, linked dynamically so users can replace it; each release ships the matchi
 the H.264 encoder is OpenH264 on Linux and Windows and VideoToolbox on macOS. Pushing a `v*` tag drafts a GitHub
 release.
 
-Builds are unsigned. Linux: `chmod +x` the AppImage; where FUSE is missing run it with `--appimage-extract-and-run`;
-on Ubuntu 24.04+ the Chromium sandbox may need `--no-sandbox`. Windows: SmartScreen "More info", then "Run anyway".
-macOS: System Settings, Privacy & Security, "Open Anyway", or `xattr -dr com.apple.quarantine ax-devil.app`.
+Builds are unsigned; per-OS install steps live in [README.md](../../README.md#install).
 
 D6 and D29: plugins are the user's own programs and bring their own environment (`command`), so a bundle ships no interpreter for them.
 

@@ -27,10 +27,21 @@ protocols:
 toolsets:
   appimage: 1.0.3
 linux:
-  target: AppImage
+  executableName: ax-devil
+  target:
+    - AppImage
+    - deb
   category: Utility
+deb:
+  packageName: ax-devil
 win:
-  target: zip
+  target:
+    - nsis
+    - zip
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
 mac:
   target:
     - target: dmg

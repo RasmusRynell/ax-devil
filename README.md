@@ -11,6 +11,23 @@ overlays, inspecting objects frame by frame, and comparing results side by side.
 > order is in the [rebuild playbook](docs/rebuild/README.md); progress is in [docs/parity.md](docs/parity.md). The
 > Python app it replaces is readable at commit `e31a7453`.
 
+## Install
+
+Download the package for your system from the
+[GitHub Releases](https://github.com/RasmusRynell/ax-devil/releases) page. Builds are unsigned.
+
+- **Linux (Debian/Ubuntu `.deb`, recommended)**: `sudo apt install ./ax-devil-*-linux-amd64.deb`. Puts `ax-devil` on
+  `PATH`, adds the application menu entry and registers `ax-devil://` links.
+- **Linux (`AppImage`, no root required)**: `chmod +x ax-devil-*-linux-x86_64.AppImage` and move it to
+  `~/.local/bin/ax-devil` for terminal use. Without FUSE pass `--appimage-extract-and-run`; on Ubuntu 24.04+ pass
+  `--no-sandbox` if Chromium's sandbox refuses to start.
+- **Windows (`.exe` installer or portable `.zip`)**: run `ax-devil-*-win-x64.exe` (installs per-user without admin
+  rights) or unpack the `.zip` and run `ax-devil.exe`. On SmartScreen, choose **More info** then **Run anyway**.
+- **macOS (Apple Silicon `.dmg`)**: open the `.dmg` and drag `ax-devil.app` to Applications. On first launch, allow it
+  in **System Settings → Privacy & Security → Open Anyway** (or run
+  `xattr -dr com.apple.quarantine /Applications/ax-devil.app`). For terminal use, symlink
+  `/Applications/ax-devil.app/Contents/MacOS/ax-devil` into a folder on `PATH`.
+
 ## Build from source
 
 Requirements: Make, Node 24 (`.node-version`), the pnpm in `package.json`, curl, a C toolchain (`cc`) with clang and
