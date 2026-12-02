@@ -22,10 +22,9 @@ Download the package for your system from the
   `~/.local/bin/ax-devil` for terminal use. Without FUSE pass `--appimage-extract-and-run`; on Ubuntu 24.04+ pass
   `--no-sandbox` if Chromium's sandbox refuses to start.
 - **Windows (`.exe` installer or portable `.zip`)**: run `ax-devil-*-win-x64.exe` (installs per-user without admin
-  rights) or unpack the `.zip` and run `ax-devil.exe`. On SmartScreen, choose **More info** then **Run anyway**.
-- **macOS (Apple Silicon `.dmg`)**: open the `.dmg` and drag `ax-devil.app` to Applications. On first launch, allow it
-  in **System Settings → Privacy & Security → Open Anyway** (or run
-  `xattr -dr com.apple.quarantine /Applications/ax-devil.app`). For terminal use, symlink
+  rights) or unpack the `.zip` and run `ax-devil.exe`.
+- **macOS (Apple Silicon `.dmg`)**: copy `ax-devil.app` into `/Applications` and clear quarantine with
+  `xattr -dr com.apple.quarantine /Applications/ax-devil.app`. For terminal use, symlink
   `/Applications/ax-devil.app/Contents/MacOS/ax-devil` into a folder on `PATH`.
 
 ## Build from source

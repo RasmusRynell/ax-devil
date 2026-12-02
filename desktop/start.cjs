@@ -15,13 +15,15 @@ if (hasLeadingSwitch(rawArgs, "--render-host")) {
     const { backendExecutable } = require("./backend.cjs");
 
     // Run synchronously and exit before Electron enters Chromium's main loop so CLI commands work without a display
-    // server, GPU, D-Bus, or Chromium user-data directory.
+    // server, GPU, D-Bus, or Chromium user-data directory. Pass our PID so long-running commands (`serve`) stop if the
+    // launcher is terminated before `spawnSync` returns.
     const result = spawnSync(backendExecutable(app), cliArgs, {
       stdio: "inherit",
       env: {
         ...process.env,
         AX_DEVIL_ELECTRON: process.execPath,
         AX_DEVIL_DESKTOP: app.getAppPath(),
+        AX_DEVIL_LAUNCHER_PID: String(process.pid),
       },
     });
     if (result.error) {
