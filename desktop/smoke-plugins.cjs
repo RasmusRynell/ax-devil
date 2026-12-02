@@ -41,7 +41,7 @@ async function viewFrame(window, wait) {
     await delay(20);
   }
   throw new Error(
-    `Timed out: the view's frame\n${await wait("false").catch((error) => error.message)}`,
+    `Timed out: the view's frame (frames: ${JSON.stringify(window.webContents.mainFrame.frames.map((f) => f.url))})\n${await wait("false").catch((error) => error.message)}`,
   );
 }
 
@@ -87,10 +87,21 @@ async function checkView(window) {
   await delay(1000);
   assert.ok(frame.url.includes("/views/"), `The view stays on its page, but it is at ${frame.url}`);
 
+  // A view that loads another page of its plugin's views is no longer the view: it loses its port and is not shown.
+  await frame.executeJavaScript("location.href = `${location.href}?again`").catch(() => {});
+  await wait("document.body.innerText.includes('View left its page')");
+  await wait("!document.querySelector('iframe')");
+  await js("document.querySelector('[data-cursor-id=\"activity:workspace\"]').click()");
+
   // The frame runs in a process of its own, so a loop in it leaves the window answering.
-  void frame.executeJavaScript("setTimeout(() => { for (;;); }, 0)").catch(() => {});
+  await js(
+    "document.querySelector('[data-cursor-id=\"activity:derived-demo.derived-view\"]').click()",
+  );
+  const loop = await viewFrame(window, wait);
+  for (let i = 0; i < 500 && !(await eventsOf(loop)).includes("context"); i++) await delay(20);
+  void loop.executeJavaScript("setTimeout(() => { for (;;); }, 0)").catch(() => {});
   await delay(500);
-  assert.equal(await settles(frame.executeJavaScript("1"), 1000), false, "The view is busy");
+  assert.equal(await settles(loop.executeJavaScript("1"), 1000), false, "The view is busy");
   for (let i = 0; i < 5; i++) {
     assert.equal(
       await settles(js("1 + 1"), 2000),
@@ -100,7 +111,7 @@ async function checkView(window) {
     await frames({ js });
     await delay(100);
   }
-  const busy = frame.osProcessId;
+  const busy = loop.osProcessId;
   await js("document.querySelector('[data-cursor-id=\"activity:workspace\"]').click()");
   await wait("!document.querySelector('iframe')");
   // A frame in a loop is not told to stop; its process is this scenario's to end, if it is not gone already.
@@ -111,17 +122,6 @@ async function checkView(window) {
       if (error.code !== "ESRCH") throw error;
     }
   }
-
-  // A view that loads another page of its plugin's views is no longer the view: it loses its port and is not shown.
-  await js(
-    "document.querySelector('[data-cursor-id=\"activity:derived-demo.derived-view\"]').click()",
-  );
-  const again = await viewFrame(window, wait);
-  for (let i = 0; i < 500 && !(await eventsOf(again)).includes("context"); i++) await delay(20);
-  await again.executeJavaScript("location.href = `${location.href}?again`").catch(() => {});
-  await wait("document.body.innerText.includes('View left its page')");
-  await wait("!document.querySelector('iframe')");
-  await js("document.querySelector('[data-cursor-id=\"activity:workspace\"]').click()");
 }
 
 /**
