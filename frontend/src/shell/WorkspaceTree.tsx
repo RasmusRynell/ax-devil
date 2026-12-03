@@ -202,7 +202,7 @@ export function WorkspaceTree({
       aria-label="Workspace items"
       className="flex min-h-list-least flex-1 flex-col gap-xs"
     >
-      <div className="flex shrink-0 items-center gap-s px-m pt-s">
+      <div className="flex shrink-0 items-center gap-s px-m">
         <SearchField
           placeholder={search}
           query={{

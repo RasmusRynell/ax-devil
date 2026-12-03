@@ -132,7 +132,7 @@ export function Sidebar({
           <LiveView onAdd={onAddLive} />
         ) : (
           <div
-            className={`flex flex-col gap-m px-s pb-s ${listing || view === "bookmarks" ? "min-h-0 flex-1" : ""}`}
+            className={`flex flex-col gap-m p-s ${listing || view === "bookmarks" ? "min-h-0 flex-1" : ""}`}
           >
             {starting && (
               <div className="min-h-0 flex-1 overflow-y-auto">

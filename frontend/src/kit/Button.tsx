@@ -8,6 +8,8 @@ import { Popup } from "./Popup";
 interface BaseProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> {
   /** `small` is the compact action beside a field or in a row: small text at the same height. */
   size?: "small";
+  /** Filled with the accent; defaults to `type === "submit"`. Pass `false` for inline sidebar forms that should stay outlined. */
+  primary?: boolean;
 }
 
 type Props = BaseProps &
@@ -17,19 +19,20 @@ type Props = BaseProps &
   );
 
 /**
- * The action button, outlined; `type="submit"` is the Enter action, the primary one, filled with the accent. With
- * `label` and no children it is icon-only: a square whose accessible name and tooltip are the label.
+ * The action button, outlined; `type="submit"` is the Enter action, the primary one, filled with the accent unless
+ * `primary={false}`. With `label` and no children it is icon-only: a square whose accessible name and tooltip are the label.
  */
 export function Button({
   icon,
   label,
   size,
+  primary,
   children,
   className = "",
   type = "button",
   ...rest
 }: Props) {
-  const look = type === "submit" ? PRIMARY : `${CONTROL} ${EDGE}`;
+  const look = (primary ?? type === "submit") ? PRIMARY : `${CONTROL} ${EDGE}`;
   return (
     <button
       type={type}
