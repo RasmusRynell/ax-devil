@@ -26,6 +26,7 @@ import { bindViewer, type BoundViewer } from "../viewer/bound";
 import { registerExport } from "../viewer/exportTargets";
 import type { Hidden } from "../viewer/hidden";
 import { useLaneFocus } from "../viewer/laneFocus";
+import { useViewerFocus } from "../viewer/paneFocus";
 import { useChromeVisibility } from "./chromeVisibility";
 import type { Viewport } from "../lanes/contract";
 import type { InspectorMemory } from "../inspect/fields";
@@ -98,13 +99,10 @@ export function Playback({
   const fullscreen = useLaneFullscreen(pane, shown, stream);
   const shownViewport = useRef(viewport);
   shownViewport.current = viewport;
-  // A viewer that opens in the active pane takes the keyboard, so its shortcuts work at once; one that opens behind it
-  // leaves the keyboard and the active pane alone.
+  // A viewer that opens or is brought forward in the active pane takes the keyboard, so its shortcuts work at once;
+  // one behind it leaves the keyboard and the active pane alone.
   const active = useContext(PaneActiveContext);
-  const opensInFront = useRef(active);
-  useEffect(() => {
-    if (opensInFront.current) pane.current?.focus({ preventScroll: true });
-  }, []);
+  useViewerFocus(viewer, active, pane);
   // A lane opened from the tree takes the keyboard: it is the lane the shortcuts and the lane menu act on.
   const labels = useMemo(() => view.lanes.map((lane) => lane.label), [view.lanes]);
   const { focus } = fullscreen;

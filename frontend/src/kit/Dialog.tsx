@@ -11,6 +11,18 @@ import {
 import { Button } from "./Button";
 import { Refusal } from "./Refusal";
 
+type ModalCloseFocusClaim = () => boolean;
+const modalCloseClaims = new Set<ModalCloseFocusClaim>();
+
+/**
+ * Registers a handler consulted after the last modal dialog closes. Returning `true` claims keyboard focus (for
+ * instance for a viewer the dialog just opened) instead of restoring the element that opened the dialog.
+ */
+export function onModalCloseFocus(claim: ModalCloseFocusClaim): () => void {
+  modalCloseClaims.add(claim);
+  return () => void modalCloseClaims.delete(claim);
+}
+
 interface FrameProps {
   title: ReactNode;
   /** The body, between the title and the footer. */
@@ -52,7 +64,20 @@ export function DialogFrame({
       queueMicrotask(() => {
         if (element.isConnected) return;
         element.close();
-        opener.current?.focus();
+        if (document.querySelector("dialog[open]")) return;
+        let claimed = false;
+        for (const claim of modalCloseClaims) {
+          if (claim()) claimed = true;
+        }
+        if (claimed) {
+          if (opener.current && document.activeElement === opener.current) opener.current.blur();
+          return;
+        }
+        // Only restore focus to the opener when focus fell to the document; never steal it from a newly focused target.
+        const current = document.activeElement;
+        if (current === null || current === document.body || current === element) {
+          opener.current?.focus();
+        }
       });
     };
   }, []);
