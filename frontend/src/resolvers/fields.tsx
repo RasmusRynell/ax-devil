@@ -64,6 +64,11 @@ export const textOf = (fields: readonly Field[], values: Settings): Settings =>
 export function settingsOf(fields: readonly Field[], text: Settings): Settings {
   const values: Settings = {};
   for (const field of fields) {
+    if (field.kind.kind === "Choice") {
+      const chosen = typeof text[field.key] === "string" ? (text[field.key] as string) : "";
+      if (chosen !== "") values[field.key] = chosen;
+      continue;
+    }
     const typed = String(text[field.key] ?? "").trim();
     if (typed !== "") values[field.key] = field.kind.kind === "Integer" ? Number(typed) : typed;
   }
@@ -317,13 +322,13 @@ export function FieldControl({
     field.kind.kind === "Scan" &&
     !field.kind.count &&
     (form.scans[field.key]?.phase ?? "idle") === "idle";
+  const missing =
+    field.kind.kind === "Choice" ? text(form, field) === "" : !text(form, field).trim();
   const own =
     kind === "DecoderOptions"
       ? undefined
       : (misread(field, form.values) ??
-        (form.tried && (unscanned || (needsValue(field) && !text(form, field).trim()))
-          ? "Required"
-          : undefined));
+        (form.tried && (unscanned || (needsValue(field) && missing)) ? "Required" : undefined));
   const error = [...(own ? [own] : []), ...failures].join(" ") || undefined;
   return CONTROLS[kind](field, form, { required: needsValue(field), error });
 }

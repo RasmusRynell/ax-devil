@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import type { DecoderInfo, ResolverInfo } from "../generated/api";
 import type { WindowBridge } from "../client/windowBridge";
 import { ResolverForm, useResolverForm } from "./ResolverForm";
+import { settingsOf } from "./fields";
 import type { Settings } from "./scan";
 
 const MOT: ResolverInfo = {
@@ -441,5 +442,26 @@ describe("resolver form", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: /b/ }));
     await respond(scans, 1, "p");
     await waitFor(() => expect(screen.getByTestId("after").textContent).toBe("null"));
+  });
+
+  it("preserves exact choice values including surrounding whitespace in settingsOf", () => {
+    const fields = [
+      {
+        key: "mode",
+        label: "Mode",
+        kind: { kind: "Choice" as const, choices: [" padded ", "plain"] },
+        required: true,
+      },
+      {
+        key: "note",
+        label: "Note",
+        kind: { kind: "Text" as const },
+        required: false,
+      },
+    ];
+    expect(settingsOf(fields, { mode: " padded ", note: " trimmed " })).toEqual({
+      mode: " padded ",
+      note: "trimmed",
+    });
   });
 });

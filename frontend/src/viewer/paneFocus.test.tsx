@@ -99,4 +99,49 @@ describe("paneFocus", () => {
     act(() => focusViewer(1));
     expect(document.activeElement).toBe(screen.getByTestId("pane-1"));
   });
+
+  it("discards a pending focus request when the pane mounts inactive", async () => {
+    function BackgroundHarness() {
+      const [bgMounted, setBgMounted] = useState(false);
+      const [dialogOpen, setDialogOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setDialogOpen(true)}>
+            Settings
+          </button>
+          <button type="button" onClick={() => setBgMounted(true)}>
+            Mount Background
+          </button>
+          <FakePane viewer={2} active />
+          {bgMounted && <FakePane viewer={1} active={false} />}
+          {dialogOpen && (
+            <DialogFrame
+              title="Settings"
+              onCancel={() => setDialogOpen(false)}
+              footer={
+                <button type="button" onClick={() => setDialogOpen(false)}>
+                  Cancel
+                </button>
+              }
+            >
+              <p>Preferences</p>
+            </DialogFrame>
+          )}
+        </>
+      );
+    }
+
+    render(<BackgroundHarness />);
+    // Viewer 1 was requested while still resolving, then mounted in the background while viewer 2 stayed active.
+    act(() => focusViewer(1));
+    fireEvent.click(screen.getByRole("button", { name: "Mount Background" }));
+
+    const settingsButton = screen.getByRole("button", { name: "Settings" });
+    settingsButton.focus();
+    fireEvent.click(settingsButton);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await act(async () => {});
+
+    expect(document.activeElement).toBe(settingsButton);
+  });
 });

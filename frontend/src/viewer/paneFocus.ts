@@ -66,20 +66,29 @@ export function useViewerFocus(
   pane: RefObject<HTMLElement | null>,
 ): void {
   const opensInFront = useRef(active);
+  const wasActive = useRef(active);
   const request = useSyncExternalStore(subscribe, () =>
     pending?.viewer === viewer ? pending : null,
   );
 
   useEffect(() => {
+    if (!active) {
+      opensInFront.current = false;
+      if (pending?.viewer === viewer) set(null);
+      return;
+    }
     const element = pane.current;
     if (!element) return;
     mounted.set(viewer, element);
     return () => {
       if (mounted.get(viewer) === element) mounted.delete(viewer);
     };
-  }, [viewer, pane]);
+  }, [viewer, active, pane]);
 
   useEffect(() => {
+    const activated = active && !wasActive.current;
+    wasActive.current = active;
+    if (activated && pending !== null && pending.viewer !== viewer) set(null);
     const wants = request !== null || opensInFront.current;
     if (!active || !wants) return;
     opensInFront.current = false;
