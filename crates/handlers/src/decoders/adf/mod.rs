@@ -198,7 +198,7 @@ impl AdfDecoder {
         tsv_prefix: bool,
     ) -> Self {
         let (bases, default_basis) = match lines {
-            Lines::Frames => (vec![MatchBasis::Frame, MatchBasis::Time], MatchBasis::Frame),
+            Lines::Frames => (vec![MatchBasis::Time, MatchBasis::Frame], MatchBasis::Time),
             Lines::Tracks => (vec![MatchBasis::Time], MatchBasis::Time),
         };
         Self {
