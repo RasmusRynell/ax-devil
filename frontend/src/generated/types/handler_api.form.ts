@@ -32,7 +32,11 @@ export type FieldKind = { "kind": "Folder" } | { "kind": "File",
 /**
  * The extensions the file may have.
  */
-extensions: Array<string>, } | { "kind": "Text" } | { "kind": "Integer", 
+extensions: Array<string>, } | { "kind": "Text" } | { "kind": "Choice", 
+/**
+ * The allowed values, in the order they are shown.
+ */
+choices: Array<string>, } | { "kind": "Integer", 
 /**
  * The smallest value allowed.
  */

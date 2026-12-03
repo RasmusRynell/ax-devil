@@ -239,6 +239,25 @@ const CONTROLS: Record<FieldKind["kind"], Control> = {
   File: (field, form, row) =>
     pathBox(field, form, chooseFile(field.kind.kind === "File" ? field.kind.extensions : []), row),
   Text: textBox,
+  Choice: (field, form, row) => {
+    const choices = field.kind.kind === "Choice" ? field.kind.choices : [];
+    const current = text(form, field);
+    const options: (readonly [string, string])[] = [
+      ...(field.default == null ? ([["", field.required ? "Required" : "(None)"]] as const) : []),
+      ...choices.map((choice) => [choice, choice] as const),
+      // Keep an already-stored value selectable if a plugin later dropped it from `choices`.
+      ...(current !== "" && !choices.includes(current) ? ([[current, current]] as const) : []),
+    ];
+    return (
+      <FormSelect
+        label={field.label}
+        {...row}
+        value={current}
+        options={options}
+        onChange={(value) => form.set(field.key, value, true)}
+      />
+    );
+  },
   Integer: textBox,
   Handler: (field, form, row) => (
     <FormSelect

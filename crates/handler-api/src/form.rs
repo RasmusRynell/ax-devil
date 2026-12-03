@@ -49,6 +49,11 @@ pub enum FieldKind {
     },
     /// Free text.
     Text,
+    /// One of a fixed list of text values.
+    Choice {
+        /// The allowed values, in the order they are shown.
+        choices: Vec<String>,
+    },
     /// A whole number of at least `min`.
     Integer {
         /// The smallest value allowed.
@@ -184,6 +189,14 @@ fn check(field: &Field, value: &Value) -> Result<(), UserError> {
             Some(_) => Some(format!("Must be at least {min}")),
             None => Some("Must be a whole number".to_owned()),
         },
+        (FieldKind::Choice { choices }, Value::String(text)) => {
+            if choices.iter().any(|choice| choice == text) {
+                None
+            } else {
+                Some(format!("Must be one of: {}", choices.join(", ")))
+            }
+        }
+        (FieldKind::Choice { .. }, _) => Some("Must be text".to_owned()),
         (_, Value::String(text)) if field.required && text.is_empty() => {
             Some("Must not be empty".to_owned())
         }
