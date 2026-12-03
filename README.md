@@ -46,6 +46,14 @@ make check     # The gate: every check and test suite
 `make help` lists every target; there is no separate setup step. Testing is described in
 [docs/runbooks/testing.md](docs/runbooks/testing.md).
 
+### Alongside an installed package
+
+The installed `ax-devil` defaults to port `7330`, while `make desktop` and `make web` default to backend port `7332`
+(UI `7331`) and skip the single-instance lock and `ax-devil://` registration, so both can run at once without extra
+flags. They still share the same config, plugins, state and cache directories; to keep a checkout run separate from
+your installed settings and plugins, isolate its home with `make app ISOLATE=1`, `make cli ISOLATE=1`, or
+`scripts/isolated` (`make test` and `make check` isolate automatically).
+
 ## Contributing
 
 Start with [AGENTS.md](AGENTS.md), which coding agents and people follow alike, then the

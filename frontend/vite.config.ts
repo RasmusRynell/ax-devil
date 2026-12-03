@@ -21,7 +21,7 @@ export default defineConfig(({ mode }) => ({
     port: 7331,
     strictPort: true,
     proxy: {
-      "/api": { target: `http://127.0.0.1:${loadEnv(mode, ".", "").PORT || "7330"}`, ws: true },
+      "/api": { target: `http://127.0.0.1:${loadEnv(mode, ".", "").PORT || "7332"}`, ws: true },
     },
   },
 }));
