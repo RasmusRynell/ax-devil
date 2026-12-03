@@ -3,7 +3,7 @@ SHELL := bash
 .SHELLFLAGS := -eu -o pipefail -c
 CARGO := scripts/cargo
 ISOLATED := scripts/isolated
-PORT ?= 7330
+PORT ?= 7332
 UI_PORT ?= 7331
 TEST ?=
 SMOKE ?=
@@ -48,7 +48,7 @@ help:
 	  '  One backend crate: make test-backend CRATE=scene' \
 	  '' \
 	  'Dependencies, including Rust when missing, install on first use; there is no setup step.' \
-	  'Optional ports: make web PORT=7330 UI_PORT=7331'
+	  'Optional ports: make web PORT=7332 UI_PORT=7331'
 
 node_modules/.installed: package.json pnpm-lock.yaml pnpm-workspace.yaml frontend/package.json desktop/package.json
 	pnpm install --frozen-lockfile
