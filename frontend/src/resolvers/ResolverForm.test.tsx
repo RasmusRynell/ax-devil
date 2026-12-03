@@ -464,4 +464,26 @@ describe("resolver form", () => {
       note: "trimmed",
     });
   });
+
+  it("preserves whitespace-only choice values in resolver form settings", () => {
+    const DELIM: ResolverInfo = {
+      id: "delim",
+      display_name: "Delim",
+      description: "",
+      fields: [
+        {
+          key: "sep",
+          label: "Separator",
+          kind: { kind: "Choice", choices: ["\t", ","] },
+          required: true,
+        },
+      ],
+    };
+    render(<Harness resolver={DELIM} />);
+    expect(settings()).toBeNull();
+    fireEvent.change(screen.getByRole("combobox", { name: "Separator" }), {
+      target: { value: "\t" },
+    });
+    expect(settings()).toEqual({ sep: "\t" });
+  });
 });

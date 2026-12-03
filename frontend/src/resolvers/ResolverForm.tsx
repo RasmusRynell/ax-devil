@@ -31,7 +31,8 @@ type Action = { resolver: ResolverInfo } & (
   | { type: "scan"; key: string; update: (view: ScanView) => ScanView }
 );
 
-const blank = (value: unknown) => typeof value !== "string" || value.trim() === "";
+const blank = (field: Field, value: unknown) =>
+  typeof value !== "string" || (field.kind.kind === "Choice" ? value === "" : value.trim() === "");
 
 const isScan = (field: Field) => field.kind.kind === "Scan";
 const isCount = (field: Field) => field.kind.kind === "Scan" && !!field.kind.count;
@@ -89,7 +90,7 @@ function reduce(forms: Forms, action: Action): Forms {
 
 /** The text of a field as it is sent: a number for an `Integer` field, a folder without its padding, nothing while blank. */
 const typed = (field: Field, text: unknown) =>
-  blank(text)
+  blank(field, text)
     ? undefined
     : field.kind.kind === "Integer"
       ? Number(text)
