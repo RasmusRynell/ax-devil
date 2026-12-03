@@ -113,7 +113,7 @@ async fn a_sample_tells_its_time_on_the_video_clock_and_the_frame_number_only_a_
     let mut by_time = env.open(vec![Some(overlay)], 20);
     until_ready(&mut by_time, &[0]).await;
     by_time.set_policy(0, 1, shown().0, true);
-    by_time.want(want(1, 1, 1));
+    by_time.want(want(3, 3, 3));
     let sent = settle(&mut by_time).await;
     let item = sent.samples.iter().find(|item| item.sample == 1);
     let item = item.expect("the second record was sent");

@@ -404,7 +404,7 @@ async fn a_watcher_learns_that_a_lane_failed_or_warned_but_not_the_hosts_paths_o
 }
 
 #[tokio::test]
-async fn an_onvif_lane_starts_by_frame_switches_to_time_and_the_workspace_keeps_it() {
+async fn an_onvif_lane_starts_by_time_switches_to_frame_and_the_workspace_keeps_it() {
     let backend = Backend::start().await;
     let xml: String = [0, 100, 200]
         .iter()
@@ -439,31 +439,31 @@ async fn an_onvif_lane_starts_by_frame_switches_to_time_and_the_workspace_keeps_
     else {
         panic!("the lane is ready");
     };
-    assert_eq!(bases, [MatchBasis::Frame, MatchBasis::Time]);
-    assert_eq!(default_basis, MatchBasis::Frame);
+    assert_eq!(bases, [MatchBasis::Time, MatchBasis::Frame]);
+    assert_eq!(default_basis, MatchBasis::Time);
 
-    // By frame, record k is frame k; by time, the records at 0, 100 and 200 ms are frames 0, 3 and 6.
-    let frame = policy(None, None);
-    viewer.send(&lane_policy(0, 1, frame, true)).await;
+    // By time, the records at 0, 100 and 200 ms are frames 0, 3 and 6; by frame, record k is frame k.
+    let default = policy(None, None);
+    viewer.send(&lane_policy(0, 1, default, true)).await;
     seen.read_until(&mut viewer, |seen| seen.mapped(1)).await;
-    assert_eq!(seen.maps[&(1, 1)].0, 1);
-    let time = LanePolicyWire {
-        basis: Some(MatchBasis::Time),
-        ..frame
-    };
-    viewer.send(&lane_policy(0, 2, time, true)).await;
-    seen.read_until(&mut viewer, |seen| seen.mapped(2)).await;
-    assert_eq!(seen.maps[&(2, 1)].0, FRAME_MAP_NONE);
+    assert_eq!(seen.maps[&(1, 1)].0, FRAME_MAP_NONE);
     assert_eq!(
-        (seen.maps[&(2, 3)].0, seen.maps[&(2, 3)].1),
+        (seen.maps[&(1, 3)].0, seen.maps[&(1, 3)].1),
         (1, MATCH_EXACT)
     );
+    let frame = LanePolicyWire {
+        basis: Some(MatchBasis::Frame),
+        ..default
+    };
+    viewer.send(&lane_policy(0, 2, frame, true)).await;
+    seen.read_until(&mut viewer, |seen| seen.mapped(2)).await;
+    assert_eq!(seen.maps[&(2, 1)].0, 1);
     // The workspace keeps the choice: a viewer opened afterwards starts the lane from it.
     let workspace::Content::SeekableVideo(content) = &id.content else {
         panic!();
     };
     let matching = MatchPolicy {
-        basis: Some(MatchBasis::Time),
+        basis: Some(MatchBasis::Frame),
         tolerance: Tolerance::Exact,
         sticky: Sticky {
             enabled: false,
@@ -478,9 +478,13 @@ async fn an_onvif_lane_starts_by_frame_switches_to_time_and_the_workspace_keeps_
     id.owner.command(Command::Content(kept)).unwrap();
     let mut again = backend.viewer().await;
     again.open(&id.ticket(), None).await;
-    assert_eq!(again.opened().await.lanes[0].policy, Some(time));
+    assert_eq!(again.opened().await.lanes[0].policy, Some(frame));
 
     // A frame-keyed file has no time basis: the lane says so and goes on by frame.
+    let time = LanePolicyWire {
+        basis: Some(MatchBasis::Time),
+        ..default
+    };
     let (mut viewer, _) = viewer_with_a_lane(&backend).await;
     let mut seen = Seen::default();
     viewer.want(0, 5, 0, Direction::Forward).await;

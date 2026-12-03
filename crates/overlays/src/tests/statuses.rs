@@ -162,7 +162,7 @@ const MISALIGNED: &str = "The overlay does not line up with the video's frames";
 
 #[tokio::test]
 async fn a_lane_matched_by_record_order_gets_no_time_warning() {
-    // Ten seconds of video; the file stops at 2 s. By record order its three records are on frames 0 to 2.
+    // Ten seconds of video; the file stops at 2 s. By time it misaligns; by record order its three records are on frames 0 to 2.
     let env = Env::new();
     let overlay = env.overlay(
         "short.xml",
@@ -170,14 +170,14 @@ async fn a_lane_matched_by_record_order_gets_no_time_warning() {
         &onvif_at([0, 1_000_000, 2_000_000]),
     );
     let mut viewer = env.open(vec![Some(overlay)], 300);
-    assert!(ready_warnings(&mut viewer).await.is_empty());
+    assert_eq!(ready_warnings(&mut viewer).await, [MISALIGNED]);
 
-    let by_time = scene::matching::MatchPolicy {
-        basis: Some(scene::MatchBasis::Time),
+    let by_frame = scene::matching::MatchPolicy {
+        basis: Some(scene::MatchBasis::Frame),
         ..scene::matching::MatchPolicy::default()
     };
-    viewer.set_policy(0, 1, Some(by_time), true);
-    assert_eq!(ready_warnings(&mut viewer).await, [MISALIGNED]);
+    viewer.set_policy(0, 1, Some(by_frame), true);
+    assert!(ready_warnings(&mut viewer).await.is_empty());
 }
 
 #[tokio::test]
@@ -215,14 +215,8 @@ async fn a_lane_with_a_few_samples_on_no_frame_is_warned_but_one_that_is_all_on_
         "ONVIF_XML",
         &onvif_at(frames.chain([299 * 1_000_000 / 30 + 100_000])),
     );
-    let by_time = scene::matching::MatchPolicy {
-        basis: Some(scene::MatchBasis::Time),
-        ..scene::matching::MatchPolicy::default()
-    };
     for (overlay, expected) in [(aligned, vec![]), (stray, vec![MISALIGNED])] {
         let mut viewer = env.open(vec![Some(overlay)], 300);
-        ready_warnings(&mut viewer).await;
-        viewer.set_policy(0, 1, Some(by_time), true);
         assert_eq!(ready_warnings(&mut viewer).await, expected);
     }
 }
