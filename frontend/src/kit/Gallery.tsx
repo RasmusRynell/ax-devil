@@ -156,7 +156,7 @@ export function Gallery() {
         </div>
         <div className="flex flex-wrap items-center gap-m">
           <MenuButton label="Menu" entries={MENU} checked={new Set(["pin"])} onSelect={() => {}} />
-          <MenuButton label="Disabled" entries={MENU} onSelect={() => {}} disabled />
+          <MenuButton label="Filter" icon="funnel" entries={MENU} onSelect={() => {}} disabled />
           <BrowseButton what="video file" onBrowse={() => undefined} />
         </div>
         <Button onClick={() => setAsking(true)}>Open choice dialog</Button>

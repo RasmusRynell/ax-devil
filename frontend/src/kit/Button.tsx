@@ -47,8 +47,10 @@ export function Button({
 const NOTHING_CHECKED: ReadonlySet<string> = new Set();
 
 interface MenuButtonProps {
-  /** The button's text, shown before the chevron. */
+  /** The button's text, shown before the chevron; with `icon`, its accessible name. */
   label: string;
+  /** Makes it an icon-only square, for a bar too narrow for text. */
+  icon?: IconName;
   entries: readonly MenuEntry[];
   /** The ids of the `check` entries that are checked. */
   checked?: ReadonlySet<string>;
@@ -63,6 +65,7 @@ interface MenuButtonProps {
 /** A button that opens `entries` as a menu below it at once, closing on a choice or Escape and returning focus to it. */
 export function MenuButton({
   label,
+  icon,
   entries,
   checked = NOTHING_CHECKED,
   onSelect,
@@ -78,12 +81,20 @@ export function MenuButton({
         size="small"
         aria-haspopup="menu"
         aria-expanded={open}
-        title={title}
+        aria-label={icon && label}
+        title={title ?? (icon && label)}
         disabled={disabled}
         onClick={() => setOpen((now) => !now)}
+        className={icon ? SQUARE : ""}
       >
-        {label}
-        <Icon name="chevron-down" />
+        {icon ? (
+          <Icon name={icon} />
+        ) : (
+          <>
+            {label}
+            <Icon name="chevron-down" />
+          </>
+        )}
       </Button>
       {open && (
         <Popup

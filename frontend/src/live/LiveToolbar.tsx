@@ -42,7 +42,7 @@ export function LiveToolbar({
   ]);
   const shown = new Set(facets.map(facetKey).filter((key) => !hidden.has(key)));
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-s px-m pt-s pb-xs">
+    <div className="flex shrink-0 items-center gap-s px-m pt-s pb-xs">
       <SearchField
         placeholder="Search"
         query={{ value: query, onChange: onQuery }}
@@ -50,6 +50,7 @@ export function LiveToolbar({
       />
       <MenuButton
         label="Sort"
+        icon="arrow-up-down"
         alignEnd
         title="The order of the rows"
         entries={orders}
@@ -59,6 +60,7 @@ export function LiveToolbar({
       {facets.length > 0 && (
         <MenuButton
           label="Filter"
+          icon="funnel"
           alignEnd
           title="Show or hide rows by what they are"
           entries={filters}

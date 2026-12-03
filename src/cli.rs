@@ -357,8 +357,8 @@ async fn finish(
     let Some(interrupted) = interrupt.status() else {
         return result.unwrap_or_else(|error| fail(prefix, error));
     };
-    // Error level, so every --log-level shows it, as Python prints it whatever the level.
-    tracing::error!("Application interrupted by user");
+    // A requested stop, such as closing the development window, is not a failure.
+    tracing::info!("Application interrupted by user");
     if let Err(error) = result {
         let detail = error.detail().unwrap_or_else(|| error.shown());
         tracing::debug!("{prefix}{detail}");

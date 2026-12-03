@@ -153,7 +153,7 @@
   --spacing-logins: calc(
     5 * var(--spacing-row) + 4 * var(--spacing-s)
   ); /* five login rows, more scroll */
-  --spacing-search-least: 12ch; /* the least the Live toolbar's search field keeps, so "Search" shows whole; the buttons wrap below it */
+  --spacing-search-least: 12ch; /* the least the Live toolbar's search field keeps, so "Search" shows whole beside its icon buttons */
   --spacing-title-least: 6ch; /* the least a list row keeps of its title, which its aside gives way to */
   --spacing-welcome: 40ch;
   --spacing-field: 24ch;
@@ -242,6 +242,13 @@
    as its text changes. */
 @utility chars-wide {
   min-width: calc(var(--chars) * 1ch + 2 * (var(--spacing-xs) + var(--spacing-hairline)));
+}
+
+/* A column as wide as --chars characters, so texts of different lengths start in one line; it gives way first when
+   its row runs short of room. */
+@utility chars-column {
+  flex: 0 1000 calc(var(--chars) * 1ch);
+  min-width: 0;
 }
 
 /* The seek bar over video: a slim rounded track filled to --seek-fill (0 to 1) in the accent, with a thumb that

@@ -439,7 +439,7 @@ describe("keyboard", () => {
 
   it("starts on the first row, opens with Enter and removes with Delete", async () => {
     await renderView("initial");
-    const tree = await focusTree("Live");
+    const tree = await focusTree("Added");
     expect(activeLabel(tree)).toContain("Lobby");
     fireEvent.keyDown(tree, { key: "ArrowDown" });
     expect(activeLabel(tree)).toContain("Video only");
@@ -453,7 +453,7 @@ describe("keyboard", () => {
 
   it("leaves Enter on a button inside a row to the button", async () => {
     await renderView("initial");
-    const tree = await focusTree("Live");
+    const tree = await focusTree("Added");
     fireEvent.keyDown(await screen.findByRole("button", { name: "Start stream" }), {
       key: "Enter",
     });

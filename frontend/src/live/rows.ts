@@ -409,7 +409,7 @@ export function sectionsOf({
   );
   const live: Section = {
     id: "live",
-    title: "Live",
+    title: "Added",
     rows: sorted(
       held.map(({ row }) => row),
       order,
