@@ -15,7 +15,9 @@ import type {
 } from "../generated/api";
 import { BrowseButton, Button } from "../kit/Button";
 import { Chip } from "../kit/Chips";
-import { TextField } from "../kit/Fields";
+import { IconButton } from "../kit/IconButton";
+import type { IconName } from "../kit/icons";
+import { FIELD } from "../kit/look";
 import { SectionCaption, type CaptionMark } from "../kit/SectionCaption";
 import { Refusal } from "../kit/Refusal";
 import {
@@ -40,6 +42,10 @@ const KINDS: Record<string, string> = {
 
 /** What the buttons of an installed plugin are called, by the route they call. */
 const ACTIONS = { update: "Update", remove: "Remove" } as const;
+const ACTION_ICONS: Record<keyof typeof ACTIONS, IconName> = {
+  update: "refresh-cw",
+  remove: "trash-2",
+};
 
 type Section = "Failed" | "Installed" | "Built-in";
 
@@ -138,6 +144,7 @@ function SettingsForm({
       ))}
       <Button
         type="submit"
+        primary={false}
         size="small"
         className="self-end"
         disabled={busy || unchanged || incomplete}
@@ -165,11 +172,27 @@ function Row({
   const name = nameOf(plugin);
   return (
     <li data-cursor-id={`plugin:${keyOf(plugin)}`} className="flex flex-col gap-xs px-m py-xs">
-      <div className="flex min-h-row items-center gap-m">
+      <div className="flex min-h-row items-center gap-s">
         <span title={installed?.manifest} className="min-w-0 flex-1 truncate">
           {name}
         </span>
-        {status.state === "loaded" && <span className="text-muted">{status.version}</span>}
+        {status.state === "loaded" && (
+          <span className="shrink-0 text-small text-muted">{status.version}</span>
+        )}
+        {installed && onChange && (
+          <span className="flex shrink-0 items-center">
+            {(["update", "remove"] as const).map((action) => (
+              <IconButton
+                key={action}
+                icon={ACTION_ICONS[action]}
+                label={`${ACTIONS[action]} ${name}`}
+                disabled={busy}
+                data-cursor-id={`plugin:${action}:${installed.manifest}`}
+                onClick={() => onChange(action, installed.manifest)}
+              />
+            ))}
+          </span>
+        )}
       </div>
       {status.state === "loaded" ? (
         <Contributions rows={status.rows} />
@@ -186,22 +209,6 @@ function Row({
           busy={busy}
           onSave={(values) => onSave(installed.manifest, values)}
         />
-      )}
-      {installed && onChange && (
-        <div className="flex justify-end gap-s">
-          {(["update", "remove"] as const).map((action) => (
-            <Button
-              key={action}
-              size="small"
-              disabled={busy}
-              aria-label={`${ACTIONS[action]} ${name}`}
-              data-cursor-id={`plugin:${action}:${installed.manifest}`}
-              onClick={() => onChange(action, installed.manifest)}
-            >
-              {ACTIONS[action]}
-            </Button>
-          ))}
-        </div>
       )}
     </li>
   );
@@ -252,31 +259,34 @@ export function PluginsView() {
   return (
     <>
       {mayChange && (
-        <form onSubmit={install} className="flex flex-col gap-s px-m">
-          <TextField
-            label="Folder"
+        <form onSubmit={install} className="flex items-center gap-s px-m">
+          <input
+            aria-label="Folder"
+            placeholder="Plugin folder"
             value={path}
-            onChange={(value) => {
-              setPath(value);
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(event) => {
+              setPath(event.target.value);
               setRefused(null);
             }}
-            action={
-              pick && (
-                <BrowseButton
-                  what="folder"
-                  onBrowse={() =>
-                    void pick(chooseFolder()).then((folder) => {
-                      if (folder !== null) setPath(folder);
-                    })
-                  }
-                />
-              )
-            }
+            className={`${FIELD} min-w-0 flex-1 text-small`}
           />
+          {pick && (
+            <BrowseButton
+              what="folder"
+              onBrowse={() =>
+                void pick(chooseFolder()).then((folder) => {
+                  if (folder !== null) setPath(folder);
+                })
+              }
+            />
+          )}
           <Button
             type="submit"
+            primary={false}
+            size="small"
             data-cursor-id="plugins:install"
-            className="self-end"
             disabled={busy || path.trim() === ""}
           >
             Install

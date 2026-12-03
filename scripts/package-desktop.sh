@@ -3,29 +3,49 @@
 # the FFmpeg libraries it loads, and runs electron-builder. Linux needs patchelf and macOS needs install_name_tool,
 # so the libraries load from beside the backend. Output lands in desktop/dist.
 #
-#   make package OS=linux|win|mac FFMPEG_DIR=/path/to/ffmpeg
+#   make package [OS=linux|win|mac] [FFMPEG_DIR=/path/to/ffmpeg]
 #
-# FFMPEG_DIR is a shared (dynamic) FFmpeg build with include/ and lib/ (also bin/ on Windows).
-# MACOSX_DEPLOYMENT_TARGET must be the one FFmpeg was built with.
+# OS defaults to the host OS. When FFMPEG_DIR is unset, the pinned shared FFmpeg is fetched/built into
+# .tools/ffmpeg/<os> on first use. MACOSX_DEPLOYMENT_TARGET must match the one FFmpeg was built with.
 set -euo pipefail
 shopt -s extglob
 cd "$(dirname "$0")/.."
 
 os="${1:-}"
-: "${FFMPEG_DIR:?set FFMPEG_DIR to the shared FFmpeg build}"
-# Windows tools want C:/... paths, which `pwd -W` gives in Git Bash.
-FFMPEG_DIR="$(cd "$FFMPEG_DIR" && { pwd -W 2>/dev/null || pwd; })"
-export FFMPEG_DIR
+# Windows sets OS=Windows_NT in the environment, which Make forwards to $(OS).
+if [[ -z $os || $os == Windows_NT ]]; then
+  case "$(uname -s)" in
+  Linux) os=linux ;;
+  Darwin) os=mac ;;
+  MINGW* | MSYS* | CYGWIN*) os=win ;;
+  esac
+fi
+
 libraries=(avcodec avformat avutil swscale swresample)
 case "$os" in
 linux) executable=ax-devil builder=(--linux) ;;
 win) executable=ax-devil.exe builder=(--win) ;;
 mac) executable=ax-devil builder=(--mac --arm64) ;;
 *)
-  echo "usage: make package OS=linux|win|mac FFMPEG_DIR=<ffmpeg>" >&2
+  echo "usage: make package [OS=linux|win|mac] [FFMPEG_DIR=<ffmpeg>]" >&2
   exit 2
   ;;
 esac
+
+if [[ -z ${FFMPEG_DIR:-} ]]; then
+  FFMPEG_DIR=".tools/ffmpeg/$os"
+  if [[ ! -f $FFMPEG_DIR/LICENSE.txt ]]; then
+    rm -rf "$FFMPEG_DIR"
+    case "$os" in
+    linux | win) scripts/ffmpeg-fetch.sh "$os" "$FFMPEG_DIR" ;;
+    mac) scripts/ffmpeg-build-mac.sh "$FFMPEG_DIR" ;;
+    esac
+  fi
+fi
+
+# Windows tools want C:/... paths, which `pwd -W` gives in Git Bash.
+FFMPEG_DIR="$(cd "$FFMPEG_DIR" && { pwd -W 2>/dev/null || pwd; })"
+export FFMPEG_DIR
 
 # The version has one source, Cargo.toml.
 version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
