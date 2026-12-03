@@ -12,7 +12,8 @@ shopt -s extglob
 cd "$(dirname "$0")/.."
 
 os="${1:-}"
-if [[ -z $os ]]; then
+# Windows sets OS=Windows_NT in the environment, which Make forwards to $(OS).
+if [[ -z $os || $os == Windows_NT ]]; then
   case "$(uname -s)" in
   Linux) os=linux ;;
   Darwin) os=mac ;;
