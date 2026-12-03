@@ -11,7 +11,7 @@ CRATE ?=
 ROOT_FILES := desktop/*.cjs scripts/*.cjs shared/*.mjs shared/*.d.mts vite.config.ts package.json pnpm-workspace.yaml
 # The loader paths of a FFmpeg outside the system's (package builds): Linux, macOS and Windows each read one of them.
 FFMPEG_LOADER := $(if $(FFMPEG_DIR),LD_LIBRARY_PATH="$(FFMPEG_DIR)/lib$${LD_LIBRARY_PATH:+:$$LD_LIBRARY_PATH}" DYLD_LIBRARY_PATH="$(FFMPEG_DIR)/lib$${DYLD_LIBRARY_PATH:+:$$DYLD_LIBRARY_PATH}" PATH="$$(cygpath -u '$(FFMPEG_DIR)/bin' 2>/dev/null || echo '$(FFMPEG_DIR)/bin'):$$PATH")
-.PHONY: help web desktop build app cli check check-fast format package smoke-packaged verify-release-version test \
+.PHONY: help web desktop build app cli check check-fast format package install smoke-packaged verify-release-version test \
 	test-frontend test-backend test-integration test-desktop test-camera audit bench bench-export bench-present bench-tables bench-browser \
 	bench-browser-smoke _check _types _frontend-build _static _clippy _clippy-no-default _licenses _dev _dev-rust
 
@@ -21,7 +21,8 @@ help:
 	  '  web         Start website development with frontend and Rust reload' \
 	  '  desktop     Start desktop development with frontend and Rust reload' \
 	  '  build       Build the release app with the frontend embedded; do not launch' \
-	  '  package     Package the desktop app: make package OS=linux|win|mac FFMPEG_DIR=<shared FFmpeg>' \
+	  '  package     Package the desktop app (defaults to host OS and caches FFmpeg in .tools/ffmpeg)' \
+	  '  install     Package and install the desktop app locally (Linux .deb via apt)' \
 	  '  app         Run the release app with ARGS (ISOLATE=1: private home and display): make app ARGS="playlist mot_challenge <folder>"' \
 	  '  cli         Run the release backend with ARGS (ISOLATE=1: private home): make cli ARGS=serve PORT=7400' \
 	  '  smoke-packaged  Smoke-test the packaged app that make package left in desktop/dist: make smoke-packaged OS=linux|win|mac' \
@@ -91,6 +92,13 @@ build: _frontend-build
 
 package:
 	scripts/package-desktop.sh $(OS)
+
+install: package
+	@version=$$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1); \
+	case "$$(uname -s)" in \
+	  Linux) sudo apt install --reinstall "./desktop/dist/ax-devil-$${version}-linux-$$(dpkg --print-architecture).deb" ;; \
+	  *) printf 'Installer built in desktop/dist/\n' ;; \
+	esac
 
 smoke-packaged: _smoke-fixtures
 	scripts/smoke-packaged.sh $(OS)
