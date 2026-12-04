@@ -339,7 +339,8 @@ export function VideoCanvas({
   return (
     <div
       ref={box}
-      className={`absolute inset-0 touch-none overflow-clip ${viewport.zoom > 1 ? "cursor-grab active:cursor-grabbing" : ""}`}
+      className={`absolute inset-0 touch-none overflow-clip select-none ${viewport.zoom > 1 ? "cursor-grab active:cursor-grabbing" : ""}`}
+      onDragStart={(event) => event.preventDefault()}
       onPointerDown={(event) => {
         if (event.button !== 0) return;
         const at = pointAt(event);
