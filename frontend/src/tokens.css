@@ -57,6 +57,7 @@
   --color-canvas-chip-line: #ffffff28; /* and its border: white at alpha 40 */
   --color-canvas-cached: #ffffff2d; /* the frames the backend holds decoded, on the seek bar */
   --color-canvas-accent: #3994bc;
+  --color-on-canvas-success: #5fc27e;
   --color-on-canvas-caution: #f5c451;
   --color-on-canvas-danger: #ff8a80;
   /* The dot of the hover chip: one per class, picked by the class name, so a class keeps its color in every session. */

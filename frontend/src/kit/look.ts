@@ -59,6 +59,30 @@ export const TONE: Record<Tone, { text: string; fill: string; press: string; edg
   },
 };
 
+/** On-canvas classes per tone, for status pills over the dark video scrim. */
+export const CANVAS_TONE: Record<Tone, { text: string; fill: string; press: string }> = {
+  neutral: {
+    text: "text-on-canvas-muted",
+    fill: "bg-canvas-hover",
+    press: "hover:bg-canvas-line",
+  },
+  success: {
+    text: "text-on-canvas-success",
+    fill: "bg-on-canvas-success/15",
+    press: "hover:bg-on-canvas-success/25",
+  },
+  caution: {
+    text: "text-on-canvas-caution",
+    fill: "bg-on-canvas-caution/15",
+    press: "hover:bg-on-canvas-caution/25",
+  },
+  danger: {
+    text: "text-on-canvas-danger",
+    fill: "bg-on-canvas-danger/15",
+    press: "hover:bg-on-canvas-danger/25",
+  },
+};
+
 /** The kinds of thing the app shows apart by colour; the names are the colour tokens. */
 export type Kind = "live" | "video" | "playlist" | "lane";
 
