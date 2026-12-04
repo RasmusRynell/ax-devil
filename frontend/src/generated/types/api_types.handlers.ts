@@ -107,7 +107,7 @@ export type InstallRequest = {
 path: string, };
 
 /**
- * A handler that reads lanes, which the user picks and gives options: a decoder with input `lanes`, or a task.
+ * A handler that reads lanes, which the user picks and gives options: a derived-lane handler, or a task.
  */
 export type LaneReaderInfo = { 
 /**
@@ -248,7 +248,7 @@ problem?: string, };
 /**
  * What a lane reader is.
  */
-export type ReaderKind = "decoder" | "task";
+export type ReaderKind = "derived_lane" | "task";
 
 /**
  * The body of `POST /api/plugins/remove`.

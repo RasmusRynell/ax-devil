@@ -10,7 +10,7 @@ use std::{
 };
 
 use foundation::{CancelToken, ErrorCode, FrameId, HostPath, MediaTime, UserError, Warning};
-use handler_api::{Form, Header, Spec};
+use handler_api::{Form, Header};
 use scene::MatchBasis;
 use scene::matching::SampleKeys;
 use scene::{
@@ -20,6 +20,7 @@ use scene::{
 use crate::{
     format::{HEADER_LEN, read_record},
     history::{History, HistoryUnavailable, Miss, Slot},
+    ingest::TrackSpec,
     io::names_file,
     live::Samples,
     lru::{ItemCache, SceneCache, footprint},
@@ -328,8 +329,8 @@ pub struct Track {
     source: PathBuf,
     growth: Arc<Growth>,
     meta: Meta,
-    /// The decoder that reads the file.
-    spec: Arc<Spec>,
+    /// The decoder or deriver that produces this track.
+    spec: Arc<TrackSpec>,
     /// Cancels the ingest thread when the track goes away.
     ingest: CancelToken,
     /// Set when a record failed its check; the registry then stops sharing this track.
@@ -343,7 +344,7 @@ impl Track {
         source: PathBuf,
         growth: Arc<Growth>,
         meta: Meta,
-        spec: Arc<Spec>,
+        spec: Arc<TrackSpec>,
         ingest: CancelToken,
     ) -> Self {
         Self {

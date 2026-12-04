@@ -59,7 +59,7 @@ Shared language for ax-devil's inspection workspace. Code, docs and UI use these
 | Plugin | An installed program, listed in the plugin registry and run as the user, that provides Handlers ([plugins](docs/plugins.md)). | Converter, script, adapter |
 | Program | The executable and arguments a Plugin's manifest names (`program`); every decoder, resolver and task call of the Plugin is one run of it. A Plugin of only views and commands has none. | Command, binary |
 | Handler | One decoder, playlist resolver, task, view or command, built in or provided by a Plugin, selected by its handler id. A decoder, resolver or task id is unique among all handlers; a view's or command's is local to its Plugin and written `<plugin>.<id>` outside it. | Converter, driver, contribution, operation |
-| Lane Reader | A Handler that reads lanes of an entry: a decoder with input `lanes`, or a Task. Listed to the page as `readers`. | Operation |
+| Lane Reader | A Handler that reads lanes of an entry: a `derived_lane` handler or a Task. Listed to the page as `readers`. | Operation |
 | Lane Input | One lane a Lane Reader reads: a declared input key mapped to the slot of the lane given for it, checked once by the plugins crate. | Lane argument |
 | Lane File | A lane's track as JSON Lines, named by its content hash: what a Lane Reader's request and a view's `scenes.read` carry. | Scene dump, export |
 | Derived Lane | A lane a decoder computes from other lanes of the same entry and optionally its video, declared on a Workspace Item by slot and stored like any lane; its identity is its Bundle's digest. | Result, computed track |

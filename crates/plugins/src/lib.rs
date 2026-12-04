@@ -13,6 +13,7 @@
 mod budget;
 mod code;
 mod decoder;
+mod deriver;
 mod fields;
 mod kinds;
 mod lanes;
@@ -35,14 +36,15 @@ use std::{
     sync::Arc,
 };
 
-use handler_api::{Decoder, PlaylistResolver, Settings, Values};
+use handler_api::{Decoder, Deriver, PlaylistResolver, Settings, Values};
 
 pub use decoder::PluginDecoder;
+pub use deriver::PluginDeriver;
 pub use fields::RESERVED_SETTING_KEYS;
 pub use kinds::{CommandHandler, LaneInputs, TaskHandler, ViewHandler};
 pub use manifest::{
-    DecoderHandler, DecoderInput, Handler, MANIFEST_FILE, Manifest, ManifestError, ResolverHandler,
-    SkippedHandler,
+    DecoderHandler, DecoderInput, DerivedLaneHandler, Handler, MANIFEST_FILE, Manifest,
+    ManifestError, ResolverHandler, SkippedHandler,
 };
 pub use program::Program;
 pub use registry::{Registry, RegistryError};
@@ -59,6 +61,8 @@ pub struct LoadedPlugin {
     pub manifest: Manifest,
     /// Its decoders, in manifest order.
     pub decoders: Vec<Arc<PluginDecoder>>,
+    /// Its derived-lane handlers, in manifest order.
+    pub derivers: Vec<Arc<PluginDeriver>>,
     /// Its playlist resolvers, in manifest order.
     pub resolvers: Vec<Arc<PluginResolver>>,
     /// Its tasks, in manifest order. Its views and commands are read from `manifest.handlers`.
@@ -82,12 +86,16 @@ impl LoadedPlugin {
         let settings = manifest.settings_values(settings)?;
         let program = Arc::new(Program::new(manifest.clone(), settings.clone()));
         let mut decoders = Vec::new();
+        let mut derivers = Vec::new();
         let mut resolvers = Vec::new();
         let mut tasks = Vec::new();
         for handler in &manifest.handlers {
             match handler {
                 Handler::Decoder(decoder) => {
                     decoders.push(Arc::new(PluginDecoder::new(Arc::clone(&program), decoder)));
+                }
+                Handler::DerivedLane(deriver) => {
+                    derivers.push(Arc::new(PluginDeriver::new(Arc::clone(&program), deriver)));
                 }
                 Handler::PlaylistResolver(resolver) => {
                     resolvers.push(Arc::new(PluginResolver::new(
@@ -105,6 +113,7 @@ impl LoadedPlugin {
             skipped: manifest.skipped.clone(),
             manifest,
             decoders,
+            derivers,
             resolvers,
             tasks,
             settings,
@@ -136,6 +145,16 @@ impl Loaded {
             .filter_map(|entry| entry.plugin.as_ref().ok())
             .flat_map(|plugin| &plugin.decoders)
             .map(|decoder| Arc::clone(decoder) as Arc<dyn Decoder>)
+            .collect()
+    }
+
+    /// The derived-lane handlers of the plugins that loaded, for `Handlers::with_derivers`.
+    pub fn derivers(&self) -> Vec<Arc<dyn Deriver>> {
+        self.entries
+            .iter()
+            .filter_map(|entry| entry.plugin.as_ref().ok())
+            .flat_map(|plugin| &plugin.derivers)
+            .map(|deriver| Arc::clone(deriver) as Arc<dyn Deriver>)
             .collect()
     }
 
