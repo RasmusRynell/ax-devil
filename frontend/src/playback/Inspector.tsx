@@ -1,5 +1,6 @@
 import { Button } from "../kit/Button";
 import { Chip } from "../kit/Chips";
+import { useHeldWhileLoading } from "../kit/delayedLoading";
 import type { EventRowWire } from "../generated/api";
 import { fixed } from "../present/expr/fixed";
 import { categoryDot } from "../tools/category";
@@ -76,10 +77,10 @@ function whenOf(appearance: Appearance | null, jumps: Jumps | null, reach: Reach
 /**
  * The body of an object's page: its class, details and motion from the sample on screen at once, then every field
  * the backend knows of it, in groups, the pinned ones first. While the next sample's fields are on their way, the view
- * repeats the summary and fields shown before, together, and the rows stay mounted; with none to repeat, `Loading…`
- * stands. An object that is not in the frame offers to go to where it was last and will next be. The strip marks the
- * object's events, which are listed under its fields; one opens with `onEvent`. The page's header, which names the
- * object, is the panel's.
+ * repeats the summary and fields shown before, together, and the rows stay mounted for a brief grace window; if the
+ * reply takes longer or there is nothing to repeat, `Loading…` stands once the delay elapses. An object that is not in
+ * the frame offers to go to where it was last and will next be. The strip marks the object's events, which are listed
+ * under its fields; one opens with `onEvent`. The page's header, which names the object, is the panel's.
  */
 export function Inspector({
   inspection,
@@ -97,19 +98,27 @@ export function Inspector({
   onEvent: (event: EventRowWire, revision: number) => void;
 }) {
   const { selection } = inspection;
+  const scope = `${selection.lane}:${selection.source}:${selection.entity}`;
+  const loading = inspection.state === "loading";
+  const settled = useHeldWhileLoading(
+    inspection.state === "ready" ? inspection : null,
+    loading,
+    scope,
+  );
+  const shown = settled.value ?? inspection;
   const appearance = useAppearance(reach.source, selection.lane, selection.entity);
-  const absent = inspection.state === "absent";
-  const summarized = absent ? inspection.last : inspection.summary;
-  const fields = absent ? NO_FIELDS : inspection.fields;
+  const absent = shown.state === "absent";
+  const summarized = absent ? shown.last : shown.summary;
+  const fields = absent ? NO_FIELDS : shown.fields;
   // Until the shown sample's fields arrive nothing is known, so no pin could say whether its field is missing.
-  const unknown = inspection.state === "loading";
-  const motion = absent ? null : inspection.summary.motion;
-  const truncated = !absent && inspection.truncated;
-  const access = absent ? undefined : inspection.access;
+  const unknown = shown.state === "loading";
+  const motion = absent ? null : shown.summary.motion;
+  const truncated = !absent && shown.truncated;
+  const access = absent ? undefined : shown.access;
   const { frame, seek } = reach;
   const jumps = appearance ? jumpsFrom(appearance.spans, frame, appearance.truncated) : null;
   const when = absent ? whenOf(appearance, jumps, reach) : "";
-  const filtered = absent && inspection.reason === "filtered";
+  const filtered = absent && shown.reason === "filtered";
   const pill = !absent ? motion : filtered ? "Hidden by filter" : "Not in this frame";
   const className = summarized ? (summarized.className ?? "unknown") : null;
   return (
@@ -148,7 +157,7 @@ export function Inspector({
           />
         </div>
       )}
-      <div aria-busy={inspection.state === "loading"} className="flex min-h-0 flex-1 flex-col">
+      <div aria-busy={loading} className="flex min-h-0 flex-1 flex-col">
         {absent && (
           <p className="m-0 shrink-0 p-m text-small text-muted">
             {filtered
@@ -170,12 +179,12 @@ export function Inspector({
             )}
           </div>
         )}
-        {inspection.state === "unavailable" && (
+        {shown.state === "unavailable" && (
           <p role="status" className="m-0 shrink-0 p-m text-muted">
             Details are not available
           </p>
         )}
-        {unknown && (
+        {unknown && settled.showLoading && (
           <p role="status" className="m-0 shrink-0 p-m text-muted">
             Loading…
           </p>
@@ -186,17 +195,17 @@ export function Inspector({
             onCopyLarge={access?.copy}
             onCopyStart={access?.cancel}
             fields={fields}
-            pinFields={absent ? undefined : inspection.pins}
-            entity={inspection.selection.entity}
-            scope={`${inspection.selection.lane}:${inspection.selection.source}:${inspection.selection.entity}`}
+            pinFields={absent ? undefined : shown.pins}
+            entity={selection.entity}
+            scope={scope}
             memory={memory}
             onMemory={onMemory}
           />
         )}
       </div>
-      {!absent && inspection.error && (
+      {!absent && shown.error && (
         <p role="alert" className="p-s text-small text-danger">
-          {inspection.error}
+          {shown.error}
         </p>
       )}
       {access &&

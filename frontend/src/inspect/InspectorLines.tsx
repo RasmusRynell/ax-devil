@@ -31,6 +31,7 @@ import {
 } from "./fields";
 import type { FieldGroupWire, FieldWire } from "../stream/protocol";
 import { useCopied, type Copied } from "./useCopied";
+import { useHeldPinFields } from "./useHeldPins";
 
 const ROW = '[role="listitem"]';
 const ROW_HEIGHT = "var(--spacing-row)";
@@ -51,6 +52,7 @@ interface FieldProps {
   copied: boolean;
   missing: boolean;
   pending?: boolean;
+  showPending?: boolean;
   failed?: boolean;
   /** The colour a colour field's value is the score of. */
   rgb?: readonly [number, number, number];
@@ -114,6 +116,7 @@ const FieldLine = memo(function FieldLine({
   copied,
   missing,
   pending,
+  showPending,
   failed,
   rgb,
   fraction,
@@ -157,7 +160,7 @@ const FieldLine = memo(function FieldLine({
       </span>
       {missing ? (
         <span className="col-span-2 truncate text-muted italic">
-          {pending ? "Loading…" : failed ? "Unavailable" : "Not present"}
+          {pending ? (showPending ? "Loading…" : "") : failed ? "Unavailable" : "Not present"}
         </span>
       ) : (
         <>
@@ -279,6 +282,7 @@ function rows(
   pins: ReadonlySet<string>,
   copied: Copied,
   ids: readonly string[],
+  showPending: boolean,
   onFold: (group: FieldGroupWire) => void,
   keyOf: (line: Line, index: number) => string | number,
 ) {
@@ -327,6 +331,7 @@ function rows(
         copied={found && copied.is(ids[first + i] ?? "")}
         missing={!found}
         pending={line.kind === "unavailable" && line.pending}
+        showPending={showPending}
         failed={line.kind === "unavailable" && line.failed}
       />
     );
@@ -362,9 +367,14 @@ export function InspectorLines({
   onMemory: (memory: InspectorMemory) => void;
 }) {
   const { pins, folded } = memory;
+  const { pinFields: shownPinFields, showLoading: showPinLoading } = useHeldPinFields(
+    pins,
+    pinFields,
+    scope,
+  );
   const { pinned, lines } = useMemo(
-    () => inspectorLines(fields, pins, folded, entity, pinFields),
-    [fields, pins, folded, entity, pinFields],
+    () => inspectorLines(fields, pins, folded, entity, shownPinFields),
+    [fields, pins, folded, entity, shownPinFields],
   );
   const pinnedKeys = useMemo(() => {
     const keys = new Set(pins.map(fieldKey));
@@ -500,8 +510,18 @@ export function InspectorLines({
                   role="list"
                   className="max-h-[calc(var(--spacing-row)*6)] overflow-y-auto [scrollbar-gutter:stable]"
                 >
-                  {rows(fields, pinned, 0, pins.length, pinnedKeys, copied, ids, onFold, (line) =>
-                    line.kind === "field" || line.kind === "unavailable" ? line.key : "",
+                  {rows(
+                    fields,
+                    pinned,
+                    0,
+                    pins.length,
+                    pinnedKeys,
+                    copied,
+                    ids,
+                    showPinLoading,
+                    onFold,
+                    (line) =>
+                      line.kind === "field" || line.kind === "unavailable" ? line.key : "",
                   )}
                 </div>
               </section>
@@ -528,6 +548,7 @@ export function InspectorLines({
                 pinnedKeys,
                 copied,
                 ids,
+                showPinLoading,
                 onFold,
                 (_, i) => start + i,
               )}

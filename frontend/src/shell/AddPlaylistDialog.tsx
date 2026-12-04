@@ -10,6 +10,7 @@ import {
 import { reasonOf } from "../client/errors";
 import type { HandlersInfo, ResolverInfo } from "../generated/api";
 import { Dialog, DialogBody } from "../kit/Dialog";
+import { useDelayedLoading } from "../kit/delayedLoading";
 import { Form, FormInput, FormSelect, FormStack } from "../kit/Form";
 import { Refusal } from "../kit/Refusal";
 import { ResolverForm, draftForm, sameSettings, useResolverForm } from "../resolvers/ResolverForm";
@@ -94,6 +95,7 @@ export function AddPlaylistDialog({
       ),
     [],
   );
+  const showLoading = useDelayedLoading(!handlers && !failure);
   const actions = useRef<Actions | null>(null);
   return (
     <Dialog
@@ -112,11 +114,11 @@ export function AddPlaylistDialog({
         />
       ) : failure ? (
         <HandlersFailure failure={failure} retry={retry} />
-      ) : (
+      ) : showLoading ? (
         <p role="status" className="m-0 text-muted">
           Loading…
         </p>
-      )}
+      ) : null}
     </Dialog>
   );
 }

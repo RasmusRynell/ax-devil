@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { act, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { LOADING_DELAY_MS } from "../kit/delayedLoading";
 import type { InspectionView, Summary } from "../lanes/contract";
 import { found } from "../inspect/fakeFileAnswer";
 import { LANE_SETTINGS } from "../lanes/fakeOpened";
@@ -120,12 +121,22 @@ describe("inspector", () => {
     expect(screen.getByText("unknown")).toBeTruthy();
   });
 
-  it("shows the summary and, until a reply, Loading… without any group", () => {
-    show(ready([], "loading"));
-    expect(screen.getByText("car")).toBeTruthy();
-    expect(screen.getByText("score 0.81")).toBeTruthy();
-    expect(screen.getByText("Loading…")).toBeTruthy();
-    expect(screen.queryByRole("list")).toBeNull();
+  it("shows the summary immediately and delays Loading… until the reply is slow", () => {
+    vi.useFakeTimers();
+    try {
+      show(ready([], "loading"));
+      expect(screen.getByText("car")).toBeTruthy();
+      expect(screen.getByText("score 0.81")).toBeTruthy();
+      expect(screen.queryByText("Loading…")).toBeNull();
+      expect(screen.queryByRole("list")).toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(LOADING_DELAY_MS);
+      });
+      expect(screen.getByText("Loading…")).toBeTruthy();
+      expect(screen.queryByRole("list")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("lists the fields in groups, the bulky ones folded, and leaves out empty groups", () => {

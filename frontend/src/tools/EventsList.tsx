@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { Button } from "../kit/Button";
+import { LOADING_DELAY_MS, useDelayedLoading } from "../kit/delayedLoading";
 import { MiddleElided } from "../kit/MiddleElided";
 import type { PlaybackView } from "../playback/view";
 import { missingPaths, type SearchRecord } from "../search/match";
@@ -132,6 +133,7 @@ export function EventsList({
 
   const total = page?.total ?? 0;
   const matched = page?.matched ?? 0;
+  const showLoading = useDelayedLoading(!page && !unavailable, LOADING_DELAY_MS, `${lane}:${text}`);
   const missing = total > 0 ? missingPaths(wire, [RECORD]) : [];
   const stale = staleOf(listed);
   const filtered = wire.groups.length > 0;
@@ -147,7 +149,11 @@ export function EventsList({
       aria-busy={unavailable === null || unavailable.state === "Reading"}
       className="m-0 p-m text-muted"
     >
-      {unavailable ? whyUnavailable(unavailable, "This lane has no events") : "Loading…"}
+      {unavailable
+        ? whyUnavailable(unavailable, "This lane has no events")
+        : showLoading
+          ? "Loading…"
+          : ""}
     </p>
   );
   const line = lineFor(page, frame);
