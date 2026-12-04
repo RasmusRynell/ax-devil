@@ -1,6 +1,9 @@
 # Built by `make package` (scripts/package-desktop.sh), which stages the backend and its FFmpeg libraries in staging/bin first.
 appId: io.github.rasmusrynell.ax-devil
 productName: ax-devil
+# Pointing at the folder containing icon.png tells electron-builder to generate a standard hicolor PNG set on Linux
+# (as well as .ico on Windows and .icns on macOS) instead of installing a single non-standard dimension.
+icon: ../assets
 artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 # The backend reads the renderer and its page as files (src/desktop.rs), which an archive would hide from it.
 asar: false
@@ -17,6 +20,8 @@ files:
   - package.json
 # The backend sits beside the app, where a process can be started from (see backendExecutable).
 extraResources:
+  - from: ../assets/icon.png
+    to: icon.png
   - from: ../shared/file-name.mjs
     to: shared/file-name.mjs
   - from: staging/bin
@@ -28,6 +33,7 @@ toolsets:
   appimage: 1.0.3
 linux:
   executableName: ax-devil
+  syncDesktopName: true
   target:
     - AppImage
     - deb
