@@ -111,10 +111,6 @@ impl Decoder for Counting {
         &self.spec
     }
 
-    fn reads_live(&self) -> bool {
-        self.inner.reads_live()
-    }
-
     fn decode(
         &self,
         input: &mut dyn Input,

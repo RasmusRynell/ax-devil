@@ -9,7 +9,7 @@ use crate::common;
 fn every_live_decoder_gives_its_header_before_reading_a_record() {
     let live: Vec<_> = handlers::decoders::decoders()
         .into_iter()
-        .filter(|decoder| decoder.reads_live())
+        .filter(|decoder| decoder.spec().live)
         .collect();
     assert!(!live.is_empty());
     for decoder in live {
@@ -38,7 +38,7 @@ fn every_live_decoder_gives_its_header_before_reading_a_record() {
 fn adf_frames_take_a_live_source_and_consolidated_tracks_do_not() {
     let live: Vec<_> = handlers::decoders::decoders()
         .into_iter()
-        .filter(|decoder| decoder.spec().plugin.starts_with("adf") && decoder.reads_live())
+        .filter(|decoder| decoder.spec().plugin.starts_with("adf") && decoder.spec().live)
         .map(|decoder| decoder.spec().id.clone())
         .collect();
     assert_eq!(live, ["ADF_BETA_FRAME", "ADF_V1_FRAME"]);

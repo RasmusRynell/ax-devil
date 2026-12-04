@@ -14,9 +14,8 @@ use std::{
 
 use foundation::{CancelToken, ErrorCode, FrameRate, Interrupt};
 use handler_api::{
-    Bundle, DecodeError, DecodeSummary, Decoder, Deriver, DeriverSpec, Form, Framing,
-    ImageSequence, Input, LaneSource, OnEqualKey, OverlayRef, SceneSink, Settings, Spec, Values,
-    VideoRef,
+    Bundle, DecodeError, DecodeSummary, Decoder, Deriver, DeriverSpec, Form, ImageSequence, Input,
+    InputMode, LaneSource, OnEqualKey, OverlayRef, SceneSink, Settings, Spec, Values, VideoRef,
 };
 use scene::{Coverage, FilterPolicy, MatchBasis, Scene, SceneTime, TimeSlice};
 use scene_store::{Admission, TrackRead, TrackRegistry};
@@ -39,7 +38,8 @@ impl Counting {
                 name: id.into(),
                 description: None,
                 extensions: Vec::new(),
-                framing: Framing::Whole,
+                input_mode: InputMode::Document,
+                live: false,
                 bases: vec![MatchBasis::Frame],
                 default_basis: MatchBasis::Frame,
                 options: Form { fields: Vec::new() },

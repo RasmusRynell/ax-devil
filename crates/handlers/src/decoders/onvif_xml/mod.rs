@@ -5,8 +5,8 @@ mod shape;
 
 use foundation::{CancelToken, Interrupt, MediaTime};
 use handler_api::{
-    DecodeError, DecodeSummary, Decoder, Form, Framing, Header, Input, OnEqualKey, SceneSink, Spec,
-    Values,
+    DecodeError, DecodeSummary, Decoder, Form, Header, Input, InputMode, OnEqualKey, SceneSink,
+    Spec, Values,
 };
 use namespaces::{Namespaces, is_xml_char};
 use quick_xml::{
@@ -52,7 +52,8 @@ impl OnvifXmlDecoder {
                 name: "Axis ONVIF XML".to_owned(),
                 extensions: vec![".xml".to_owned()],
                 description: None,
-                framing: Framing::Records,
+                input_mode: InputMode::Stream,
+                live: true,
                 bases: vec![MatchBasis::Time, MatchBasis::Frame],
                 default_basis: MatchBasis::Time,
                 options: Form::default(),
@@ -75,15 +76,11 @@ impl Decoder for OnvifXmlDecoder {
         cancel: &CancelToken,
     ) -> Result<DecodeSummary, Interrupt<DecodeError>> {
         let filter = filter_policy();
-        // A live source never ends, so it has its class filters from the start. A file is published once decoded, and
-        // a header would publish it while it is still being read.
-        if input.path().is_none() {
-            sink.header(Header {
-                filter: filter.clone(),
-                coverage: Coverage::Sparse,
-                metadata: Fields::new(),
-            });
-        }
+        sink.header(Header {
+            filter: filter.clone(),
+            coverage: Coverage::Sparse,
+            metadata: Fields::new(),
+        });
         while let Some(record) = input.next(cancel)? {
             match decode_record(record.bytes) {
                 Ok(Some(scene)) => {

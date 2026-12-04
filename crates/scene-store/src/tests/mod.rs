@@ -22,7 +22,7 @@ use std::{
 
 use foundation::{CancelToken, Interrupt, MediaTime, Warning};
 use handler_api::{
-    DecodeError, DecodeSummary, Decoder, Field, FieldKind, Form, Framing, Input, LaneSource,
+    DecodeError, DecodeSummary, Decoder, Field, FieldKind, Form, Input, InputMode, LaneSource,
     OnEqualKey, OverlayRef, SceneSink, Settings, Spec, Values,
 };
 use scene::matching::{FrameKey, KeyChunks, SampleKeys};
@@ -45,7 +45,8 @@ pub(super) fn spec(version: u32) -> Spec {
         name: "Test".into(),
         extensions: vec![".txt".into()],
         description: None,
-        framing: Framing::Whole,
+        input_mode: InputMode::Document,
+        live: false,
         bases: vec![MatchBasis::Frame, MatchBasis::Time],
         default_basis: MatchBasis::Frame,
         options: Form {

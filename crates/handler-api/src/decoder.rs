@@ -7,20 +7,22 @@ use scene::{Coverage, Fields, FilterPolicy, MatchBasis, Scene};
 
 use crate::{Form, Values};
 
-/// How the host cuts an overlay file into the records a decoder reads.
+/// How a reader splits input into the records a decoder consumes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Framing {
-    /// The whole file is one record: CVAT, MOT, UVG-VCM and the plugins.
-    Whole,
-    /// One record per line: ONVIF, ADF. Blank lines are skipped and the rest are trimmed.
-    Records,
+pub enum InputMode {
+    /// One complete document payload as a single record: CVAT, MOT, UVG-VCM, and document plugins.
+    Document,
+    /// A sequence of independent records (lines from a file, or messages from a live stream): ONVIF, ADF, and stream
+    /// plugins.
+    Stream,
 }
 
 /// What the host needs to know about a decoder without running it.
 ///
-/// Decoders know nothing of the video: they emit records, and the host matches them to frames by the lane's
-/// [`MatchBasis`]. `bases` are the ones the decoder's records support; `default_basis` is the one the host starts
-/// with. For a time-keyed decoder the Frame key of a record is its position in the file (record k, frame k).
+/// Decoders know nothing of the video or where their input comes from: they read records and emit Scenes, and the host
+/// matches them to frames by the lane's [`MatchBasis`]. `bases` are the ones the decoder's records support;
+/// `default_basis` is the one the host starts with. For a time-keyed decoder the Frame key of a record is its position
+/// in the file (record k, frame k).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Spec {
     /// The decoder id that selects it; workspaces and the CLI name it.
@@ -34,8 +36,10 @@ pub struct Spec {
     /// File name endings the decoder reads: lowercase, with the dot. Empty means it may read any file. See
     /// `Handlers::decoders_for` for how they are compared.
     pub extensions: Vec<String>,
-    /// How the host frames the file for it.
-    pub framing: Framing,
+    /// How a reader splits input into records for this decoder.
+    pub input_mode: InputMode,
+    /// Whether this decoder can consume a live stream of timestamped records.
+    pub live: bool,
     /// The bases a lane may match this decoder's records by.
     pub bases: Vec<MatchBasis>,
     /// The recommended basis, one of `bases`.
@@ -123,7 +127,7 @@ pub trait SceneSink {
     fn sample(&mut self, scene: Scene, on_equal_key: OnEqualKey) -> ControlFlow<()>;
 
     /// The record at `position` (see [`Record::position`]) could not be decoded. The host counts these and shows one
-    /// warning naming the first few reasons, so a [`Framing::Records`] decoder reports each bad record here. The
+    /// warning naming the first few reasons, so an [`InputMode::Stream`] decoder reports each bad record here. The
     /// record keeps its place among the file's records, so the Frame key of the ones after it does not move.
     fn skip(&mut self, position: u64, reason: String);
 
@@ -132,7 +136,7 @@ pub trait SceneSink {
     fn warn(&mut self, warning: Warning);
 }
 
-/// Turns the records of an overlay file into Scenes.
+/// Turns input records into Scenes.
 pub trait Decoder: Send + Sync {
     /// What the host needs to know about the decoder.
     fn spec(&self) -> &Spec;
@@ -141,13 +145,6 @@ pub trait Decoder: Send + Sync {
     /// manifest and files. It is part of the identity of the scene cache: another hash rebuilds. `None` for built-ins.
     fn code_hash(&self) -> Option<[u8; 32]> {
         None
-    }
-
-    /// Whether the decoder can take a live source: records that arrive one at a time and carry timestamps. A
-    /// [`Framing::Whole`] decoder reads one document (or its file itself, see [`Input::path`]) and keys its Scenes by
-    /// frame, so a live source, which has neither, cannot feed it.
-    fn reads_live(&self) -> bool {
-        self.spec().framing == Framing::Records
     }
 
     /// Reads `input`, handing each Scene to `sink`. Frame-keyed decoders give ascending frames, one Scene per

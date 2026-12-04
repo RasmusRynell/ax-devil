@@ -5,7 +5,7 @@ use std::sync::Arc;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use foundation::{CancelToken, Interrupt};
 use handler_api::{
-    DecodeError, DecodeSummary, Decoder, Framing, Header, Input, SceneSink, Spec, Values, shorten,
+    DecodeError, DecodeSummary, Decoder, Header, Input, InputMode, SceneSink, Spec, Values, shorten,
 };
 use scene::{Coverage, Fields, FilterPolicy, MatchBasis};
 use serde_json::json;
@@ -28,16 +28,19 @@ pub struct PluginDecoder {
 impl PluginDecoder {
     /// The decoder for `handler`, which `program`'s plugin declares.
     pub fn new(program: Arc<Program>, handler: &DecoderHandler) -> Self {
+        let input_mode = match handler.input {
+            DecoderInput::Path => InputMode::Document,
+            DecoderInput::Records => InputMode::Stream,
+        };
+        let live = input_mode == InputMode::Stream && handler.bases.contains(&MatchBasis::Time);
         let spec = Spec {
             id: handler.id.clone(),
             plugin: program.manifest().id.clone(),
             name: handler.name.clone(),
             extensions: handler.extensions.clone(),
             description: handler.description.clone(),
-            framing: match handler.input {
-                DecoderInput::Path => Framing::Whole,
-                DecoderInput::Records => Framing::Records,
-            },
+            input_mode,
+            live,
             bases: handler.bases.clone(),
             default_basis: handler.default_basis,
             options: handler.options.clone(),
@@ -207,11 +210,6 @@ impl Decoder for PluginDecoder {
     /// refuses to run it, so nothing is built or cached under a missing identity.
     fn code_hash(&self) -> Option<[u8; 32]> {
         self.program.code_hash().ok()
-    }
-
-    /// A live track keys by time, so the decoder must read records and be able to key by it.
-    fn reads_live(&self) -> bool {
-        self.spec.framing == Framing::Records && self.spec.bases.contains(&MatchBasis::Time)
     }
 
     fn decode(

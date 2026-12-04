@@ -11,8 +11,8 @@ use std::sync::Arc;
 
 use foundation::{CancelToken, Interrupt, Warning};
 use handler_api::{
-    DecodeError, DecodeSummary, Decoder, Form, Framing, Header, Input, OnEqualKey, SceneSink, Spec,
-    Values,
+    DecodeError, DecodeSummary, Decoder, Form, Header, Input, InputMode, OnEqualKey, SceneSink,
+    Spec, Values,
 };
 use memchr::memchr;
 use parse::{Object, object};
@@ -20,7 +20,7 @@ use scene::{ClassRule, Coverage, Fields, FilterOption, FilterPolicy, MatchBasis,
 
 /// The `Spec::version` of all four ADF decoders, which share their reading code: raise it whenever any of them gives
 /// other output for the same file.
-const VERSION: u32 = 8;
+const VERSION: u32 = 9;
 
 /// Filter id, label and the class it shows, as every ADF decoder lists them first.
 const FILTERS: [(&str, &str, &str); 12] = [
@@ -100,9 +100,9 @@ struct Notes {
 impl Notes {
     /// The warning for each kind of note, if any were made.
     fn warnings(&self) -> [Option<Warning>; 2] {
-        let warning = |count: usize, problem: String, consequence: &str| {
+        let warning = |count: usize, problem: &str, consequence: &str| {
             (count > 0).then(|| Warning {
-                problem,
+                problem: problem.to_owned(),
                 reasons: Vec::new(),
                 consequence: consequence.to_owned(),
                 more_reasons: false,
@@ -111,18 +111,12 @@ impl Notes {
         [
             warning(
                 self.differing_times,
-                format!(
-                    "Records with frames at different times: {}",
-                    self.differing_times
-                ),
+                "Records with frames at different times",
                 "Each is one Scene over its whole time range.",
             ),
             warning(
                 self.world_velocity,
-                format!(
-                    "Observations with a world velocity: {}",
-                    self.world_velocity
-                ),
+                "Observations with a world velocity",
                 "It is not shown.",
             ),
         ]
@@ -208,7 +202,8 @@ impl AdfDecoder {
                 name: name.to_owned(),
                 extensions: vec![".jsonl".to_owned(), ".json".to_owned()],
                 description: None,
-                framing: Framing::Records,
+                input_mode: InputMode::Stream,
+                live: matches!(lines, Lines::Frames),
                 bases,
                 default_basis,
                 options: Form::default(),
@@ -227,11 +222,6 @@ impl Decoder for AdfDecoder {
         &self.spec
     }
 
-    /// Only frames are live: tracks are consolidated after the fact, so a live source has none.
-    fn reads_live(&self) -> bool {
-        matches!(self.lines, Lines::Frames)
-    }
-
     fn decode(
         &self,
         input: &mut dyn Input,
@@ -240,16 +230,11 @@ impl Decoder for AdfDecoder {
         cancel: &CancelToken,
     ) -> Result<DecodeSummary, Interrupt<DecodeError>> {
         let filter = filter_policy(self.format);
-        // A live source never ends, so it has its class filters from the start. A file is published once decoded, and
-        // a header would publish it while it is still being read.
-        let live = self.reads_live() && input.path().is_none();
-        if live {
-            sink.header(Header {
-                filter: filter.clone(),
-                coverage: Coverage::Sparse,
-                metadata: Fields::new(),
-            });
-        }
+        sink.header(Header {
+            filter: filter.clone(),
+            coverage: Coverage::Sparse,
+            metadata: Fields::new(),
+        });
         let mut notes = Notes::default();
         let mut told = [false; 2];
         'records: while let Some(record) = input.next(cancel)? {
@@ -257,13 +242,10 @@ impl Decoder for AdfDecoder {
                 .and_then(|value| (self.read)(object(&value, "the line")?, &mut notes));
             match read {
                 Ok(scenes) => {
-                    // A live source never finishes to give a summary, so each kind is told at its first sighting.
-                    if live {
-                        for (told, warning) in told.iter_mut().zip(notes.warnings()) {
-                            if let (false, Some(warning)) = (*told, warning) {
-                                *told = true;
-                                sink.warn(warning);
-                            }
+                    for (told, warning) in told.iter_mut().zip(notes.warnings()) {
+                        if let (false, Some(warning)) = (*told, warning) {
+                            *told = true;
+                            sink.warn(warning);
                         }
                     }
                     for scene in scenes {
@@ -284,12 +266,7 @@ impl Decoder for AdfDecoder {
             }
         }
         Ok(DecodeSummary {
-            // A warning goes to the sink or the summary, not both.
-            warnings: if live {
-                Vec::new()
-            } else {
-                notes.warnings().into_iter().flatten().collect()
-            },
+            warnings: Vec::new(),
             filter,
             metadata: Fields::new(),
             coverage: Coverage::Sparse,

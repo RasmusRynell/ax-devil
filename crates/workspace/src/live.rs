@@ -391,7 +391,7 @@ impl LiveRecipe {
                 )
                 .at(Location::field("handler")));
             };
-            if !decoder.reads_live() {
+            if !decoder.spec().live {
                 return Err(invalid(
                     "handler",
                     "This handler cannot decode a live overlay; select another handler type.",
