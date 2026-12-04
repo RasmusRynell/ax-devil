@@ -59,6 +59,14 @@ const VIEW_PATH = "/views/";
 // Window contents -> { origin, remote }; `remote` is a page served by another machine's backend.
 const trusted = new WeakMap();
 
+// The window icon for the taskbar and switcher on Linux and Windows (macOS uses the bundle icon).
+function windowIcon() {
+  const file = app.isPackaged
+    ? path.join(process.resourcesPath, "icon.png")
+    : path.resolve(__dirname, "../assets/icon.png");
+  return fs.existsSync(file) ? file : undefined;
+}
+
 /**
  * Opens a window on `origin` and resolves once its page has loaded; `url` (default: the origin) is what it loads.
  * `bounds` is its position and size (default: the standard size). `restartable` is whether the page may offer to
@@ -82,6 +90,7 @@ async function openWindow(
   );
   const window = new BrowserWindow({
     title: "ax-devil",
+    icon: windowIcon(),
     ...bounds,
     minWidth: 640,
     minHeight: 480,

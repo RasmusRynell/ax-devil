@@ -84,12 +84,18 @@ verify_package() {
     test "$(dpkg-deb -f "$deb" Package)" = ax-devil
     deb_files="$(dpkg-deb -c "$deb")"
     grep -q 'opt/ax-devil/ax-devil$' <<<"$deb_files"
+    grep -q 'opt/ax-devil/resources/icon.png$' <<<"$deb_files"
+    grep -q 'usr/share/icons/hicolor/512x512/apps/ax-devil\.png$' <<<"$deb_files"
     postinst="$(dpkg-deb -I "$deb" postinst)"
     grep -q "'/usr/bin/ax-devil'" <<<"$postinst"
     dpkg-deb -x "$deb" "$extracted/deb"
     grep -q 'x-scheme-handler/ax-devil' "$extracted"/deb/usr/share/applications/*.desktop
+    grep -q '^Icon=ax-devil$' "$extracted"/deb/usr/share/applications/*.desktop
     ;;
-  mac) grep -A3 CFBundleURLSchemes "$dist/mac-arm64/ax-devil.app/Contents/Info.plist" | grep -q '<string>ax-devil</string>' ;;
+  mac)
+    grep -A3 CFBundleURLSchemes "$dist/mac-arm64/ax-devil.app/Contents/Info.plist" | grep -q '<string>ax-devil</string>'
+    grep -A1 CFBundleIconFile "$dist/mac-arm64/ax-devil.app/Contents/Info.plist" | grep -q '<string>icon.icns</string>'
+    ;;
   win)
     local installer
     installer="$(echo "$dist"/ax-devil-*-win-*.exe)"
