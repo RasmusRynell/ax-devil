@@ -1,6 +1,6 @@
 //! A decoder: records in, Scenes out.
 
-use std::ops::ControlFlow;
+use std::{io, ops::ControlFlow};
 
 use foundation::{CancelToken, Interrupt, MediaTime, Warning};
 use scene::{Coverage, Fields, FilterPolicy, MatchBasis, Scene};
@@ -65,6 +65,15 @@ pub struct Record<'a> {
 pub trait Input {
     /// The next record, or `None` at the end. The record is valid until the next call.
     fn next(&mut self, cancel: &CancelToken) -> Result<Option<Record<'_>>, Interrupt<DecodeError>>;
+
+    /// A streaming reader over the whole document when the source can provide one without buffering the entire
+    /// document in memory. Returns `None` when the caller should read through [`next`](Self::next) instead.
+    fn document_reader(
+        &mut self,
+        _cancel: &CancelToken,
+    ) -> Result<Option<Box<dyn io::Read + Send>>, Interrupt<DecodeError>> {
+        Ok(None)
+    }
 }
 
 /// Why a whole file could not be decoded: words for the user.

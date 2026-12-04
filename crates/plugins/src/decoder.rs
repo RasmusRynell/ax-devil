@@ -1,6 +1,9 @@
 //! A plugin's decoder handler as a [`Decoder`]: the handler the rest of the app picks by extension or id.
 
-use std::sync::Arc;
+use std::{
+    io::{Cursor, Read},
+    sync::Arc,
+};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use foundation::{CancelToken, Interrupt};
@@ -50,8 +53,8 @@ impl PluginDecoder {
         &self.program
     }
 
-    /// One run over a whole document: sends the request line followed by the raw document bytes on stdin, then closes
-    /// stdin. The plugin never sees a file path.
+    /// One run over a whole document: sends the request line followed by the raw document bytes streamed in bounded
+    /// chunks on stdin, then closes stdin. The plugin never sees a file path.
     fn run_document(
         &self,
         input: &mut dyn Input,
@@ -59,10 +62,16 @@ impl PluginDecoder {
         sink: &mut dyn SceneSink,
         cancel: &CancelToken,
     ) -> Result<(End, Option<Header>), Interrupt<DecodeError>> {
-        let body = input
-            .next(cancel)?
-            .map(|record| record.bytes.to_vec())
-            .unwrap_or_default();
+        let reader: Box<dyn Read + Send> = match input.document_reader(cancel)? {
+            Some(reader) => reader,
+            None => {
+                let bytes = input
+                    .next(cancel)?
+                    .map(|record| record.bytes.to_vec())
+                    .unwrap_or_default();
+                Box::new(Cursor::new(bytes))
+            }
+        };
         let request = json!({
             "protocol": PROTOCOL,
             "op": "decode",
@@ -72,9 +81,9 @@ impl PluginDecoder {
             "settings": self.program.settings(),
         });
         let mut records = Records::new(sink);
-        let end = self
-            .program
-            .run_with_body(&self.spec.id, &request, body, &mut records, cancel);
+        let end =
+            self.program
+                .run_with_reader(&self.spec.id, &request, reader, &mut records, cancel);
         Ok((end, records.finish()))
     }
 

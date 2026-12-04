@@ -1,4 +1,4 @@
-//! Derived lanes and tasks against real plugin processes: `input: lanes`, progress, and what a plugin is given as
+//! Derived lanes and tasks against real plugin processes: `derived_lane`, progress, and what a plugin is given as
 //! written.
 
 use crate::{

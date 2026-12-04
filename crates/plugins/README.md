@@ -19,18 +19,20 @@ caching.
   only when a size or modification time changed. A settings change is a new identity, so that plugin's lanes rebuild. A plugin whose files cannot be hashed is not run, so nothing is cached under a
   missing identity.
 - **One run** (`run.rs`): own process group, private empty working folder as cwd and `TMPDIR`, an environment cleared to
-  `PASSED_ENV` plus the manifest's `env` (no `AX_DEVIL_*`, which the manifest refuses). The request (the handler, the path and
-  validated options, no frame size) is written on a thread so a plugin that never reads stdin cannot block the host. A reader
-  thread feeds 64 KiB chunks through a bounded channel to the line reader, so a fast plugin is held back by the
-  store, not buffered. A line over 16 MiB is refused before it is buffered.
-- **Records** (`input: records`, `Process` in `run.rs`, the loop in `decoder.rs`). A live session is one `decode` over an
-  input with no path, so a records decoder is the live capability (`spec.live`, when `time` is a basis). The same
-  process is fed one record at a time through a writer thread and the next record goes out only after `done`: the host's
-  bridge queue holds the rest, so there is no buffering of its own. A process that ends after an answer costs the one record
-  it was on and is started again with the next; one that ends before its own first answer (a restarted one too) fails the session, so a broken
-  plugin is not started once per document. The idle timeout runs only while an answer is owed.
-- **Lane readers, views, commands.** A lane reader is a `decoder` with `input: lanes` (a derived lane) or a `task`;
-  `LaneInputs::check` is the one place that holds a request's lanes and video to what it declares, in `PluginDecoder`
+  `PASSED_ENV` plus the manifest's `env` (no `AX_DEVIL_*`, which the manifest refuses). The request (the handler, input
+  mode and validated options, no frame size and no file path for decoders) is written on a thread so a plugin that never
+  reads stdin cannot block the host. For `input: document`, raw document bytes are streamed in 64 KiB chunks right after
+  the request line, then stdin closes. A reader thread feeds 64 KiB chunks through a bounded channel to the line reader,
+  so a fast plugin is held back by the store, not buffered. A line over 16 MiB is refused before it is buffered.
+- **Stream** (`input: stream`, `Process` in `run.rs`, the loop in `decoder.rs`). A stream decoder reads records one at a
+  time regardless of whether they came from a file or a live source; when `time` is a basis, `spec.live` is set. The
+  same process is fed one record at a time through a writer thread and the next record goes out only after `done`: the
+  host's bridge queue holds the rest, so there is no buffering of its own. A process that ends after an answer costs the
+  one record it was on and is started again with the next; one that ends before its own first answer (a restarted one
+  too) fails the session, so a broken plugin is not started once per document. The idle timeout runs only while an
+  answer is owed.
+- **Derived lanes, tasks, views, commands.** A lane reader is a `derived_lane` (`PluginDeriver`) or a `task`;
+  `LaneInputs::check` is the one place that holds a request's lanes and video to what it declares, in `PluginDeriver`
   and `PluginTask`, whoever asked. The derived lane's input file is the host's bundle (`handler_api::Bundle`, which
   lists each input lane file by key with its hash, and the video), and the request's `input` is
   `{lanes: {key: path}, video?}`. A `task` takes the same input and options, produces no Scenes and answers with

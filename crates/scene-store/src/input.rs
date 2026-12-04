@@ -1,6 +1,6 @@
 //! The host's framing of an overlay file into the records a decoder reads.
 
-use std::cell::Cell;
+use std::{cell::Cell, io::Read};
 
 use foundation::{CancelToken, Interrupt};
 use handler_api::{DecodeError, Input, InputMode, Record};
@@ -10,9 +10,10 @@ use crate::source::LazySource;
 /// Lines between two checks of the cancel token.
 const CANCEL_EVERY: u64 = 4096;
 
-/// The records of one source file: the whole file as one record, or its lines, split on `\n`, trimmed, blank ones
-/// skipped and the rest numbered from 1 by their place in the file. The bytes are read when the first record is
-/// asked for, so a decoder that takes the path never loads the file.
+/// The records of one source file: the whole file as one record (or a streaming [`Read`] via
+/// [`Input::document_reader`]), or its lines, split on `\n`, trimmed, blank ones skipped and the rest numbered from 1
+/// by their place in the file. The bytes are read lazily on demand, so a decoder that streams via `document_reader`
+/// never loads the whole file into memory.
 pub(crate) struct FileInput<'a> {
     source: &'a LazySource,
     input_mode: InputMode,
@@ -74,5 +75,18 @@ impl Input for FileInput<'_> {
             position,
             capture_time: None,
         }))
+    }
+
+    fn document_reader(
+        &mut self,
+        cancel: &CancelToken,
+    ) -> Result<Option<Box<dyn Read + Send>>, Interrupt<DecodeError>> {
+        if self.input_mode != InputMode::Document || self.records.get() != 0 {
+            return Ok(None);
+        }
+        let reader = self.source.reader(cancel)?;
+        self.records.set(1);
+        self.position.set(0);
+        Ok(Some(Box::new(reader)))
     }
 }
