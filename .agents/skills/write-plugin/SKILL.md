@@ -35,7 +35,7 @@ development work. The contract is in
    `--handler-type HANDLER`). Compare the boxes, labels and the inspector's fields with what the file says. To see it without the
    user's desktop, follow [verify-headless](../verify-headless/SKILL.md).
 
-A decoder for a live source (a camera's metadata documents) declares `"input": "records"` and `time` in `bases`: it
+A decoder for a live source (a camera's metadata documents) declares `"input": "stream"` and `time` in `bases`: it
 answers one record at a time, which `fixtures/plugins/shell-records` shows. `check` reads such a decoder's file line by line.
 
 A `derived_lane` handler computes a lane from other lanes of the entry, and a `task` reads lanes and writes

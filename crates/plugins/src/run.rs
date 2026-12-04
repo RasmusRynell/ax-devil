@@ -90,8 +90,13 @@ enum Chunk {
     Failed(String),
 }
 
-/// Runs `process` to its end on one request line, handing its lines to `handler`. The plugin's whole process group
-/// is killed whenever the run ends, and its working folder removed.
+enum StdinItem {
+    Line(String),
+    Stream(Box<dyn Read + Send>, CancelToken),
+}
+
+/// Runs `process` to its end on one request line, handing its output lines to `handler`. The plugin's whole process
+/// group is killed whenever the run ends, and its working folder removed.
 pub(crate) fn run(
     mut process: Process,
     request: String,
@@ -107,13 +112,35 @@ pub(crate) fn run(
     process.finish(stop)
 }
 
+/// Runs `process` to its end on one request line followed by raw document bytes streamed from `reader` in bounded
+/// chunks, then closes stdin.
+pub(crate) fn run_with_reader(
+    mut process: Process,
+    request: String,
+    reader: Box<dyn Read + Send>,
+    handler: &mut dyn LineHandler,
+    cancel: &CancelToken,
+) -> End {
+    process.send(request);
+    process.send_reader(reader, cancel.clone());
+    process.close_input();
+    let stop = match process.pump(handler, cancel) {
+        Pumped::Stop(stop) => Some(stop),
+        Pumped::Done | Pumped::Ended => None,
+    };
+    process.finish(stop)
+}
+
 /// A started plugin: the process, its working folder and the threads that feed and drain its pipes.
 pub(crate) struct Process {
     child: Child,
     /// The working folder, removed when the process is dropped.
     _folder: TempDir,
-    /// Lines for the plugin's stdin; `None` once closed.
-    input: Option<SyncSender<Vec<u8>>>,
+    /// Items for the plugin's stdin; `None` once closed.
+    input: Option<SyncSender<StdinItem>>,
+    /// The stdin writer thread, joined on [`finish`](Self::finish) so any streamed file handle is dropped before
+    /// returning to the caller.
+    stdin_thread: Option<thread::JoinHandle<()>>,
     chunks: Receiver<Chunk>,
     stderr_ended: Receiver<()>,
     tail: StderrTail,
@@ -153,16 +180,17 @@ impl Process {
             let _ = child.wait();
             return Err("The plugin has no pipes".to_owned());
         };
-        let (input, to_write) = mpsc::sync_channel::<Vec<u8>>(WRITE_AHEAD);
+        let (input, to_write) = mpsc::sync_channel::<StdinItem>(WRITE_AHEAD);
         let tail = StderrTail::default();
         let (stderr_done, stderr_ended) = mpsc::channel();
         let (sender, chunks) = mpsc::sync_channel(READ_AHEAD);
         let now = Instant::now();
         // From here a failure drops `process`, which kills the group.
-        let process = Self {
+        let mut process = Self {
             child,
             _folder: folder,
             input: Some(input),
+            stdin_thread: None,
             chunks,
             stderr_ended,
             tail: tail.clone(),
@@ -174,20 +202,27 @@ impl Process {
             ended: false,
             reaped: false,
         };
-        thread::Builder::new()
+        let stdin_thread = thread::Builder::new()
             .name(format!("plugin-stdin-{}", spec.id))
             .spawn(move || {
                 // A plugin that does not read its input closes the pipe; that is its business.
-                for line in to_write {
-                    if stdin.write_all(&line).is_err()
-                        || stdin.write_all(b"\n").is_err()
-                        || stdin.flush().is_err()
-                    {
-                        break;
+                for item in to_write {
+                    match item {
+                        StdinItem::Line(line) => {
+                            if writeln!(stdin, "{line}").is_err() || stdin.flush().is_err() {
+                                break;
+                            }
+                        }
+                        StdinItem::Stream(mut reader, cancel) => {
+                            if !copy_chunks(&mut *reader, &mut stdin, &cancel) {
+                                break;
+                            }
+                        }
                     }
                 }
             })
             .map_err(thread_error)?;
+        process.stdin_thread = Some(stdin_thread);
         tail.drain(stderr, spec.id.to_owned(), stderr_done);
         thread::Builder::new()
             .name(format!("plugin-stdout-{}", spec.id))
@@ -218,7 +253,14 @@ impl Process {
     /// stopped reading can cause, and the idle timeout ends it. Does nothing after [`close_input`](Self::close_input).
     pub(crate) fn send(&mut self, line: String) {
         if let Some(input) = &self.input {
-            let _ = input.try_send(line.into_bytes());
+            let _ = input.try_send(StdinItem::Line(line));
+        }
+    }
+
+    /// Queues a streaming reader whose bytes are copied to stdin in bounded chunks.
+    fn send_reader(&mut self, reader: Box<dyn Read + Send>, cancel: CancelToken) {
+        if let Some(input) = &self.input {
+            let _ = input.try_send(StdinItem::Stream(reader, cancel));
         }
     }
 
@@ -312,11 +354,15 @@ impl Process {
     /// Ends the process whatever its state: kills its group, waits for it, drains stderr and removes the working
     /// folder. `stop` is what [`pump`](Self::pump) asked for, or `None` when the plugin ended by itself.
     pub(crate) fn finish(mut self, stop: Option<Stop>) -> End {
+        self.input = None;
         // The group is killed on every path, also when the plugin ended by itself: a grandchild it left behind
         // must not outlive the lane.
         spawn::kill_group(&mut self.child);
         let status = self.child.wait();
         self.reaped = true;
+        if let Some(handle) = self.stdin_thread.take() {
+            let _ = handle.join();
+        }
         // The group is dead, so stderr ends at once unless something outside the group holds it.
         let _ = self.stderr_ended.recv_timeout(GRACE);
         match stop {
@@ -341,6 +387,25 @@ impl Drop for Process {
         if !self.reaped {
             spawn::kill_group(&mut self.child);
             let _ = self.child.wait();
+        }
+    }
+}
+
+fn copy_chunks(reader: &mut dyn Read, writer: &mut dyn Write, cancel: &CancelToken) -> bool {
+    let mut buf = vec![0_u8; CHUNK];
+    loop {
+        if cancel.is_cancelled() {
+            return false;
+        }
+        match reader.read(&mut buf) {
+            Ok(0) => return writer.flush().is_ok(),
+            Ok(read) => {
+                if writer.write_all(&buf[..read]).is_err() {
+                    return false;
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => return false,
         }
     }
 }

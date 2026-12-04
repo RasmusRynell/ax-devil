@@ -1,7 +1,6 @@
 //! A live lane over a real live track: events once, eviction after the kept frames, and an empty Scene that clears.
 
 use std::{
-    path::Path,
     sync::{Arc, LazyLock, mpsc},
     thread,
     time::{Duration, Instant},
@@ -66,10 +65,6 @@ fn scene_of(line: &str) -> Scene {
 struct Lines(Vec<&'static str>, usize);
 
 impl Input for Lines {
-    fn path(&self) -> Option<&Path> {
-        None
-    }
-
     fn next(&mut self, _: &CancelToken) -> Result<Option<Record<'_>>, Interrupt<DecodeError>> {
         self.1 += 1;
         Ok(self.0.get(self.1 - 1).map(|line| Record {
@@ -129,10 +124,6 @@ impl Feed for Once {
 struct Open(Lines, mpsc::Receiver<&'static str>);
 
 impl Input for Open {
-    fn path(&self) -> Option<&Path> {
-        None
-    }
-
     fn next(&mut self, cancel: &CancelToken) -> Result<Option<Record<'_>>, Interrupt<DecodeError>> {
         if self.0.1 < self.0.0.len() {
             return self.0.next(cancel);

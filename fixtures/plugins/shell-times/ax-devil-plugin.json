@@ -12,7 +12,7 @@
       "kind": "decoder",
       "id": "shell-times",
       "name": "Shell times (text)",
-      "input": "path",
+      "input": "document",
       "scene_version": "4.0",
       "extensions": [".times.txt"],
       "bases": ["time", "frame"]

@@ -249,7 +249,7 @@ fn a_plugin_provides_decoders_and_resolvers_skips_unknown_kinds_and_refuses_a_ha
     let folder = tempfile::tempdir().expect("folder");
     let mut manifest = base();
     let second = json!({
-        "kind": "decoder", "id": "acme_times", "name": "ACME times", "input": "path",
+        "kind": "decoder", "id": "acme_times", "name": "ACME times", "input": "document",
         "scene_version": "4.0", "extensions": [".times"]
     });
     let runs = json!({

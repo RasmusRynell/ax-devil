@@ -2,7 +2,6 @@
 
 use std::{
     collections::VecDeque,
-    path::Path,
     sync::{Arc, Mutex, Weak, mpsc},
     time::{Duration, Instant},
 };
@@ -61,10 +60,6 @@ struct Lines {
 }
 
 impl Input for Lines {
-    fn path(&self) -> Option<&Path> {
-        None
-    }
-
     fn next(
         &mut self,
         _cancel: &CancelToken,
@@ -191,10 +186,6 @@ fn a_live_track_keeps_samples_in_time_order_and_drops_its_oldest_half_at_once() 
 struct Open(Lines, mpsc::Receiver<&'static str>);
 
 impl Input for Open {
-    fn path(&self) -> Option<&Path> {
-        None
-    }
-
     fn next(&mut self, cancel: &CancelToken) -> Result<Option<Record<'_>>, Interrupt<DecodeError>> {
         if self.0.next < self.0.lines.len() {
             return self.0.next(cancel);

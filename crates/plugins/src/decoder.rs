@@ -1,6 +1,9 @@
 //! A plugin's decoder handler as a [`Decoder`]: the handler the rest of the app picks by extension or id.
 
-use std::sync::Arc;
+use std::{
+    io::{Cursor, Read},
+    sync::Arc,
+};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use foundation::{CancelToken, Interrupt};
@@ -11,8 +14,8 @@ use scene::{Coverage, Fields, FilterPolicy, MatchBasis};
 use serde_json::json;
 
 use crate::{
-    PROTOCOL, lanes,
-    manifest::{DecoderHandler, DecoderInput},
+    PROTOCOL,
+    manifest::DecoderHandler,
     program::Program,
     records::Records,
     run::{End, Process, Pumped},
@@ -21,17 +24,13 @@ use crate::{
 /// A decoder that runs an installed plugin's process.
 pub struct PluginDecoder {
     program: Arc<Program>,
-    input: DecoderInput,
     spec: Spec,
 }
 
 impl PluginDecoder {
     /// The decoder for `handler`, which `program`'s plugin declares.
     pub fn new(program: Arc<Program>, handler: &DecoderHandler) -> Self {
-        let input_mode = match handler.input {
-            DecoderInput::Path => InputMode::Document,
-            DecoderInput::Records => InputMode::Stream,
-        };
+        let input_mode = handler.input;
         let live = input_mode == InputMode::Stream && handler.bases.contains(&MatchBasis::Time);
         let spec = Spec {
             id: handler.id.clone(),
@@ -44,13 +43,9 @@ impl PluginDecoder {
             bases: handler.bases.clone(),
             default_basis: handler.default_basis,
             options: handler.options.clone(),
-            version: 2,
+            version: 3,
         };
-        Self {
-            program,
-            input: handler.input,
-            spec,
-        }
+        Self { program, spec }
     }
 
     /// The program this handler shares with the rest of its plugin.
@@ -58,32 +53,37 @@ impl PluginDecoder {
         &self.program
     }
 
-    /// One run over the file the input names; the plugin reads it itself.
-    fn run_file(
+    /// One run over a whole document: sends the request line followed by the raw document bytes streamed in bounded
+    /// chunks on stdin, then closes stdin. The plugin never sees a file path.
+    fn run_document(
         &self,
-        input: &dyn Input,
+        input: &mut dyn Input,
         options: &Values,
         sink: &mut dyn SceneSink,
         cancel: &CancelToken,
-    ) -> Result<(End, Option<Header>), DecodeError> {
-        let Some(file) = input.path() else {
-            return Err(DecodeError(
-                "A plugin decoder that reads a file cannot take a live source".to_owned(),
-            ));
+    ) -> Result<(End, Option<Header>), Interrupt<DecodeError>> {
+        let reader: Box<dyn Read + Send> = match input.document_reader(cancel)? {
+            Some(reader) => reader,
+            None => {
+                let bytes = input
+                    .next(cancel)?
+                    .map(|record| record.bytes.to_vec())
+                    .unwrap_or_default();
+                Box::new(Cursor::new(bytes))
+            }
         };
-        let wire_input = json!({ "path": lanes::path_text(file, "overlay").map_err(DecodeError)? });
         let request = json!({
             "protocol": PROTOCOL,
             "op": "decode",
             "handler": self.spec.id,
-            "input": wire_input,
+            "input": "document",
             "options": options.declared(),
             "settings": self.program.settings(),
         });
         let mut records = Records::new(sink);
-        let end = self
-            .program
-            .run(&self.spec.id, &request, &mut records, cancel);
+        let end =
+            self.program
+                .run_with_reader(&self.spec.id, &request, reader, &mut records, cancel);
         Ok((end, records.finish()))
     }
 
@@ -91,7 +91,7 @@ impl PluginDecoder {
     /// the plugin has answered the last. A process that ends after it answered something is started again with the
     /// next record, and the record it did not answer is skipped; one that ends before its first answer, the
     /// restarted ones included, fails the session, so a plugin that cannot run is not started once per document.
-    fn run_records(
+    fn run_stream(
         &self,
         input: &mut dyn Input,
         options: &Values,
@@ -102,7 +102,7 @@ impl PluginDecoder {
             "protocol": PROTOCOL,
             "op": "decode",
             "handler": self.spec.id,
-            "input": "records",
+            "input": "stream",
             "options": options.declared(),
             "settings": self.program.settings(),
         })
@@ -224,11 +224,9 @@ impl Decoder for PluginDecoder {
         self.program
             .code_hash()
             .map_err(|error| failed(format!("The plugin's files cannot be read: {error}")))?;
-        let (end, header) = match self.input {
-            DecoderInput::Path => self
-                .run_file(input, options, sink, cancel)
-                .map_err(Interrupt::Failed)?,
-            DecoderInput::Records => self.run_records(input, options, sink, cancel)?,
+        let (end, header) = match self.spec.input_mode {
+            InputMode::Document => self.run_document(input, options, sink, cancel)?,
+            InputMode::Stream => self.run_stream(input, options, sink, cancel)?,
         };
         finish_run(end, header)
     }

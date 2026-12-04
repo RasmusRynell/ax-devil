@@ -41,10 +41,6 @@ struct Counted {
 }
 
 impl Input for Counted {
-    fn path(&self) -> Option<&std::path::Path> {
-        self.inner.path()
-    }
-
     fn next(&mut self, cancel: &CancelToken) -> Result<Option<Record<'_>>, Interrupt<DecodeError>> {
         let next = self.inner.next(cancel)?;
         if next.is_some() {
