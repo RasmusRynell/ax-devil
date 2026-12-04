@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, type ReactNode } from "react";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { ownKeys } from "./keys";
-import { CHECKED, CHOSEN, CONTROL_IN, PILL, TONE, type Tone } from "./look";
+import { CANVAS_TONE, CHECKED, CHOSEN, CONTROL_IN, PILL, TONE, type Tone } from "./look";
 
 /** Box of a status tag: the same shape as the interactive pills, with a clear border so the sizes match. */
 const TAG = `${PILL} inline-flex min-h-row items-center rounded-control border border-transparent px-m`;
@@ -13,6 +13,8 @@ const chipKeys = ownKeys(
 
 interface ChipProps {
   tone?: Tone;
+  /** Light-on-dark tones for chips drawn over the video canvas scrim. */
+  onCanvas?: boolean;
   /** Makes the chip a button; without it the chip is plain text that takes no focus. */
   onClick?: () => void;
   /** The full text when the chip is too narrow to show it. */
@@ -21,8 +23,8 @@ interface ChipProps {
 }
 
 /** A status tag whose text ends in an ellipsis when there is no room; clickable when given `onClick`. */
-export function Chip({ tone = "neutral", onClick, title, children }: ChipProps) {
-  const look = TONE[tone];
+export function Chip({ tone = "neutral", onCanvas = false, onClick, title, children }: ChipProps) {
+  const look = (onCanvas ? CANVAS_TONE : TONE)[tone];
   const text = <span className="truncate">{children}</span>;
   if (!onClick)
     return (
@@ -37,7 +39,7 @@ export function Chip({ tone = "neutral", onClick, title, children }: ChipProps) 
       onClick={onClick}
       onKeyDown={chipKeys}
       onKeyUp={chipKeys}
-      className={`${TAG} ${look.text} ${look.fill} ${look.press} cursor-pointer focus-ring`}
+      className={`${TAG} ${look.text} ${look.fill} ${look.press} cursor-pointer ${onCanvas ? "focus-ring-inset" : "focus-ring"}`}
     >
       {text}
     </button>

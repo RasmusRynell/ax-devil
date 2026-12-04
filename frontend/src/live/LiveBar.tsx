@@ -1,8 +1,9 @@
 import type { CSSProperties } from "react";
 import type { LiveFeedStatus } from "../generated/api";
-import { Button } from "../kit/Button";
-import { Chip, ToggleChip } from "../kit/Chips";
+import { Chip } from "../kit/Chips";
+import { IconButton } from "../kit/IconButton";
 import type { Tone } from "../kit/look";
+import { TransportBar, type TransportTools } from "../playback/Transport";
 import {
   describe,
   headline,
@@ -21,7 +22,7 @@ export interface LiveControls {
   retry(): void;
 }
 
-/** One feed's tag: its name and where it stands, in the tone of its state. What the state means is the tooltip. */
+/** One feed's tag on the video scrim: its name and state, with the full meaning in the tooltip. */
 function FeedChip({
   name,
   status,
@@ -41,104 +42,99 @@ function FeedChip({
         ? ["Waiting for data…", "neutral", "Waiting for data…"]
         : [headline(status), toneOf(status), describe(status)];
   return (
-    <Chip tone={tone} title={`${name}: ${text}. ${title}`}>
+    <Chip onCanvas tone={tone} title={`${name}: ${text}. ${title}`}>
       {`${name}: ${text}`}
     </Chip>
   );
 }
 
 /**
- * The live viewer's bar over its picture: where the video and the overlay stand and a Retry when one is stuck or
- * failed, the UTC time and number of the frame on screen, Pause or Resume, and the media tools. With `disabled`
- * (a window that follows a presenter, whose stream the backend does not let it control) the controls only report.
+ * The live viewer's controls over the bottom of its picture, sharing the offline transport bar's layout and scrim:
+ * Play/Pause on the left beside feed status, frame number, UTC time and Media tools on the right, and paused state
+ * and feed problems with Retry above the bar so they stay visible when the controls fade.
  */
 export function LiveBar({
   view,
   controls,
   disabled,
   tools,
-  onTools,
 }: {
   view: LiveView;
   controls: LiveControls;
   disabled: boolean;
-  /** Whether the media tools show beside the picture. */
-  tools: boolean;
-  onTools: (open: boolean) => void;
+  tools: TransportTools;
 }) {
   const { shown, paused, video, overlay, behind, waiting } = view;
-  const time = shown ? utcTime(shown.timestampUs) : "00:00:00";
   const problems = [
     problemLine("Video", video),
     overlay && problemLine("Overlay", overlay, view.alternatives),
+    overlay && behind && overlay.status !== "Failed" ? "Overlay: Behind" : null,
   ].filter((line): line is string => line !== null);
   const retry = (needsRetry(video) || needsRetry(overlay)) && (
-    <Button
+    <IconButton
+      onCanvas
       icon="refresh-cw"
-      size="small"
-      className="shrink-0"
+      label="Retry"
       data-cursor-id="transport:retry"
       disabled={disabled}
       onClick={() => controls.retry()}
-    >
-      Retry
-    </Button>
+    />
   );
   return (
-    <div role="toolbar" aria-label="Live" className="border-b border-line bg-panel text-fg">
-      <div className="flex flex-wrap items-center gap-x-m px-m py-xs">
-        {/* The feed tags give way (ending in an ellipsis, the full text on hover) before any control does. */}
-        <div className="flex min-w-0 flex-1 basis-full items-center gap-m sm:basis-auto">
-          <FeedChip name="Video" status={video} />
-          {overlay && (
-            <FeedChip name="Overlay" status={overlay} behind={behind} waiting={waiting} />
-          )}
-          {paused && <span className="shrink-0 text-small text-danger">PAUSED</span>}
-        </div>
-        <div className="flex flex-wrap items-center justify-end gap-x-m">
-          <output
-            aria-label="Time"
-            style={{ "--chars": "15" } as CSSProperties}
-            className="chars-wide text-right text-small text-muted tabular-nums"
-          >
-            {time}
-          </output>
-          <output
-            aria-label="Frame"
-            style={{ "--chars": "14" } as CSSProperties}
-            className="chars-wide text-right text-small text-muted tabular-nums"
-          >
-            {`Frame: ${shown?.sequenceId ?? 0}`}
-          </output>
-          <Button
-            icon={paused ? "play" : "pause"}
-            data-cursor-id="transport:pause"
-            disabled={disabled || view.status !== "ready"}
-            onClick={() => (paused ? controls.resume() : controls.pause())}
-          >
-            {paused ? "Resume" : "Pause"}
-          </Button>
-          <ToggleChip icon="layers" checked={tools} onChange={onTools}>
-            Media tools
-          </ToggleChip>
-        </div>
-      </div>
-      {problems.length > 0 && (
-        <div className="flex items-start gap-m px-m pb-xs">
-          <div
-            className="min-w-0 flex-1 text-small select-text break-words"
-            title={problems.join("\n")}
-          >
+    <TransportBar
+      label="Live"
+      pinned={
+        paused && (
+          <Chip onCanvas tone="danger">
+            PAUSED
+          </Chip>
+        )
+      }
+      alert={
+        problems.length > 0 && (
+          <div className="min-w-0 flex-1 text-small select-text" title={problems.join("\n")}>
             {problems.map((line) => (
               <p key={line} className="m-0 truncate" title={line}>
                 {line}
               </p>
             ))}
           </div>
-          {retry}
-        </div>
-      )}
-    </div>
+        )
+      }
+      alertAction={retry}
+      play={{
+        playing: !paused,
+        disabled,
+        onToggle: () => (paused ? controls.resume() : controls.pause()),
+      }}
+      left={
+        <>
+          <FeedChip name="Video" status={video} />
+          {overlay && (
+            <FeedChip name="Overlay" status={overlay} behind={behind} waiting={waiting} />
+          )}
+        </>
+      }
+      right={
+        <>
+          <output
+            aria-label="Frame"
+            title="Frame"
+            className="border border-transparent px-xs text-right font-mono text-on-canvas tabular-nums"
+          >
+            {shown ? shown.sequenceId : "…"}
+          </output>
+          <output
+            aria-label="Time"
+            style={{ "--chars": "15" } as CSSProperties}
+            className="chars-wide border border-transparent px-xs text-right font-mono text-on-canvas-muted tabular-nums"
+          >
+            {shown ? utcTime(shown.timestampUs) : "…"}
+          </output>
+        </>
+      }
+      tools={tools}
+    />
   );
 }
 

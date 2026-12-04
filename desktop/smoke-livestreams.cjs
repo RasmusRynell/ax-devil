@@ -173,7 +173,7 @@ module.exports.run = async () => {
           `${row("scene")}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }))`,
         );
         await wait(
-          "[...document.querySelectorAll('[role=toolbar][aria-label=Live] ~ div p')].some((p) => p.textContent.startsWith('Connecting') || p.textContent.startsWith('Reconnecting'))",
+          "[...document.querySelectorAll('[data-chrome-idle] p')].some((p) => p.textContent.startsWith('Connecting') || p.textContent.startsWith('Reconnecting'))",
         );
         for (const theme of ["light", "dark"]) {
           nativeTheme.themeSource = theme;
@@ -193,7 +193,7 @@ module.exports.run = async () => {
           behind: false, waiting: false, alternatives: ${JSON.stringify(alternatives)},
         }; window.liveStatusReceiver({ data: { type: "message", message: window.alternativesStatus } })`);
         await wait(
-          "document.querySelector('[role=toolbar][aria-label=Live] p')?.textContent.includes('Available sources:')",
+          "document.querySelector('[data-chrome-idle] [role=alert] p')?.textContent.includes('Available sources:')",
         );
         await js("document.querySelector('nav [aria-label=Live][aria-pressed=true]')?.click()");
         for (const zoom of [1, 2]) {
@@ -203,15 +203,13 @@ module.exports.run = async () => {
             await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
             await frames({ js });
             assert.deepEqual(
-              await js(
-                `(${fit.page.toString()})(document.querySelector('[role=toolbar][aria-label=Live]'))`,
-              ),
+              await js(`(${fit.page.toString()})(document.querySelector('[data-transport-bar]'))`),
               [],
               "Live alternatives must fit",
             );
             assert.equal(
               await js(`(() => {
-              const line = document.querySelector('[role=toolbar][aria-label=Live] p');
+              const line = document.querySelector('[data-chrome-idle] [role=alert] p');
               return line.title === line.textContent && line.scrollWidth > line.clientWidth;
             })()`),
               true,

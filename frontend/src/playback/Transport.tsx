@@ -1,4 +1,4 @@
-import { type CSSProperties, useState } from "react";
+import { type CSSProperties, type ReactNode, useState } from "react";
 import { TextField } from "../kit/Fields";
 import { IconButton } from "../kit/IconButton";
 import { ownKeys } from "../kit/keys";
@@ -16,6 +16,13 @@ export type Controls = Pick<
   "togglePlay" | "step" | "seek" | "setSpeed" | "frameTime"
 >;
 
+/** The Media tools button, with the key that does the same; it stays enabled for a seat that may not change the video, since the panel is a view-scope command. */
+export interface TransportTools {
+  open: boolean;
+  shortcut: string | null;
+  onToggle: () => void;
+}
+
 const BUTTON = "size-row rounded-control";
 // Space and Enter activate the focused button, not the shell's play-pause.
 const BUTTON_KEYS = ownKeys(new Set([" ", "Enter"]));
@@ -23,6 +30,106 @@ const BUTTON_KEYS = ownKeys(new Set([" ", "Enter"]));
 // The controls fade with the pointer's rest (see chromeVisibility) and stay while a control has the keyboard focus ring.
 const CONTROLS =
   "pointer-events-auto flex flex-col rounded-t-popup border border-canvas-line bg-canvas-scrim px-l py-xs text-on-canvas shadow-float transition-opacity duration-200 ease-out-cubic motion-reduce:transition-none group-data-[chrome=hidden]:not-has-[:focus-visible]:opacity-0 group-data-[chrome=hidden]:not-has-[:focus-visible]:pointer-events-none group-data-[chrome=hidden]:not-has-[:focus-visible]:delay-200";
+
+/**
+ * Bottom-overlaid transport chrome shared by viewers: optional pinned status and alert above the fading bar,
+ * an optional rail above the controls, Play/Pause on the left, Media tools on the right, and slots in between.
+ */
+export function TransportBar({
+  pinned,
+  alert,
+  alertAction,
+  rail,
+  play,
+  left,
+  right,
+  tools,
+  label,
+}: {
+  /** Status indicators kept visible above the bar when the controls fade. */
+  pinned?: ReactNode;
+  /** Error or warning content shown in an alert box above the fading bar. */
+  alert?: ReactNode;
+  /** Action button rendered beside `alert` inside the alert box. */
+  alertAction?: ReactNode;
+  /** Optional rail above the controls row. */
+  rail?: ReactNode;
+  /** Play/pause action on the left edge. */
+  play: { playing: boolean; disabled: boolean; onToggle: () => void };
+  /** Controls placed after Play/Pause. */
+  left?: ReactNode;
+  /** Readouts and controls placed before Media tools. */
+  right?: ReactNode;
+  tools?: TransportTools;
+  /** Accessible name of the toolbar. */
+  label: string;
+}) {
+  return (
+    <div
+      data-transport-bar=""
+      className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-start gap-s text-on-canvas"
+    >
+      {pinned && (
+        <div className="w-full px-inset">
+          <div
+            data-keeps-chrome="status"
+            className="pointer-events-auto inline-flex max-w-full flex-wrap items-center gap-xs rounded-popup border border-canvas-line bg-canvas-scrim p-xs shadow-float"
+          >
+            {pinned}
+          </div>
+        </div>
+      )}
+      {alert && (
+        <div className="w-full px-inset">
+          <div
+            role="alert"
+            data-keeps-chrome="alert"
+            className="pointer-events-auto flex w-fit max-w-full items-center gap-m rounded-popup border border-canvas-line bg-canvas-scrim px-m py-xs text-on-canvas shadow-float"
+          >
+            {alert}
+            {alertAction}
+          </div>
+        </div>
+      )}
+      <div
+        role="toolbar"
+        aria-label={label}
+        data-keeps-chrome="transport"
+        className={`w-full ${CONTROLS}`}
+      >
+        {rail}
+        <div className="flex flex-wrap items-center gap-x-xs">
+          <IconButton
+            onCanvas
+            icon={play.playing ? "pause" : "play"}
+            label={play.playing ? "Pause" : "Play"}
+            data-cursor-id="transport:play"
+            disabled={play.disabled}
+            onClick={play.onToggle}
+            className={BUTTON}
+          />
+          {left}
+          <span className="flex-1" />
+          {right}
+          {tools && (
+            <IconButton
+              onCanvas
+              icon="layers"
+              label="Media tools"
+              shortcut={tools.shortcut}
+              data-cursor-id="transport:media-tools"
+              aria-pressed={tools.open}
+              onClick={tools.onToggle}
+              onKeyDown={BUTTON_KEYS}
+              onKeyUp={BUTTON_KEYS}
+              className={BUTTON}
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 const PRESETS = [0.25, 0.5, 1, 1.5, 2, 4];
 const PRESET_ENTRIES: readonly MenuEntry[] = PRESETS.map((speed) => ({
@@ -139,8 +246,7 @@ interface Props {
   view: PlaybackView;
   /** For a seat that may not change what the window shows: the controls report the video and do nothing. */
   disabled?: boolean;
-  /** The Media tools button, with the key that does the same; it stays enabled for a seat that may not change the video, since the panel is a view-scope command. */
-  tools?: { open: boolean; shortcut: string | null; onToggle: () => void };
+  tools?: TransportTools;
 }
 
 /**
@@ -166,16 +272,16 @@ export function Transport({ controls, view, disabled = false, tools }: Props) {
     controls.step(delta);
   };
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-start gap-s text-on-canvas">
-      {frameError && (
-        <p
-          role="alert"
-          className="pointer-events-auto m-0 ml-inset w-fit rounded-popup border border-canvas-line bg-canvas-scrim px-m py-xs shadow-float"
-        >
-          Frame {frameError.sequenceId} cannot be shown: {frameError.reason}
-        </p>
-      )}
-      <div data-keeps-chrome="transport" className={`w-full ${CONTROLS}`}>
+    <TransportBar
+      label="Transport"
+      alert={
+        frameError && (
+          <p className="m-0">
+            Frame {frameError.sequenceId} cannot be shown: {frameError.reason}
+          </p>
+        )
+      }
+      rail={
         <div className="relative h-l w-full">
           <div className="absolute inset-x-0 top-1/2 h-s -translate-y-1/2 overflow-hidden rounded-pill bg-canvas-hover">
             {view.cached.map(([first, final]) => {
@@ -208,16 +314,10 @@ export function Transport({ controls, view, disabled = false, tools }: Props) {
             className="seek-bar relative m-0 h-l w-full"
           />
         </div>
-        <div className="flex flex-wrap items-center gap-x-xs">
-          <IconButton
-            onCanvas
-            icon={playing ? "pause" : "play"}
-            label={playing ? "Pause" : "Play"}
-            data-cursor-id="transport:play"
-            disabled={disabled}
-            onClick={() => controls.togglePlay()}
-            className={BUTTON}
-          />
+      }
+      play={{ playing, disabled, onToggle: () => controls.togglePlay() }}
+      left={
+        <>
           <IconButton
             onCanvas
             icon="step-back"
@@ -236,7 +336,10 @@ export function Transport({ controls, view, disabled = false, tools }: Props) {
             onClick={() => stepBy(1)}
             className={BUTTON}
           />
-          <span className="flex-1" />
+        </>
+      }
+      right={
+        <>
           <FrameField
             shown={frame}
             last={last}
@@ -257,22 +360,9 @@ export function Transport({ controls, view, disabled = false, tools }: Props) {
             disabled={disabled}
             onChange={(speed) => controls.setSpeed(speed)}
           />
-          {tools && (
-            <IconButton
-              onCanvas
-              icon="layers"
-              label="Media tools"
-              shortcut={tools.shortcut}
-              data-cursor-id="transport:media-tools"
-              aria-pressed={tools.open}
-              onClick={tools.onToggle}
-              onKeyDown={BUTTON_KEYS}
-              onKeyUp={BUTTON_KEYS}
-              className={BUTTON}
-            />
-          )}
-        </div>
-      </div>
-    </div>
+        </>
+      }
+      tools={tools}
+    />
   );
 }
