@@ -15,6 +15,7 @@ import type {
 } from "../generated/api";
 import { BrowseButton, Button } from "../kit/Button";
 import { Chip } from "../kit/Chips";
+import { useDelayedLoading } from "../kit/delayedLoading";
 import { IconButton } from "../kit/IconButton";
 import type { IconName } from "../kit/icons";
 import { FIELD } from "../kit/look";
@@ -255,6 +256,7 @@ export function PluginsView() {
       if (installed) setPath("");
     });
   };
+  const showLoading = useDelayedLoading(Boolean(owner && info === undefined && !failure));
 
   return (
     <>
@@ -296,7 +298,7 @@ export function PluginsView() {
       {refused && <Refusal reason={refused} />}
       {failure && <Refusal reason={failure} />}
       {info?.problem && <Refusal reason={info.problem} />}
-      {owner && info === undefined && !failure && (
+      {showLoading && (
         <p role="status" className="m-0 px-m text-muted">
           Loading…
         </p>

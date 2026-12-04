@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { LOADING_DELAY_MS } from "../kit/delayedLoading";
 import type { EventDetailWire } from "../generated/api";
 import { unavailable } from "../inspect/fakeFileAnswer";
 import { FRAME, fileEvent, mount, says, showEvents } from "./panelRig";
@@ -132,8 +133,10 @@ describe("Events list", () => {
   it("says why there is nothing to list", () => {
     const { files, eventQueries } = mount();
     showEvents();
+    expect(screen.queryByText("Loading…")).toBeNull();
+    act(() => void vi.advanceTimersByTime(LOADING_DELAY_MS));
     expect(screen.getByText("Loading…")).toBeTruthy();
-    act(() => void vi.advanceTimersByTime(250));
+    act(() => void vi.advanceTimersByTime(100));
     const request = eventQueries().at(-1)?.request ?? 0;
     act(() => files.receive(unavailable(request, { state: "PlainLane" })));
     expect(screen.getByText("This lane has no events")).toBeTruthy();

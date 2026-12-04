@@ -128,7 +128,7 @@ module.exports.run = async () => {
           `document.querySelector('${INSPECTOR} [aria-label="Pin cvat.shape.extra.field4999"]').click()`,
         );
         await wait(
-          `document.querySelector('${INSPECTOR} [aria-label=Pinned]')?.innerText.includes('4999') && !document.querySelector('${INSPECTOR} [aria-label=Pinned]').innerText.includes('Loading')`,
+          `document.querySelector('${INSPECTOR} [aria-label=Pinned] [aria-label="Copy debug.cvat.shape.extra.field4999"]') && document.querySelector('${INSPECTOR} [data-cursor-id="inspection:first"]')`,
         );
         await js(
           `document.querySelector('${INSPECTOR} [data-cursor-id="inspection:first"]').click()`,

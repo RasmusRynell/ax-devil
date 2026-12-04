@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { LOADING_DELAY_MS } from "../kit/delayedLoading";
 import type { FileScopeUnavailable } from "../generated/api";
 import { unavailable } from "../inspect/fakeFileAnswer";
 import { fullSample } from "../present/fixtures";
@@ -90,25 +91,42 @@ describe("Frame scope", () => {
   it("says it is loading while the leaves a search needs are awaited, not that nothing matches", () => {
     mount({}, { unanswered: true });
     search("score>0.5");
+    expect(says("Loading…")).toBe(false);
+    expect(screen.queryByText("No matching objects")).toBeNull();
+    act(() => {
+      vi.advanceTimersByTime(LOADING_DELAY_MS);
+    });
     expect(says("Loading…")).toBe(true);
     expect(screen.queryByText("No matching objects")).toBeNull();
     for (const query of ["", "class:car"]) {
       search(query);
       expect(says("Loading…")).toBe(false);
       search("score>0.5");
+      expect(says("Loading…")).toBe(false);
+      act(() => {
+        vi.advanceTimersByTime(LOADING_DELAY_MS);
+      });
       expect(says("Loading…")).toBe(true);
     }
   });
 
-  it("does not call a search done when the next sample's leaves are awaited", () => {
+  it("holds the last result across fast frames and shows Loading… once the next sample's leaves are slow", () => {
     const { hold, play } = mount();
     search("score>2");
     expect(screen.getByText("No matching objects")).toBeTruthy();
     hold(true);
     play(FRAME);
+    // Within the grace window, the 0-match result stays without flashing Loading….
+    expect(says("Loading…")).toBe(false);
+    expect(screen.getByText("No matching objects")).toBeTruthy();
+    // Past the grace window, Loading… replaces the stale empty state.
+    act(() => {
+      vi.advanceTimersByTime(LOADING_DELAY_MS);
+    });
     expect(says("Loading…")).toBe(true);
     expect(screen.queryByText("No matching objects")).toBeNull();
-    // Rows kept from the last answer are marked as not final.
+
+    // Matched rows stay mounted during the grace window without flickering, then drop if slow.
     hold(false);
     play(FRAME);
     search("score>0.7");
@@ -116,7 +134,12 @@ describe("Frame scope", () => {
     hold(true);
     play(FRAME);
     expect(ids()).toEqual(["12", "7"]);
-    expect(screen.getByText("2… of 3")).toBeTruthy();
+    expect(screen.getByText("2 of 3")).toBeTruthy();
+    act(() => {
+      vi.advanceTimersByTime(LOADING_DELAY_MS);
+    });
+    expect(says("Loading…")).toBe(true);
+    expect(screen.queryByRole("listbox")).toBeNull();
   });
 
   it("searches the objects' inspected fields, whole numbers exactly, and names a field no object has", () => {
@@ -309,10 +332,11 @@ describe("File scope", () => {
   ])("says why there are no rows: %j", (why, text) => {
     const { files, queries } = mount();
     showFile();
-    expect(screen.getByText("Loading…")).toBeTruthy();
+    expect(screen.queryByText("Loading…")).toBeNull();
     act(() => {
-      vi.advanceTimersByTime(150);
+      vi.advanceTimersByTime(LOADING_DELAY_MS);
     });
+    expect(screen.getByText("Loading…")).toBeTruthy();
     const request = (queries().at(-1) as { request: number }).request;
     act(() => files.receive(unavailable(request, why)));
     expect(screen.getByText(text)).toBeTruthy();

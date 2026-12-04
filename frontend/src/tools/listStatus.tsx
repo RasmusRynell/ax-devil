@@ -39,10 +39,10 @@ export function noticeOf(
 }
 
 /** What replaces the rows of Frame scope while the leaves a search needs are awaited, or will not come. */
-export function leavesMessage(state: "pending" | "unavailable"): ReactNode {
+export function leavesMessage(state: "pending" | "unavailable", showLoading = true): ReactNode {
   return (
     <p role="status" aria-busy={state === "pending"} className="m-0 p-m text-muted">
-      {state === "pending" ? "Loading…" : "Details are not available"}
+      {state === "pending" ? (showLoading ? "Loading…" : "") : "Details are not available"}
     </p>
   );
 }
@@ -55,6 +55,7 @@ export function listMessage(
   loaded: boolean,
   count: number,
   total: number,
+  showLoading = true,
 ): ReactNode {
   // A page that could not be refreshed keeps its rows; `staleOf` says so beside them.
   if (inFile && unavailable && !loaded)
@@ -66,7 +67,7 @@ export function listMessage(
   if (inFile && !loaded)
     return (
       <p role="status" aria-busy className="m-0 p-m text-muted">
-        Loading…
+        {showLoading ? "Loading…" : ""}
       </p>
     );
   if (count === 0)

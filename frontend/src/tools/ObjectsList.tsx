@@ -7,9 +7,10 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import type { FileRowWire, SearchWire } from "../generated/api";
+import type { FileRowWire } from "../generated/api";
 import { Button } from "../kit/Button";
 import { SegmentedControl } from "../kit/Chips";
+import { LOADING_DELAY_MS, useDelayedLoading, useHeldWhileLoading } from "../kit/delayedLoading";
 import type { LaneFrame } from "../lanes/contract";
 import { readyOf } from "../inspect/fileRequests";
 import type { FileEvents } from "../inspect/fileEvents";
@@ -171,16 +172,14 @@ export function ObjectsList({
           ),
     [objects, wire, ready, sorts.frame],
   );
-  // While the leaves of the sample on screen are awaited, the last completed result of the same search stays, marked
-  // busy; no leaves are lent to the sample. Another search, an empty result and an unavailable search keep no rows.
-  const [kept, keep] = useState<{ wire: SearchWire; found: readonly FrameObject[] } | null>(null);
-  if (ready !== null && kept?.found !== matched) keep({ wire, found: matched });
-  const found =
-    ready !== null
-      ? matched
-      : leaves.state === "pending" && kept?.wire === wire && kept.found.length > 0
-        ? kept.found
-        : NO_OBJECTS;
+  // While the leaves of the sample on screen are awaited, the last completed result of the same search stays for a
+  // brief grace window; another search, an unavailable search, or a slow reply drops it.
+  const settledFrame = useHeldWhileLoading(
+    ready !== null ? matched : null,
+    leaves.state === "pending",
+    applied,
+  );
+  const found = settledFrame.value ?? NO_OBJECTS;
   const foundAt = useMemo(() => new Map(found.map(({ id }, index) => [id, index])), [found]);
   const missing = useMemo(
     () =>
@@ -253,13 +252,18 @@ export function ObjectsList({
     if (goTo !== undefined && canSeek) source.seek(goTo);
   };
 
-  // Rows kept while the leaves are awaited are not a completed search; with none to keep, the wait is said.
+  const showFileLoading = useDelayedLoading(
+    inFile && !files.unavailable && page === null,
+    LOADING_DELAY_MS,
+    `${lane}:${text}`,
+  );
+  // Rows kept while the leaves are awaited are not a completed search; with none to keep, the wait is said once the
+  // loading delay elapses.
   const awaiting = leaves.state !== "ready";
-  const message = !awaiting
-    ? listMessage(scope, inFile, files.unavailable, page !== null, count, total)
-    : found === NO_OBJECTS
-      ? leavesMessage(leaves.state)
-      : null;
+  const message =
+    !awaiting || settledFrame.value !== null
+      ? listMessage(scope, inFile, files.unavailable, page !== null, count, total, showFileLoading)
+      : leavesMessage(leaves.state, settledFrame.showLoading);
   const shared = {
     label: "Objects",
     count,
@@ -293,7 +297,7 @@ export function ObjectsList({
             />
           </div>
         )}
-        <span className="min-w-0 flex-1 truncate text-right text-small text-muted">{`${awaiting && found !== NO_OBJECTS ? `${count}…` : count} of ${whole}`}</span>
+        <span className="min-w-0 flex-1 truncate text-right text-small text-muted">{`${count} of ${whole}`}</span>
       </div>
       <div className="p-m pb-s">
         <SearchBar

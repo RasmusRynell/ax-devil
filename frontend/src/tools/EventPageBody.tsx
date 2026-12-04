@@ -1,4 +1,5 @@
 import { answersEvent } from "../inspect/fileEvents";
+import { LOADING_DELAY_MS, useDelayedLoading } from "../kit/delayedLoading";
 import { useMemo, useSyncExternalStore } from "react";
 import type { EventLog } from "../live/eventLog";
 import { frameObjects, drawnIds } from "./objects";
@@ -74,10 +75,19 @@ export function EventPageBody({
       sameMoment: found.detail.same_moment.map((other) => itemOf(other, timeOf, found.revision)),
       truncated: found.detail.same_moment_truncated,
     };
+  const showLoading = useDelayedLoading(
+    detail === null && !gone && unavailable === null,
+    LOADING_DELAY_MS,
+    `${lane}:${item.id}`,
+  );
   const message =
     detail !== null || gone ? undefined : (
       <p role="status" aria-busy={unavailable === null} className="m-0 shrink-0 p-m text-muted">
-        {unavailable ? whyUnavailable(unavailable, "This lane has no events") : "Loading…"}
+        {unavailable
+          ? whyUnavailable(unavailable, "This lane has no events")
+          : showLoading
+            ? "Loading…"
+            : ""}
       </p>
     );
   return (
