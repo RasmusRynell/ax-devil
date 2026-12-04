@@ -15,6 +15,16 @@ fn form() -> Form {
                 default: Some(json!("front")),
                 ..text
             },
+            Field {
+                default: Some(json!("auto")),
+                ..Field::new(
+                    "mode",
+                    "Mode",
+                    FieldKind::Choice {
+                        choices: vec!["auto".into(), "true".into(), "false".into()],
+                    },
+                )
+            },
             Field::new("width", "Width", FieldKind::Integer { min: 1 }),
             Field::new(
                 "pick",
@@ -51,6 +61,16 @@ fn settings_are_checked_against_the_declared_kinds_and_defaults_fill_the_gaps() 
         (json!({ "root": null }), "Required", "root"),
         (json!({ "root": "" }), "Must not be empty", "root"),
         (json!({ "root": 3 }), "Must be text", "root"),
+        (
+            json!({ "root": "/d", "mode": "maybe" }),
+            "Must be one of: auto, true, false",
+            "mode",
+        ),
+        (
+            json!({ "root": "/d", "mode": true }),
+            "Must be text",
+            "mode",
+        ),
         (
             json!({ "root": "/d", "width": 0 }),
             "Must be at least 1",
@@ -95,6 +115,7 @@ fn settings_are_checked_against_the_declared_kinds_and_defaults_fill_the_gaps() 
         ))
         .unwrap();
     assert_eq!(omitted.text("camera"), Some("front"));
+    assert_eq!(omitted.text("mode"), Some("auto"));
     assert_eq!(
         (omitted.integer("width"), omitted.selection("pick")),
         (None, Selection::All)
@@ -104,12 +125,18 @@ fn settings_are_checked_against_the_declared_kinds_and_defaults_fill_the_gaps() 
         explicit.canonical(),
         "undeclared keys and explicit defaults change nothing"
     );
-    assert_eq!(omitted.canonical(), r#"{"camera":"front","root":"/d"}"#);
+    assert_eq!(
+        omitted.canonical(),
+        r#"{"camera":"front","mode":"auto","root":"/d"}"#
+    );
     assert_eq!(explicit.unknown_keys(), ["extra"]);
 
     let picked = form()
-        .validate(&raw(json!({ "root": "/d", "pick": ["a"], "width": 5 })))
+        .validate(&raw(
+            json!({ "root": "/d", "mode": "true", "pick": ["a"], "width": 5 }),
+        ))
         .unwrap();
+    assert_eq!(picked.text("mode"), Some("true"));
     assert_eq!(picked.selection("pick"), Selection::Only(vec!["a".into()]));
     assert_eq!(picked.integer("width"), Some(5));
     assert_ne!(picked.canonical(), omitted.canonical());

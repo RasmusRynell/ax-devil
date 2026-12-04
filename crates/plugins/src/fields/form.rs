@@ -71,7 +71,7 @@ impl Fields<'_> {
                         (
                             "depends_on",
                             bad,
-                            "a text, file, folder, integer or handler setting",
+                            "a text, choice, file, folder, integer or handler setting",
                         )
                     }),
                 FieldKind::DecoderOptions { handler_field }
@@ -125,6 +125,19 @@ impl Fields<'_> {
         let label = self.non_empty("label")?;
         let kind = match self.string("kind")?.as_str() {
             "text" => FieldKind::Text,
+            "choice" => {
+                let choices = self.strings("choices", true)?.unwrap_or_default();
+                let mut seen = HashSet::new();
+                for choice in &choices {
+                    if choice.is_empty() {
+                        return Err(self.error("choices", "must not contain empty text"));
+                    }
+                    if !seen.insert(choice.as_str()) {
+                        return Err(self.error("choices", format!("'{choice}' is listed twice")));
+                    }
+                }
+                FieldKind::Choice { choices }
+            }
             "file" => FieldKind::File {
                 extensions: self.extensions()?,
             },
@@ -142,9 +155,9 @@ impl Fields<'_> {
             },
             other => {
                 let kinds = if all_kinds {
-                    "text, file, folder, integer, handler, decoder_options or scan"
+                    "text, choice, file, folder, integer, handler, decoder_options or scan"
                 } else {
-                    "text, file or folder"
+                    "text, choice, file or folder"
                 };
                 return Err(self.error("kind", format!("'{other}' is not {kinds}")));
             }
@@ -162,6 +175,15 @@ impl Fields<'_> {
                 Some(Value::String(text)),
                 FieldKind::Text | FieldKind::File { .. } | FieldKind::Folder,
             ) => Some(Value::String(text)),
+            (Some(Value::String(text)), FieldKind::Choice { choices }) => {
+                if choices.iter().any(|choice| choice == &text) {
+                    Some(Value::String(text))
+                } else {
+                    return Err(
+                        self.error("default", format!("must be one of: {}", choices.join(", ")))
+                    );
+                }
+            }
             (Some(number), FieldKind::Integer { min }) => match number.as_i64() {
                 Some(value) if value >= *min => Some(number),
                 _ => {
@@ -171,7 +193,13 @@ impl Fields<'_> {
                     ));
                 }
             },
-            (Some(_), FieldKind::Text | FieldKind::File { .. } | FieldKind::Folder) => {
+            (
+                Some(_),
+                FieldKind::Text
+                | FieldKind::Choice { .. }
+                | FieldKind::File { .. }
+                | FieldKind::Folder,
+            ) => {
                 return Err(self.error("default", "must be text"));
             }
             (Some(_), _) => return Err(self.error("default", "is not allowed for this kind")),

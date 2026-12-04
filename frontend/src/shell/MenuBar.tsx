@@ -124,7 +124,6 @@ export function MenuBar({ checked, wired, onSelect }: Props) {
                 checked={checked}
                 onSelect={(command) => {
                   setOpen(null);
-                  tops()[index]?.focus();
                   onSelect(command);
                 }}
               />

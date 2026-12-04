@@ -284,6 +284,9 @@ fn field_arg(field: &Field, handlers: &Handlers) -> Arg {
         FieldKind::Folder => arg.value_hint(ValueHint::DirPath).help(label),
         FieldKind::File { .. } => arg.value_hint(ValueHint::FilePath).help(label),
         FieldKind::Text => arg.help(label),
+        FieldKind::Choice { choices } => arg
+            .value_parser(PossibleValuesParser::new(choices.iter().cloned()))
+            .help(label),
         FieldKind::Integer { .. } => arg
             .value_name("N")
             .value_parser(clap::value_parser!(i64))
@@ -376,7 +379,7 @@ fn settings_from(
                     .map_err(|error| usage_error(ErrorKind::InvalidValue, describe(&error)))?;
                 (field.required || !options.is_empty()).then_some(Value::Object(options))
             }
-            FieldKind::Text | FieldKind::Handler => {
+            FieldKind::Text | FieldKind::Choice { .. } | FieldKind::Handler => {
                 matches.get_one::<String>(key).cloned().map(Value::String)
             }
         };

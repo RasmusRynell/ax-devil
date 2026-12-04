@@ -40,6 +40,7 @@ import { MediaToolsPanel } from "../tools/MediaToolsPanel";
 import { useMediaTools } from "../tools/useMediaTools";
 import type { ViewerProps } from "../viewers";
 import { PaneActiveContext, useViewerActions } from "./actions";
+import { useViewerFocus } from "./paneFocus";
 import { NOTHING_HIDDEN } from "./hidden";
 
 function Live({
@@ -85,12 +86,9 @@ function Live({
   useEffect(() => {
     if (following) session.follow();
   }, [session, following]);
-  // A viewer that opens in the active pane takes the keyboard, so its shortcuts work at once; one that opens behind it
-  // leaves the keyboard and the active pane alone.
-  const opensInFront = useRef(useContext(PaneActiveContext));
-  useEffect(() => {
-    if (opensInFront.current) pane.current?.focus({ preventScroll: true });
-  }, []);
+  // A viewer that opens or is brought forward in the active pane takes the keyboard, so its shortcuts work at once;
+  // one behind it leaves the keyboard and the active pane alone.
+  useViewerFocus(viewer, useContext(PaneActiveContext), pane);
   // The selected object's page is what the media tools show, so its fields are asked for only while they are open.
   useEffect(
     () => session.showInspector(tools && objectDetails, inspector.pins),

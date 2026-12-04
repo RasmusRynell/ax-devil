@@ -322,6 +322,29 @@ fn resolver_settings_of_every_kind_load_and_each_refusal_names_the_field() {
     assert_eq!(form.fields[4].cli, Cli::Flag("handler-type".to_owned()));
     let empty = setting(json!({ "key": "all", "label": "All", "kind": "scan", "depends_on": [] }));
     LoadedPlugin::load(&install(folder.path(), &empty)).expect("empty depends_on");
+    let choice = setting(
+        json!({ "key": "mode", "label": "Mode", "kind": "choice", "choices": ["auto", "true", "false"], "default": "auto" }),
+    );
+    let loaded = LoadedPlugin::load(&install(folder.path(), &choice)).expect("choice loads");
+    assert_eq!(
+        loaded.resolvers[0].spec().form.fields[7].kind,
+        FieldKind::Choice {
+            choices: vec!["auto".into(), "true".into(), "false".into()],
+        }
+    );
+    // Decoder options accept `choice` too.
+    let mut decoder_choice = base();
+    decoder_choice["handlers"][0]["options"] = json!([
+        { "key": "sparse_updates", "label": "Sparse updates", "kind": "choice", "choices": ["false", "true"], "default": "false" }
+    ]);
+    let loaded_decoder =
+        LoadedPlugin::load(&install(folder.path(), &decoder_choice)).expect("decoder choice loads");
+    assert_eq!(
+        loaded_decoder.decoders[0].spec().options.fields[0].kind,
+        FieldKind::Choice {
+            choices: vec!["false".into(), "true".into()],
+        }
+    );
 
     // Refusals in the settings, and a kind only a resolver's settings take.
     let cases = [
@@ -344,6 +367,18 @@ fn resolver_settings_of_every_kind_load_and_each_refusal_names_the_field() {
         (
             json!({ "key": "a", "label": "A", "kind": "decoder_options", "handler_field": "note" }),
             "handlers[0].settings[7].handler_field",
+        ),
+        (
+            json!({ "key": "a", "label": "A", "kind": "choice", "choices": [] }),
+            "handlers[0].settings[7].choices",
+        ),
+        (
+            json!({ "key": "a", "label": "A", "kind": "choice", "choices": ["a", "a"] }),
+            "handlers[0].settings[7].choices",
+        ),
+        (
+            json!({ "key": "a", "label": "A", "kind": "choice", "choices": ["a", "b"], "default": "c" }),
+            "handlers[0].settings[7].default",
         ),
         (
             json!({ "key": "a", "label": "A", "kind": "integer", "min": 1, "default": 0 }),

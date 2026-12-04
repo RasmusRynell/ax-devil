@@ -63,6 +63,8 @@ describe("menu bar", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "View" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Plugins" }));
     expect(plugins.getAttribute("aria-pressed")).toBe("true");
+    // Selecting a command does not trap focus on the menu bar button (where Space would reopen the menu).
+    expect(document.activeElement).not.toBe(screen.getByRole("menuitem", { name: "View" }));
   });
 
   it("opens with the keyboard and closes with Escape", async () => {

@@ -14,6 +14,7 @@ import { hiddenOf, NOTHING_HIDDEN, type Hidden } from "./hidden";
 import { leaves } from "./layout";
 import { autoPlace, close, leftWithout, open as openIn, openToSide, reuse } from "./placement";
 import { focusLane } from "./laneFocus";
+import { dropViewerFocus, focusViewer } from "./paneFocus";
 import { hold, isHeld } from "./placing";
 
 /** An open viewer: its id in the window's view, the item it shows and whether it is pinned. */
@@ -89,8 +90,10 @@ export function useFrontViewer(onFull?: () => void): void {
     if (!decides || following) return;
     const full: string[] = [];
     const displaced: string[] = [];
+    let focused: number | undefined;
     setView((shown) => {
       let next = shown;
+      let placedNew = false;
       const placed = new Set(Object.values(shown.viewers).map((viewer) => viewer?.item));
       if (opens)
         for (const item of open) {
@@ -100,14 +103,22 @@ export function useFrontViewer(onFull?: () => void): void {
           if (added) {
             displaced.push(...leftWithout(next, added));
             next = added;
+            placedNew = true;
           } else full.push(item.id);
         }
       const live = leaves(next.layout).filter((id) =>
         open.some((item) => item.id === next.viewers[id]?.item),
       );
-      if (next.active !== undefined && live.includes(next.active)) return next;
-      return live[0] === undefined ? next : { ...next, active: live[0] };
+      if (next.active !== undefined && live.includes(next.active)) {
+        if (placedNew) focused = next.active;
+        return next;
+      }
+      if (live[0] === undefined) return next;
+      focused = live[0];
+      return { ...next, active: live[0] };
     });
+    if (focused !== undefined) focusViewer(focused);
+    else if (open.length === 0) dropViewerFocus();
     closing.current = new Set([...closing.current].filter((id) => open.some((i) => i.id === id)));
     const fresh = [...new Set([...full, ...displaced])].filter((id) => !closing.current.has(id));
     for (const item of fresh) closing.current.add(item);
@@ -179,8 +190,11 @@ export function useShow(): (item: string, entry?: string, how?: Show) => Promise
           if (!state.open) await closeItems(command, [item]);
           throw full();
         }
-        // The viewer the view just placed is in front; its pane hands the keyboard to the lane when it can.
-        if (placed !== undefined) focusLane(placed, entry, how.lane);
+        // The viewer the view just placed is in front; it takes the keyboard, and hands it to the lane when it can.
+        if (placed !== undefined) {
+          focusViewer(placed);
+          focusLane(placed, entry, how.lane);
+        }
         if (opens && left.length > 0) await closeItems(command, left);
       } finally {
         release();

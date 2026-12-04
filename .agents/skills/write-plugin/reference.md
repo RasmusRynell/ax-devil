@@ -23,7 +23,7 @@ field by its path, such as `handlers[1].options[0].kind`.
 | `env` | no | Names of environment variables to pass through besides the standard few. `AX_DEVIL_*` is refused |
 | `code` | no | Paths in the folder (files or folders, no `..`) whose bytes identify the plugin; default the whole folder. Dot-names and `__pycache__` are skipped; at most 20,000 files and 256 MiB |
 | `idle_timeout_s` | no | 1 to 86,400; default 120. Seconds the plugin may print nothing before it is killed |
-| `settings` | no | A list of fields, below, of kind `text`, `file` or `folder`; the user's values are sent in every `decode` and `task` request as `settings`, literally (no `$NAME`), and are part of the code hash |
+| `settings` | no | A list of fields, below, of kind `text`, `choice`, `file` or `folder`; the user's values are sent in every `decode` and `task` request as `settings`, literally (no `$NAME`), and are part of the code hash |
 | `handlers` | yes | A non-empty list of handlers, below |
 
 Every handler has `kind` and `id` (same characters as the plugin id; it may equal the plugin's own id; `--handler-type`
@@ -41,7 +41,7 @@ Decoder handler (`"kind": "decoder"`):
 | `extensions` | no | File name endings the decoder opens, lowercase with the dot, such as `.acme.jsonl`. Without any, it is picked only by id |
 | `bases` | no | `["frame"]`, `["time"]` or both: what a lane may match your records to video frames by. Frame: record k belongs to frame k (or the frame number you key by); a record is a `skipped` line or the samples in a row with one start key. Time: by the records' timestamps. Default `["frame"]` |
 | `default_basis` | no | One of `bases`, the one a lane starts with; default the first listed |
-| `options` | no | A list of fields, below, of kind `text`, `file` or `folder` only. Values are always text |
+| `options` | no | A list of fields, below, of kind `text`, `choice`, `file` or `folder` only. Values are always text |
 
 Task handler (`"kind": "task"`): `id`, `name`, optional `description`, `lanes` and `video` as under [Lanes](#lanes), and `options`
 as a decoder's. Its output has no Scenes: `{"progress":{"done"?,"total"?,"text"?}}`, `warning`, `error` and
@@ -60,6 +60,7 @@ starts with a letter or digit, and in a resolver is not `help`, `config`, `cache
 | Kind | Value | Adds |
 |------|-------|------|
 | `text`, `folder` | text | |
+| `choice` | one of `choices` | `choices`: non-empty list of distinct non-empty text values |
 | `file` | text | `extensions`: lowercase with the dot |
 | `integer` | whole number | `min` (default 0) |
 | `handler` | one decoder id | |

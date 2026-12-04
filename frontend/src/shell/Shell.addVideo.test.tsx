@@ -141,6 +141,13 @@ describe("add video with an overlay", () => {
   it("asks for the options its decoder declares, sends them as typed, and holds back a missing required one", async () => {
     const options = [
       { key: "width", label: "Image width", kind: { kind: "Integer", min: 1 }, required: true },
+      {
+        key: "sparse_updates",
+        label: "Sparse updates",
+        kind: { kind: "Choice", choices: ["false", "true"] },
+        required: false,
+        default: "false",
+      },
     ];
     const decoders = [
       { handler: "MOT_FILE", display_name: "MOT", extensions: [".txt"], options },
@@ -160,6 +167,8 @@ describe("add video with an overlay", () => {
       target: { value: "/srv/gt.txt" },
     });
     await enabled();
+    const sparse = screen.getByRole("combobox", { name: "Sparse updates" }) as HTMLSelectElement;
+    expect(sparse.value).toBe("false");
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     expect(screen.getByRole("alert").textContent).toBe("Required");
     const sent = () => FakeSocket.latest.received.filter((message) => message.type === "command");
@@ -168,6 +177,7 @@ describe("add video with an overlay", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Image width" }), {
       target: { value: "1920" },
     });
+    fireEvent.change(sparse, { target: { value: "true" } });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     await act(async () => {});
     expect(sent()).toMatchObject([
@@ -177,7 +187,13 @@ describe("add video with an overlay", () => {
             items: [
               {
                 path: "/srv/a.mp4",
-                overlays: [{ path: "/srv/gt.txt", handler: "MOT_FILE", options: { width: 1920 } }],
+                overlays: [
+                  {
+                    path: "/srv/gt.txt",
+                    handler: "MOT_FILE",
+                    options: { width: 1920, sparse_updates: "true" },
+                  },
+                ],
               },
             ],
           },
