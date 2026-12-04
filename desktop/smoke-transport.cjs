@@ -14,6 +14,19 @@ const TRANSPORT = "document.querySelector('[data-keeps-chrome=transport]')";
 async function seekTrack(window) {
   const { js } = page(window);
   await showChrome(window);
+  const aligned = await js(`(() => {
+    const bar = document.querySelector('[data-cursor-id="transport:seek"]');
+    const rail = bar?.previousElementSibling;
+    if (!bar || !rail) return false;
+    const b = bar.getBoundingClientRect();
+    const r = rail.getBoundingClientRect();
+    return Math.abs((b.top + b.bottom) / 2 - (r.top + r.bottom) / 2) <= 1;
+  })()`);
+  assert.equal(
+    aligned,
+    true,
+    "The seek bar and its cached-frames rail share the same vertical center",
+  );
   const bar = await settled(window, center("transport:seek"));
   const last = await js(`Number(document.querySelector('[data-cursor-id="transport:seek"]').max)`);
   const near = Math.max(2, Math.round(last * 0.05));
