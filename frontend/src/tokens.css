@@ -254,6 +254,7 @@
 /* The seek bar over video: a slim rounded track filled to --seek-fill (0 to 1) in the accent, with a thumb that
    appears on hover and keyboard focus. The thumb travels inset by half its width, so the fill follows its center. */
 @utility seek-bar {
+  display: block;
   appearance: none;
   background: transparent;
   cursor: pointer;
