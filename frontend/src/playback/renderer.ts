@@ -18,7 +18,7 @@ import { describeRow, LaneLayouts, type FoundRow } from "./laneLayouts";
 import { NAME_TAG_SIZE, NameTags } from "./nameTags";
 import type { Matrix, VideoFrame } from "../stream/protocol";
 import { FRAGMENT, VERTEX } from "./shaders";
-import { webgl2Missing } from "./webgl2Missing";
+import { WEBGL2_OPTIONS, webgl2Missing } from "./webgl2Missing";
 import { reaches, strokeWidth, type Outline } from "./outlines";
 import { FIT, intersection, panBy, pictureRect, toImage, zoomAt } from "./viewport";
 
@@ -110,12 +110,7 @@ export class VideoRenderer {
   constructor(canvas: HTMLCanvasElement, dpr?: number, field: Field = FIELD) {
     this.#dpr = dpr;
     this.#field = field;
-    const gl = canvas.getContext("webgl2", {
-      alpha: false,
-      antialias: false,
-      stencil: true,
-      powerPreference: "high-performance",
-    });
+    const gl = canvas.getContext("webgl2", WEBGL2_OPTIONS);
     if (!gl) throw new RendererUnavailable(webgl2Missing());
     this.#canvas = canvas;
     this.#gl = gl;

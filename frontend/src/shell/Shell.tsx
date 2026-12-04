@@ -25,6 +25,8 @@ import { AddPlaylistDialog } from "./AddPlaylistDialog";
 import { AddVideoDialog } from "./AddVideoDialog";
 import { ClearCacheDialog } from "./ClearCacheDialog";
 import { Banner } from "../kit/Banner";
+import { probeWebgl2 } from "../playback/webgl2Missing";
+import { GraphicsBanner, GraphicsDialog } from "./GraphicsAlert";
 import { TitleBar } from "./TitleBar";
 import { QuickSetupDialog } from "./QuickSetupDialog";
 import { RECENT_ID } from "../client/recents";
@@ -114,6 +116,8 @@ function ShellBody({ version }: { version: string }) {
   const workspace = useDoc()?.workspace;
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const [notice, setNotice] = useState<string | null>(null);
+  const [graphicsError] = useState(() => probeWebgl2());
+  const [graphicsDialog, setGraphicsDialog] = useState(() => graphicsError !== null);
   // What Clear Cache removed: news, not a failure, so it is not the alert above.
   const [cleared, setCleared] = useState<string | null>(null);
   useFrontViewer(() => setNotice(`Cap at ${MAX_PANES} panes`));
@@ -321,6 +325,7 @@ function ShellBody({ version }: { version: string }) {
             onSelect={select}
             onStartSharing={startSharing}
           />
+          {graphicsError && <GraphicsBanner onDetails={() => setGraphicsDialog(true)} />}
           {notice && (
             <Banner role="alert" onDismiss={() => setNotice(null)}>
               {notice}
@@ -426,6 +431,9 @@ function ShellBody({ version }: { version: string }) {
               defaultId="ok"
               onChoose={() => setRefused(null)}
             />
+          )}
+          {graphicsError && graphicsDialog && (
+            <GraphicsDialog reason={graphicsError} onClose={() => setGraphicsDialog(false)} />
           )}
         </div>
       </ShellOffers>

@@ -9,26 +9,31 @@ import { FIT, ZOOM_STEP } from "./viewport";
 // The picture needs WebGL; this suite is about where the pointer anchor sits and what the pointer asks for.
 const drawn = vi.hoisted(() => ({
   renderer: null as null | Record<string, ReturnType<typeof vi.fn>>,
+  unavailable: null as string | null,
 }));
-vi.mock("./renderer", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./renderer")>()),
-  RendererUnavailable: class extends Error {},
-  VideoRenderer: class {
-    present = vi.fn();
-    resize = vi.fn();
-    setCells = vi.fn();
-    setViewport = vi.fn();
-    redraw = vi.fn();
-    pick = vi.fn(() => null);
-    overPicture = vi.fn(() => true);
-    zoomAt = vi.fn();
-    panBy = vi.fn();
-    dispose = vi.fn();
-    constructor() {
-      drawn.renderer = this as unknown as typeof drawn.renderer;
-    }
-  },
-}));
+vi.mock("./renderer", async (importOriginal) => {
+  class FakeRendererUnavailable extends Error {}
+  return {
+    ...(await importOriginal<typeof import("./renderer")>()),
+    RendererUnavailable: FakeRendererUnavailable,
+    VideoRenderer: class {
+      present = vi.fn();
+      resize = vi.fn();
+      setCells = vi.fn();
+      setViewport = vi.fn();
+      redraw = vi.fn();
+      pick = vi.fn(() => null);
+      overPicture = vi.fn(() => true);
+      zoomAt = vi.fn();
+      panBy = vi.fn();
+      dispose = vi.fn();
+      constructor() {
+        if (drawn.unavailable !== null) throw new FakeRendererUnavailable(drawn.unavailable);
+        drawn.renderer = this as unknown as typeof drawn.renderer;
+      }
+    },
+  };
+});
 
 beforeEach(() => {
   // jsdom has neither media queries nor pointer capture.
@@ -38,6 +43,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  drawn.unavailable = null;
   cleanup();
   vi.unstubAllGlobals();
 });
@@ -246,5 +252,15 @@ describe("video canvas", () => {
       expect(onHover).not.toHaveBeenCalled();
       expect(onSelect).not.toHaveBeenCalled();
     });
+  });
+
+  it("shows a prominent full-pane alert when WebGL2 is unavailable", () => {
+    drawn.unavailable = "update the graphics driver";
+    const stream = { setSurface: vi.fn() } as unknown as PlaybackStream;
+    const view = render(<VideoCanvas stream={stream} label="a.mp4" anchor="frame:a" />);
+    const alert = view.getByRole("alert");
+    expect(alert.textContent).toContain("The video cannot be drawn");
+    expect(alert.textContent).toContain("update the graphics driver");
+    expect(alert.className).toContain("z-10");
   });
 });

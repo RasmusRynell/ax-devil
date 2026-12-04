@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { Icon } from "../kit/Icon";
+import { TONE } from "../kit/look";
 import type { LaneDisplay, Picked, Selection, Viewport } from "../lanes/contract";
 import {
   RendererUnavailable,
@@ -321,9 +323,18 @@ export function VideoCanvas({
   }, [stream]);
   if (unavailable)
     return (
-      <p role="alert" className="m-auto max-w-prose p-xl whitespace-pre-line select-text">
-        The video cannot be drawn: {unavailable}
-      </p>
+      <div
+        role="alert"
+        className="absolute inset-0 z-10 flex items-center justify-center overflow-auto bg-canvas p-xl"
+      >
+        <div className="flex max-w-prose flex-col gap-m rounded-popup border-edge border-danger bg-popup p-xl text-fg shadow-float">
+          <div className={`flex items-center gap-m font-semibold ${TONE.danger.text}`}>
+            <Icon name="triangle-alert" />
+            <span>The video cannot be drawn</span>
+          </div>
+          <p className="m-0 whitespace-pre-line select-text">{unavailable}</p>
+        </div>
+      </div>
     );
   return (
     <div

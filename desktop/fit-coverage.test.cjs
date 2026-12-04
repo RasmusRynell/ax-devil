@@ -33,6 +33,8 @@ const EXEMPT = {
   "bookmarks/RenameBookmark.tsx": "one text field, the shape of the Connect dialog's password page",
   "session/Notice.tsx":
     "the server password dialog is one masked field, the shape of the Connect dialog's password page",
+  "shell/GraphicsAlert.tsx":
+    "only opens when WebGL2 is unavailable (smoke runs with SwiftShader); scrolling prose in DialogBody",
 };
 
 function sources(dir) {

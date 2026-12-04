@@ -420,3 +420,28 @@ describe("a Guest", () => {
     expect(FakeSocket.latest.received.filter((message) => message.type === "view")).toEqual([]);
   });
 });
+
+describe("graphics unavailable", () => {
+  it("opens a modal on startup, leaves a persistent top banner after dismissal, and reopens on Details", async () => {
+    const spy = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    try {
+      await renderShell();
+      const dialog = screen.getByRole("dialog", { name: "Graphics driver or GPU unavailable" });
+      expect(dialog.textContent).toContain("WebGL2");
+      expect(
+        screen.getAllByRole("alert").some((el) => el.textContent?.includes("Graphics unavailable")),
+      ).toBe(true);
+
+      fireEvent.click(screen.getByRole("button", { name: "OK" }));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.getByRole("alert").textContent).toContain("Graphics unavailable");
+
+      fireEvent.click(screen.getByRole("button", { name: "Details" }));
+      expect(
+        screen.getByRole("dialog", { name: "Graphics driver or GPU unavailable" }),
+      ).toBeTruthy();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
