@@ -167,10 +167,6 @@ impl Drop for Reads {
 }
 
 impl Input for Reads {
-    fn path(&self) -> Option<&std::path::Path> {
-        None
-    }
-
     fn next(&mut self, cancel: &CancelToken) -> Result<Option<Record<'_>>, Interrupt<DecodeError>> {
         let doc = {
             let mut held = held(&self.slot);

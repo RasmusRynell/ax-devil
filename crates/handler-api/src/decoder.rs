@@ -1,6 +1,6 @@
 //! A decoder: records in, Scenes out.
 
-use std::{ops::ControlFlow, path::Path};
+use std::ops::ControlFlow;
 
 use foundation::{CancelToken, Interrupt, MediaTime, Warning};
 use scene::{Coverage, Fields, FilterPolicy, MatchBasis, Scene};
@@ -61,12 +61,8 @@ pub struct Record<'a> {
     pub capture_time: Option<MediaTime>,
 }
 
-/// The records of one overlay file, as the host frames them.
+/// The records fed to a decoder by a reader (a file reader, a live stream, or memory).
 pub trait Input {
-    /// The file the records come from; `None` for a live source. A decoder that reads the file itself (a plugin)
-    /// takes this and asks for no records.
-    fn path(&self) -> Option<&Path>;
-
     /// The next record, or `None` at the end. The record is valid until the next call.
     fn next(&mut self, cancel: &CancelToken) -> Result<Option<Record<'_>>, Interrupt<DecodeError>>;
 }

@@ -3,7 +3,7 @@
 
 use std::{collections::HashSet, path::Path};
 
-use handler_api::ScanCount;
+use handler_api::{InputMode, ScanCount};
 use scene::{MatchBasis, SCENE_VERSION, SceneVersion};
 use serde_json::{Map, Value};
 
@@ -11,8 +11,8 @@ mod form;
 mod kinds;
 
 use crate::manifest::{
-    DecoderHandler, DecoderInput, DerivedLaneHandler, Handler, ManifestError, ResolverHandler,
-    SkippedHandler, valid_id,
+    DecoderHandler, DerivedLaneHandler, Handler, ManifestError, ResolverHandler, SkippedHandler,
+    valid_id,
 };
 
 /// The flag names (`_` written as `-`) that every `ax-devil` command line already takes, so no resolver setting may
@@ -255,12 +255,13 @@ impl<'a> Fields<'a> {
         let id = self.id("id")?;
         let name = self.non_empty("name")?;
         let input = match self.string("input")?.as_str() {
-            "path" => DecoderInput::Path,
-            "records" => DecoderInput::Records,
+            "document" => InputMode::Document,
+            "stream" => InputMode::Stream,
             other => {
-                return Err(
-                    self.error("input", format!("'{other}' is not \"path\" or \"records\""))
-                );
+                return Err(self.error(
+                    "input",
+                    format!("'{other}' is not \"document\" or \"stream\""),
+                ));
             }
         };
         let description = self.optional_non_empty("description")?;

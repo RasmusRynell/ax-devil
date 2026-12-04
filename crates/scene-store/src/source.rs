@@ -58,11 +58,6 @@ impl LazySource {
         Stat::of(&self.file).is_ok_and(|now| now == self.stat)
     }
 
-    /// Where the file is.
-    pub(crate) fn path(&self) -> &Path {
-        &self.path
-    }
-
     /// The whole file, read once through the handle that was fingerprinted; later calls return the same bytes.
     pub(crate) fn bytes(&self, cancel: &CancelToken) -> Result<&[u8], Interrupt<DecodeError>> {
         cancel.check()?;

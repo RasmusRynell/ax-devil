@@ -77,6 +77,21 @@ impl Program {
         }
     }
 
+    /// One run of the plugin for `handler`, sent `request` followed by raw `body` bytes on stdin.
+    pub(crate) fn run_with_body(
+        &self,
+        handler: &str,
+        request: &Value,
+        body: Vec<u8>,
+        lines: &mut dyn LineHandler,
+        cancel: &CancelToken,
+    ) -> End {
+        match self.start(handler) {
+            Ok(process) => run::run_with_body(process, request.to_string(), body, lines, cancel),
+            Err(reason) => End::Incomplete(reason),
+        }
+    }
+
     /// Starts the plugin's process for the handler `handler`, which the caller feeds and reads.
     pub(crate) fn start(&self, handler: &str) -> Result<Process, String> {
         let Some((program, args)) = self.manifest.program.split_first() else {

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Converts a CSV of per-object rows into ax-devil Scenes.
 
-The model plugin: read the request line from stdin, the overlay file from the path in it, and write one JSON
+The model plugin: read the request line from stdin, read the document from the rest of stdin, and write one JSON
 line per fragment on stdout. Rows of one frame become several `sample` lines; ax-devil merges them by start key.
 Geometry is in pixels in the CSV and normalised here with the `width` and `height` options. See the write-plugin
 skill for the format.
@@ -91,14 +91,13 @@ def main():
             }
         }
     )
-    with open(request["input"]["path"], newline="") as handle:
-        for line, row in enumerate(csv.DictReader(handle), start=2):
-            try:
-                if None in row.values():  # a short row: DictReader leaves its missing cells None
-                    raise ValueError("fewer cells than the header")
-                emit({"sample": sample(row, width, height, camera)})
-            except (KeyError, ValueError) as error:
-                emit({"skipped": f"row {line}: {error}"})
+    for line, row in enumerate(csv.DictReader(sys.stdin), start=2):
+        try:
+            if None in row.values():  # a short row: DictReader leaves its missing cells None
+                raise ValueError("fewer cells than the header")
+            emit({"sample": sample(row, width, height, camera)})
+        except (KeyError, ValueError) as error:
+            emit({"skipped": f"row {line}: {error}"})
 
 
 main()

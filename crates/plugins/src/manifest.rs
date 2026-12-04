@@ -8,7 +8,7 @@ use std::{
 };
 
 use foundation::{ErrorCode, UserError};
-use handler_api::{Form, Settings, Values};
+use handler_api::{Form, InputMode, Settings, Values};
 use scene::{MatchBasis, SceneVersion};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -176,16 +176,6 @@ impl Handler {
     }
 }
 
-/// What a decoder's request carries.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DecoderInput {
-    /// The overlay file's path; one run reads the whole file.
-    Path,
-    /// Records, one per line on stdin, each answered before the next is sent: the lines of a file, or the documents of
-    /// a live source.
-    Records,
-}
-
 /// A decoder the plugin declares.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DecoderHandler {
@@ -193,8 +183,8 @@ pub struct DecoderHandler {
     pub id: String,
     /// What the user reads.
     pub name: String,
-    /// What the request carries.
-    pub input: DecoderInput,
+    /// How input bytes are fed to the decoder (`document` or `stream`).
+    pub input: InputMode,
     /// One sentence on what the decoder reads, if the manifest gives one.
     pub description: Option<String>,
     /// The Scene model version the decoder writes.

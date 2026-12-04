@@ -90,15 +90,29 @@ enum Chunk {
     Failed(String),
 }
 
-/// Runs `process` to its end on one request line, handing its lines to `handler`. The plugin's whole process group
-/// is killed whenever the run ends, and its working folder removed.
+/// Runs `process` to its end on one request line (and optional raw stdin body), handing its output lines to
+/// `handler`. The plugin's whole process group is killed whenever the run ends, and its working folder removed.
 pub(crate) fn run(
-    mut process: Process,
+    process: Process,
     request: String,
     handler: &mut dyn LineHandler,
     cancel: &CancelToken,
 ) -> End {
+    run_with_body(process, request, Vec::new(), handler, cancel)
+}
+
+/// Runs `process` to its end on one request line followed by raw `body` bytes on stdin, then closes stdin.
+pub(crate) fn run_with_body(
+    mut process: Process,
+    request: String,
+    body: Vec<u8>,
+    handler: &mut dyn LineHandler,
+    cancel: &CancelToken,
+) -> End {
     process.send(request);
+    if !body.is_empty() {
+        process.send_bytes(body);
+    }
     process.close_input();
     let stop = match process.pump(handler, cancel) {
         Pumped::Stop(stop) => Some(stop),
@@ -178,11 +192,8 @@ impl Process {
             .name(format!("plugin-stdin-{}", spec.id))
             .spawn(move || {
                 // A plugin that does not read its input closes the pipe; that is its business.
-                for line in to_write {
-                    if stdin.write_all(&line).is_err()
-                        || stdin.write_all(b"\n").is_err()
-                        || stdin.flush().is_err()
-                    {
+                for chunk in to_write {
+                    if stdin.write_all(&chunk).is_err() || stdin.flush().is_err() {
                         break;
                     }
                 }
@@ -216,9 +227,15 @@ impl Process {
     /// Queues one line (without its newline) for the plugin's stdin. A writer thread delivers it, so a plugin that
     /// does not read cannot block the host. A line beyond [`WRITE_AHEAD`] waiting is dropped, which only a plugin that
     /// stopped reading can cause, and the idle timeout ends it. Does nothing after [`close_input`](Self::close_input).
-    pub(crate) fn send(&mut self, line: String) {
+    pub(crate) fn send(&mut self, mut line: String) {
+        line.push('\n');
+        self.send_bytes(line.into_bytes());
+    }
+
+    /// Queues raw bytes for the plugin's stdin without adding a newline.
+    pub(crate) fn send_bytes(&mut self, bytes: Vec<u8>) {
         if let Some(input) = &self.input {
-            let _ = input.try_send(line.into_bytes());
+            let _ = input.try_send(bytes);
         }
     }
 

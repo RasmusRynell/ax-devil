@@ -1,6 +1,6 @@
 //! The host's framing of an overlay file into the records a decoder reads.
 
-use std::{cell::Cell, path::Path};
+use std::cell::Cell;
 
 use foundation::{CancelToken, Interrupt};
 use handler_api::{DecodeError, Input, InputMode, Record};
@@ -45,10 +45,6 @@ impl<'a> FileInput<'a> {
 }
 
 impl Input for FileInput<'_> {
-    fn path(&self) -> Option<&Path> {
-        Some(self.source.path())
-    }
-
     fn next(&mut self, cancel: &CancelToken) -> Result<Option<Record<'_>>, Interrupt<DecodeError>> {
         let bytes = self.source.bytes(cancel)?;
         let (bytes, position) = match self.input_mode {

@@ -269,7 +269,10 @@ fn fake(folder: &Path, mode: &str, extra: &str) -> std::sync::Arc<PluginDecoder>
         &format!(r#","env":["FAKE_LISTED"]{extra}"#),
     );
     let text = if mode.starts_with("records-") {
-        text.replace(r#""input":"path""#, r#""input":"records","bases":["time"]"#)
+        text.replace(
+            r#""input":"document""#,
+            r#""input":"stream","bases":["time"]"#,
+        )
     } else {
         text
     };

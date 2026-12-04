@@ -2,12 +2,7 @@
 
 #![allow(dead_code)] // each test binary uses a different part
 
-use std::{
-    fs,
-    ops::ControlFlow,
-    path::{Path, PathBuf},
-    time::Duration,
-};
+use std::{fs, ops::ControlFlow, path::Path, time::Duration};
 
 use foundation::{CancelToken, Interrupt, Warning};
 use handler_api::{
@@ -53,16 +48,32 @@ impl SceneSink for TestSink {
     }
 }
 
-/// A file the decoder is pointed at; plugin decoders never ask for its bytes.
-pub struct FileSource(pub PathBuf);
+/// Reads a file into one [`Record`], matching `FileInput` for `InputMode::Document`.
+pub struct FileSource {
+    bytes: Vec<u8>,
+    done: bool,
+}
+
+impl FileSource {
+    pub fn from_file(path: &Path) -> Self {
+        Self {
+            bytes: fs::read(path).unwrap_or_default(),
+            done: false,
+        }
+    }
+}
 
 impl Input for FileSource {
-    fn path(&self) -> Option<&Path> {
-        Some(&self.0)
-    }
-
     fn next(&mut self, _: &CancelToken) -> Result<Option<Record<'_>>, Interrupt<DecodeError>> {
-        panic!("a plugin decoder reads the file itself");
+        if self.done {
+            return Ok(None);
+        }
+        self.done = true;
+        Ok(Some(Record {
+            bytes: &self.bytes,
+            position: 1,
+            capture_time: None,
+        }))
     }
 }
 
@@ -85,10 +96,6 @@ impl Scripted {
 }
 
 impl Input for Scripted {
-    fn path(&self) -> Option<&Path> {
-        None
-    }
-
     fn next(&mut self, _: &CancelToken) -> Result<Option<Record<'_>>, Interrupt<DecodeError>> {
         let Some(bytes) = self.records.get(self.next) else {
             return Ok(None);
@@ -145,7 +152,7 @@ pub fn decode(
         .validate(options)
         .expect("the options fit the decoder's form");
     let result = decoder.decode(
-        &mut FileSource(file.to_path_buf()),
+        &mut FileSource::from_file(file),
         &options,
         &mut sink,
         cancel,
@@ -170,7 +177,7 @@ pub fn decode_records(decoder: &PluginDecoder, input: &mut Scripted, cancel: &Ca
 pub fn manifest_text(program: &str, extra: &str) -> String {
     format!(
         r#"{{"manifest":2,"id":"test-plugin","name":"Test","version":"1","protocol":3,"program":{program}{extra},
-            "handlers":[{{"kind":"decoder","id":"test-conv","name":"Test","input":"path","scene_version":"4.0",
+            "handlers":[{{"kind":"decoder","id":"test-conv","name":"Test","input":"document","scene_version":"4.0",
             "extensions":[".test"]}}]}}"#
     )
 }
@@ -181,7 +188,7 @@ pub fn base() -> Value {
         "manifest": 2, "id": "acme", "name": "ACME", "version": "1", "protocol": 3,
         "program": ["python3", "convert.py"], "env": ["PYTHONPATH"], "code": ["convert.py"],
         "handlers": [{
-            "kind": "decoder", "id": "acme", "name": "ACME", "input": "path", "scene_version": "4.0",
+            "kind": "decoder", "id": "acme", "name": "ACME", "input": "document", "scene_version": "4.0",
             "extensions": [".acme"],
             "options": [{ "key": "camera", "label": "Camera", "kind": "text", "default": "front" }]
         }]

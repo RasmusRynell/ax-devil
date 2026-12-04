@@ -1,7 +1,6 @@
 //! What waits for the decoder when messages arrive faster than it reads.
 
 use std::{
-    path::Path,
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -96,10 +95,6 @@ struct CountingInput<'a> {
 }
 
 impl Input for CountingInput<'_> {
-    fn path(&self) -> Option<&Path> {
-        self.inner.path()
-    }
-
     fn next(&mut self, cancel: &CancelToken) -> Result<Option<Record<'_>>, Interrupt<DecodeError>> {
         self.asked.fetch_add(1, Ordering::SeqCst);
         self.inner.next(cancel)
