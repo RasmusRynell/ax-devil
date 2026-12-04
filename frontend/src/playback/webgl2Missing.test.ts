@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
-import { webgl2Missing } from "./webgl2Missing";
+import { probeWebgl2, webgl2Missing } from "./webgl2Missing";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -21,4 +21,16 @@ it("names the GPU and where to enable it in a browser, and the driver in any Ele
   expect(desktop).toContain("GPU");
   expect(desktop).toContain("driver");
   expect(desktop).not.toContain("Settings");
+});
+
+it("probes WebGL2, releasing the context when available and explaining when missing", () => {
+  const loseContext = vi.fn();
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+    getExtension: () => ({ loseContext }),
+  } as unknown as WebGL2RenderingContext);
+  expect(probeWebgl2()).toBeNull();
+  expect(loseContext).toHaveBeenCalledOnce();
+
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  expect(probeWebgl2()).toBe(webgl2Missing());
 });

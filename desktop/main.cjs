@@ -142,6 +142,13 @@ function fail(error) {
 if (smoke) process.on("uncaughtException", fail);
 else installUncaughtHandler({ app, dialog });
 
+app.on("child-process-gone", (_event, details) => {
+  if (details.type === "GPU")
+    console.error(
+      `ax-devil: GPU process stopped (${details.reason}); video requires WebGL2 and working graphics drivers.`,
+    );
+});
+
 // `window` takes the place of `replace`, which closes.
 function adopt(window, replace) {
   if (replace && !replace.isDestroyed()) {
