@@ -141,7 +141,7 @@ fn a_scene_before_the_video_is_not_stored_and_is_warned_about() {
     // several Scenes and malformed outputs is one skipped record, and each cause is listed once.
     let lines_track = |steps: Vec<Step>, text: &str| {
         let mut script = Script::new(steps);
-        script.spec.framing = Framing::Records;
+        script.spec.input_mode = InputMode::Stream;
         let rig = Rig::new(script, Tuning::default());
         fs::write(rig.dir.path().join("overlay.txt"), text).expect("source");
         let track = rig.open().expect("opens");

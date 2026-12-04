@@ -6,7 +6,8 @@ use std::collections::HashMap;
 
 use foundation::{CancelToken, Interrupt, Warning};
 use handler_api::{
-    DecodeError, DecodeSummary, Decoder, Form, Framing, Input, OnEqualKey, SceneSink, Spec, Values,
+    DecodeError, DecodeSummary, Decoder, Form, Input, InputMode, OnEqualKey, SceneSink, Spec,
+    Values,
 };
 use scene::{
     BoundingBox, ClassRule, ClassType, Classification, Coverage, Entity, EntityId, Fields,
@@ -126,7 +127,8 @@ impl UvgVcmDecoder {
                     "UVG-VCM v1.0 detection/tracking JSON with optional segmentation polygons."
                         .to_owned(),
                 ),
-                framing: Framing::Whole,
+                input_mode: InputMode::Document,
+                live: false,
                 bases: vec![MatchBasis::Frame],
                 default_basis: MatchBasis::Frame,
                 options: Form::default(),

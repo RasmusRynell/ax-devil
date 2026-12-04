@@ -39,7 +39,7 @@ pub(crate) async fn get_handlers(State(state): State<AppState>) -> Json<Handlers
             description: spec.description.clone(),
             extensions: spec.extensions.clone(),
             options: spec.options.fields.clone(),
-            live: decoder.reads_live(),
+            live: decoder.spec().live,
         }
     });
     let plugins = state.plugins.info();
@@ -75,7 +75,7 @@ mod tests {
     use axum::{body::Body, http::Request};
     use foundation::{CancelToken, Interrupt};
     use handler_api::{
-        DecodeError, DecodeSummary, Decoder, Form, Framing, Input, SceneSink, Spec, Values,
+        DecodeError, DecodeSummary, Decoder, Form, Input, InputMode, SceneSink, Spec, Values,
     };
     use handlers::Handlers;
     use scene::MatchBasis;
@@ -201,7 +201,8 @@ mod tests {
             name: format!("{handler} from {plugin}"),
             extensions: vec![".listed".into()],
             description: None,
-            framing: Framing::Whole,
+            input_mode: InputMode::Document,
+            live: false,
             bases: vec![MatchBasis::Frame],
             default_basis: MatchBasis::Frame,
             options: Form::default(),

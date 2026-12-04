@@ -127,12 +127,12 @@ impl Decoder for Script {
             }
             cancel.check()?;
             // With lines for records, each step answers the next record, and names it by its line.
-            match self.spec.framing {
-                Framing::Records if !step.again => {
+            match self.spec.input_mode {
+                InputMode::Stream if !step.again => {
                     position = input.next(cancel)?.map_or(0, |record| record.position);
                 }
-                Framing::Records => {}
-                Framing::Whole => position = n as u64 + 1,
+                InputMode::Stream => {}
+                InputMode::Document => position = n as u64 + 1,
             }
             // A plugin that is told to stop answers as if it had been cancelled.
             if sink.sample(scene_of(step), step.on_equal_key).is_break() {

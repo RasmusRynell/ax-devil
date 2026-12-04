@@ -3,7 +3,7 @@
 use std::{cell::Cell, ops::ControlFlow};
 
 use foundation::Warning;
-use handler_api::{Framing, Header, OnEqualKey, SceneSink, SkippedRecords};
+use handler_api::{Header, InputMode, OnEqualKey, SceneSink, SkippedRecords};
 use scene::{Scene, SceneTime};
 
 use super::Store;
@@ -13,7 +13,7 @@ use crate::link::Link;
 pub(super) struct Feed<'a> {
     pub(super) link: Link,
     pub(super) store: Store,
-    pub(super) framing: Framing,
+    pub(super) input_mode: InputMode,
     /// How many records the input has given; the last is the one the decoder is working on.
     pub(super) records: &'a Cell<u64>,
     /// The line of the record being read, from 1; 0 when the decoder reads the whole file.
@@ -57,18 +57,18 @@ impl Feed<'_> {
     /// placed by its own place among the file's records, so one that gave no Scene (skipped, or with nothing to
     /// draw) still holds its frame.
     fn ordinal(&mut self, key: SceneTime) -> u64 {
-        match self.framing {
-            Framing::Records => self.records.get().saturating_sub(1),
-            Framing::Whole => self.whole.sample(key),
+        match self.input_mode {
+            InputMode::Stream => self.records.get().saturating_sub(1),
+            InputMode::Document => self.whole.sample(key),
         }
     }
 
-    /// Where to say the record at `ordinal` is: its line in a file read by lines. A decoder that reads the file
-    /// itself gives its Scenes without a position, so only the record's place among its records is known.
+    /// Where to say the record at `ordinal` is: its line in a file read by lines. A decoder that reads a whole
+    /// document gives its Scenes without a position, so only the record's place among its records is known.
     fn place(&self, ordinal: u64) -> String {
-        match self.framing {
-            Framing::Records => format!("line {}", self.position.get()),
-            Framing::Whole => format!("record {}", ordinal + 1),
+        match self.input_mode {
+            InputMode::Stream => format!("line {}", self.position.get()),
+            InputMode::Document => format!("record {}", ordinal + 1),
         }
     }
 
@@ -85,9 +85,9 @@ impl Feed<'_> {
 
     /// The records the skipped warning counts against.
     pub(super) fn lines(&self) -> usize {
-        let count = match self.framing {
-            Framing::Records => self.records.get(),
-            Framing::Whole => self.whole.count,
+        let count = match self.input_mode {
+            InputMode::Stream => self.records.get(),
+            InputMode::Document => self.whole.count,
         };
         usize::try_from(count).unwrap_or(usize::MAX)
     }
@@ -130,9 +130,9 @@ impl SceneSink for Feed<'_> {
     }
 
     fn skip(&mut self, position: u64, reason: String) {
-        let ordinal = match self.framing {
-            Framing::Records => self.records.get().saturating_sub(1),
-            Framing::Whole => {
+        let ordinal = match self.input_mode {
+            InputMode::Stream => self.records.get().saturating_sub(1),
+            InputMode::Document => {
                 self.whole.skip();
                 self.whole.count - 1
             }

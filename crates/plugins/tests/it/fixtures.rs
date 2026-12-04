@@ -225,7 +225,7 @@ fn the_shell_plugin_emits_times_out_of_order_and_a_replace() {
 #[test]
 fn the_shell_records_plugin_answers_each_record_of_a_live_source_with_one_sample() {
     let records = decoder("shell-records");
-    assert!(records.reads_live() && !decoder("shell-times").reads_live());
+    assert!(records.spec().live && !decoder("shell-times").spec().live);
     let mut live = Scripted::new(
         &[
             b"100000 7 car 0.1 0.2 0.3 0.4",

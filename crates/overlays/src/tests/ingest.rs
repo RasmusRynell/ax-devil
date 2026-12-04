@@ -12,7 +12,7 @@ use std::{
 
 use foundation::{CancelToken, FrameRate, Interrupt, MediaTime, UserError};
 use handler_api::{
-    DecodeError, DecodeSummary, Decoder, Form, Framing, Header, Input, OnEqualKey, OverlayRef,
+    DecodeError, DecodeSummary, Decoder, Form, Header, Input, InputMode, OnEqualKey, OverlayRef,
     Record, SceneSink, Settings, Spec, Values,
 };
 use scene::matching::{MatchPolicy, Sticky};
@@ -36,7 +36,8 @@ static PACED: LazyLock<Spec> = LazyLock::new(|| Spec {
     name: "Paced".into(),
     extensions: vec![".paced".into()],
     description: None,
-    framing: Framing::Whole,
+    input_mode: InputMode::Document,
+    live: false,
     bases: vec![MatchBasis::Frame],
     default_basis: MatchBasis::Frame,
     options: Form::default(),

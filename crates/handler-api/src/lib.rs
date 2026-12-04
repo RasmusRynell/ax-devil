@@ -16,7 +16,7 @@ mod skipped;
 
 pub use bundle::{Bundle, BundleLane, BundleVideo};
 pub use decoder::{
-    DecodeError, DecodeSummary, Decoder, Framing, Header, Input, OnEqualKey, Record, SceneSink,
+    DecodeError, DecodeSummary, Decoder, Header, Input, InputMode, OnEqualKey, Record, SceneSink,
     Spec,
 };
 pub use deriver::{Deriver, DeriverSpec};

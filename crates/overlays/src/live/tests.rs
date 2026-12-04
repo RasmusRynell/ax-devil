@@ -9,7 +9,7 @@ use std::{
 
 use foundation::{CancelToken, FrameId, Interrupt, MediaTime};
 use handler_api::{
-    DecodeError, DecodeSummary, Decoder, Form, Framing, Input, OnEqualKey, Record, SceneSink,
+    DecodeError, DecodeSummary, Decoder, Form, Input, InputMode, OnEqualKey, Record, SceneSink,
     Settings, Spec, Values,
 };
 use scene::matching::{MatchPolicy, Sticky, Tolerance};
@@ -28,7 +28,8 @@ static SPEC: LazyLock<Spec> = LazyLock::new(|| Spec {
     name: "Live lane".into(),
     extensions: Vec::new(),
     description: None,
-    framing: Framing::Whole,
+    input_mode: InputMode::Document,
+    live: false,
     bases: vec![MatchBasis::Time],
     default_basis: MatchBasis::Time,
     options: Form::default(),
