@@ -171,11 +171,13 @@ module.exports.run = async () => {
             "0",
             "connecting and open previews never ask for a snapshot",
           );
+          const alert = `document.querySelector('[data-transport-bar] [role=alert]')`;
+          const retry = `document.querySelector('[data-transport-bar] button[aria-label="Retry"]')`;
           await control("drop");
           await wait(`${toolbar}?.textContent.includes('Reconnecting')`);
           assert.ok(await colour("red"), "recovery retains the last picture");
           assert.equal(
-            await js(`${toolbar}.textContent.includes('Retry')`),
+            await js(`Boolean(${retry})`),
             false,
             "automatic recovery needs no manual retry",
           );
@@ -185,13 +187,11 @@ module.exports.run = async () => {
           await picture("green", true);
           await shoot("recovered");
           await control("codec");
-          await wait(`${toolbar}?.textContent.includes('Unsupported')`);
-          await wait(
-            `[...document.querySelectorAll('button')].some(b => b.textContent === 'Retry')`,
-          );
+          await wait(`${alert}?.textContent.includes('Unsupported')`);
+          await wait(`Boolean(${retry})`);
           assert.ok(await colour("green"), "terminal error retains the last picture");
           await shoot("terminal");
-          await second.wait(`${toolbar}?.textContent.includes('Unsupported')`);
+          await second.wait(`${alert}?.textContent.includes('Unsupported')`);
           await js(`document.querySelector('button[aria-label="Close this pane"]').click()`);
           await wait(`!${toolbar}`);
           await hover();
