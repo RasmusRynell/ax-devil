@@ -17,6 +17,7 @@ const {
 } = require("./smoke-kit.cjs");
 
 const { headerMenu } = require("./smoke-header-menu.cjs");
+const { panZoom } = require("./smoke-pan-zoom.cjs");
 const { transport } = require("./smoke-transport.cjs");
 
 const FIXTURE = path.join(SMOKE_ROOT, "fixtures/video/long_gop_h264.mp4");
@@ -329,6 +330,7 @@ module.exports.run = async ({ window }) => {
     Math.abs(anchor.top - canvas.top - (canvas.bottom - anchor.bottom)) <= 2,
     "The pointer anchor must be centred like the picture",
   );
+  await panZoom(window, middle, anchor.right - anchor.left);
   await transport(window);
   await fullscreen(window);
 };
