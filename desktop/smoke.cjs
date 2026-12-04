@@ -84,12 +84,11 @@ async function start({ window, ownerCsp }) {
       await textSize("system");
     }
   }
-  window.webContents.setZoomFactor(1);
+  await setView(window, size, 1);
   await js(
     "[...document.querySelectorAll('dialog button')].find((b) => b.textContent === 'Done').click()",
   );
   await wait("!document.querySelector('dialog')");
-  window.setSize(...size);
 }
 
 // Runs `work` for at most `limit` ms (longer under AX_DEVIL_SMOKE_SLOWDOWN); a scenario that hangs fails the launch

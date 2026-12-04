@@ -58,17 +58,15 @@ module.exports.run = async ({ window, shell, ownerCsp }) => {
       `${name} must fit at 200% zoom`,
     );
     await shootBoth(`${name}-200`, [["", win, driver]]);
-    win.webContents.setZoomFactor(1);
-    win.setBounds(bounds);
+    await setView(win, bounds, 1);
   };
 
   // Sharing is off until someone asks: the window's Session is private, and the backend lists none. The title bar's
   // Start sharing turns it on and shows the Sessions view, with the join link a second window opens as a guest.
-  window.webContents.setZoomFactor(1);
   await js(
     "document.querySelector('[role=menu]') && document.querySelector('[aria-expanded=true]').click()",
   );
-  window.setBounds({ x: 0, y: 0, width: 1000, height: 700 });
+  await setView(window, { x: 0, y: 0, width: 1000, height: 700 }, 1);
   const sessions = () => js("fetch('/api/sessions').then((r) => r.json())");
   assert.equal((await sessions())[0].link, undefined);
   await click(window, "share");
@@ -79,9 +77,9 @@ module.exports.run = async ({ window, shell, ownerCsp }) => {
   assert.match((await sessions())[0].link, /#join=/);
 
   const other = await shell.showRemote(link);
-  other.setBounds({ x: 40, y: 40, width: 760, height: 560 });
   const second = page(other);
   await second.wait("document.querySelector('h1')?.textContent === 'ax-devil'");
+  await setView(other, { x: 40, y: 40, width: 760, height: 560 }, 1);
   // The guest shows the owner's view: the Sessions view with both of them in it, and the owner's open video.
   const participants = `${GUEST}.length`;
   await second.wait(sidebarTitle("Sessions"));
@@ -207,9 +205,9 @@ module.exports.run = async ({ window, shell, ownerCsp }) => {
   window.webContents.sendInputEvent({ type: "mouseLeave", x: 0, y: 0 });
   await second.wait(`!${tag("Guest 1")}`);
   const third = await shell.showLocal();
-  third.setBounds({ x: 80, y: 80, width: 760, height: 560 });
   const listing = page(third);
   await listing.wait("document.querySelector('h1')?.textContent === 'ax-devil'");
+  await setView(third, { x: 80, y: 80, width: 760, height: 560 }, 1);
   await listing.js("document.querySelector('[aria-label=Sessions]').click()");
   await listing.wait("document.querySelector('aside [aria-label=\"Other sessions\"] button')");
   assert.equal(

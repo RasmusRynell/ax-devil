@@ -79,7 +79,9 @@ function loadScenarios(groups) {
       refuse(`Group "${group}" lists "${name}", but desktop/smoke-${name}.cjs does not export run`);
   }
   const scenarios = new Map();
-  for (const file of fs.readdirSync(desktop).filter((f) => /^smoke-.+\.cjs$/.test(f))) {
+  for (const file of fs
+    .readdirSync(desktop)
+    .filter((f) => /^smoke-.+\.cjs$/.test(f) && !f.endsWith(".test.cjs"))) {
     const name = file.slice("smoke-".length, -".cjs".length);
     const module = load(path.join(desktop, file));
     if (typeof module.run !== "function") continue;

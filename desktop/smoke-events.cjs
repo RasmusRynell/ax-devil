@@ -8,6 +8,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const fit = require("./fit.cjs");
+const { fillInput } = require("./smoke-input.cjs");
 const { SCREENSHOTS, SHOWN, SMOKE_ROOT, goToFrame, page, setView } = require("./smoke-kit.cjs");
 const { VIDEO, inBackendWindow } = require("./smoke-twice.cjs");
 
@@ -63,19 +64,8 @@ module.exports.run = () =>
         wait(
           `[...document.querySelectorAll('${PANEL} [role=status]')].some((note) => note.textContent === ${JSON.stringify(text)})`,
         );
-      const typeIn = async (text) => {
-        await js(`document.querySelector('${SEARCH}').focus()`);
-        window.webContents.insertText(text);
-      };
-      // Empties the search box the way React sees an edit, with no shortcut: Ctrl+A is not select-all on macOS.
-      const clearSearch = async () => {
-        await js(
-          `Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(document.querySelector('${SEARCH}'), '')`,
-        );
-        await js(
-          `document.querySelector('${SEARCH}').dispatchEvent(new Event('input', { bubbles: true }))`,
-        );
-      };
+      const typeIn = (text) => fillInput(window, `document.querySelector('${SEARCH}')`, text);
+      const clearSearch = () => fillInput(window, `document.querySelector('${SEARCH}')`, "");
       const back = () => js(`document.querySelector('${PANEL} button[aria-label^=Back]').click()`);
 
       await wait(`${SHOWN} >= 0`);

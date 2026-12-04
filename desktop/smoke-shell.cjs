@@ -7,6 +7,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const fit = require("./fit.cjs");
 const { isolatedHome } = require("./smoke-home.cjs");
+const { fillInput } = require("./smoke-input.cjs");
 const {
   SCREENSHOTS,
   button,
@@ -91,9 +92,7 @@ module.exports.run = async ({ window }) => {
   const title = "document.querySelector('[aria-label=Sidebar] h2')";
   const editTitle = async (text) => {
     await click(`${title}.querySelector('button')`);
-    await wait(`document.activeElement === ${title}.querySelector('input')`);
-    for (const letter of text) window.webContents.insertText(letter);
-    await wait(`${title}.querySelector('input').value === ${JSON.stringify(text)}`);
+    await fillInput(window, `${title}.querySelector('input')`, text, { byCharacter: true });
   };
   const press = (chord) => pressShortcut(window, chord);
   await editTitle("Review");
@@ -207,8 +206,11 @@ module.exports.run = async ({ window }) => {
     );
     // The Connect dialog with its password field, which a typed server address brings in.
     await click(`${button("Connect to server")}`);
-    await wait("document.querySelector('dialog[open] input')");
-    window.webContents.insertText("http://192.168.100.200:7340");
+    await fillInput(
+      window,
+      "document.querySelector('dialog[open] input')",
+      "http://192.168.100.200:7340",
+    );
     await wait("document.querySelector('dialog[open] input[type=password]')");
     assert.deepEqual(
       await js(`(${fit.page.toString()})()`),

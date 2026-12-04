@@ -9,6 +9,7 @@ const { objects } = require("./smoke-objects.cjs");
 const { multiplaylist } = require("./smoke-multiplaylist.cjs");
 const { overlays } = require("./smoke-overlays.cjs");
 const { panels } = require("./smoke-panels.cjs");
+const { fillInput } = require("./smoke-input.cjs");
 const kit = require("./smoke-kit.cjs");
 const { pauseAtStart } = require("./smoke-video.cjs");
 const {
@@ -67,12 +68,7 @@ module.exports.run = async ({ window }) => {
     })()`);
   const labelled = (label) =>
     `[...document.querySelectorAll('dialog[open] label')].find((l) => l.textContent.startsWith('${label}'))`;
-  const fill = async (label, text) => {
-    await wait(`!!${labelled(label)}`);
-    await js(`${labelled(label)}.control.focus()`);
-    window.webContents.insertText(text);
-    await wait(`${labelled(label)}.control.value === ${JSON.stringify(text)}`);
-  };
+  const fill = (label, text) => fillInput(window, `${labelled(label)}?.control`, text);
 
   // File > Add Playlist and a resolver. MOT Challenge: the dataset folder typed in and scanned. Folder Pair: both
   // folders typed in and MOT Annotations chosen, which brings in that decoder's options.
@@ -159,9 +155,8 @@ module.exports.run = async ({ window }) => {
       await wait("!document.querySelector('dialog')");
     }
   }
-  window.webContents.setZoomFactor(1);
   await setTheme("light");
-  window.setSize(1100, 720);
+  await setView(window, [1100, 720], 1);
   await openAddPlaylist();
   await clickButton("Add");
   await wait("!document.querySelector('dialog')");

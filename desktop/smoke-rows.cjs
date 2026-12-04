@@ -5,6 +5,7 @@ const { nativeTheme } = require("electron");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
+const { fillInput } = require("./smoke-input.cjs");
 const { SCREENSHOTS, frames, page, setView } = require("./smoke-kit.cjs");
 
 module.exports.run = async ({ window }) => {
@@ -37,13 +38,12 @@ module.exports.run = async ({ window }) => {
     );
     await wait("!document.querySelector('[role=menu]')");
   };
-  const fill = async (label, text) => {
-    const control = `[...document.querySelectorAll('dialog[open] label')].find((l) => l.textContent === ${JSON.stringify(label)}).control`;
-    await wait(`!!${control}`);
-    await js(`${control}.focus()`);
-    window.webContents.insertText(text);
-    await wait(`${control}.value === ${JSON.stringify(text)}`);
-  };
+  const fill = (label, text) =>
+    fillInput(
+      window,
+      `[...document.querySelectorAll('dialog[open] label')].find((l) => l.textContent === ${JSON.stringify(label)})?.control`,
+      text,
+    );
 
   try {
     await fs.mkdir(SCREENSHOTS, { recursive: true });
