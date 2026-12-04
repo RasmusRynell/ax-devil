@@ -7,6 +7,7 @@
 
 mod bundle;
 mod decoder;
+mod deriver;
 mod form;
 mod placement;
 mod refs;
@@ -18,6 +19,7 @@ pub use decoder::{
     DecodeError, DecodeSummary, Decoder, Framing, Header, Input, OnEqualKey, Record, SceneSink,
     Spec,
 };
+pub use deriver::{Deriver, DeriverSpec};
 pub use form::{Cli, Field, FieldKind, Form, ScanCount, Selection, Values, invalid_field};
 pub use placement::{On, Place};
 pub use refs::{ImageSequence, LaneSource, OverlayRef, VideoRef};

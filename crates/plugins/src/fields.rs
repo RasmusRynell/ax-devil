@@ -10,12 +10,9 @@ use serde_json::{Map, Value};
 mod form;
 mod kinds;
 
-use crate::{
-    LaneInputs,
-    manifest::{
-        DecoderHandler, DecoderInput, Handler, ManifestError, ResolverHandler, SkippedHandler,
-        valid_id,
-    },
+use crate::manifest::{
+    DecoderHandler, DecoderInput, DerivedLaneHandler, Handler, ManifestError, ResolverHandler,
+    SkippedHandler, valid_id,
 };
 
 /// The flag names (`_` written as `-`) that every `ax-devil` command line already takes, so no resolver setting may
@@ -218,6 +215,7 @@ impl<'a> Fields<'a> {
             let mut read = Fields::new(&mut map, format!("{at}."));
             let handler = match read.string("kind")?.as_str() {
                 "decoder" => Handler::Decoder(read.decoder()?),
+                "derived_lane" => Handler::DerivedLane(read.derived_lane()?),
                 "playlist_resolver" => Handler::PlaylistResolver(read.resolver()?),
                 "task" => Handler::Task(read.task()?),
                 "view" => Handler::View(read.view()?),
@@ -259,32 +257,44 @@ impl<'a> Fields<'a> {
         let input = match self.string("input")?.as_str() {
             "path" => DecoderInput::Path,
             "records" => DecoderInput::Records,
-            "lanes" => DecoderInput::Lanes,
             other => {
-                return Err(self.error(
-                    "input",
-                    format!("'{other}' is not \"path\", \"records\" or \"lanes\""),
-                ));
+                return Err(
+                    self.error("input", format!("'{other}' is not \"path\" or \"records\""))
+                );
             }
         };
         let description = self.optional_non_empty("description")?;
         let scene_version = self.scene_version()?;
-        // A lanes decoder reads the host's bundle, never a file the user names, so it has no extensions.
-        let (inputs, extensions) = if input == DecoderInput::Lanes {
-            (self.lane_inputs()?, Vec::new())
-        } else {
-            (LaneInputs::default(), self.extensions()?)
-        };
+        let extensions = self.extensions()?;
         let options = self.form("options", false)?;
         let (bases, default_basis) = self.bases()?;
         Ok(DecoderHandler {
             id,
             name,
             input,
-            inputs,
             description,
             scene_version,
             extensions,
+            options,
+            bases,
+            default_basis,
+        })
+    }
+
+    fn derived_lane(&mut self) -> Result<DerivedLaneHandler, ManifestError> {
+        let id = self.id("id")?;
+        let name = self.non_empty("name")?;
+        let description = self.optional_non_empty("description")?;
+        let scene_version = self.scene_version()?;
+        let inputs = self.lane_inputs()?;
+        let options = self.form("options", false)?;
+        let (bases, default_basis) = self.bases()?;
+        Ok(DerivedLaneHandler {
+            id,
+            name,
+            inputs,
+            description,
+            scene_version,
             options,
             bases,
             default_basis,

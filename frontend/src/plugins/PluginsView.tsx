@@ -35,6 +35,7 @@ import { usePluginListing } from "./listing";
 /** What the contributions of each kind are called in a plugin's row; a new kind is a new entry. */
 const KINDS: Record<string, string> = {
   decoder: "Decoders",
+  derived_lane: "Derived lanes",
   playlist_resolver: "Playlists",
   task: "Tasks",
   view: "Views",

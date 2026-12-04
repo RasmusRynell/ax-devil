@@ -12,7 +12,7 @@ rebindable key that runs one of the plugin's own handlers. A plugin of only view
 - `place` is `sidebar` (an activity bar button) or `video` (a layer over one lane's viewer, switched on in the lane
   menu; it ignores the pointer until `viewer.set {"capture": true}`, and Escape releases).
 - `document` is a file of the plugin's `views/` folder; only that folder is served. `icon` is optional.
-- `on` is `app`, `item` or `lane`: where the command appears. `runs` names an own `decoder` with `input: "lanes"`, a
+- `on` is `app`, `item` or `lane`: where the command appears. `runs` names an own `derived_lane` handler, a
   `task` or a `view`; a view receives the `command` event. Running a decoder or task opens a dialog to pick lanes and
   options. A `shortcut` that is reserved or already taken ships unbound.
 - A `view` or `command` whose `document` or `runs` does not resolve is skipped with the reason, like an unknown kind.
@@ -50,7 +50,7 @@ On its first load the host posts one `MessagePort`; everything below travels ove
 |------|------|
 | `viewer.set {frame?, playing?, select?, capture?}` | Moves the bound viewer: `frame` a whole number, `select` `{slot, entity}` or `null`; `no_viewer` when none is bound or it no longer shows the item and entry |
 | `scenes.read {slot, from, count}` | The lane `slot` (any slot of the entry) as a lane file text, `count` samples from sample number `from`; the backend caps `count` at 2,000 and fails (`failed`) an answer over 8 MiB |
-| `lanes.set {slot, handler, lanes, options, label}` or `{slot, remove: true}` | Adds, changes or removes the derived lane `<plugin id>.<name>`; `handler` is one of the plugin's `decoder` ids and `lanes` maps each input key it declares to a slot. A changed option derives again, and a result already built is reused |
+| `lanes.set {slot, handler, lanes, options, label}` or `{slot, remove: true}` | Adds, changes or removes the derived lane `<plugin id>.<name>`; `handler` is one of the plugin's `derived_lane` ids and `lanes` maps each input key it declares to a slot. A changed option derives again, and a result already built is reused |
 | `task.run {handler, lanes, options}` | Runs one of the plugin's own tasks, `lanes` as above; `progress` events carry the call's id and the reply comes at the end |
 | `cancel {id}` | Aborts that outstanding call of this view, which then fails `cancelled`; always answered `ok`, whatever the epoch |
 

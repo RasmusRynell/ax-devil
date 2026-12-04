@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use handler_api::{Bundle, Form, On, Place};
 
-/// The lanes a `lanes` decoder or a task reads, by the key the program finds them under in its request.
+/// The lanes a `derived_lane` handler or a task reads, by the key the program finds them under in its request.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LaneInputs {
     /// `(key, label)` for each input lane, in manifest order; the label is what the user picks the lane for.
@@ -77,6 +77,6 @@ pub struct CommandHandler {
     pub on: On,
     /// The default key, such as `Ctrl+Alt+E`.
     pub shortcut: Option<String>,
-    /// The id of the decoder (input `lanes`), task or view it runs.
+    /// The id of the `derived_lane` handler, task or view it runs.
     pub runs: String,
 }

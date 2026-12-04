@@ -18,7 +18,11 @@ const options = (kind: "File" | "Folder" | "Text") => [
     required: false,
   },
 ];
-const reader = (id: string, kind: "decoder" | "task", form = options("Text")): LaneReaderInfo => ({
+const reader = (
+  id: string,
+  kind: "derived_lane" | "task",
+  form = options("Text"),
+): LaneReaderInfo => ({
   id,
   kind,
   name: id,
@@ -30,8 +34,8 @@ const plugin: PluginView = {
   plugin: "acme",
   view: { id: "review", title: "Review", place: "sidebar", url: "/views/t/index.html" },
   readers: [
-    reader("acme_iou", "decoder"),
-    reader("paths", "decoder", options("Folder")),
+    reader("acme_iou", "derived_lane"),
+    reader("paths", "derived_lane", options("Folder")),
     reader("coco", "task", options("File")),
     reader("plain", "task"),
   ],

@@ -202,7 +202,7 @@ mod tests {
             .iter()
             .map(|row| row["kind"].as_str().unwrap())
             .collect();
-        assert_eq!(kinds, ["decoder", "task", "view", "command"]);
+        assert_eq!(kinds, ["derived_lane", "task", "view", "command"]);
         assert_eq!(listed["values"], json!({ "label": "demo" }));
         assert_eq!(
             listed["commands"][0]["id"],
@@ -221,7 +221,7 @@ mod tests {
             test.state
                 .plugins
                 .handlers()
-                .decoder("derived-union")
+                .deriver("derived-union")
                 .unwrap()
                 .code_hash()
         };

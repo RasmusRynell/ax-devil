@@ -161,8 +161,8 @@ Rules for Workspace content, viewers, the sidebar, UI lifecycle, plugin loading 
 - A view's bus reaches only its own plugin's decoders and tasks, sets only lanes named `<plugin id>.<name>`, takes
   input lanes only from the bound viewer's or from a derived lane that view set earlier under the same binding
   (`unknown_slot` otherwise), and passes no option the handler's form declares as `file` or `folder`.
-- A task and a `lanes` decoder get exactly the lane inputs and video they declare, whoever asks: the plugins crate
-  checks this, never a route or a page. The track registry checks that a derived source has a `lanes` decoder and a
-  file source does not.
+- A task and a `derived_lane` handler get exactly the lane inputs and video they declare, whoever asks: the plugins crate
+  checks this, never a route or a page. The track registry looks up file sources in decoders and derived sources in
+  derivers.
 - Plugin and handler ids are `[a-z0-9][a-z0-9_-]*`, with no dot, so `<plugin>.<id>`, the name of a view or command
   outside its plugin, is never ambiguous.

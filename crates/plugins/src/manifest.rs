@@ -122,8 +122,10 @@ pub struct SkippedHandler {
 /// One thing a plugin provides. A new kind of handler is a variant here and a `kind` value on the wire.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Handler {
-    /// Turns an overlay file into Scenes.
+    /// Turns an overlay file or live stream into Scenes.
     Decoder(DecoderHandler),
+    /// Derives a lane's Scenes from other lanes (and optionally the video).
+    DerivedLane(DerivedLaneHandler),
     /// Turns settings into a playlist.
     PlaylistResolver(ResolverHandler),
     /// Reads lanes and does something with them, such as an export.
@@ -139,6 +141,7 @@ impl Handler {
     pub fn id(&self) -> &str {
         match self {
             Self::Decoder(decoder) => &decoder.id,
+            Self::DerivedLane(deriver) => &deriver.id,
             Self::PlaylistResolver(resolver) => &resolver.id,
             Self::Task(task) => &task.id,
             Self::View(view) => &view.id,
@@ -150,6 +153,7 @@ impl Handler {
     pub fn kind(&self) -> &'static str {
         match self {
             Self::Decoder(_) => "decoder",
+            Self::DerivedLane(_) => "derived_lane",
             Self::PlaylistResolver(_) => "playlist_resolver",
             Self::Task(_) => "task",
             Self::View(_) => "view",
@@ -167,7 +171,7 @@ impl Handler {
     pub(crate) fn runs_program(&self) -> bool {
         matches!(
             self,
-            Self::Decoder(_) | Self::PlaylistResolver(_) | Self::Task(_)
+            Self::Decoder(_) | Self::DerivedLane(_) | Self::PlaylistResolver(_) | Self::Task(_)
         )
     }
 }
@@ -180,8 +184,6 @@ pub enum DecoderInput {
     /// Records, one per line on stdin, each answered before the next is sent: the lines of a file, or the documents of
     /// a live source.
     Records,
-    /// Lanes of the same video, the host's bundle of them: a derived lane.
-    Lanes,
 }
 
 /// A decoder the plugin declares.
@@ -193,8 +195,6 @@ pub struct DecoderHandler {
     pub name: String,
     /// What the request carries.
     pub input: DecoderInput,
-    /// The lanes and video of a [`DecoderInput::Lanes`] decoder; empty for the others.
-    pub inputs: LaneInputs,
     /// One sentence on what the decoder reads, if the manifest gives one.
     pub description: Option<String>,
     /// The Scene model version the decoder writes.
@@ -204,6 +204,27 @@ pub struct DecoderHandler {
     /// The options the decoder takes.
     pub options: Form,
     /// What a lane may match the decoder's records to video frames by.
+    pub bases: Vec<MatchBasis>,
+    /// The basis a lane starts with, one of `bases`.
+    pub default_basis: MatchBasis,
+}
+
+/// A derived-lane handler the plugin declares.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DerivedLaneHandler {
+    /// The handler id.
+    pub id: String,
+    /// What the user reads.
+    pub name: String,
+    /// The lanes and video this handler reads.
+    pub inputs: LaneInputs,
+    /// One sentence on what the handler derives, if the manifest gives one.
+    pub description: Option<String>,
+    /// The Scene model version the handler writes.
+    pub scene_version: SceneVersion,
+    /// The options the handler takes.
+    pub options: Form,
+    /// What a lane may match the derived Scenes to video frames by.
     pub bases: Vec<MatchBasis>,
     /// The basis a lane starts with, one of `bases`.
     pub default_basis: MatchBasis,
