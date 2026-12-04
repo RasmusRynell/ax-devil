@@ -9,6 +9,7 @@ const { shellApi } = require("./generated/api.json");
 const { supportsRestoreDrag } = require("./restore-drag.cjs");
 const { pressShortcut } = require("./shortcut-input.cjs");
 const fit = require("./fit.cjs");
+const { fillInput } = require("./smoke-input.cjs");
 const {
   SCREENSHOTS,
   SMOKE_ROOT,
@@ -118,9 +119,7 @@ async function remote(local, shell) {
     );
     // A path that is no file: Add is disabled and says why at the path; the dialog still fits the smallest window at
     // 200% zoom.
-    await js(`${videoPath}.focus()`);
-    window.webContents.selectAll();
-    window.webContents.insertText("/no/such/video.mp4");
+    await fillInput(window, videoPath, "/no/such/video.mp4");
     await wait(
       "document.querySelector('dialog[open] [role=alert]') && [...document.querySelectorAll('dialog button')].find((b) => b.textContent === 'Add').disabled",
     );
@@ -140,13 +139,8 @@ async function remote(local, shell) {
       );
     }
     // The restored layout is settled before the keyboard goes to the field, and the field has it before the text.
-    await setView(window, [bounds.width, bounds.height], 1);
-    window.setBounds(bounds);
-    await js(`${videoPath}.focus()`);
-    await wait(`document.activeElement === ${videoPath}`);
-    window.webContents.selectAll();
-    window.webContents.insertText(FIXTURE);
-    await wait(`document.querySelector('dialog[open] input').value === ${JSON.stringify(FIXTURE)}`);
+    await setView(window, bounds, 1);
+    await fillInput(window, videoPath, FIXTURE);
     for (const theme of ["light", "dark"]) {
       nativeTheme.themeSource = theme;
       await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
@@ -162,12 +156,8 @@ async function remote(local, shell) {
     const size = window.getSize();
     const overlay =
       "[...document.querySelectorAll('dialog[open] label')].find((l) => l.textContent === 'Overlay path').control";
-    await wait(`!!${overlay}`);
-    await js(`${overlay}.focus()`);
-    window.webContents.insertText(OVERLAY);
-    await wait(
-      `${overlay}.value === ${JSON.stringify(OVERLAY)} && /Image height/.test(document.querySelector('dialog[open]').innerText)`,
-    );
+    await fillInput(window, overlay, OVERLAY);
+    await wait(`/Image height/.test(document.querySelector('dialog[open]').innerText)`);
     for (const [theme, zoom] of [
       ["light", 1],
       ["dark", 1],
@@ -189,13 +179,8 @@ async function remote(local, shell) {
         `The Add video dialog with decoder options must fit the 640x480 window at ${zoom * 100}% zoom`,
       );
     }
-    window.webContents.setZoomFactor(1);
-    window.setSize(...size);
-    await js(`(() => {
-      const input = ${overlay};
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '');
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    })()`);
+    await setView(window, size, 1);
+    await fillInput(window, overlay, "");
     // Add waits for the backend's word on the files typed.
     await wait(
       "[...document.querySelectorAll('dialog button')].find((b) => b.textContent === 'Add').matches(':enabled:not([aria-disabled=true])')",

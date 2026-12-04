@@ -220,11 +220,11 @@ async function gallery(window) {
     );
     await wait("!document.querySelector('dialog[open]')");
   }
-  window.webContents.setZoomFactor(1);
 
   // With forced colours (a high-contrast theme) a box that is unchecked, checked and mixed still looks different.
   const emulation = window.webContents.debugger;
-  emulation.attach("1.3");
+  const alreadyAttached = emulation.isAttached();
+  if (!alreadyAttached) emulation.attach("1.3");
   try {
     await setView(window, [1280, 1000], 1);
     for (const scheme of ["light", "dark"]) {
@@ -253,14 +253,13 @@ async function gallery(window) {
     }
   } finally {
     await emulation.sendCommand("Emulation.setEmulatedMedia", { features: [] });
-    emulation.detach();
+    if (!alreadyAttached) emulation.detach();
   }
 
   await js("history.replaceState(null, '', location.pathname + location.search)");
   await reload(window);
   await wait("document.querySelector('h1')?.textContent === 'ax-devil'");
-  window.setSize(...size);
-  await frames({ js });
+  await setView(window, size, 1);
 }
 
 module.exports = { run: ({ window }) => gallery(window) };

@@ -229,8 +229,7 @@ async function loadingShots(window) {
 
 module.exports.run = async ({ window }) => {
   const { js, wait } = page(window);
-  window.setSize(1100, 720);
-  window.webContents.setZoomFactor(1);
+  await setView(window, [1100, 720], 1);
   // Add Video opens its dialog; the native file dialog behind Browse answers with the fixture, and Add sends the command.
   const original = dialog.showOpenDialog.bind(dialog);
   dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [FIXTURE] });

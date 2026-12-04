@@ -107,12 +107,15 @@ async function dialogSize(driver) {
   );
 }
 
-// Sizes a window and zooms its page, then waits until the page reports the geometry the fit checks assume: the window's
-// size divided by the zoom, in CSS pixels. Both changes reach the page some time after the calls return, and below 640
-// CSS pixels the layout changes (the sidebar fills the window), so measuring earlier sees an intermediate layout.
-async function setView(window, [width, height], zoom) {
+// Sizes or repositions a window and zooms its page, then waits until the page reports the geometry the fit checks
+// assume: the window's size divided by the zoom, in CSS pixels. Both changes reach the page some time after the calls
+// return, and below 640 CSS pixels the layout changes (the sidebar fills the window), so measuring earlier sees an
+// intermediate layout.
+async function setView(window, target, zoom) {
   const { js } = page(window);
-  window.setSize(width, height);
+  const [width, height] = Array.isArray(target) ? target : [target.width, target.height];
+  if (Array.isArray(target)) window.setSize(width, height);
+  else window.setBounds(target);
   window.webContents.setZoomFactor(zoom);
   const expected = [width / zoom, height / zoom];
   let seen = [];

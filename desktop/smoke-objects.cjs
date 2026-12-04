@@ -5,6 +5,7 @@
 const { pressShortcut } = require("./shortcut-input.cjs");
 const assert = require("node:assert/strict");
 const fit = require("./fit.cjs");
+const { fillInput } = require("./smoke-input.cjs");
 const { delay, goToFrame, page, setView } = require("./smoke-kit.cjs");
 
 const PANEL = 'aside[aria-label="Media tools"]';
@@ -54,8 +55,8 @@ module.exports.objects = async (window, { setTheme, shoot }) => {
   }
 
   // A searched motion state no object in the frame has is named under the search box.
-  await js(`document.querySelector('${PANEL} input:not([type=radio])').focus()`);
-  window.webContents.insertText("state:moving");
+  const search = `document.querySelector('${PANEL} input:not([type=radio])')`;
+  await fillInput(window, search, "state:moving");
   const noted = (text) =>
     `[...document.querySelectorAll('${PANEL} [role=status]')].some((note) => note.textContent === '${text}')`;
   await wait(noted("No object has state in this frame"));
@@ -69,8 +70,7 @@ module.exports.objects = async (window, { setTheme, shoot }) => {
   // A field only the inspection has is searched through the backend, which reads it from the sample. Together with an id,
   // the result is one object of the frame, which the unfiltered list is not.
   const last = inFrame.at(-1).id;
-  await js(`document.querySelector('${PANEL} input:not([type=radio])').focus()`);
-  window.webContents.insertText(`visibility_ratio>0 id:${last}`);
+  await fillInput(window, search, `visibility_ratio>0 id:${last}`);
   await shows(1, inFrame.length);
   assert.deepEqual(
     (await rows()).map((row) => row.id),
@@ -131,8 +131,7 @@ module.exports.objects = async (window, { setTheme, shoot }) => {
     await setTheme(theme);
     await shoot(`objects-file-${theme}.png`);
   }
-  await js(`document.querySelector('${PANEL} input:not([type=radio])').focus()`);
-  window.webContents.insertText(`id:${inFile[0].id} OR class:nothing`);
+  await fillInput(window, search, `id:${inFile[0].id} OR class:nothing`);
   await shows(1, total);
   assert.deepEqual(
     (await rows()).map((row) => row.id),

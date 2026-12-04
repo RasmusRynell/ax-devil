@@ -75,7 +75,7 @@ or a scenario, which runs with the ones before it in its group; without it every
 timeout, shorter than the launch's own deadline, so a hang fails by scenario name. Screenshots are captured only after the compositor has drawn a frame for
 the current state; capturing earlier fails. In smoke
 mode the desktop's listener for other machines takes a free loopback port through the hidden `--share-address`, so
-nothing leaves the machine. `desktop/fit-coverage.test.cjs` fails until each new dialog names the scenario that fit-checks it, or a reason ([DT-02](../parity/app.md#developer-tooling)).
+nothing leaves the machine. `desktop/fit-coverage.test.cjs` fails until each new dialog names the scenario that fit-checks it, or a reason ([DT-02](../parity/app.md#developer-tooling)), and `desktop/smoke-hygiene.test.cjs` fails if a smoke script uses raw Electron input or geometry calls instead of `desktop/smoke-input.cjs` / `desktop/smoke-kit.cjs`.
 
 ## Sharing across two machines
 
