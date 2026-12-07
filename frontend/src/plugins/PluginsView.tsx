@@ -33,6 +33,7 @@ import {
   settingsOf,
   textOf,
 } from "../resolvers/fields";
+import { writeClipboard } from "../tools/table/clipboard";
 import type { Settings } from "../resolvers/scan";
 import { usePluginListing } from "./listing";
 
@@ -237,8 +238,7 @@ function Row({
     <ContextMenu
       entries={menu}
       onSelect={({ id }: MenuCommand) => {
-        if (id === "copy-manifest")
-          void navigator.clipboard?.writeText(installed.manifest).catch(() => {});
+        if (id === "copy-manifest") void writeClipboard(installed.manifest);
         else if ((id === "update" || id === "remove") && onChange) onChange(id, installed.manifest);
       }}
     >

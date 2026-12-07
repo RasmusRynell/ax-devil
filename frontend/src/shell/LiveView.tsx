@@ -17,6 +17,7 @@ import {
 import { useStreamStatuses } from "../live/streamState";
 import { useSettings } from "../client/settings";
 import { useCan, useCommand, useDoc } from "../session/session";
+import { writeClipboard } from "../tools/table/clipboard";
 import { useShow, useShownItems } from "../viewer/useViewers";
 import { useItemDialogs } from "./ItemDialogs";
 import { useKept } from "../kit/keptState";
@@ -113,7 +114,7 @@ export function LiveView({ onAdd }: { onAdd: (seed: AddSeed) => void }) {
       );
     else if (action === "copyAddress") {
       const address = camera?.address ?? found?.address;
-      if (address) void navigator.clipboard?.writeText(address).catch(() => {});
+      if (address) void writeClipboard(address);
     } else if (action === "remove" && item)
       void attempt(command({ type: "content", command: { type: "remove", item } }));
     else if (action === "information") {
