@@ -18,7 +18,7 @@ depend on it (`scripts/check-architecture.cjs`). Feature `fake` adds `CameraErro
   `SILENT_TARGETS`); `retina_log_layer` still reads them. `Device::identify` sends no login, so it is safe on an
   unknown address.
 - RTSP (`open_stream`): a task owns connect, read and reconnect. The login goes to retina apart from the URL.
-  **Known limitation:** retina 0.4.21 answers whatever challenge the camera sends, so a camera (or anything in the
+  **Known limitation:** retina 0.4.22 answers whatever challenge the camera sends, so a camera (or anything in the
   path) that offers only Basic on plain `rtsp://` gets the password in cleartext. Retina has no hook to refuse a
   scheme, unlike `Device`; Axis cameras offer Digest by default.
   Retina only logs a refused keepalive, so `retina_log_layer` catches that record: a 401 or 403 ends the stream as
