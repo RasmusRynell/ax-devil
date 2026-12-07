@@ -42,6 +42,7 @@ async function chooseDropdown(window, expression, label) {
   await wait(`Boolean(${expression})`);
   await js(`(() => {
     const el = ${expression};
+    el.scrollIntoView({ block: 'nearest' });
     el.focus();
     if (el.getAttribute('aria-expanded') !== 'true') {
       el.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));

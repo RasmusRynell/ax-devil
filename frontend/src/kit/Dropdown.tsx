@@ -165,9 +165,17 @@ export function Dropdown<T extends string>({
 
   const choose = (option: DropdownOption<T> | undefined) => {
     if (!option || option.disabled) return;
-    onChange(option.value);
+    if (option.value !== value) onChange(option.value);
     close();
   };
+
+  const dismiss = () => {
+    if (!freeText && query !== null && query.trim() !== "" && safeActive >= 0)
+      choose(visible[safeActive]);
+    else close();
+  };
+  const dismissRef = useRef(dismiss);
+  dismissRef.current = dismiss;
 
   const move = (step: number) => {
     const free = visible.flatMap((option, index) => (option.disabled ? [] : [index]));
@@ -184,10 +192,10 @@ export function Dropdown<T extends string>({
 
   // The list floats at the box, so a scrolling form does not clip it. It opens below, or above when the room
   // below is smaller than the list needs and the room above is larger, and stays inside the window.
-  useLayoutEffect(() => {
+  const position = () => {
     const anchor = box.current?.getBoundingClientRect();
     const popup = list.current;
-    if (!open || !anchor || !popup) return;
+    if (!anchor || !popup) return;
     const gap = parseFloat(getComputedStyle(popup).marginTop) || 0;
     const below = window.innerHeight - anchor.bottom - 2 * gap;
     const above = anchor.top - 2 * gap;
@@ -200,6 +208,10 @@ export function Dropdown<T extends string>({
     popup.style.top = up ? "auto" : `${anchor.bottom}px`;
     popup.style.bottom = up ? `${window.innerHeight - anchor.top}px` : "auto";
     popup.style.maxHeight = `${Math.max(0, Math.min(up ? above : below, window.innerHeight * LIST_SHARE))}px`;
+  };
+
+  useLayoutEffect(() => {
+    if (open) position();
   }, [open, visible]);
 
   // The active option stays in view as arrows move through a scrolling list.
@@ -220,15 +232,18 @@ export function Dropdown<T extends string>({
         !box.current?.contains(event.target as Node) &&
         !list.current?.contains(event.target as Node)
       )
-        close();
+        dismissRef.current();
+    };
+    const reposition = (event: Event) => {
+      if (event.target !== list.current) position();
     };
     document.addEventListener("pointerdown", away);
-    document.addEventListener("scroll", away, true);
-    window.addEventListener("resize", away);
+    document.addEventListener("scroll", reposition, true);
+    window.addEventListener("resize", reposition);
     return () => {
       document.removeEventListener("pointerdown", away);
-      document.removeEventListener("scroll", away, true);
-      window.removeEventListener("resize", away);
+      document.removeEventListener("scroll", reposition, true);
+      window.removeEventListener("resize", reposition);
     };
   }, [open]);
 
@@ -306,9 +321,7 @@ export function Dropdown<T extends string>({
         onBlur={(event) => {
           const next = event.relatedTarget as Node | null;
           if (next && (box.current?.contains(next) || list.current?.contains(next))) return;
-          if (!freeText && query !== null && query.trim() !== "" && safeActive >= 0)
-            choose(visible[safeActive]);
-          else close();
+          dismiss();
         }}
         className={`flex max-w-full min-w-0 items-center gap-s ${FIELD_IN} ${className}`}
       >

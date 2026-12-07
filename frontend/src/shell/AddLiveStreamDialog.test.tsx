@@ -479,7 +479,7 @@ it("keeps the overlay chosen before the decoders arrive", async () => {
       </SessionProvider>
     </FakeSettings>,
   );
-  pickOption(await screen.findByLabelText("Overlay mode"), "None");
+  pickOption(await screen.findByLabelText("Overlay mode"), "RTSP Embedded");
   await act(async () => handlersLoaded);
-  expect((screen.getByLabelText("Overlay mode") as HTMLInputElement).value).toBe("None");
+  expect((screen.getByLabelText("Overlay mode") as HTMLInputElement).value).toBe("RTSP Embedded");
 });

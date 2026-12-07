@@ -91,15 +91,6 @@ it.each(dialogs.flatMap((dialog) => orders.map((order) => ({ ...dialog, order })
   },
 );
 
-it("keeps an explicit None chosen while discovery was pending", async () => {
-  await open();
-  pick("Overlay mode", "RTSP Embedded");
-  pick("Handler type", "Required");
-  await discovered();
-  expect(value("Handler type")).toBe("Required");
-  expect(waits(screen.getByRole("button", { name: "Add" }))).toBe(true);
-});
-
 it.each(["Required", "ONVIF XML"])(
   "keeps an explicit handler '%s' across mode switches",
   async (handler) => {

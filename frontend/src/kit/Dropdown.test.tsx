@@ -148,4 +148,36 @@ describe("Dropdown", () => {
     expect(screen.queryByRole("listbox")).toBeNull();
     expect(box.value).toBe("640x480");
   });
+
+  it("commits a typed match when clicking another control before blur", () => {
+    const onChange = vi.fn();
+    render(
+      <div>
+        <Dropdown value="auto" options={CHOICES} onChange={onChange} />
+        <button type="button">Export</button>
+      </div>,
+    );
+    const box = screen.getByRole("combobox");
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: "mot" } });
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Export" }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith("mot");
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("does not emit onChange when re-selecting the already-selected value", () => {
+    const onChange = vi.fn();
+    render(<Dropdown value="mot" options={CHOICES} onChange={onChange} />);
+    const box = screen.getByRole("combobox");
+    fireEvent.focus(box);
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.queryByRole("listbox")).toBeNull();
+
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: "MOT Challenge" }));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
 });
