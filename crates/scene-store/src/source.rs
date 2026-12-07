@@ -19,8 +19,8 @@ use crate::{io::user_error, stat::Stat};
 /// Bytes read from a source between cancellation checks.
 const CHUNK: usize = 4 << 20;
 
-/// A source file whose bytes are read on the first request. A decoder that takes the path (a plugin) never asks,
-/// so a file of any size is never held in memory for it.
+/// A source file whose bytes are read on demand. A decoder that streams through [`Self::reader`] (such as a document
+/// plugin) never loads the whole file into memory.
 pub(crate) struct LazySource {
     path: PathBuf,
     file: File,
@@ -58,9 +58,18 @@ impl LazySource {
         Stat::of(&self.file).is_ok_and(|now| now == self.stat)
     }
 
-    /// Where the file is.
-    pub(crate) fn path(&self) -> &Path {
-        &self.path
+    /// A streaming handle to the fingerprinted file, rewound to the start, so a document plugin can read it in
+    /// bounded chunks without holding the whole file in memory.
+    pub(crate) fn reader(&self, cancel: &CancelToken) -> Result<File, Interrupt<DecodeError>> {
+        cancel.check()?;
+        let fail = |error: io::Error| {
+            Interrupt::Failed(DecodeError(
+                user_error("Cannot read the overlay file", &error, &self.path).reason,
+            ))
+        };
+        let mut handle = self.file.try_clone().map_err(fail)?;
+        handle.seek(SeekFrom::Start(0)).map_err(fail)?;
+        Ok(handle)
     }
 
     /// The whole file, read once through the handle that was fingerprinted; later calls return the same bytes.

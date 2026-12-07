@@ -1,7 +1,7 @@
 //! A track still being read: the lane sends the frames its samples have decided, once, and no others.
 
 use std::{
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{
         Arc, LazyLock, Mutex,
         mpsc::{Receiver, RecvTimeoutError, Sender, channel},
@@ -339,10 +339,6 @@ struct Ticks {
 }
 
 impl Input for Ticks {
-    fn path(&self) -> Option<&Path> {
-        None
-    }
-
     fn next(&mut self, cancel: &CancelToken) -> Result<Option<Record<'_>>, Interrupt<DecodeError>> {
         loop {
             cancel.check()?;

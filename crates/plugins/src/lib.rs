@@ -43,8 +43,8 @@ pub use deriver::PluginDeriver;
 pub use fields::RESERVED_SETTING_KEYS;
 pub use kinds::{CommandHandler, LaneInputs, TaskHandler, ViewHandler};
 pub use manifest::{
-    DecoderHandler, DecoderInput, DerivedLaneHandler, Handler, MANIFEST_FILE, Manifest,
-    ManifestError, ResolverHandler, SkippedHandler,
+    DecoderHandler, DerivedLaneHandler, Handler, MANIFEST_FILE, Manifest, ManifestError,
+    ResolverHandler, SkippedHandler,
 };
 pub use program::Program;
 pub use registry::{Registry, RegistryError};

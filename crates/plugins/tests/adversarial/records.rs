@@ -44,7 +44,7 @@ pub fn plugin(mode: &str) {
     let stdin = std::io::stdin();
     let mut lines = stdin.lock().lines().map(|line| line.expect("stdin"));
     let request: Value = serde_json::from_str(&lines.next().expect("request")).expect("json");
-    assert_eq!(request["input"], "records");
+    assert_eq!(request["input"], "stream");
     let mut answered = 0_i64;
     for line in lines {
         if mode == "records-mute" {

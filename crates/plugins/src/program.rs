@@ -1,6 +1,6 @@
 //! The program of a plugin: what every one of its handlers runs, shared by them.
 
-use std::sync::Mutex;
+use std::{io::Read, sync::Mutex};
 
 use foundation::CancelToken;
 use handler_api::Values;
@@ -73,6 +73,23 @@ impl Program {
     ) -> End {
         match self.start(handler) {
             Ok(process) => run::run(process, request.to_string(), lines, cancel),
+            Err(reason) => End::Incomplete(reason),
+        }
+    }
+
+    /// One run of the plugin for `handler`, sent `request` followed by raw document bytes streamed from `reader`.
+    pub(crate) fn run_with_reader(
+        &self,
+        handler: &str,
+        request: &Value,
+        reader: Box<dyn Read + Send>,
+        lines: &mut dyn LineHandler,
+        cancel: &CancelToken,
+    ) -> End {
+        match self.start(handler) {
+            Ok(process) => {
+                run::run_with_reader(process, request.to_string(), reader, lines, cancel)
+            }
             Err(reason) => End::Incomplete(reason),
         }
     }

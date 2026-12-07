@@ -2,7 +2,7 @@
 
 #![allow(dead_code)] // each test binary uses a different part
 
-use std::{ops::ControlFlow, path::Path, sync::Arc};
+use std::{ops::ControlFlow, sync::Arc};
 
 use foundation::{CancelToken, Interrupt, Warning};
 use handler_api::{
@@ -22,10 +22,6 @@ pub fn decoder(id: &str) -> Arc<dyn Decoder> {
 pub struct Memory<'a>(pub Vec<(u64, &'a [u8])>);
 
 impl Input for Memory<'_> {
-    fn path(&self) -> Option<&Path> {
-        None
-    }
-
     fn next(&mut self, cancel: &CancelToken) -> Result<Option<Record<'_>>, Interrupt<DecodeError>> {
         cancel.check()?;
         if self.0.is_empty() {

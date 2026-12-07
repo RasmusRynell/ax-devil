@@ -12,7 +12,7 @@
       "kind": "decoder",
       "id": "python-tracks",
       "name": "Python tracks (CSV)",
-      "input": "path",
+      "input": "document",
       "scene_version": "4.2",
       "extensions": [".tracks.csv"],
       "options": [

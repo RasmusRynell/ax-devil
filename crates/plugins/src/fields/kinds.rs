@@ -95,7 +95,7 @@ impl Fields<'_> {
 }
 
 /// Sets aside the handlers that refer to something that is not there: a view whose document is not a file of the
-/// plugin, and a command that runs nothing it may run (another plugin's handler, a resolver, a `path` decoder, or a
+/// plugin, and a command that runs nothing it may run (another plugin's handler, a resolver, a decoder, or a
 /// view set aside). The rest keep their order.
 pub(super) fn resolve(
     handlers: Vec<Handler>,
