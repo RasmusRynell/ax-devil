@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import type { DecoderInfo, ResolverInfo } from "../generated/api";
 import type { WindowBridge } from "../client/windowBridge";
 import { ResolverForm, useResolverForm } from "./ResolverForm";
+import { pickOption } from "../kit/dropdownTest";
 import { settingsOf } from "./fields";
 import type { Settings } from "./scan";
 
@@ -324,10 +325,10 @@ describe("resolver form", () => {
   it("starts a required field at its default, shows it while blank, and refuses an integer that is no whole number", () => {
     render(<Harness resolver={PAIR} />);
     // A decoder is never chosen for the user.
-    expect((screen.getByLabelText("Format") as HTMLSelectElement).value).toBe("");
+    expect((screen.getByLabelText("Format") as HTMLInputElement).value).toBe("Select a decoder");
     expect(screen.queryByLabelText("Image width")).toBeNull();
     expect(settings()).toBeNull();
-    fireEvent.change(screen.getByLabelText("Format"), { target: { value: "MOT_FILE" } });
+    pickOption(screen.getByLabelText("Format"), "MOT Annotations (MOT_FILE)");
     const width = screen.getByLabelText("Image width") as HTMLInputElement;
     expect(width.value).toBe("1920");
     expect((screen.getByLabelText("Scale") as HTMLInputElement).value).toBe("1");
@@ -348,7 +349,7 @@ describe("resolver form", () => {
   it("scans with the values resolution would use: defaults, integers and decoder option maps", () => {
     const scans = stubScans();
     render(<Harness resolver={DEPTH} />);
-    fireEvent.change(screen.getByLabelText("Format"), { target: { value: "MOT_FILE" } });
+    pickOption(screen.getByLabelText("Format"), "MOT Annotations (MOT_FILE)");
     expect(screen.getByRole("button", { name: "Scan" })).toHaveProperty("disabled", false);
     fireEvent.change(screen.getByLabelText("Image width"), { target: { value: "640" } });
     scan();
@@ -376,7 +377,7 @@ describe("resolver form", () => {
     expect(scans).toHaveLength(0);
     // A folder is sent without the spaces around it.
     fireEvent.change(screen.getByLabelText("Videos"), { target: { value: " /v " } });
-    fireEvent.change(screen.getByLabelText("Format"), { target: { value: "MOT_FILE" } });
+    pickOption(screen.getByLabelText("Format"), "MOT Annotations (MOT_FILE)");
     expect(scans).toHaveLength(0);
     expect(screen.queryByRole("status")).toBeNull();
     expect(settings()).toEqual({ videos: "/v", format: "MOT_FILE" });
@@ -398,8 +399,8 @@ describe("resolver form", () => {
     scan();
     await respond(scans, 2, "a", "b");
     expect(screen.getByRole("status").textContent).toBe("Found 2 of 2.");
-    fireEvent.change(screen.getByLabelText("Format"), { target: { value: "" } });
-    fireEvent.change(screen.getByLabelText("Format"), { target: { value: "MOT_FILE" } });
+    pickOption(screen.getByLabelText("Format"), "Select a decoder");
+    pickOption(screen.getByLabelText("Format"), "MOT Annotations (MOT_FILE)");
     expect(screen.getByRole("status").textContent).toBe("Found 2 of 2.");
     expect(settings()).toEqual({ videos: "/v", format: "MOT_FILE" });
     expect(screen.getByRole("button", { name: "After" })).toHaveProperty("disabled", true);
@@ -416,17 +417,17 @@ describe("resolver form", () => {
     fireEvent.change(screen.getByLabelText("Videos"), { target: { value: "/x" } });
     fireEvent.click(screen.getByRole("button", { name: "After" }));
     await waitFor(() => expect(scans).toHaveLength(5));
-    fireEvent.change(screen.getByLabelText("Format"), { target: { value: "" } });
+    pickOption(screen.getByLabelText("Format"), "Select a decoder");
     await respond(scans, 4, "d");
     await waitFor(() => expect(screen.getByTestId("after").textContent).toBe("null"));
 
     // A decoder changed away and back is the decoder that was asked for.
     fireEvent.change(screen.getByLabelText("Videos"), { target: { value: "/y" } });
-    fireEvent.change(screen.getByLabelText("Format"), { target: { value: "MOT_FILE" } });
+    pickOption(screen.getByLabelText("Format"), "MOT Annotations (MOT_FILE)");
     fireEvent.click(screen.getByRole("button", { name: "After" }));
     await waitFor(() => expect(scans).toHaveLength(6));
-    fireEvent.change(screen.getByLabelText("Format"), { target: { value: "" } });
-    fireEvent.change(screen.getByLabelText("Format"), { target: { value: "MOT_FILE" } });
+    pickOption(screen.getByLabelText("Format"), "Select a decoder");
+    pickOption(screen.getByLabelText("Format"), "MOT Annotations (MOT_FILE)");
     await respond(scans, 5, "e");
     await waitFor(() =>
       expect(screen.getByTestId("after").textContent).toBe('{"videos":"/y","format":"MOT_FILE"}'),
@@ -481,9 +482,7 @@ describe("resolver form", () => {
     };
     render(<Harness resolver={DELIM} />);
     expect(settings()).toBeNull();
-    fireEvent.change(screen.getByRole("combobox", { name: "Separator" }), {
-      target: { value: "\t" },
-    });
+    pickOption(screen.getByRole("combobox", { name: "Separator" }), "\t");
     expect(settings()).toEqual({ sep: "\t" });
   });
 });

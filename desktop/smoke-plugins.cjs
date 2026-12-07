@@ -155,7 +155,7 @@ async function checkRunDialog() {
           "[...document.querySelectorAll('[role=menuitem]')].find((m) => m.textContent.startsWith('Count samples')).click()",
         );
         await wait(
-          "document.querySelector('dialog[open] select') && document.querySelector('dialog[open] input')",
+          "document.querySelector('dialog[open] [role=combobox]') && document.querySelector('dialog[open] input:not([role=combobox])')",
         );
         await setView(window, [640, 480], 2);
         for (const theme of THEMES) {

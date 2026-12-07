@@ -5,6 +5,7 @@ import { scenario } from "../session/fakeScenario";
 import { FakeSocket } from "../session/fakeSession";
 import { SessionProvider } from "../session/session";
 import { AddPlaylistDialog } from "./AddPlaylistDialog";
+import { pickOption } from "../kit/dropdownTest";
 import { waits } from "./dialogTesting";
 
 const HANDLERS: HandlersInfo = {
@@ -110,15 +111,14 @@ const open = async (onClose = () => {}, resolverId?: string) => {
   // The form's dialog opens in an effect after it mounts.
   await screen.findByRole("button", { name: "Cancel" });
 };
-const choose = (source: string) =>
-  fireEvent.change(screen.getByLabelText("Playlist source"), { target: { value: source } });
+const choose = (source: string) => pickOption(screen.getByLabelText("Playlist source"), source);
 const scanRoot = async (root = "/data") => {
   fireEvent.change(screen.getByLabelText("Dataset folder"), { target: { value: root } });
   fireEvent.click(screen.getByRole("button", { name: "Scan" }));
   await screen.findByRole("checkbox", { name: /SEQ-01/ });
 };
 const scanMot = async () => {
-  choose("mot_challenge");
+  choose("MOT Challenge");
   await scanRoot();
 };
 const settle = () => new Promise((done) => setTimeout(done, 10));
@@ -267,17 +267,15 @@ describe("add playlist dialog", () => {
     const held = deferred();
     stubBackend(undefined, () => held.promise);
     await open();
-    choose("folder_pair");
+    choose("Folder pair");
     expect(screen.queryByRole("textbox", { name: "Dataset folder" })).toBeNull();
-    const decoder = screen.getByLabelText("Decoder") as HTMLSelectElement;
-    expect(decoder.value).toBe("");
+    const decoder = screen.getByLabelText("Decoder") as HTMLInputElement;
+    expect(decoder.value).toBe("Select a decoder");
     fireEvent.change(screen.getByLabelText("Videos"), { target: { value: "/videos" } });
     fireEvent.change(screen.getByLabelText("Overlays"), { target: { value: "/overlays" } });
     expect(waits(add())).toBe(true);
-    fireEvent.change(decoder, { target: { value: "MOT_FILE" } });
-    expect((decoder.selectedOptions[0] as HTMLOptionElement).text).toBe(
-      "MOT Annotations (MOT_FILE)",
-    );
+    pickOption(decoder, "MOT Annotations (MOT_FILE)");
+    expect(decoder.value).toBe("MOT Annotations (MOT_FILE)");
     expect(waits(add())).toBe(true);
     fireEvent.change(screen.getByLabelText("Image width"), { target: { value: "1920" } });
     expect(waits(add())).toBe(false);
@@ -298,13 +296,13 @@ describe("add playlist dialog", () => {
     clickAdd();
     await screen.findByText("Scanning…");
     expect(waits(add())).toBe(true);
-    fireEvent.change(decoder, { target: { value: "" } });
+    pickOption(decoder, "Select a decoder");
     held.settle(reply(200, [{ value: "a", label: "a", detail: "" }]));
     await screen.findByText("Found 1 pair(s).");
     expect(resolveCalls()).toHaveLength(0);
 
     // The count is kept, so loading with a decoder goes straight on.
-    fireEvent.change(decoder, { target: { value: "MOT_FILE" } });
+    pickOption(decoder, "MOT Annotations (MOT_FILE)");
     clickAdd();
     await waitFor(() => expect(commands()).toHaveLength(1));
     const [url, init] = resolveCalls()[0];
@@ -316,8 +314,8 @@ describe("add playlist dialog", () => {
     const { held, decoder } = await filledFolderPair();
     clickAdd();
     await screen.findByText("Scanning…");
-    fireEvent.change(decoder, { target: { value: "" } });
-    fireEvent.change(decoder, { target: { value: "MOT_FILE" } });
+    pickOption(decoder, "Select a decoder");
+    pickOption(decoder, "MOT Annotations (MOT_FILE)");
     held.settle(reply(200, [{ value: "a", label: "a", detail: "" }]));
     await waitFor(() => expect(commands()).toHaveLength(1));
     expect(bodyOf(resolveCalls()[0][1])).toEqual({
@@ -338,10 +336,10 @@ describe("add playlist dialog", () => {
           : reply(200, [{ value: "SEQ-01", label: "SEQ-01", detail: "" }]),
     );
     await open();
-    choose("folder_pair");
+    choose("Folder pair");
     fireEvent.change(screen.getByLabelText("Videos"), { target: { value: "/videos" } });
     fireEvent.change(screen.getByLabelText("Overlays"), { target: { value: "/overlays" } });
-    fireEvent.change(screen.getByLabelText("Decoder"), { target: { value: "MOT_FILE" } });
+    pickOption(screen.getByLabelText("Decoder"), "MOT Annotations (MOT_FILE)");
     fireEvent.change(screen.getByLabelText("Image width"), { target: { value: "1920" } });
     clickAdd();
     await screen.findByText("Scanning…");
@@ -362,17 +360,19 @@ describe("add playlist dialog", () => {
   it("keeps each source's form while the user switches between sources", async () => {
     stubBackend();
     await open();
-    choose("folder_pair");
+    choose("Folder pair");
     fireEvent.change(screen.getByLabelText("Videos"), { target: { value: "/videos" } });
-    fireEvent.change(screen.getByLabelText("Decoder"), { target: { value: "MOT_FILE" } });
-    choose("mot_challenge");
+    pickOption(screen.getByLabelText("Decoder"), "MOT Annotations (MOT_FILE)");
+    choose("MOT Challenge");
     await scanRoot("/data");
     fireEvent.click(screen.getByRole("checkbox", { name: /SEQ-02/ }));
 
-    choose("folder_pair");
+    choose("Folder pair");
     expect((screen.getByLabelText("Videos") as HTMLInputElement).value).toBe("/videos");
-    expect((screen.getByLabelText("Decoder") as HTMLSelectElement).value).toBe("MOT_FILE");
-    choose("mot_challenge");
+    expect((screen.getByLabelText("Decoder") as HTMLInputElement).value).toBe(
+      "MOT Annotations (MOT_FILE)",
+    );
+    choose("MOT Challenge");
     expect((screen.getByLabelText("Dataset folder") as HTMLInputElement).value).toBe("/data");
     expect((screen.getByRole("checkbox", { name: /SEQ-01/ }) as HTMLInputElement).checked).toBe(
       true,
@@ -414,11 +414,13 @@ describe("add playlist dialog", () => {
   it("opens on the source it is given, and on none when there is no such source", async () => {
     stubBackend();
     await open(() => {}, "folder_pair");
-    expect(screen.getByLabelText<HTMLSelectElement>("Playlist source").value).toBe("folder_pair");
+    expect(screen.getByLabelText<HTMLInputElement>("Playlist source").value).toBe("Folder pair");
     expect(screen.getByLabelText("Videos")).toBeTruthy();
     cleanup();
     await open(() => {}, "gone");
-    expect(screen.getByLabelText<HTMLSelectElement>("Playlist source").value).toBe("");
+    expect(screen.getByLabelText<HTMLInputElement>("Playlist source").value).toBe(
+      "Select a source",
+    );
   });
 });
 

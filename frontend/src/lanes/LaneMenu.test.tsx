@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import catalogDocument from "../../../assets/catalogs/standard.v4.json?raw";
 import type { CatalogInfoWire } from "../generated/api";
+import { optionLabels, pickOption } from "../kit/dropdownTest";
 import { LANE_SETTINGS } from "./fakeOpened";
 import { ALL_FEATURES, CATALOGS, READY, box, setup, tab } from "./laneMenuRig";
 
@@ -48,25 +49,18 @@ describe("lane menu", () => {
   describe("look", () => {
     it("offers the catalogs, tells a user catalog that repeats a name by its file, and resets the theme with the catalog", () => {
       const { onChange } = setup({ settings: { ...LANE_SETTINGS, theme: "night" } });
-      const names = [
-        ...screen.getByRole("combobox", { name: "Catalog" }).querySelectorAll("option"),
-      ];
-      expect(names.map((option) => option.textContent)).toEqual([
+      expect(optionLabels(screen.getByRole("combobox", { name: "Catalog" }))).toEqual([
         "Standard (default)",
         "Tracking",
         "Standard (night.json)",
       ]);
-      fireEvent.change(screen.getByRole("combobox", { name: "Catalog" }), {
-        target: { value: "built-in:tracking" },
-      });
+      pickOption(screen.getByRole("combobox", { name: "Catalog" }), "Tracking");
       expect(onChange).toHaveBeenCalledWith({ catalog: "built-in:tracking", theme: null });
     });
 
     it("offers a theme only when the catalog declares some", () => {
       const { onChange, show } = setup();
-      fireEvent.change(screen.getByRole("combobox", { name: "Theme" }), {
-        target: { value: "night" },
-      });
+      pickOption(screen.getByRole("combobox", { name: "Theme" }), "night");
       expect(onChange).toHaveBeenLastCalledWith({ theme: "night" });
       show({ look: { themes: [], features: ALL_FEATURES } });
       expect(screen.queryByRole("combobox", { name: "Theme" })).toBeNull();
@@ -74,7 +68,7 @@ describe("lane menu", () => {
         settings: { ...LANE_SETTINGS, theme: "night" },
         look: { themes: ["night"], features: 0 },
       });
-      fireEvent.change(screen.getByRole("combobox", { name: "Theme" }), { target: { value: "" } });
+      pickOption(screen.getByRole("combobox", { name: "Theme" }), "Default");
       expect(onChange).toHaveBeenLastCalledWith({ theme: null });
     });
 
@@ -156,10 +150,7 @@ describe("lane menu", () => {
         { id: "user:broken.json", name: "Broken", description: "", problem: "/layers: unknown" },
         { id: "user:other.json", name: "Other", description: "", problem: "not JSON" },
       ];
-      const labels = () =>
-        [...screen.getByRole("combobox", { name: "Catalog" }).querySelectorAll("option")].map(
-          (option) => option.textContent,
-        );
+      const labels = () => optionLabels(screen.getByRole("combobox", { name: "Catalog" }));
       setup({}, READY, undefined, null, { catalogs: listed, defaultCatalog: "user:good.json" });
       expect(labels()).toEqual(["Standard", "Tracking", "Good (default)"]);
       cleanup();

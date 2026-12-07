@@ -8,7 +8,7 @@ const { objects } = require("./smoke-objects.cjs");
 const { multiplaylist } = require("./smoke-multiplaylist.cjs");
 const { overlays } = require("./smoke-overlays.cjs");
 const { panels } = require("./smoke-panels.cjs");
-const { fillInput } = require("./smoke-input.cjs");
+const { chooseDropdown, fillInput } = require("./smoke-input.cjs");
 const kit = require("./smoke-kit.cjs");
 const { pauseAtStart } = require("./smoke-video.cjs");
 const {
@@ -55,13 +55,7 @@ module.exports.run = async ({ window }) => {
       "document.querySelector('[role=menu]') && document.querySelector('[aria-expanded=true]').click()",
     );
 
-  const choose = (select, text) =>
-    js(`(() => {
-      const select = ${select};
-      const option = [...select.options].find((o) => o.textContent === '${text}');
-      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, option.value);
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-    })()`);
+  const choose = (select, text) => chooseDropdown(window, select, text);
   const labelled = (label) =>
     `[...document.querySelectorAll('dialog[open] label')].find((l) => l.textContent.startsWith('${label}'))`;
   const fill = (label, text) => fillInput(window, `${labelled(label)}?.control`, text);
@@ -77,11 +71,11 @@ module.exports.run = async ({ window }) => {
     await js(
       "[...document.querySelectorAll('[role=menuitem]')].find((b) => b.textContent.startsWith('Add Playlist')).click()",
     );
-    await wait("!!document.querySelector('dialog[open] select')");
+    await wait("!!document.querySelector('dialog[open] [role=combobox]')");
   };
   const openAddPlaylist = async (resolver = "MOT Challenge") => {
     await openDialog();
-    await choose("document.querySelector('dialog[open] select')", resolver);
+    await choose("document.querySelector('dialog[open] [role=combobox]')", resolver);
     if (resolver === "Folder Pair") {
       await fill("Videos", DATASET);
       await fill("Overlays", DATASET);
@@ -91,7 +85,7 @@ module.exports.run = async ({ window }) => {
       );
       // At 200% the options are below the fold of the fields' own scroll: show them.
       await js(
-        "document.querySelector('dialog[open] select').closest('.overflow-y-auto').scrollTo(0, 1e6)",
+        "document.querySelector('dialog[open] [role=combobox]').closest('.overflow-y-auto').scrollTo(0, 1e6)",
       );
       return;
     }
@@ -105,7 +99,10 @@ module.exports.run = async ({ window }) => {
   await openDialog();
   const size = await dialogSize({ js });
   for (const source of ["MOT Challenge", "Folder Pair", ""]) {
-    await choose("document.querySelector('dialog[open] select')", source || "Select a source");
+    await choose(
+      "document.querySelector('dialog[open] [role=combobox]')",
+      source || "Select a source",
+    );
     assert.equal(
       await dialogSize({ js }),
       size,
@@ -114,14 +111,14 @@ module.exports.run = async ({ window }) => {
   }
   // A source's page stays as filled in: with both folders and a decoder chosen, the status the folders bring and the
   // decoder's options count when another source is chosen.
-  await choose("document.querySelector('dialog[open] select')", "Folder Pair");
+  await choose("document.querySelector('dialog[open] [role=combobox]')", "Folder Pair");
   await fill("Videos", DATASET);
   await fill("Overlays", DATASET);
   await choose(`${labelled("Decoder")}.control`, "MOT Annotations (MOT_FILE)");
   await wait("/Image width/.test(document.querySelector('dialog[open]').innerText)");
   const populated = await dialogSize({ js });
   for (const source of ["MOT Challenge", "Select a source", "Folder Pair", "MOT Challenge"]) {
-    await choose("document.querySelector('dialog[open] select')", source);
+    await choose("document.querySelector('dialog[open] [role=combobox]')", source);
     assert.equal(
       await dialogSize({ js }),
       populated,

@@ -2,6 +2,7 @@ import { browserBacking } from "../client/deviceSettings";
 import { useState } from "react";
 import { afterEach, beforeAll, expect, it, vi } from "vite-plus/test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { pickOption } from "../kit/dropdownTest";
 
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal = function () {
@@ -108,9 +109,7 @@ it.each(["Done", "Escape", "Settings OK"])(
 
     // Settings stages edits; Cancel leaves the retained runtime preview and stored values alone.
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    fireEvent.change(screen.getByRole("combobox", { name: "Theme" }), {
-      target: { value: "light" },
-    });
+    pickOption(screen.getByRole("combobox", { name: "Theme" }), "Light");
     expect(screen.getByText("dark/larger/false")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -174,19 +173,17 @@ it.each(["submission order", "reverse order", "first refused"])(
     );
     await mount();
     for (const [theme, host] of [
-      ["light", "first.example"],
-      ["dark", "second.example"],
+      ["Light", "first.example"],
+      ["Dark", "second.example"],
     ]) {
       fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
-      fireEvent.change(screen.getByRole("combobox", { name: "Theme" }), {
-        target: { value: theme },
-      });
+      pickOption(screen.getByRole("combobox", { name: "Theme" }), theme);
       fireEvent.click(screen.getByRole("tab", { name: "Stream defaults" }));
       fireEvent.change(screen.getByRole("textbox", { name: "Host" }), { target: { value: host } });
       fireEvent.click(screen.getByRole("button", { name: "OK" }));
-      await waitFor(() => expect(release).toHaveLength(theme === "light" ? 1 : 2));
+      await waitFor(() => expect(release).toHaveLength(theme === "Light" ? 1 : 2));
       expect(screen.getByRole("button", { name: "OK" })).toHaveProperty("disabled", true);
-      if (theme === "light") {
+      if (theme === "Light") {
         expect(screen.getByRole("button", { name: "Cancel" })).toHaveProperty("disabled", false);
         fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
         expect(screen.queryByRole("dialog")).toBeNull();
@@ -282,10 +279,11 @@ it.each([
   expect(screen.getByText("https")).toBeTruthy();
   expect(browserBacking().read()).toEqual(JSON.parse(kept ?? "{}"));
 
+  const savedLabel = saved === "auto" ? "System" : "Light";
   if (where.startsWith("Settings")) {
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    expect(screen.getByRole("combobox", { name: "Theme" })).toHaveProperty("value", "dark");
-    fireEvent.change(screen.getByRole("combobox", { name: "Theme" }), { target: { value: saved } });
+    expect(screen.getByRole("combobox", { name: "Theme" })).toHaveProperty("value", "Dark");
+    pickOption(screen.getByRole("combobox", { name: "Theme" }), savedLabel);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.getByText("dark/larger/false")).toBeTruthy();
     expect(browserBacking().read()).toEqual(JSON.parse(kept ?? "{}"));
@@ -295,10 +293,8 @@ it.each([
     screen.getByRole("button", { name: where.startsWith("Settings") ? "Settings" : where }),
   );
   if (where.startsWith("Settings")) {
-    fireEvent.change(screen.getByRole("combobox", { name: "Theme" }), { target: { value: saved } });
-    fireEvent.change(screen.getByRole("combobox", { name: "Text size" }), {
-      target: { value: "system" },
-    });
+    pickOption(screen.getByRole("combobox", { name: "Theme" }), savedLabel);
+    pickOption(screen.getByRole("combobox", { name: "Text size" }), "System");
     fireEvent.click(screen.getByRole("tab", { name: "Stream defaults" }));
     fireEvent.click(screen.getByRole("radio", { name: "HTTP" }));
     fireEvent.click(screen.getByRole("radio", { name: "HTTPS" }));

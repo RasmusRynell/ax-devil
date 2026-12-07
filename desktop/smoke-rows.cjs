@@ -4,7 +4,7 @@
 const { nativeTheme } = require("electron");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
-const { fillInput } = require("./smoke-input.cjs");
+const { chooseDropdown, fillInput } = require("./smoke-input.cjs");
 const { SCREENSHOTS, frames, page, saveScreenshot, setView } = require("./smoke-kit.cjs");
 
 module.exports.run = async ({ window }) => {
@@ -100,15 +100,14 @@ module.exports.run = async ({ window }) => {
     await fill("Username", "root");
     await fill("Password", "pass");
     // Embedded metadata has a source-bearing overlay lane.
-    await js(`(() => {
-      const label = [...document.querySelectorAll('dialog[open] label')].find((l) => l.textContent === 'Overlay mode');
-      const select = document.getElementById(label.htmlFor);
-      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, 'rtsp');
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-    })()`);
+    await chooseDropdown(
+      window,
+      "document.getElementById([...document.querySelectorAll('dialog[open] label')].find((l) => l.textContent === 'Overlay mode')?.htmlFor)",
+      "RTSP Embedded",
+    );
     // The initial shared handler arrives even when its discovery finishes after the mode edit.
     const handler = `document.getElementById([...document.querySelectorAll('dialog[open] label')].find(l => l.textContent === 'Handler type').htmlFor)`;
-    await wait(`${handler}?.value === 'ADF_V1_FRAME'`);
+    await wait(`${handler}?.value === 'ADF v1 Frame'`);
     const add =
       "[...document.querySelectorAll('dialog[open] button')].find((b) => b.textContent === 'Add')";
     await wait(`${add}?.matches(':enabled:not([aria-disabled=true])')`);

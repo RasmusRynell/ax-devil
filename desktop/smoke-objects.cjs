@@ -31,7 +31,7 @@ module.exports.objects = async (window, { setTheme, shoot }) => {
     );
   // Empties the search box the way React sees an edit, with no shortcut: Ctrl+A is not select-all on macOS.
   const clearSearch = async () => {
-    const input = `document.querySelector('${PANEL} input:not([type=radio])')`;
+    const input = `document.querySelector('${PANEL} input:not([type=radio]):not([role=combobox])')`;
     await js(
       `Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(${input}, '')`,
     );
@@ -55,7 +55,7 @@ module.exports.objects = async (window, { setTheme, shoot }) => {
   }
 
   // A searched motion state no object in the frame has is named under the search box.
-  const search = `document.querySelector('${PANEL} input:not([type=radio])')`;
+  const search = `document.querySelector('${PANEL} input:not([type=radio]):not([role=combobox])')`;
   await fillInput(window, search, "state:moving");
   const noted = (text) =>
     `[...document.querySelectorAll('${PANEL} [role=status]')].some((note) => note.textContent === '${text}')`;

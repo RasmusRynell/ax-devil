@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
+const { chooseDropdown } = require("./smoke-input.cjs");
 const { page, saveScreenshot } = require("./smoke-kit.cjs");
 const { VIDEO, inBackendWindow } = require("./smoke-twice.cjs");
 
@@ -63,11 +64,15 @@ module.exports.run = async () => {
         await js(
           "[...document.querySelectorAll('[role=tab]')].find((t) => t.textContent === 'Playback').click()",
         );
-        for (const mode of ["manual", "auto"]) {
-          await js(
-            `(() => { const select = document.querySelector('[role=tabpanel] select'); select.value = '${mode}'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`,
+        for (const mode of ["Manual", "Auto"]) {
+          await chooseDropdown(
+            window,
+            "document.querySelector('[role=tabpanel] [role=combobox]')",
+            mode,
           );
-          await wait(`document.querySelector('[role=tabpanel] select').value === '${mode}'`);
+          await wait(
+            `document.querySelector('[role=tabpanel] [role=combobox]').value === '${mode}'`,
+          );
         }
         await js(
           "[...document.querySelectorAll('dialog button')].find((b) => b.textContent === 'OK').click()",

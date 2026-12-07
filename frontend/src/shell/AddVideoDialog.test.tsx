@@ -5,6 +5,7 @@ import { AccessContext } from "../client/access";
 import { FakeSocket } from "../session/fakeSession";
 import { SessionProvider } from "../session/session";
 import { AddVideoDialog } from "./AddVideoDialog";
+import { optionLabels, pickOption } from "../kit/dropdownTest";
 import { decodersFor } from "./OverlayRow";
 import type { WindowBridge } from "../client/windowBridge";
 import { waits } from "./dialogTesting";
@@ -75,7 +76,7 @@ const open = async () => {
 const overlays = () => screen.findAllByLabelText("Overlay path");
 const overlay = async (path: string, at = 0) =>
   fireEvent.change((await overlays())[at], { target: { value: path } });
-const handlerAt = (at = 0) => screen.getAllByLabelText("Data handler")[at] as HTMLSelectElement;
+const handlerAt = (at = 0) => screen.getAllByLabelText("Data handler")[at] as HTMLInputElement;
 const add = () => screen.getByRole("button", { name: "Add" });
 /** Waits for the backend to answer about the files typed, which Add waits for too. */
 const answered = () => waitFor(() => expect(waits(add())).toBe(false));
@@ -102,29 +103,29 @@ it("offers every handler, chooses the sole one that reads the file, and waits fo
 
   await overlay("/data/gt.txt");
   expect(handlerAt().value).toBe("MOT");
-  expect(handlerAt().options).toHaveLength(5);
+  expect(optionLabels(handlerAt())).toHaveLength(5);
   await answered();
 
   // Any handler can be chosen by hand, then replaced by the one that reads the next file.
-  fireEvent.change(handlerAt(), { target: { value: "X1" } });
+  pickOption(handlerAt(), "X1");
   expect(handlerAt().value).toBe("X1");
   await overlay("/data/gt2.txt");
   expect(handlerAt().value).toBe("MOT");
 
   await overlay("/data/v1.jsonl");
-  expect(handlerAt().value).toBe("");
-  expect(handlerAt().options[0]?.text).toBe("Required");
+  expect(handlerAt().value).toBe("Required");
+  expect(optionLabels(handlerAt())[0]).toBe("Required");
   expect(waits(add())).toBe(true);
 
-  fireEvent.change(handlerAt(), { target: { value: "V2" } });
+  pickOption(handlerAt(), "V2");
   await answered();
 
   // A pick that does not read the new file is dropped, and does not come back for a later one.
   await overlay("/data/c.mp3");
-  expect(handlerAt().value).toBe("");
+  expect(handlerAt().value).toBe("Required");
   expect(waits(add())).toBe(true);
   await overlay("/data/other.jsonl");
-  expect(handlerAt().value).toBe("");
+  expect(handlerAt().value).toBe("Required");
 });
 
 it("adds overlays one by one, ignores a blank one and needs a video", async () => {

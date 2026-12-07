@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, expect, it, vi } from "vite-plus/test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { pickOption } from "../kit/dropdownTest";
 import { AccessContext } from "../client/access";
 import { browserBacking, deviceStore } from "../client/deviceSettings";
 import { DEFAULT_SETTINGS, FakeSettings } from "../client/fakeSettings";
@@ -44,7 +45,7 @@ it.each(["Settings", "Quick Setup"])(
       );
       if (dialog === "Settings") {
         const theme = await screen.findByRole("combobox", { name: "Theme" });
-        for (const value of ["dark", "auto"]) fireEvent.change(theme, { target: { value } });
+        for (const name of ["Dark", "System"]) pickOption(theme, name);
       } else {
         const theme = await screen.findByRole("radiogroup", { name: "Theme" });
         for (const name of ["Dark", "System"])

@@ -1,6 +1,7 @@
 // Appearance stays usable at the largest text size, including in a short, zoomed window.
 const assert = require("node:assert/strict");
 const fit = require("./fit.cjs");
+const { chooseDropdown } = require("./smoke-input.cjs");
 const { page, saveScreenshot, setView, frames } = require("./smoke-kit.cjs");
 
 const {
@@ -73,8 +74,10 @@ module.exports.run = async ({ window }) => {
         )) {
           await settingsPage(window, tab);
           if (tab === "Playback") {
-            await js(
-              `(() => { const select = document.querySelector('[role=tabpanel] select'); select.value = 'manual'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`,
+            await chooseDropdown(
+              window,
+              "document.querySelector('[role=tabpanel] [role=combobox]')",
+              "Manual",
             );
             await wait("document.querySelector('[role=tabpanel] input[role=spinbutton]')");
             assert.equal(

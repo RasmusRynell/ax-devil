@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const fit = require("./fit.cjs");
+const { chooseDropdown } = require("./smoke-input.cjs");
 const {
   frames,
   page,
@@ -35,12 +36,11 @@ module.exports.run = async (window) => {
     await js(
       "[...document.querySelectorAll('[role=menu] [role=menuitem]')].find(b => b.textContent.startsWith('Add Playlist')).click()",
     );
-    await wait("document.querySelector('dialog[open] select option[value=information]')");
-    await js(`(() => {
-      const select = document.querySelector('dialog[open] select');
-      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, 'information');
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-    })()`);
+    await chooseDropdown(
+      window,
+      "document.querySelector('dialog[open] [role=combobox]')",
+      "Information fixture",
+    );
     await wait(`${button("Add")}?.matches(':enabled:not([aria-disabled=true])')`);
     await js(`${button("Add")}.click()`);
     await wait(`!document.querySelector('dialog') && ${row}`);

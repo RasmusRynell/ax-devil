@@ -1,9 +1,15 @@
 import { useId, type ReactNode } from "react";
+import { Dropdown } from "../kit/Dropdown";
 import { FormRow } from "../kit/Form";
 import { IconButton } from "../kit/IconButton";
 import { FIELD } from "../kit/look";
 import { ownKeys } from "../kit/keys";
 import { numericInput } from "./numericInput";
+
+const CACHE_MODES = [
+  { value: "auto", label: "Auto" },
+  { value: "manual", label: "Manual" },
+] as const;
 
 /** The dialog's last Manual text and exact MiB, retained while other pages are mounted. */
 export interface ManualCache {
@@ -44,18 +50,16 @@ export function VideoCacheField({
   };
   return (
     <FormRow label={label} marker={marker} id={id} note={note}>
-      <select
+      <Dropdown
         id={id}
-        className={`${FIELD} min-w-0 ${auto ? "flex-1" : ""}`}
+        listLabel={label}
         value={auto ? "auto" : "manual"}
+        options={CACHE_MODES}
         title="Auto uses 25% of available RAM"
-        onChange={(event) =>
-          event.target.value === "auto" ? onChange("auto") : onChange(manual.mib)
-        }
-      >
-        <option value="auto">Auto</option>
-        <option value="manual">Manual</option>
-      </select>
+        contentSized={!auto}
+        className={auto ? "flex-1" : ""}
+        onChange={(next) => (next === "auto" ? onChange("auto") : onChange(manual.mib))}
+      />
       {!auto && (
         <>
           <input
