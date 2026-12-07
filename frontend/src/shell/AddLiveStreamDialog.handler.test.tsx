@@ -5,7 +5,6 @@ import { optionLabels, pickOption } from "../kit/dropdownTest";
 import { FakeSocket } from "../session/fakeSession";
 import { SessionProvider } from "../session/session";
 import { AddLiveStreamDialog } from "./AddLiveStreamDialog";
-import { waits } from "./dialogTesting";
 
 const HANDLERS = {
   decoders: [

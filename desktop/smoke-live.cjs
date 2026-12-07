@@ -110,6 +110,7 @@ module.exports.run = async ({ window }) => {
       "[...document.querySelectorAll('[role=menuitem]')].find((b) => b.textContent.startsWith('Add Live Stream')).click()",
     );
     await wait("document.querySelector('dialog[open] h2')?.textContent === 'Add Live Stream'");
+    await wait(`${picked("Overlay mode")} === 'DataHub WebSocket'`);
     let size;
     for (const [mode, optionLabel, field] of MODES) {
       await choose("Overlay mode", optionLabel);
