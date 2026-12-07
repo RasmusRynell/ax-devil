@@ -3,7 +3,7 @@
 use std::{cell::Cell, path::Path};
 
 use foundation::{CancelToken, Interrupt};
-use handler_api::{DecodeError, Framing, Input, Record};
+use handler_api::{DecodeError, Input, InputMode, Record};
 
 use crate::source::LazySource;
 
@@ -15,7 +15,7 @@ const CANCEL_EVERY: u64 = 4096;
 /// asked for, so a decoder that takes the path never loads the file.
 pub(crate) struct FileInput<'a> {
     source: &'a LazySource,
-    framing: Framing,
+    input_mode: InputMode,
     /// Where the next line starts; past the end once the last line was read.
     next_start: usize,
     /// The number of the last line read.
@@ -29,13 +29,13 @@ pub(crate) struct FileInput<'a> {
 impl<'a> FileInput<'a> {
     pub(crate) fn new(
         source: &'a LazySource,
-        framing: Framing,
+        input_mode: InputMode,
         records: &'a Cell<u64>,
         position: &'a Cell<u64>,
     ) -> Self {
         Self {
             source,
-            framing,
+            input_mode,
             next_start: 0,
             line: 0,
             records,
@@ -51,10 +51,10 @@ impl Input for FileInput<'_> {
 
     fn next(&mut self, cancel: &CancelToken) -> Result<Option<Record<'_>>, Interrupt<DecodeError>> {
         let bytes = self.source.bytes(cancel)?;
-        let (bytes, position) = match self.framing {
-            Framing::Whole if self.records.get() == 0 => (bytes, 0),
-            Framing::Whole => return Ok(None),
-            Framing::Records => loop {
+        let (bytes, position) = match self.input_mode {
+            InputMode::Document if self.records.get() == 0 => (bytes, 0),
+            InputMode::Document => return Ok(None),
+            InputMode::Stream => loop {
                 if self.next_start > bytes.len() {
                     return Ok(None);
                 }

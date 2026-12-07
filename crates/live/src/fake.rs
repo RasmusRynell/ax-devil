@@ -22,8 +22,8 @@ use foundation::{
     MediaTime, PixelFormat, Plane, UserError, VideoFrame,
 };
 use handler_api::{
-    DecodeError, DecodeSummary, Decoder, Form, Framing, Header, Input, OnEqualKey, SceneSink, Spec,
-    Values,
+    DecodeError, DecodeSummary, Decoder, Form, Header, Input, InputMode, OnEqualKey, SceneSink,
+    Spec, Values,
 };
 use scene::MatchBasis as Basis;
 use scene::matching::{MatchPolicy, Sticky};
@@ -347,7 +347,8 @@ static SPEC: LazyLock<Spec> = LazyLock::new(|| Spec {
     name: "Live test".into(),
     extensions: Vec::new(),
     description: None,
-    framing: Framing::Records,
+    input_mode: InputMode::Stream,
+    live: true,
     bases: vec![MatchBasis::Time],
     default_basis: MatchBasis::Time,
     options: Form::default(),

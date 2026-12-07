@@ -5,7 +5,7 @@ use std::{
 
 use foundation::{CancelToken, Interrupt};
 use handler_api::{
-    DecodeError, DecodeSummary, Decoder, Field, FieldKind, Form, Framing, Input, OnEqualKey,
+    DecodeError, DecodeSummary, Decoder, Field, FieldKind, Form, Input, InputMode, OnEqualKey,
     SceneSink, SkippedRecords, Spec, Values,
 };
 use memchr::memchr_iter;
@@ -93,7 +93,8 @@ impl MotDecoder {
                 name: "MOT Annotations".to_owned(),
                 extensions: vec![".txt".to_owned()],
                 description: None,
-                framing: Framing::Whole,
+                input_mode: InputMode::Document,
+                live: false,
                 bases: vec![MatchBasis::Frame],
                 default_basis: MatchBasis::Frame,
                 options: Form {

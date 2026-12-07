@@ -60,7 +60,8 @@ fn open(decoder: impl Decoder + 'static, text: &[u8]) -> Arc<Track> {
 fn the_host_frames_lines_and_a_skipped_one_keeps_its_frame() {
     let decoder = Lines(Spec {
         description: None,
-        framing: Framing::Records,
+        input_mode: InputMode::Stream,
+        live: true,
         ..spec(1)
     });
     let track = open(decoder, b"  one \n\nbad\n two\r\n");

@@ -17,8 +17,8 @@ use common::{
 use export::{LaneStyle, Output, Pixels, RenderJob, RenderSetup, Renderer};
 use foundation::{CancelToken, ErrorCode, Interrupt, UserError};
 use handler_api::{
-    DecodeError, DecodeSummary, Decoder, Form, Framing, Header, Input, OnEqualKey, SceneSink, Spec,
-    Values,
+    DecodeError, DecodeSummary, Decoder, Form, Header, Input, InputMode, OnEqualKey, SceneSink,
+    Spec, Values,
 };
 use handlers::Handlers;
 use media::{FrameIndex, VideoInput};
@@ -55,7 +55,8 @@ impl Gate {
                 name: "Gate".into(),
                 extensions: vec![".gate".into()],
                 description: None,
-                framing: Framing::Whole,
+                input_mode: InputMode::Document,
+                live: false,
                 bases: vec![MatchBasis::Frame],
                 default_basis: MatchBasis::Frame,
                 options: Form::default(),

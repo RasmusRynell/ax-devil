@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use foundation::{CancelToken, Interrupt};
 use handler_api::{
-    DecodeError, DecodeSummary, Decoder, Form, Framing, Input, OnEqualKey, SceneSink,
+    DecodeError, DecodeSummary, Decoder, Form, Input, InputMode, OnEqualKey, SceneSink,
     SkippedRecords, Spec, Values,
 };
 use quick_xml::{
@@ -44,7 +44,8 @@ impl CvatDecoder {
                 name: "CVAT".to_owned(),
                 extensions: vec![".xml".to_owned()],
                 description: None,
-                framing: Framing::Whole,
+                input_mode: InputMode::Document,
+                live: false,
                 bases: vec![MatchBasis::Frame],
                 default_basis: MatchBasis::Frame,
                 options: Form::default(),

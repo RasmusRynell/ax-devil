@@ -21,7 +21,7 @@ use std::{
 
 use foundation::{CancelToken, ErrorCode, Interrupt, UserError};
 use handler_api::{
-    Bundle, DecodeError, DecodeSummary, Decoder, Deriver, DeriverSpec, Form, Framing, Header,
+    Bundle, DecodeError, DecodeSummary, Decoder, Deriver, DeriverSpec, Form, Header, InputMode,
     OnEqualKey, SkippedRecords, Spec, Values,
 };
 use scene::MatchBasis;
@@ -147,10 +147,10 @@ impl Target {
         }
     }
 
-    fn framing(&self) -> Framing {
+    fn input_mode(&self) -> InputMode {
         match self {
-            Self::Decoder(decoder) => decoder.spec().framing,
-            Self::Deriver { .. } => Framing::Whole,
+            Self::Decoder(decoder) => decoder.spec().input_mode,
+            Self::Deriver { .. } => InputMode::Document,
         }
     }
 }
@@ -189,7 +189,7 @@ fn run(job: Job) {
         first,
     } = job;
     let spec = Arc::new(target.track_spec());
-    let framing = target.framing();
+    let input_mode = target.input_mode();
     let by_position = spec.bases.contains(&MatchBasis::Frame);
     let mut link = Link::new(
         source.path_buf(),
@@ -210,7 +210,7 @@ fn run(job: Job) {
     let mut feed = Feed {
         link,
         store,
-        framing,
+        input_mode,
         records: &records,
         position: &position,
         whole: Whole::default(),
@@ -219,7 +219,7 @@ fn run(job: Job) {
     };
     let result = match target {
         Target::Decoder(decoder) => {
-            let mut input = FileInput::new(&source, framing, &records, &position);
+            let mut input = FileInput::new(&source, input_mode, &records, &position);
             decoder.decode(&mut input, &options, &mut feed, &cancel)
         }
         Target::Deriver { deriver, bundle } => {
@@ -264,7 +264,8 @@ struct Store {
     warnings: Warnings,
     /// Why the store cannot take more.
     refused: Option<String>,
-    last_publish: Option<Instant>,
+    /// When the last publication happened, or when ingest started before the first one.
+    last_publish: Instant,
     /// The records readers already have.
     published_records: usize,
 }
@@ -295,7 +296,7 @@ impl Store {
             history: HistoryBuilder::new(),
             warnings: Warnings::default(),
             refused: None,
-            last_publish: None,
+            last_publish: Instant::now(),
             published_records: 0,
         })
     }
@@ -388,10 +389,7 @@ impl Store {
         let (Some(header), Some((open, _, ordinal))) = (&self.header, &self.open) else {
             return Ok(());
         };
-        if self
-            .last_publish
-            .is_some_and(|at| at.elapsed() < self.tuning.publish_every)
-        {
+        if self.last_publish.elapsed() < self.tuning.publish_every {
             return Ok(());
         }
         self.writer.flush()?;
@@ -412,7 +410,7 @@ impl Store {
             || Meta::of(Some(header)),
         );
         self.published_records = self.writer.records();
-        self.last_publish = Some(Instant::now());
+        self.last_publish = Instant::now();
         Ok(())
     }
 
