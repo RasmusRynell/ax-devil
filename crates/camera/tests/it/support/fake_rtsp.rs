@@ -67,6 +67,9 @@ pub struct Behaviour {
     pub refuse_later: bool,
     /// Offer a 2 s session and answer the keepalive that follows PLAY with 401, as a camera whose login was revoked.
     pub refuse_keepalive: bool,
+    /// Offer a 2 s session and rotate the Digest nonce once playback begins, as an Axis camera whose handshake nonce
+    /// expires before keepalive.
+    pub rotate_keepalive_nonce: bool,
     /// The session timeout offered in seconds; the client sends a keepalive every half of it (ignored with
     /// `refuse_keepalive`).
     pub session_secs: u32,
@@ -88,6 +91,7 @@ impl Default for Behaviour {
             video: true,
             refuse_later: false,
             refuse_keepalive: false,
+            rotate_keepalive_nonce: false,
             session_secs: 60,
             first_connection: Fault::None,
             interval: Duration::from_millis(5),
@@ -276,6 +280,7 @@ async fn serve(socket: TcpStream, shared: Arc<Shared>, index: usize, addr: Socke
     let writer = Arc::new(AsyncMutex::new(write));
     let mut channels: HashMap<&'static str, u8> = HashMap::new();
     let mut streaming = tokio::task::JoinSet::new();
+    let mut nonce = NONCE;
     while let Some(request) = read_request(&mut reader).await {
         let authorization = request.headers.get("authorization").cloned();
         shared.seen.lock().expect("lock").push(Seen {
@@ -299,7 +304,7 @@ async fn serve(socket: TcpStream, shared: Arc<Shared>, index: usize, addr: Socke
                     digest::verify(
                         header,
                         Algorithm::Md5,
-                        (REALM, NONCE),
+                        (REALM, nonce),
                         (USER, PASSWORD),
                         (&request.method, &request.uri),
                     )
@@ -308,7 +313,7 @@ async fn serve(socket: TcpStream, shared: Arc<Shared>, index: usize, addr: Socke
             reply(
                 "401 Unauthorized",
                 &format!(
-                    "WWW-Authenticate: Digest realm=\"{REALM}\", qop=\"auth\", algorithm=MD5, nonce=\"{NONCE}\"\r\n"
+                    "WWW-Authenticate: Digest realm=\"{REALM}\", qop=\"auth\", algorithm=MD5, nonce=\"{nonce}\"\r\n"
                 ),
                 "",
             )
@@ -372,7 +377,9 @@ async fn serve(socket: TcpStream, shared: Arc<Shared>, index: usize, addr: Socke
                         .and_then(|n| n.parse().ok())
                         .unwrap_or(0);
                     channels.insert(track, first);
-                    let timeout = if shared.behaviour.refuse_keepalive {
+                    let timeout = if shared.behaviour.refuse_keepalive
+                        || shared.behaviour.rotate_keepalive_nonce
+                    {
                         2
                     } else {
                         shared.behaviour.session_secs
@@ -405,6 +412,9 @@ async fn serve(socket: TcpStream, shared: Arc<Shared>, index: usize, addr: Socke
                         Arc::clone(&shared),
                         shared.picture_generation.load(Ordering::SeqCst),
                     ));
+                    if shared.behaviour.rotate_keepalive_nonce {
+                        nonce = "rotated-nonce";
+                    }
                     continue;
                 }
                 _ if !streaming.is_empty() && shared.behaviour.refuse_keepalive => {

@@ -197,6 +197,40 @@ async fn a_keepalive_the_camera_refuses_with_401_ends_a_live_stream_without_a_re
 }
 
 #[tokio::test]
+async fn a_keepalive_with_a_rotated_nonce_reauthenticates_without_reconnecting() {
+    support::log::install();
+    let fake = FakeRtsp::with(Behaviour {
+        rotate_keepalive_nonce: true,
+        ..Behaviour::default()
+    })
+    .await;
+    let mut stream = open_stream(&fake.camera(), request(true, false));
+    status_where(&mut stream, |s| *s == Status::Live { epoch: 0 }).await;
+    // Session timeout is 2 s (keepalive at 1 s, retry with fresh nonce 1 s later). Wait until the camera has seen a
+    // keepalive authenticated with the rotated nonce, and confirm the stream never dropped or reconnected.
+    timeout(WAIT, async {
+        loop {
+            let reauthed = fake.seen().iter().any(|seen| {
+                seen.method == "OPTIONS"
+                    && seen
+                        .authorization
+                        .as_deref()
+                        .is_some_and(|header| header.contains("rotated-nonce"))
+            });
+            if reauthed {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("keepalive retried with rotated nonce");
+    assert_eq!(*stream.status.borrow(), Status::Live { epoch: 0 });
+    assert_eq!(fake.connections(), 1, "no reconnect");
+    stream.close().await;
+}
+
+#[tokio::test]
 async fn an_unsupported_codec_ends_the_connection_task_without_scheduling_retries() {
     let fake = FakeRtsp::start().await;
     fake.unsupported();
