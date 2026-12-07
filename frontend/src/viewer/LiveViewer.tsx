@@ -16,6 +16,7 @@ import type { LaneSettings } from "../lanes/contract";
 import { connectWorker } from "../stream/connect";
 import { FRESH_MEMORY, type InspectorMemory } from "../inspect/fields";
 import { shownLanes } from "../playback/laneCells";
+import { useChromeVisibility } from "../playback/chromeVisibility";
 import { savedDefaults } from "../lanes/lanes";
 import { LIVE_LANE_COMMANDS, laneContextEntries } from "../lanes/laneContextMenu";
 import { useLaneFullscreen } from "../playback/laneFullscreen";
@@ -78,6 +79,7 @@ function Live({
     session,
   );
   const shown = useMemo(() => shownLanes(view.lanes, NOTHING_HIDDEN, entry), [view.lanes, entry]);
+  useChromeVisibility(pane);
   const fullscreen = useLaneFullscreen(pane, shown);
   const shownViewport = useRef(viewport);
   shownViewport.current = viewport;
@@ -108,6 +110,13 @@ function Live({
     if (session.getSnapshot().paused) session.resume();
     else session.pause();
   }, [session, controllable]);
+  const toggleTools = useCallback(() => {
+    if (!tools) {
+      const lane = fullscreen.target();
+      if (lane !== null) chooseLane(lane);
+    }
+    setTools((open) => !open);
+  }, [tools, fullscreen.target, chooseLane]);
   const actions = useViewerActions(
     useMemo(
       () => ({
@@ -115,16 +124,10 @@ function Live({
         "zoom-out": () => zoom(1 / ZOOM_STEP),
         "zoom-reset": () => onViewport?.(FIT),
         "play-pause": togglePause,
-        "media-tools": () => {
-          if (!tools) {
-            const lane = fullscreen.target();
-            if (lane !== null) chooseLane(lane);
-          }
-          setTools((open) => !open);
-        },
+        "media-tools": toggleTools,
         "lane-fullscreen": fullscreen.toggle,
       }),
-      [zoom, onViewport, togglePause, fullscreen.toggle, fullscreen.target, tools, chooseLane],
+      [zoom, onViewport, togglePause, fullscreen.toggle, toggleTools],
     ),
   );
   return (
@@ -132,7 +135,7 @@ function Live({
       ref={pane}
       tabIndex={-1}
       data-popover-bounds=""
-      className="relative flex min-h-0 flex-1 flex-col bg-canvas text-on-canvas outline-none @container"
+      className="group relative flex min-h-0 flex-1 flex-col bg-canvas text-on-canvas outline-none @container"
       onKeyDown={(event) => {
         // An Escape a popup closed is spent, and in fullscreen Escape only leaves it.
         const plain = !event.ctrlKey && !event.altKey && !event.metaKey;
@@ -140,16 +143,9 @@ function Live({
           if (!fullscreen.leave()) pick(null);
       }}
     >
-      <LiveBar
-        view={view}
-        controls={session}
-        disabled={!controllable}
-        tools={tools}
-        onTools={setTools}
-      />
       {view.status === "ready" ? (
         <div className="flex min-h-0 flex-1">
-          <div className="relative min-h-0 min-w-0 flex-1">
+          <div data-chrome-idle="" className="relative min-h-0 min-w-0 flex-1">
             <ContextMenu
               className="absolute inset-0"
               entries={laneContextEntries(LIVE_LANE_COMMANDS, allowed, shortcuts, false, false)}
@@ -187,6 +183,16 @@ function Live({
               handle={objects}
             />
             {!view.shown && <NoPicture video={view.video} />}
+            <LiveBar
+              view={view}
+              controls={session}
+              disabled={!controllable}
+              tools={{
+                open: tools,
+                shortcut: shortcuts["media-tools"] ?? null,
+                onToggle: toggleTools,
+              }}
+            />
           </div>
           {tools && (
             <MediaToolsPanel

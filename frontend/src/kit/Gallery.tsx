@@ -3,7 +3,6 @@ import { Banner } from "./Banner";
 import { BrowseButton, Button, MenuButton } from "./Button";
 import { CheckList } from "./CheckList";
 import { Checkbox, SearchField, Select, TextField } from "./Fields";
-import { Dialog } from "./Dialog";
 import {
   Form,
   FormCheck,
@@ -16,37 +15,18 @@ import {
   FormStack,
 } from "./Form";
 import { Chip, ChipRow, ChoiceChips, SegmentedControl, TileChoice, ToggleChip } from "./Chips";
+import { GalleryDialogs } from "./GalleryDialogs";
 import { IconButton } from "./IconButton";
 import { IconToggle } from "./IconToggle";
 import { FIELD, type Tone } from "./look";
 import { RowList } from "./RowList";
 import { Switch } from "./Switch";
 import { Tabs } from "./Tabs";
-import { ChoiceDialog } from "./ChoiceDialog";
-import type { FolderListing } from "../generated/api";
-import { PathPicker } from "./PathPicker";
 import { Icon } from "./Icon";
 import { ICONS, type IconName } from "./icons";
 import type { MenuEntry } from "./Menu";
 import { SectionCaption } from "./SectionCaption";
 import { ViewPanel } from "./ViewPanel";
-
-/** A folder with a few entries, for the path picker. */
-const listing = (): Promise<FolderListing> =>
-  Promise.resolve({
-    path: "/home/me/recordings",
-    parent: "/home/me",
-    entries: [
-      { name: "2026-03-14", folder: true },
-      { name: "gate", folder: true },
-      { name: "marks.csv", folder: false },
-      { name: "notes.csv", folder: false },
-    ],
-    places: [
-      { name: "Home", path: "/home/me" },
-      { name: "/", path: "/" },
-    ],
-  });
 
 const LONG =
   "The overlay for this lane does not line up with the video's frames, so boxes may land one frame early or late.";
@@ -180,6 +160,15 @@ export function Gallery() {
             </Chip>
           ))}
         </ChipRow>
+        <div className="rounded-popup bg-canvas-scrim p-s">
+          <ChipRow label="On canvas">
+            {TONES.map((tone) => (
+              <Chip key={tone} onCanvas tone={tone}>
+                {tone}
+              </Chip>
+            ))}
+          </ChipRow>
+        </div>
         <Narrow>
           <ChipRow label="Long chip">
             <Chip tone="caution" title={LONG}>
@@ -532,47 +521,20 @@ export function Gallery() {
           ))}
         </ul>
       </Section>
-      {picking && (
-        <PathPicker
-          mode="save"
-          list={listing}
-          exists={() => Promise.resolve(false)}
-          title="Save as"
-          extensions={[".csv"]}
-          name="marks.csv"
-          onChoose={() => setPicking(false)}
-          onCancel={() => setPicking(false)}
-        />
-      )}
-      {failing && (
-        <Dialog
-          title="Save"
-          error={`${LONG}\n${LONG}`}
-          onOk={() => setFailing(false)}
-          onCancel={() => setFailing(false)}
-        >
-          <Form>
-            <FormInput label="Name" value={text} onChange={setText} />
-            <FormInput label="Host" value="" error="Required" onChange={() => {}} />
-            <FormInput label="Port" value="" onChange={() => {}} />
-          </Form>
-        </Dialog>
-      )}
-      {asking && (
-        <ChoiceDialog
-          title="Restart"
-          message={`The update is ready. Restart now to use it, or later to finish what you are doing first.\n\n${LONG}`}
-          choices={[
-            { id: "now", label: "Restart now" },
-            { id: "later", label: "Later" },
-          ]}
-          defaultId="later"
-          onChoose={(id) => {
-            setAnswer(id);
-            setAsking(false);
-          }}
-        />
-      )}
+      <GalleryDialogs
+        longText={LONG}
+        text={text}
+        onText={setText}
+        picking={picking}
+        onClosePicking={() => setPicking(false)}
+        failing={failing}
+        onCloseFailing={() => setFailing(false)}
+        asking={asking}
+        onAnswer={(id) => {
+          setAnswer(id);
+          setAsking(false);
+        }}
+      />
     </main>
   );
 }

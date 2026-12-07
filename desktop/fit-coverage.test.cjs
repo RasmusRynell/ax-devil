@@ -10,7 +10,7 @@ const src = path.join(__dirname, "..", "frontend", "src");
 /** File under `frontend/src` -> the smoke script that fit-checks it. */
 const CHECKED = {
   "export/ExportDialog.tsx": "smoke-export.cjs",
-  "kit/Gallery.tsx": "smoke-gallery.cjs",
+  "kit/GalleryDialogs.tsx": "smoke-gallery.cjs",
   "lanes/LaneCatalogActions.tsx": "smoke-panels.cjs",
   "plugins/RunDialog.tsx": "smoke-plugins.cjs",
   "shell/InformationDialog.tsx": "smoke-items.cjs",
@@ -49,7 +49,7 @@ void test("every dialog is fit-checked by a smoke scenario or exempt with a reas
     .filter((file) => file.endsWith(".tsx") && !file.endsWith(".test.tsx"))
     .filter((file) => /<(Choice)?Dialog(Frame)?\b/.test(fs.readFileSync(file, "utf8")))
     .map((file) => path.relative(src, file).split(path.sep).join("/"))
-    .filter((file) => !file.startsWith("kit/") || file === "kit/Gallery.tsx");
+    .filter((file) => !file.startsWith("kit/") || file === "kit/GalleryDialogs.tsx");
   const known = new Set([...Object.keys(CHECKED), ...Object.keys(EXEMPT)]);
   assert.deepEqual(
     opening.filter((file) => !known.has(file)),
