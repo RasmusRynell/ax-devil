@@ -8,11 +8,11 @@ use std::{
 };
 
 use foundation::{CancelToken, ErrorCode, HostPath, Interrupt, Location, UserError, hex};
-use handler_api::{Decoder, LaneSource, OverlayRef, Values};
+use handler_api::{Decoder, Deriver, Form, LaneSource, OverlayRef, Values};
 use sha2::{Digest, Sha256};
 
 use crate::{
-    ingest::Tuning,
+    ingest::{Target, Tuning},
     io::user_error,
     load::{Loaded, Request, load, not_built},
     track::Track,
@@ -70,11 +70,13 @@ impl TrackKey {
 }
 
 type DecoderLookup = dyn Fn(&str) -> Option<Arc<dyn Decoder>> + Send + Sync;
+type DeriverLookup = dyn Fn(&str) -> Option<Arc<dyn Deriver>> + Send + Sync;
 
 /// Opens and shares tracks.
 pub struct TrackRegistry {
     pub(crate) cache_dir: Option<PathBuf>,
     decoders: Arc<DecoderLookup>,
+    derivers: Arc<DeriverLookup>,
     scene_cache_bytes: usize,
     tuning: Tuning,
     slots: Mutex<HashMap<TrackKey, Slot>>,
@@ -136,11 +138,22 @@ impl TrackRegistry {
         Self {
             cache_dir: cache_dir.map(Path::to_path_buf),
             decoders: Arc::new(lookup),
+            derivers: Arc::new(|_| None),
             scene_cache_bytes: SCENE_CACHE_BYTES,
             tuning: Tuning::default(),
             slots: Mutex::new(HashMap::new()),
             scratch: OnceLock::new(),
         }
+    }
+
+    /// Sets the lookup for derived-lane handlers.
+    #[must_use]
+    pub fn with_derivers(
+        mut self,
+        lookup: impl Fn(&str) -> Option<Arc<dyn Deriver>> + Send + Sync + 'static,
+    ) -> Self {
+        self.derivers = Arc::new(lookup);
+        self
     }
 
     /// Sets how many bytes of decoded Scenes each track opened from now on keeps in memory.
@@ -184,44 +197,44 @@ impl TrackRegistry {
         cancel: &CancelToken,
     ) -> Result<Arc<Track>, Interrupt<UserError>> {
         cancel.check()?;
-        let decoder = (self.decoders)(&overlay.handler).ok_or_else(|| {
-            Interrupt::Failed(UserError::new(
-                ErrorCode::UnknownHandler,
-                format!("No decoder is installed for '{}'", overlay.handler),
-            ))
-        })?;
-        // A decoder that derives lanes reads a bundle, which only a derived source builds; any other reads a file.
-        let derived = matches!(overlay.source, LaneSource::Derived { .. });
-        if decoder.derives_lanes() != derived {
-            let reason = if derived {
-                "reads a file, so it cannot derive a lane"
-            } else {
-                "derives a lane from other lanes, so it cannot read a file"
-            };
-            return Err(Interrupt::Failed(UserError::new(
-                ErrorCode::OverlayInvalid,
-                format!("'{}' {reason}", overlay.handler),
-            )));
-        }
-        let file = match &overlay.source {
-            LaneSource::File(file) => file.clone(),
+        let (target, file) = match &overlay.source {
+            LaneSource::File(file) => {
+                let decoder = (self.decoders)(&overlay.handler).ok_or_else(|| {
+                    Interrupt::Failed(UserError::new(
+                        ErrorCode::UnknownHandler,
+                        format!("No decoder is installed for '{}'", overlay.handler),
+                    ))
+                })?;
+                (Target::Decoder(decoder), file.clone())
+            }
             LaneSource::Derived { lanes, video } => {
-                self.derive(lanes, video.as_ref(), admission, cancel)?
+                let deriver = (self.derivers)(&overlay.handler).ok_or_else(|| {
+                    Interrupt::Failed(UserError::new(
+                        ErrorCode::UnknownHandler,
+                        format!(
+                            "No derived-lane handler is installed for '{}'",
+                            overlay.handler
+                        ),
+                    ))
+                })?;
+                let (file, bundle) = self.derive(lanes, video.as_ref(), admission, cancel)?;
+                (Target::Deriver { deriver, bundle }, file)
             }
         };
         let path = std::fs::canonicalize(&file).map_err(|e| {
             Interrupt::Failed(user_error("Cannot find the overlay file", &e, &file))
         })?;
-        let options = decoder
-            .spec()
-            .options
+        let options = target
+            .options_form()
             .validate(&overlay.options)
-            .map_err(|error| Interrupt::Failed(invalid_option(&decoder, &error, &path)))?;
+            .map_err(|error| {
+                Interrupt::Failed(invalid_option(target.options_form(), &error, &path))
+            })?;
         let key = TrackKey {
             path,
             handler: overlay.handler.clone(),
             options: options.canonical(),
-            code: decoder.code_hash(),
+            code: target.code_hash(),
         };
         loop {
             let pending = match self.claim(&key) {
@@ -235,7 +248,7 @@ impl TrackRegistry {
                 },
                 Claim::Open(pending) => pending,
             };
-            return self.finish(&key, &decoder, &options, admission, &pending, cancel);
+            return self.finish(&key, target, &options, admission, &pending, cancel);
         }
     }
 
@@ -269,7 +282,7 @@ impl TrackRegistry {
     fn finish(
         &self,
         key: &TrackKey,
-        decoder: &Arc<dyn Decoder>,
+        target: Target,
         options: &Values,
         admission: Admission,
         pending: &Arc<Pending>,
@@ -283,7 +296,7 @@ impl TrackRegistry {
             done: false,
         };
         // An open that was refused for want of a build is not an outcome for waiters: one that may compute takes over.
-        let (result, slot, outcome) = match self.load(key, decoder, options, admission, cancel) {
+        let (result, slot, outcome) = match self.load(key, target, options, admission, cancel) {
             Ok(Loaded::Track(track)) => (
                 Ok(track.clone()),
                 Some(Slot::Open(Arc::downgrade(&track))),
@@ -316,7 +329,7 @@ impl TrackRegistry {
     fn load(
         &self,
         key: &TrackKey,
-        decoder: &Arc<dyn Decoder>,
+        target: Target,
         options: &Values,
         admission: Admission,
         cancel: &CancelToken,
@@ -326,7 +339,7 @@ impl TrackRegistry {
                 .join(format!("{}.{SCENE_EXTENSION}", key.digest()))
         });
         load(
-            decoder,
+            target,
             &Request {
                 key,
                 options,
@@ -366,12 +379,10 @@ impl Drop for ClaimGuard<'_> {
     }
 }
 
-/// A rejected option of `decoder`, named by its label, as a failure of the overlay file.
-fn invalid_option(decoder: &Arc<dyn Decoder>, error: &UserError, path: &Path) -> UserError {
+/// A rejected option of a handler, named by its label, as a failure of the overlay file.
+fn invalid_option(form: &Form, error: &UserError, path: &Path) -> UserError {
     let label = match &error.location {
-        Some(Location::Field(key)) => decoder
-            .spec()
-            .options
+        Some(Location::Field(key)) => form
             .fields
             .iter()
             .find(|field| field.key == *key)

@@ -7,12 +7,11 @@ use std::{
 };
 
 use foundation::{CancelToken, ErrorCode, HostPath, Interrupt, UserError, Warning};
-use handler_api::Spec;
 use scene::matching::SampleKeys;
 
 use crate::{
     history::{HistoryUnavailable, Slot},
-    ingest::First,
+    ingest::{First, TrackSpec},
     track::{
         Decided, Generation, Growth, Ingest as State, Meta, Numbering, Records, Track,
         TrackSnapshot,
@@ -24,7 +23,7 @@ pub(crate) struct Link {
     pub(crate) path: PathBuf,
     pub(crate) cache_bytes: usize,
     pub(crate) cancel: CancelToken,
-    pub(crate) spec: Arc<Spec>,
+    pub(crate) spec: Arc<TrackSpec>,
     pub(crate) growth: Option<Arc<Growth>>,
     pub(crate) first: Option<mpsc::Sender<First>>,
     /// The generation of the latest snapshot.
@@ -55,7 +54,7 @@ impl Link {
         path: PathBuf,
         cache_bytes: usize,
         cancel: CancelToken,
-        spec: Arc<Spec>,
+        spec: Arc<TrackSpec>,
         first: mpsc::Sender<First>,
     ) -> Self {
         Self {

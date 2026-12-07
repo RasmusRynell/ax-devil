@@ -187,15 +187,15 @@ pub struct CommandInfo {
 
 /// What a lane reader is.
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum ReaderKind {
-    /// A decoder with input `lanes`: it derives a lane.
-    Decoder,
-    /// A task: it reads lanes and writes whatever it likes elsewhere.
+    /// A derived-lane handler: reads lanes and derives a new lane.
+    DerivedLane,
+    /// A task: reads lanes and writes whatever it likes elsewhere.
     Task,
 }
 
-/// A handler that reads lanes, which the user picks and gives options: a decoder with input `lanes`, or a task.
+/// A handler that reads lanes, which the user picks and gives options: a derived-lane handler, or a task.
 #[derive(Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct LaneReaderInfo {
     /// The handler id.

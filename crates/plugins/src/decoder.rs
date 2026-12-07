@@ -5,14 +5,13 @@ use std::sync::Arc;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use foundation::{CancelToken, Interrupt};
 use handler_api::{
-    Bundle, DecodeError, DecodeSummary, Decoder, Framing, Header, Input, SceneSink, Spec, Values,
-    shorten,
+    DecodeError, DecodeSummary, Decoder, Framing, Header, Input, SceneSink, Spec, Values, shorten,
 };
 use scene::{Coverage, Fields, FilterPolicy, MatchBasis};
 use serde_json::json;
 
 use crate::{
-    LaneInputs, PROTOCOL, lanes,
+    PROTOCOL, lanes,
     manifest::{DecoderHandler, DecoderInput},
     program::Program,
     records::Records,
@@ -23,7 +22,6 @@ use crate::{
 pub struct PluginDecoder {
     program: Arc<Program>,
     input: DecoderInput,
-    inputs: LaneInputs,
     spec: Spec,
 }
 
@@ -37,7 +35,7 @@ impl PluginDecoder {
             extensions: handler.extensions.clone(),
             description: handler.description.clone(),
             framing: match handler.input {
-                DecoderInput::Path | DecoderInput::Lanes => Framing::Whole,
+                DecoderInput::Path => Framing::Whole,
                 DecoderInput::Records => Framing::Records,
             },
             bases: handler.bases.clone(),
@@ -48,7 +46,6 @@ impl PluginDecoder {
         Self {
             program,
             input: handler.input,
-            inputs: handler.inputs.clone(),
             spec,
         }
     }
@@ -58,8 +55,7 @@ impl PluginDecoder {
         &self.program
     }
 
-    /// One run over the file the input names; the plugin reads it itself. For a `lanes` decoder that file is the
-    /// bundle, and the plugin is given the lane files and video it lists.
+    /// One run over the file the input names; the plugin reads it itself.
     fn run_file(
         &self,
         input: &dyn Input,
@@ -72,18 +68,7 @@ impl PluginDecoder {
                 "A plugin decoder that reads a file cannot take a live source".to_owned(),
             ));
         };
-        let wire_input = match self.input {
-            DecoderInput::Lanes => {
-                let bundle = Bundle::read(file).map_err(|error| {
-                    DecodeError(format!("Cannot read the lanes to derive from: {error}"))
-                })?;
-                self.inputs.check(&bundle).map_err(DecodeError)?;
-                lanes::input(&bundle).map_err(DecodeError)?
-            }
-            DecoderInput::Path | DecoderInput::Records => {
-                json!({ "path": lanes::path_text(file, "overlay").map_err(DecodeError)? })
-            }
-        };
+        let wire_input = json!({ "path": lanes::path_text(file, "overlay").map_err(DecodeError)? });
         let request = json!({
             "protocol": PROTOCOL,
             "op": "decode",
@@ -224,10 +209,6 @@ impl Decoder for PluginDecoder {
         self.program.code_hash().ok()
     }
 
-    fn derives_lanes(&self) -> bool {
-        self.input == DecoderInput::Lanes
-    }
-
     /// A live track keys by time, so the decoder must read records and be able to key by it.
     fn reads_live(&self) -> bool {
         self.spec.framing == Framing::Records && self.spec.bases.contains(&MatchBasis::Time)
@@ -246,33 +227,41 @@ impl Decoder for PluginDecoder {
             .code_hash()
             .map_err(|error| failed(format!("The plugin's files cannot be read: {error}")))?;
         let (end, header) = match self.input {
-            DecoderInput::Path | DecoderInput::Lanes => self
+            DecoderInput::Path => self
                 .run_file(input, options, sink, cancel)
                 .map_err(Interrupt::Failed)?,
             DecoderInput::Records => self.run_records(input, options, sink, cancel)?,
         };
-        match end {
-            End::Complete => Ok(match header {
-                Some(header) => DecodeSummary {
-                    warnings: Vec::new(),
-                    filter: header.filter,
-                    metadata: header.metadata,
-                    coverage: header.coverage,
+        finish_run(end, header)
+    }
+}
+
+/// Turns the outcome of a plugin run that emitted into a [`SceneSink`] into a [`DecodeSummary`].
+pub(crate) fn finish_run(
+    end: End,
+    header: Option<Header>,
+) -> Result<DecodeSummary, Interrupt<DecodeError>> {
+    match end {
+        End::Complete => Ok(match header {
+            Some(header) => DecodeSummary {
+                warnings: Vec::new(),
+                filter: header.filter,
+                metadata: header.metadata,
+                coverage: header.coverage,
+            },
+            None => DecodeSummary {
+                warnings: Vec::new(),
+                filter: FilterPolicy {
+                    name: crate::records::POLICY_NAME,
+                    options: Vec::new(),
                 },
-                None => DecodeSummary {
-                    warnings: Vec::new(),
-                    filter: FilterPolicy {
-                        name: crate::records::POLICY_NAME,
-                        options: Vec::new(),
-                    },
-                    metadata: Fields::new(),
-                    coverage: Coverage::Sparse,
-                },
-            }),
-            // The host knows how many samples it took: an error after some is an incomplete lane, before any a
-            // failed one.
-            End::Incomplete(reason) => Err(failed(reason)),
-            End::Stopped => Err(Interrupt::Cancelled),
-        }
+                metadata: Fields::new(),
+                coverage: Coverage::Sparse,
+            },
+        }),
+        // The host knows how many samples it took: an error after some is an incomplete lane, before any a
+        // failed one.
+        End::Incomplete(reason) => Err(Interrupt::Failed(DecodeError(reason))),
+        End::Stopped => Err(Interrupt::Cancelled),
     }
 }

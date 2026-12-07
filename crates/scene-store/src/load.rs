@@ -9,13 +9,13 @@ use std::{
 };
 
 use foundation::{CancelToken, ErrorCode, HostPath, Interrupt, UserError};
-use handler_api::{Decoder, Spec, Values};
+use handler_api::Values;
 use scene::SCENE_VERSION;
 
 use crate::{
     Admission, TrackKey,
     format::{Identity, Index, Sections, Tail, write_tail},
-    ingest::{First, Job, Tuning, spawn},
+    ingest::{First, Job, Target, TrackSpec, Tuning, spawn},
     io::user_error,
     output::temporary_beside,
     source::{LazySource, SourceWatch, read_through},
@@ -51,15 +51,15 @@ pub(crate) fn not_built(path: &Path) -> UserError {
 }
 
 /// Opens the track of `request.key`. A decode that must run is started on its own thread; this returns once the
-/// track can be read, which for a decoder without a header is the end of the decode. A decoder with code outside the
+/// track can be read, which for a handler without a header is the end of the run. A handler with code outside the
 /// app is not run for a [`Admission::Reuse`] request.
 pub(crate) fn load(
-    decoder: &Arc<dyn Decoder>,
+    target: Target,
     request: &Request<'_>,
     cancel: &CancelToken,
 ) -> Result<Loaded, Interrupt<UserError>> {
     let key = request.key;
-    let spec = decoder.spec();
+    let spec = target.track_spec();
     let failed = |error: UserError| Interrupt::Failed(error);
     let source = File::open(&key.path)
         .map_err(|e| failed(user_error("Cannot open the overlay file", &e, &key.path)))?;
@@ -82,7 +82,7 @@ pub(crate) fn load(
         .map(|file| SourceWatch::new(key.path.clone(), file, stat))
         .map_err(|e| failed(user_error("Cannot open the overlay file", &e, &key.path)))?;
     let reused = match request.artifact {
-        Some(path) => reuse(path, request, &wanted, &source, spec, cancel)?,
+        Some(path) => reuse(path, request, &wanted, &source, &spec, cancel)?,
         None => None,
     };
     let track = match reused {
@@ -91,7 +91,7 @@ pub(crate) fn load(
             return Ok(Loaded::NotBuilt);
         }
         None => build(
-            decoder,
+            target,
             request,
             wanted,
             LazySource::new(key.path.clone(), source, stat),
@@ -109,7 +109,7 @@ fn reuse(
     request: &Request<'_>,
     wanted: &Identity,
     source: &File,
-    spec: &Spec,
+    spec: &TrackSpec,
     cancel: &CancelToken,
 ) -> Result<Option<Arc<Track>>, Interrupt<UserError>> {
     let Ok(mut file) = File::open(path) else {
@@ -221,7 +221,7 @@ pub(crate) fn republish(
 /// Starts the ingest and waits until the track can be read. Cancelling before that stops the ingest and waits for
 /// it to remove its files; after that the track's own drop stops it.
 fn build(
-    decoder: &Arc<dyn Decoder>,
+    target: Target,
     request: &Request<'_>,
     identity: Identity,
     source: LazySource,
@@ -235,7 +235,7 @@ fn build(
         )
     };
     let handle = spawn(Job {
-        decoder: decoder.clone(),
+        target,
         options: request.options.clone(),
         source,
         identity,

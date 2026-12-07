@@ -4,9 +4,9 @@ use api_types::handlers::{
     CommandInfo, ContributionRow, LaneReaderInfo, PluginInfo, PluginSource, PluginStatus,
     ReaderKind, ViewInfo,
 };
-use handler_api::{Decoder, PlaylistResolver};
+use handler_api::{Decoder, Deriver, PlaylistResolver};
 use handlers::Handlers;
-use plugins::{DecoderInput, Handler, Loaded, LoadedPlugin, PluginTask};
+use plugins::{Handler, Loaded, LoadedPlugin, PluginTask};
 use std::{collections::HashMap, fmt::Write as _, path::PathBuf, sync::Arc};
 
 fn row(kind: &str, id: &str, name: &str, detail: String) -> ContributionRow {
@@ -22,6 +22,11 @@ fn row(kind: &str, id: &str, name: &str, detail: String) -> ContributionRow {
 fn decoder_row(decoder: &Arc<dyn Decoder>) -> ContributionRow {
     let spec = decoder.spec();
     row("decoder", &spec.id, &spec.name, spec.extensions.join(" "))
+}
+
+fn deriver_row(deriver: &Arc<dyn Deriver>) -> ContributionRow {
+    let spec = deriver.spec();
+    row("derived_lane", &spec.id, &spec.name, String::new())
 }
 
 fn resolver_row(resolver: &Arc<dyn PlaylistResolver>) -> ContributionRow {
@@ -57,6 +62,9 @@ pub(super) fn built_in_info(built_in_handlers: &Handlers) -> Vec<PluginInfo> {
         };
     for decoder in built_in_handlers.decoders() {
         add(&decoder.spec().plugin, decoder_row(decoder));
+    }
+    for deriver in built_in_handlers.derivers() {
+        add(&deriver.spec().plugin, deriver_row(deriver));
     }
     for resolver in built_in_handlers.resolvers() {
         add(&resolver.spec().plugin, resolver_row(resolver));
@@ -99,18 +107,20 @@ fn loaded_status(plugin: &LoadedPlugin, token: &str) -> PluginStatus {
     let mut readers = Vec::new();
     for handler in &manifest.handlers {
         let (name, detail) = match handler {
-            Handler::Decoder(decoder) => {
-                if decoder.input == DecoderInput::Lanes {
-                    readers.push(LaneReaderInfo {
-                        id: decoder.id.clone(),
-                        kind: ReaderKind::Decoder,
-                        name: decoder.name.clone(),
-                        lanes: decoder.inputs.lanes.clone(),
-                        video: decoder.inputs.video,
-                        options: decoder.options.fields.clone(),
-                    });
-                }
-                (&decoder.name, decoder.extensions.join(" "))
+            Handler::Decoder(decoder) => (&decoder.name, decoder.extensions.join(" ")),
+            Handler::DerivedLane(deriver) => {
+                readers.push(LaneReaderInfo {
+                    id: deriver.id.clone(),
+                    kind: ReaderKind::DerivedLane,
+                    name: deriver.name.clone(),
+                    lanes: deriver.inputs.lanes.clone(),
+                    video: deriver.inputs.video,
+                    options: deriver.options.fields.clone(),
+                });
+                (
+                    &deriver.name,
+                    deriver.description.clone().unwrap_or_default(),
+                )
             }
             Handler::PlaylistResolver(resolver) => (&resolver.name, String::new()),
             Handler::Task(task) => {

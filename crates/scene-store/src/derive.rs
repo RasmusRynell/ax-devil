@@ -39,15 +39,15 @@ pub const DERIVED_EXTENSION: &str = "json";
 const WAIT_SLICE: Duration = Duration::from_millis(20);
 
 impl TrackRegistry {
-    /// Opens `lanes` with `admission`, waits for each to be read completely, and returns the path of the bundle that
-    /// names their lane files and `video`.
+    /// Opens `lanes` with `admission`, waits for each to be read completely, writes the bundle that names their lane
+    /// files and `video`, and returns both the bundle path (for cache identity) and the bundle itself.
     pub(crate) fn derive(
         &self,
         lanes: &[(String, OverlayRef)],
         video: Option<&VideoRef>,
         admission: Admission,
         cancel: &CancelToken,
-    ) -> Result<PathBuf, Interrupt<UserError>> {
+    ) -> Result<(PathBuf, Bundle), Interrupt<UserError>> {
         let root = self.derived_root().map_err(Interrupt::Failed)?;
         let bundle = build_bundle(
             lanes,
@@ -62,8 +62,9 @@ impl TrackRegistry {
         temp.write_all(&bytes)
             .map_err(|error| user_error("Cannot write the derived lane's inputs", &error, &folder))
             .map_err(Interrupt::Failed)?;
-        publish(temp, &folder, &Sha256::digest(&bytes), DERIVED_EXTENSION)
-            .map_err(Interrupt::Failed)
+        let path = publish(temp, &folder, &Sha256::digest(&bytes), DERIVED_EXTENSION)
+            .map_err(Interrupt::Failed)?;
+        Ok((path, bundle))
     }
 
     /// The folder lane files and bundles go under: the cache folder, or one private to this registry.

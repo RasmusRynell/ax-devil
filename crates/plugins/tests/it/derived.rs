@@ -2,14 +2,14 @@
 //! written.
 
 use crate::{
-    common::{self, TestSink, decode},
+    common::{self, TestSink},
     fixtures::{fixture, python_available},
 };
 
 use std::{fs, path::Path};
 
 use foundation::{CancelToken, ErrorCode, Interrupt};
-use handler_api::{Bundle, BundleLane, BundleVideo, Settings};
+use handler_api::{Bundle, BundleLane, BundleVideo, Deriver, Settings};
 use plugins::{LoadedPlugin, Manifest, TaskProgress};
 use scene::SceneTime;
 use serde_json::json;
@@ -45,10 +45,10 @@ fn demo_manifest() -> std::path::PathBuf {
 }
 
 #[test]
-fn a_lanes_decode_reads_both_lane_files() {
+fn a_derived_lane_reads_both_lane_files() {
     let plugin = LoadedPlugin::load(&demo_manifest()).expect("the demo loads");
     assert!(plugin.skipped.is_empty(), "{:?}", plugin.skipped);
-    let decoder = &plugin.decoders[0];
+    let deriver = &plugin.derivers[0];
 
     if !python_available() {
         return;
@@ -56,35 +56,24 @@ fn a_lanes_decode_reads_both_lane_files() {
     let folder = tempfile::tempdir().expect("folder");
     let truth = lane_file(folder.path(), "truth.jsonl", &[1, 2]);
     let model = lane_file(folder.path(), "model.jsonl", &[2, 3]);
-    let path = folder.path().join("bundle.json");
-    fs::write(
-        &path,
-        bundle(vec![("truth", truth), ("model", model)]).to_bytes(),
-    )
-    .expect("bundle");
+    let inputs = bundle(vec![("truth", truth), ("model", model)]);
+    let options = deriver
+        .spec()
+        .options
+        .validate(&Settings::new())
+        .expect("options");
+    let mut sink = TestSink::default();
 
-    let run = decode(
-        decoder,
-        &path,
-        &Settings::new(),
-        &CancelToken::new(),
-        TestSink::default(),
-    );
-
-    run.summary();
-    let frames: Vec<_> = run
-        .sink
+    deriver
+        .derive(&inputs, &options, &mut sink, &CancelToken::new())
+        .expect("derives");
+    let frames: Vec<_> = sink
         .samples
         .iter()
         .map(|(scene, _)| scene.time().start())
         .collect();
     let frame = SceneTime::Frame;
-    assert_eq!(
-        frames,
-        [frame(1), frame(2), frame(3)],
-        "{:?}",
-        run.sink.skips
-    );
+    assert_eq!(frames, [frame(1), frame(2), frame(3)], "{:?}", sink.skips);
 }
 
 #[test]

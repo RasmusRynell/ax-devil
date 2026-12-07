@@ -241,17 +241,17 @@ export function createBus(plugin: PluginView, host: BusHost): Bus {
         derived.delete(target);
         return undefined;
       }
-      const decoder = reader(args.handler, "decoder");
+      const deriver = reader(args.handler, "derived_lane");
       const lanes = lanesOf(args.lanes);
       const known = new Set([...now.lanes.map(({ slot }) => slot), ...derived]);
       const unknown = Object.values(lanes).find((slot) => !known.has(slot));
       if (unknown !== undefined) refuse("unknown_slot", `No lane ${unknown} to read`);
       await host.setLane(now, target, {
         label: text(args.label, "label"),
-        handler: decoder.id,
-        options: optionsOf(args.options, decoder, MOST_LANE_OPTIONS_BYTES),
+        handler: deriver.id,
+        options: optionsOf(args.options, deriver, MOST_LANE_OPTIONS_BYTES),
         lanes,
-        video: decoder.video,
+        video: deriver.video,
       });
       derived.add(target);
       return undefined;

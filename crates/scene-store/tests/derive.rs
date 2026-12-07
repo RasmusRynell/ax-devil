@@ -14,24 +14,24 @@ use std::{
 
 use foundation::{CancelToken, ErrorCode, FrameRate, Interrupt};
 use handler_api::{
-    Bundle, DecodeError, DecodeSummary, Decoder, Form, Framing, ImageSequence, Input, LaneSource,
-    OnEqualKey, OverlayRef, SceneSink, Settings, Spec, Values, VideoRef,
+    Bundle, DecodeError, DecodeSummary, Decoder, Deriver, DeriverSpec, Form, Framing,
+    ImageSequence, Input, LaneSource, OnEqualKey, OverlayRef, SceneSink, Settings, Spec, Values,
+    VideoRef,
 };
 use scene::{Coverage, FilterPolicy, MatchBasis, Scene, SceneTime, TimeSlice};
 use scene_store::{Admission, TrackRead, TrackRegistry};
 
-/// A decoder that counts its runs. It emits one Scene per line of its file, or per sample of the first lane of a
-/// bundle when it is derived, and with `hold` set waits until it is cancelled.
+/// A decoder that counts its runs. It emits one Scene per line of its file, and with `hold` set waits until it is
+/// cancelled.
 struct Counting {
     spec: Spec,
     code: Option<[u8; 32]>,
-    derived: bool,
     hold: AtomicBool,
     runs: AtomicUsize,
 }
 
 impl Counting {
-    fn new(id: &str, code: Option<[u8; 32]>, derived: bool) -> Arc<Self> {
+    fn new(id: &str, code: Option<[u8; 32]>) -> Arc<Self> {
         Arc::new(Self {
             spec: Spec {
                 id: id.into(),
@@ -46,7 +46,6 @@ impl Counting {
                 version: 1,
             },
             code,
-            derived,
             hold: AtomicBool::new(false),
             runs: AtomicUsize::new(0),
         })
@@ -66,10 +65,6 @@ impl Decoder for Counting {
         self.code
     }
 
-    fn derives_lanes(&self) -> bool {
-        self.derived
-    }
-
     fn decode(
         &self,
         input: &mut dyn Input,
@@ -82,16 +77,8 @@ impl Decoder for Counting {
             cancel.check()?;
             thread::sleep(Duration::from_millis(5));
         }
-        let lines = if self.derived {
-            let path = input.path().expect("a bundle file");
-            let bundle = Bundle::read(path).expect("a bundle");
-            let lane = bundle.lanes.values().next().expect("a lane");
-            let text = fs::read_to_string(&lane.path).expect("a lane file");
-            text.lines().count() - 1
-        } else {
-            let record = input.next(cancel)?.expect("the file");
-            record.bytes.iter().filter(|byte| **byte == b'\n').count()
-        };
+        let record = input.next(cancel)?.expect("the file");
+        let lines = record.bytes.iter().filter(|byte| **byte == b'\n').count();
         for frame in 0..lines {
             let scene = Scene::new(TimeSlice::at(SceneTime::Frame(frame as i64)));
             if let ControlFlow::Break(()) = sink.sample(scene, OnEqualKey::Replace) {
@@ -110,8 +97,81 @@ impl Decoder for Counting {
     }
 }
 
-fn registry(decoders: &[Arc<Counting>], cache: &Path) -> TrackRegistry {
+/// A deriver that counts its runs and emits one Scene per sample of the first lane in the bundle.
+struct CountingDeriver {
+    spec: DeriverSpec,
+    code: Option<[u8; 32]>,
+    runs: AtomicUsize,
+}
+
+impl CountingDeriver {
+    fn new(id: &str, code: Option<[u8; 32]>) -> Arc<Self> {
+        Arc::new(Self {
+            spec: DeriverSpec {
+                id: id.into(),
+                plugin: "test".into(),
+                name: id.into(),
+                description: None,
+                bases: vec![MatchBasis::Frame],
+                default_basis: MatchBasis::Frame,
+                options: Form { fields: Vec::new() },
+                version: 1,
+            },
+            code,
+            runs: AtomicUsize::new(0),
+        })
+    }
+
+    fn runs(&self) -> usize {
+        self.runs.load(Ordering::SeqCst)
+    }
+}
+
+impl Deriver for CountingDeriver {
+    fn spec(&self) -> &DeriverSpec {
+        &self.spec
+    }
+
+    fn code_hash(&self) -> Option<[u8; 32]> {
+        self.code
+    }
+
+    fn derive(
+        &self,
+        bundle: &Bundle,
+        _options: &Values,
+        sink: &mut dyn SceneSink,
+        _cancel: &CancelToken,
+    ) -> Result<DecodeSummary, Interrupt<DecodeError>> {
+        self.runs.fetch_add(1, Ordering::SeqCst);
+        let lane = bundle.lanes.values().next().expect("a lane");
+        let text = fs::read_to_string(&lane.path).expect("a lane file");
+        let lines = text.lines().count() - 1;
+        for frame in 0..lines {
+            let scene = Scene::new(TimeSlice::at(SceneTime::Frame(frame as i64)));
+            if let ControlFlow::Break(()) = sink.sample(scene, OnEqualKey::Replace) {
+                break;
+            }
+        }
+        Ok(DecodeSummary {
+            warnings: Vec::new(),
+            filter: FilterPolicy {
+                name: "test",
+                options: Vec::new(),
+            },
+            metadata: Vec::new(),
+            coverage: Coverage::Dense,
+        })
+    }
+}
+
+fn registry(
+    decoders: &[Arc<Counting>],
+    derivers: &[Arc<CountingDeriver>],
+    cache: &Path,
+) -> TrackRegistry {
     let decoders = decoders.to_vec();
+    let derivers = derivers.to_vec();
     TrackRegistry::new(
         move |id| {
             decoders
@@ -121,6 +181,12 @@ fn registry(decoders: &[Arc<Counting>], cache: &Path) -> TrackRegistry {
         },
         Some(cache),
     )
+    .with_derivers(move |id| {
+        derivers
+            .iter()
+            .find(|deriver| deriver.spec.id == id)
+            .map(|deriver| deriver.clone() as Arc<dyn Deriver>)
+    })
 }
 
 fn overlay(handler: &str, source: LaneSource) -> OverlayRef {
@@ -148,8 +214,8 @@ fn a_guest_never_runs_plugin_code_to_build_a_lane() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (source, cache) = (dir.path().join("lane.txt"), dir.path().join("cache"));
     fs::write(&source, "a\nb\n").expect("source");
-    let plugin = Counting::new("PLUGIN", Some([7; 32]), false);
-    let registry = registry(std::slice::from_ref(&plugin), &cache);
+    let plugin = Counting::new("PLUGIN", Some([7; 32]));
+    let registry = registry(std::slice::from_ref(&plugin), &[], &cache);
     let lane = file("PLUGIN", &source);
     let cancel = CancelToken::new();
 
@@ -216,9 +282,13 @@ fn a_decoder_is_refused_a_source_of_the_other_kind() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (input, cache) = (dir.path().join("input.txt"), dir.path().join("cache"));
     fs::write(&input, "a\n").expect("input");
-    let base = Counting::new("BASE", None, false);
-    let derived = Counting::new("DERIVED", None, true);
-    let registry = registry(&[base.clone(), derived.clone()], &cache);
+    let base = Counting::new("BASE", None);
+    let derived = CountingDeriver::new("DERIVED", None);
+    let registry = registry(
+        std::slice::from_ref(&base),
+        std::slice::from_ref(&derived),
+        &cache,
+    );
     let bundle = LaneSource::Derived {
         lanes: vec![("input".into(), file("BASE", &input))],
         video: None,
@@ -227,7 +297,7 @@ fn a_decoder_is_refused_a_source_of_the_other_kind() {
     for lane in [overlay("BASE", bundle), file("DERIVED", &input)] {
         let opened = registry.open_as(&lane, Admission::Compute, &CancelToken::new());
         assert!(
-            matches!(&opened, Err(Interrupt::Failed(error)) if error.code == ErrorCode::OverlayInvalid),
+            matches!(&opened, Err(Interrupt::Failed(error)) if error.code == ErrorCode::UnknownHandler),
             "{} was opened",
             lane.handler
         );
@@ -241,9 +311,13 @@ fn a_derived_lane_rebuilds_when_an_input_changes_and_is_reused_when_it_does_not(
     let dir = tempfile::tempdir().expect("temp dir");
     let (input, cache) = (dir.path().join("input.txt"), dir.path().join("cache"));
     fs::write(&input, "a\nb\n").expect("input");
-    let base = Counting::new("BASE", None, false);
-    let derived = Counting::new("DERIVED", None, true);
-    let registry = registry(&[base.clone(), derived.clone()], &cache);
+    let base = Counting::new("BASE", None);
+    let derived = CountingDeriver::new("DERIVED", None);
+    let registry = registry(
+        std::slice::from_ref(&base),
+        std::slice::from_ref(&derived),
+        &cache,
+    );
     let lane = overlay(
         "DERIVED",
         LaneSource::Derived {
@@ -285,9 +359,13 @@ fn a_derived_lane_with_an_image_sequence_rebuilds_when_one_image_changes() {
     for number in 1..=3 {
         fs::write(image(number), "pixels").expect("image");
     }
-    let base = Counting::new("BASE", None, false);
-    let derived = Counting::new("DERIVED", None, true);
-    let registry = registry(&[base.clone(), derived.clone()], &cache);
+    let base = Counting::new("BASE", None);
+    let derived = CountingDeriver::new("DERIVED", None);
+    let registry = registry(
+        std::slice::from_ref(&base),
+        std::slice::from_ref(&derived),
+        &cache,
+    );
     let lane = overlay(
         "DERIVED",
         LaneSource::Derived {

@@ -29,7 +29,7 @@ def samples(path):
 request = json.loads(sys.stdin.readline())
 lanes = request["input"]["lanes"]
 
-if request["op"] == "decode":
+if request["op"] == "derive":
     merged = samples(lanes["truth"])
     merged.update(samples(lanes["model"]))
     for frame in sorted(merged):

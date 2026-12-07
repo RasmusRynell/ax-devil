@@ -12,10 +12,9 @@
   ],
   "handlers": [
     {
-      "kind": "decoder",
+      "kind": "derived_lane",
       "id": "derived-union",
       "name": "Union of two lanes",
-      "input": "lanes",
       "lanes": [
         { "key": "truth", "label": "Ground truth" },
         { "key": "model", "label": "Model" }

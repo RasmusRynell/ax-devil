@@ -102,7 +102,11 @@ fn the_new_kinds_and_settings_are_refused_naming_the_field() {
     let cases: Vec<(&str, Edit)> = vec![
         (
             "handlers[0].lanes",
-            Box::new(|m| m["handlers"][0]["input"] = json!("lanes")),
+            Box::new(|m| {
+                m["handlers"][0] = json!({
+                    "kind": "derived_lane", "id": "d", "name": "D", "scene_version": "4.0"
+                });
+            }),
         ),
         (
             "handlers[0].lanes",
@@ -127,7 +131,7 @@ fn the_new_kinds_and_settings_are_refused_naming_the_field() {
             "handlers[0].extensions",
             Box::new(move |m| {
                 m["handlers"][0] = json!({
-                    "kind": "decoder", "id": "d", "name": "D", "input": "lanes", "scene_version": "4.0",
+                    "kind": "derived_lane", "id": "d", "name": "D", "scene_version": "4.0",
                     "lanes": lanes, "extensions": [".d"]
                 });
             }),

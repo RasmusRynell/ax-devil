@@ -29,14 +29,20 @@ const WATCH_POLL: Duration = Duration::from_secs(1);
 /// The most [`WATCH_POLL`]s between two retries of a failed plugin whose files did not change.
 const MAX_RETRY_WAIT: u32 = 30;
 
-/// The ids a plugin may not take: every built-in's plugin id, and every built-in decoder's and resolver's handler
-/// id.
+/// The ids a plugin may not take: every built-in's plugin id, and every built-in decoder's, deriver's and
+/// resolver's handler id.
 pub fn reserved(handlers: &Handlers) -> Reserved {
     Reserved {
         plugins: handlers
             .decoders()
             .iter()
             .map(|decoder| decoder.spec().plugin.clone())
+            .chain(
+                handlers
+                    .derivers()
+                    .iter()
+                    .map(|deriver| deriver.spec().plugin.clone()),
+            )
             .chain(
                 handlers
                     .resolvers()
@@ -48,6 +54,12 @@ pub fn reserved(handlers: &Handlers) -> Reserved {
             .decoders()
             .iter()
             .map(|decoder| decoder.spec().id.clone())
+            .chain(
+                handlers
+                    .derivers()
+                    .iter()
+                    .map(|deriver| deriver.spec().id.clone()),
+            )
             .chain(
                 handlers
                     .resolvers()
@@ -377,6 +389,7 @@ impl Plugins {
             .built_in
             .clone()
             .with_decoders(loaded.decoders())
+            .with_derivers(loaded.derivers())
             .with_resolvers(loaded.resolvers());
         (handlers, current)
     }

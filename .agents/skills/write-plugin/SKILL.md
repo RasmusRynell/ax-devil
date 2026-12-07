@@ -38,10 +38,10 @@ development work. The contract is in
 A decoder for a live source (a camera's metadata documents) declares `"input": "records"` and `time` in `bases`: it
 answers one record at a time, which `fixtures/plugins/shell-records` shows. `check` reads such a decoder's file line by line.
 
-A decoder with `"input": "lanes"` computes a lane from other lanes of the entry, and a `task` reads lanes and writes
+A `derived_lane` handler computes a lane from other lanes of the entry, and a `task` reads lanes and writes
 where its own options say; both are lane readers and get exactly the lanes and video they declare (`fixtures/plugins/derived-demo`; [reference](reference.md#lanes)). `check` reads one file, so
 run these by hand: pipe a request with lane files to the program, such as
-`echo '{"protocol":3,"op":"decode","handler":"ID","input":{"lanes":{"KEY":"a.jsonl"}},"options":{},"settings":{}}' | ./main.py`,
+`echo '{"protocol":3,"op":"derive","handler":"ID","input":{"lanes":{"KEY":"a.jsonl"}},"options":{},"settings":{}}' | ./main.py`,
 then add the lane from the app. A page shown in the app, or a menu entry that runs a handler, is a view or command:
 [views.md](views.md) holds the bus contract and a helper to copy.
 

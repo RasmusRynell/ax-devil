@@ -21,7 +21,8 @@ use std::{
 
 use foundation::{CancelToken, ErrorCode, Interrupt, UserError};
 use handler_api::{
-    DecodeError, DecodeSummary, Decoder, Header, OnEqualKey, SkippedRecords, Values,
+    Bundle, DecodeError, DecodeSummary, Decoder, Deriver, DeriverSpec, Form, Framing, Header,
+    OnEqualKey, SkippedRecords, Spec, Values,
 };
 use scene::MatchBasis;
 use scene::{Scene, SceneTime, TimeKind};
@@ -84,9 +85,79 @@ pub(crate) enum First {
     Cancelled,
 }
 
+/// The part of a decoder or deriver spec that a track and its cache identity need.
+#[derive(Clone)]
+pub(crate) struct TrackSpec {
+    pub bases: Vec<MatchBasis>,
+    pub default_basis: MatchBasis,
+    pub options: Form,
+    pub version: u32,
+}
+
+impl From<&Spec> for TrackSpec {
+    fn from(spec: &Spec) -> Self {
+        Self {
+            bases: spec.bases.clone(),
+            default_basis: spec.default_basis,
+            options: spec.options.clone(),
+            version: spec.version,
+        }
+    }
+}
+
+impl From<&DeriverSpec> for TrackSpec {
+    fn from(spec: &DeriverSpec) -> Self {
+        Self {
+            bases: spec.bases.clone(),
+            default_basis: spec.default_basis,
+            options: spec.options.clone(),
+            version: spec.version,
+        }
+    }
+}
+
+/// What the ingest thread runs to produce Scenes: a file decoder or a derived-lane handler.
+pub(crate) enum Target {
+    Decoder(Arc<dyn Decoder>),
+    Deriver {
+        deriver: Arc<dyn Deriver>,
+        bundle: Bundle,
+    },
+}
+
+impl Target {
+    pub(crate) fn track_spec(&self) -> TrackSpec {
+        match self {
+            Self::Decoder(decoder) => TrackSpec::from(decoder.spec()),
+            Self::Deriver { deriver, .. } => TrackSpec::from(deriver.spec()),
+        }
+    }
+
+    pub(crate) fn code_hash(&self) -> Option<[u8; 32]> {
+        match self {
+            Self::Decoder(decoder) => decoder.code_hash(),
+            Self::Deriver { deriver, .. } => deriver.code_hash(),
+        }
+    }
+
+    pub(crate) fn options_form(&self) -> &Form {
+        match self {
+            Self::Decoder(decoder) => &decoder.spec().options,
+            Self::Deriver { deriver, .. } => &deriver.spec().options,
+        }
+    }
+
+    fn framing(&self) -> Framing {
+        match self {
+            Self::Decoder(decoder) => decoder.spec().framing,
+            Self::Deriver { .. } => Framing::Whole,
+        }
+    }
+}
+
 /// Everything the thread needs; it owns all of it.
 pub(crate) struct Job {
-    pub decoder: Arc<dyn Decoder>,
+    pub target: Target,
     pub options: Values,
     pub source: LazySource,
     pub identity: Identity,
@@ -107,7 +178,7 @@ pub(crate) fn spawn(job: Job) -> std::io::Result<thread::JoinHandle<()>> {
 
 fn run(job: Job) {
     let Job {
-        decoder,
+        target,
         options,
         source,
         identity,
@@ -117,7 +188,8 @@ fn run(job: Job) {
         cancel,
         first,
     } = job;
-    let spec = Arc::new(decoder.spec().clone());
+    let spec = Arc::new(target.track_spec());
+    let framing = target.framing();
     let by_position = spec.bases.contains(&MatchBasis::Frame);
     let mut link = Link::new(
         source.path_buf(),
@@ -135,18 +207,25 @@ fn run(job: Job) {
     };
     let records = Cell::new(0);
     let position = Cell::new(0);
-    let mut input = FileInput::new(&source, spec.framing, &records, &position);
     let mut feed = Feed {
         link,
         store,
-        framing: spec.framing,
+        framing,
         records: &records,
         position: &position,
         whole: Whole::default(),
         counted: None,
         skipped: SkippedRecords::new("lines", "Those lines are not drawn."),
     };
-    let result = decoder.decode(&mut input, &options, &mut feed, &cancel);
+    let result = match target {
+        Target::Decoder(decoder) => {
+            let mut input = FileInput::new(&source, framing, &records, &position);
+            decoder.decode(&mut input, &options, &mut feed, &cancel)
+        }
+        Target::Deriver { deriver, bundle } => {
+            deriver.derive(&bundle, &options, &mut feed, &cancel)
+        }
+    };
     let total = feed.lines();
     let Feed {
         mut link,

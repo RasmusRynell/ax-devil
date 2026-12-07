@@ -36,7 +36,7 @@ Decoder handler (`"kind": "decoder"`):
 
 | Field | Required | Meaning |
 |-------|----------|---------|
-| `input` | yes | `"path"`: the request carries the overlay file's path. `"records"`: the request carries none and the records follow on stdin one at a time ([Records](#records)); a file is read line by line, and with `time` in `bases` the decoder also takes live sources. `"lanes"`: a derived lane computed from lanes of the entry ([Lanes](#lanes)); needs `lanes` and takes `video` |
+| `input` | yes | `"path"`: the request carries the overlay file's path. `"records"`: the request carries none and the records follow on stdin one at a time ([Records](#records)); a file is read line by line, and with `time` in `bases` the decoder also takes live sources |
 | `scene_version` | yes | The Scene version written, `"4.3"` (`"4.0"` to `"4.2"` output still loads); a different major or a newer minor does not load |
 | `extensions` | no | File name endings the decoder opens, lowercase with the dot, such as `.acme.jsonl`. Without any, it is picked only by id |
 | `bases` | no | `["frame"]`, `["time"]` or both: what a lane may match your records to video frames by. Frame: record k belongs to frame k (or the frame number you key by); a record is a `skipped` line or the samples in a row with one start key. Time: by the records' timestamps. Default `["frame"]` |
@@ -96,12 +96,12 @@ Stderr is drained: its last 20 lines (2 KiB) join a failure's reason, and it is 
 
 ### Lanes
 
-A `lanes` decoder and a task (the **lane readers**) declare `"lanes": [{"key","label"}]` (the lanes the user picks,
+A `derived_lane` handler (`"kind": "derived_lane"`, `"op": "derive"`) and a task (the **lane readers**) declare `"lanes": [{"key","label"}]` (the lanes the user picks,
 read under `key`) and `"video": true` to also get the entry's video. The host gives exactly those: a missing or extra
 key, or a video not declared, fails the run before the program starts. The request carries files, never a bundle:
 
 ```json
-{"protocol":3,"op":"decode","handler":"acme_iou","input":{"lanes":{"truth":"/abs/a.jsonl","model":"/abs/b.jsonl"},"video":"/abs/v.mp4"},"options":{},"settings":{}}
+{"protocol":3,"op":"derive","handler":"acme_iou","input":{"lanes":{"truth":"/abs/a.jsonl","model":"/abs/b.jsonl"},"video":"/abs/v.mp4"},"options":{},"settings":{}}
 ```
 
 (`"op":"task"` for a task.) A lane file is JSON Lines: `{"lane":{"basis","coverage","metadata"}}`, then one `{"sample": Scene}`

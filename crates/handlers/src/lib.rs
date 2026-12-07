@@ -12,20 +12,22 @@ use std::{
     sync::{Arc, PoisonError, RwLock},
 };
 
-use handler_api::{Decoder, PlaylistResolver};
+use handler_api::{Decoder, Deriver, PlaylistResolver};
 
-/// The decoders and resolvers this build knows. Cheap to clone.
+/// The decoders, derivers and resolvers this build knows. Cheap to clone.
 #[derive(Clone)]
 pub struct Handlers {
     decoders: Vec<Arc<dyn Decoder>>,
+    derivers: Vec<Arc<dyn Deriver>>,
     resolvers: Vec<Arc<dyn PlaylistResolver>>,
 }
 
 impl Handlers {
-    /// Every built-in decoder and resolver.
+    /// Every built-in decoder, deriver and resolver.
     pub fn built_in() -> Self {
         Self {
             decoders: Vec::new(),
+            derivers: Vec::new(),
             resolvers: resolvers::resolvers(),
         }
         .with_decoders(decoders::decoders())
@@ -46,6 +48,25 @@ impl Handlers {
                 spec.id
             );
             self.decoders.push(decoder);
+        }
+        self
+    }
+
+    /// These handlers plus `derivers`, after the built-ins, in the order given.
+    ///
+    /// # Panics
+    ///
+    /// When a deriver's default basis is not one of its bases: that is a defect of the deriver, not of its input.
+    #[must_use]
+    pub fn with_derivers(mut self, derivers: impl IntoIterator<Item = Arc<dyn Deriver>>) -> Self {
+        for deriver in derivers {
+            let spec = deriver.spec();
+            assert!(
+                spec.bases.contains(&spec.default_basis),
+                "{}: the default basis is not one of its bases",
+                spec.id
+            );
+            self.derivers.push(deriver);
         }
         self
     }
@@ -78,11 +99,28 @@ impl Handlers {
         move |id| handlers.decoder(id).cloned()
     }
 
+    /// The derived-lane handlers in registry order.
+    pub fn derivers(&self) -> &[Arc<dyn Deriver>] {
+        &self.derivers
+    }
+
+    /// The derived-lane handler with this id.
+    pub fn deriver(&self, id: &str) -> Option<&Arc<dyn Deriver>> {
+        self.derivers.iter().find(|deriver| deriver.spec().id == id)
+    }
+
+    /// A function that finds derived-lane handlers by id, for hosts that must not depend on the registry.
+    pub fn deriver_lookup(
+        &self,
+    ) -> impl Fn(&str) -> Option<Arc<dyn Deriver>> + Send + Sync + 'static {
+        let handlers = self.clone();
+        move |id| handlers.deriver(id).cloned()
+    }
+
     /// The decoders that may read the file called `path`, in registry order: the candidates to offer when the
     /// user has not named one. A decoder named explicitly is taken whatever its extensions say.
     ///
-    /// A decoder that derives lanes from other lanes reads no file and is never a candidate. A decoder with no
-    /// extensions may read any file. Otherwise one of its extensions must match the lowercased
+    /// A decoder with no extensions may read any file. Otherwise one of its extensions must match the lowercased
     /// file name: an extension with a single dot (`.json`) must equal the name's final suffix, as Python's
     /// `Path.suffix` finds it (none for `.json` alone or `name.`); a compound extension (`.tar.gz`), which only a
     /// decoder that declares it can be found by, must end the name.
@@ -95,11 +133,10 @@ impl Handlers {
             .iter()
             .filter(|decoder| {
                 let extensions = &decoder.spec().extensions;
-                !decoder.derives_lanes()
-                    && (extensions.is_empty()
-                        || extensions
-                            .iter()
-                            .any(|extension| matches_extension(&name, extension)))
+                extensions.is_empty()
+                    || extensions
+                        .iter()
+                        .any(|extension| matches_extension(&name, extension))
             })
             .collect()
     }
@@ -153,6 +190,14 @@ impl HandlerSet {
     ) -> impl Fn(&str) -> Option<Arc<dyn Decoder>> + Send + Sync + 'static {
         let set = Arc::clone(self);
         move |id| set.current().decoder(id).cloned()
+    }
+
+    /// A function that finds derived-lane handlers by id in whatever the set holds when it is called.
+    pub fn deriver_lookup(
+        self: &Arc<Self>,
+    ) -> impl Fn(&str) -> Option<Arc<dyn Deriver>> + Send + Sync + 'static {
+        let set = Arc::clone(self);
+        move |id| set.current().deriver(id).cloned()
     }
 }
 
@@ -247,16 +292,12 @@ mod tests {
         assert_eq!(handlers.resolvers().len(), 2);
     }
 
-    /// A decoder that is only listed, with the given extensions, and whether it derives lanes.
-    struct Reads(Spec, bool);
+    /// A decoder that is only listed, with the given extensions.
+    struct Reads(Spec);
 
     impl Decoder for Reads {
         fn spec(&self) -> &Spec {
             &self.0
-        }
-
-        fn derives_lanes(&self) -> bool {
-            self.1
         }
 
         fn decode(
@@ -273,26 +314,20 @@ mod tests {
     #[test]
     fn candidates_are_found_by_final_suffix_or_declared_compound_and_no_extensions_reads_any_file()
     {
-        let like = |id: &str, extensions: &[&str], derives_lanes: bool| -> Arc<dyn Decoder> {
+        let like = |id: &str, extensions: &[&str]| -> Arc<dyn Decoder> {
             let mot = Handlers::built_in()
                 .decoder("MOT_FILE")
                 .unwrap()
                 .spec()
                 .clone();
-            Arc::new(Reads(
-                Spec {
-                    id: id.into(),
-                    extensions: extensions.iter().map(|&e| e.to_owned()).collect(),
-                    ..mot
-                },
-                derives_lanes,
-            ))
+            Arc::new(Reads(Spec {
+                id: id.into(),
+                extensions: extensions.iter().map(|&e| e.to_owned()).collect(),
+                ..mot
+            }))
         };
-        let handlers = Handlers::built_in().with_decoders([
-            like("ANY", &[], false),
-            like("ARCHIVE", &[".tar.gz"], false),
-            like("DERIVED", &[], true),
-        ]);
+        let handlers =
+            Handlers::built_in().with_decoders([like("ANY", &[]), like("ARCHIVE", &[".tar.gz"])]);
         let found = |name: &str| -> Vec<String> {
             handlers
                 .decoders_for(Path::new(name))

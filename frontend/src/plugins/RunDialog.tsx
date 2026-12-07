@@ -91,7 +91,7 @@ export function RunDialog({
     setProgress(null);
     setBusy(true);
     try {
-      if (reader.kind === "decoder")
+      if (reader.kind === "derived_lane")
         await send({
           type: "content",
           command: {

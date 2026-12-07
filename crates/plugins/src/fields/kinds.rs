@@ -11,8 +11,8 @@ use serde_json::Value;
 
 use super::Fields;
 use crate::{
-    CommandHandler, DecoderInput, Handler, LaneInputs, ManifestError, SkippedHandler, TaskHandler,
-    ViewHandler, manifest::is_inside,
+    CommandHandler, Handler, LaneInputs, ManifestError, SkippedHandler, TaskHandler, ViewHandler,
+    manifest::is_inside,
 };
 
 impl Fields<'_> {
@@ -124,10 +124,11 @@ pub(super) fn resolve(
     }
     let runnable: HashSet<String> = kept
         .iter()
-        .filter(|handler| match handler {
-            Handler::Decoder(decoder) => decoder.input == DecoderInput::Lanes,
-            Handler::Task(_) | Handler::View(_) => true,
-            Handler::PlaylistResolver(_) | Handler::Command(_) => false,
+        .filter(|handler| {
+            matches!(
+                handler,
+                Handler::DerivedLane(_) | Handler::Task(_) | Handler::View(_)
+            )
         })
         .map(|handler| handler.id().to_owned())
         .collect();
@@ -139,7 +140,7 @@ pub(super) fn resolve(
             set_aside(
                 handler,
                 format!(
-                    "runs '{}', which is not a lanes decoder, task or view of this plugin",
+                    "runs '{}', which is not a derived_lane, task or view of this plugin",
                     command.runs
                 ),
             );
