@@ -17,7 +17,15 @@ import {
 } from "./streamState";
 
 /** What a row can do: its inline button (the first of its menu) and the entries of its menu. */
-export type RowAction = "start" | "stop" | "add" | "addStream" | "information" | "edit" | "remove";
+export type RowAction =
+  | "start"
+  | "stop"
+  | "add"
+  | "addStream"
+  | "copyAddress"
+  | "information"
+  | "edit"
+  | "remove";
 
 /**
  * The menu text, icon and hover text of each action; the button without text is named by its hover text. `group` is
@@ -36,6 +44,7 @@ export const ACTIONS: Record<
     tip: "Add another stream from this camera",
     group: 0,
   },
+  copyAddress: { menu: "Copy address", tip: "", group: 1 },
   information: { menu: "Information", tip: "", group: 1 },
   edit: { menu: "Edit", tip: "", group: 2 },
   remove: { menu: "Remove", tip: "", group: 2 },
@@ -77,8 +86,8 @@ export type Row = {
   /** What the scan learned of the camera, which the Sort reads. */
   scan: NetworkRow | null;
   children: readonly Row[];
-  /** What the action acts on: the stream's item, the item to copy for another stream, or the found camera. */
-  subject: { item?: string; like?: string; found?: NetworkRow };
+  /** What the action acts on: the stream's item, the camera, the item to copy for another stream, or the found camera. */
+  subject: { item?: string; camera?: Camera; like?: string; found?: NetworkRow };
 };
 
 /** A titled group of rows, which is always listed when it has an Add stream button or something to say when empty. */
@@ -315,7 +324,7 @@ function cameraRow(
     mark: { icon: MARKS[status.state].icon, color: idle ? "muted" : MARKS[status.state].color },
     dim: idle,
     action: "addStream",
-    menu: ["addStream"],
+    menu: ["addStream", "copyAddress", "information"],
     thumbnail: children.find((child) => child.thumbnail)?.thumbnail ?? null,
     search: searchText(
       { tag: "", label: camera.name, aside, detail: "" },
@@ -324,7 +333,7 @@ function cameraRow(
     facets: learned ? facetsOf(learned) : [],
     scan: learned,
     children,
-    subject: { like: camera.streams.find(({ recipe }) => recipe)?.id },
+    subject: { camera, like: camera.streams.find(({ recipe }) => recipe)?.id },
   };
   return { row, status };
 }
@@ -345,7 +354,9 @@ function foundRow(found: NetworkRow, thumbnails: boolean): Row {
     mark: { icon: "video", color: "muted" },
     dim: !signedIn,
     action: signedIn ? "add" : null,
-    menu: signedIn ? ["add"] : [],
+    menu: signedIn
+      ? ["add", "addStream", "copyAddress", "information"]
+      : ["addStream", "copyAddress", "information"],
     thumbnail:
       signedIn && thumbnails
         ? `/api/live/snapshot/network/${encodeURIComponent(found.address)}`

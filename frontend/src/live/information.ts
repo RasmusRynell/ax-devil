@@ -1,7 +1,8 @@
-/** What the Information dialog of a stream lists: its settings as saved, never a password. */
+/** What the Information dialog of a stream or camera lists: its settings and identity, never a password. */
 
-import type { NewLiveOverlayWire, NewLiveWire } from "../generated/api";
-import type { Stream } from "./cameras";
+import type { NetworkRow, NewLiveOverlayWire, NewLiveWire } from "../generated/api";
+import type { Camera, Stream } from "./cameras";
+import { SIGN_IN, uptimeText } from "./network";
 
 /** What a field of the Information dialog holds: text or a count. */
 export type InfoValue = string | number;
@@ -21,6 +22,32 @@ export const SOURCES: Record<"file" | NewLiveOverlayWire["mode"], string> = {
   mqtt: "MQTT",
   datahub: "DataHub WebSocket",
 };
+
+/** The hardware and identity fields learned from a camera scan or login check. */
+function identityFields(row: NetworkRow): [string, InfoValue][] {
+  const { identity, sign_in, uptime_s } = row;
+  const signed = sign_in.state === "SignedIn" ? sign_in : null;
+  const fields: [string, InfoValue][] = [];
+  if (identity.model) fields.push(["model", identity.model]);
+  if (identity.product_type) fields.push(["product type", identity.product_type]);
+  if (identity.serial) fields.push(["serial", identity.serial]);
+  if (identity.firmware) fields.push(["firmware", identity.firmware]);
+  if (uptime_s !== null) fields.push(["uptime", uptimeText(uptime_s)]);
+  if (signed?.architecture) fields.push(["architecture", signed.architecture]);
+  if (signed?.soc) fields.push(["SoC", signed.soc]);
+  return fields;
+}
+
+/** The network and sign-in fields learned from a scan or login check. */
+function scanFields(row: NetworkRow, includeAddress: boolean): [string, InfoValue][] {
+  return [
+    ...(includeAddress ? ([["address", row.address]] as [string, InfoValue][]) : []),
+    ...identityFields(row),
+    ["device API protocol", row.scheme.toUpperCase()],
+    ["device port", row.port],
+    ["sign-in", SIGN_IN[row.sign_in.state].label],
+  ];
+}
 
 /** The settings of the overlay's transport. */
 function overlayFields(overlay: NewLiveOverlayWire): [string, InfoValue][] {
@@ -61,8 +88,8 @@ function connectionFields(recipe: NewLiveWire): [string, InfoValue][] {
   ];
 }
 
-/** The information of `stream`: why it is unavailable, or its settings and, under them, its overlay lane. */
-export function informationOf(stream: Stream): Information {
+/** The information of `stream`: why it is unavailable, or its settings, any learned camera identity, and its overlay lane. */
+export function informationOf(stream: Stream, scan?: NetworkRow | null): Information {
   const { label, recipe } = stream;
   if (stream.state !== "ready")
     return { title: label, fields: [["Unavailable", stream.reason]], children: [] };
@@ -75,6 +102,7 @@ export function informationOf(stream: Stream): Information {
       ["type", "live video"],
       ["overlays", draws ? 1 : 0],
       ...(recipe ? connectionFields(recipe) : []),
+      ...(scan ? identityFields(scan) : []),
     ],
     children: draws
       ? [
@@ -91,5 +119,29 @@ export function informationOf(stream: Stream): Information {
           },
         ]
       : [],
+  };
+}
+
+/** The information of an added camera: its address, any learned identity and scan details, and its streams under it. */
+export function cameraInformation(camera: Camera, scan: NetworkRow | null): Information {
+  const sameAddress = scan !== null && scan.address.toLowerCase() === camera.address.toLowerCase();
+  return {
+    title: camera.name,
+    fields: [
+      ["type", "camera"],
+      ["address", camera.address],
+      ["streams", camera.streams.length],
+      ...(scan ? scanFields(scan, !sameAddress) : []),
+    ],
+    children: camera.streams.map((stream) => informationOf(stream)),
+  };
+}
+
+/** The information of a camera discovered on the network: its address, identity, port, and sign-in outcome. */
+export function networkCameraInformation(found: NetworkRow): Information {
+  return {
+    title: found.address,
+    fields: [["type", "camera"], ...scanFields(found, true)],
+    children: [],
   };
 }

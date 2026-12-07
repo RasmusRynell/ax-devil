@@ -51,7 +51,7 @@ module.exports.objects = async (window, { setTheme, shoot }) => {
   assert.equal((await count())[0], inFrame.length);
   for (const theme of THEMES) {
     await setTheme(theme);
-    await shoot(`objects-frame-${theme}.png`);
+    await shoot(`objects-frame-${theme}.webp`);
   }
 
   // A searched motion state no object in the frame has is named under the search box.
@@ -62,7 +62,7 @@ module.exports.objects = async (window, { setTheme, shoot }) => {
   await wait(noted("No object has state in this frame"));
   for (const theme of THEMES) {
     await setTheme(theme);
-    await shoot(`objects-missing-${theme}.png`);
+    await shoot(`objects-missing-${theme}.webp`);
   }
   await clearSearch();
   await wait(`!(${noted("No object has state in this frame")})`);
@@ -78,7 +78,7 @@ module.exports.objects = async (window, { setTheme, shoot }) => {
   );
   for (const theme of THEMES) {
     await setTheme(theme);
-    await shoot(`objects-search-${theme}.png`);
+    await shoot(`objects-search-${theme}.webp`);
   }
   await clearSearch();
   await shows(inFrame.length, inFrame.length);
@@ -107,7 +107,7 @@ module.exports.objects = async (window, { setTheme, shoot }) => {
   const widened = await width();
   for (const theme of THEMES) {
     await setTheme(theme);
-    await shoot(`objects-resized-${theme}.png`);
+    await shoot(`objects-resized-${theme}.webp`);
   }
   pressShortcut(window, "Ctrl+B");
   await wait(`!document.querySelector('${PANEL}')`);
@@ -129,7 +129,7 @@ module.exports.objects = async (window, { setTheme, shoot }) => {
   );
   for (const theme of THEMES) {
     await setTheme(theme);
-    await shoot(`objects-file-${theme}.png`);
+    await shoot(`objects-file-${theme}.webp`);
   }
   await fillInput(window, search, `id:${inFile[0].id} OR class:nothing`);
   await shows(1, total);
@@ -159,7 +159,7 @@ module.exports.objects = async (window, { setTheme, shoot }) => {
   await wait(`document.querySelector('${PAGE} section[aria-label=Pinned]')`);
   for (const theme of THEMES) {
     await setTheme(theme);
-    await shoot(`objects-inspected-${theme}.png`);
+    await shoot(`objects-inspected-${theme}.webp`);
   }
   await js(`document.querySelector('${PAGE} [data-act=pin][aria-label^=Unpin]').click()`);
   // Back shows the list again, with the row the page came from marked.
@@ -178,7 +178,7 @@ module.exports.objects = async (window, { setTheme, shoot }) => {
     await setTheme(theme);
     await delay(100);
     await fits(`The media tools must fit the 640x480 window at 200% zoom, ${theme}`);
-    await shoot(`objects-${theme}-200.png`);
+    await shoot(`objects-${theme}-200.webp`);
   }
   await setView(window, [1100, 720], 1);
   await setTheme("light");

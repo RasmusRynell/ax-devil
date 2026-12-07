@@ -3,11 +3,9 @@
 // backend of its own, started like `ax-devil local --video V --overlay F --overlay F`, in a window of its own.
 const { BrowserWindow, app } = require("electron");
 const assert = require("node:assert/strict");
-const fs = require("node:fs/promises");
 const path = require("node:path");
 const { backendExecutable, startProcess } = require("./backend.cjs");
 const {
-  SCREENSHOTS,
   SHOWN,
   SMOKE_ROOT,
   colourCount,
@@ -15,6 +13,7 @@ const {
   goToFrame,
   laneCellsLabelled,
   page,
+  saveScreenshot,
 } = require("./smoke-kit.cjs");
 
 const VIDEO = path.join(SMOKE_ROOT, "fixtures/video/long_gop_h264.mp4");
@@ -87,9 +86,6 @@ module.exports.run = () =>
         while ((await colourCount(window, cell)) === 0 && Date.now() < deadline) await delay(100);
         assert.ok(await colourCount(window, cell), `${cell.label}: no boxes on frame 0`);
       }
-      await fs.writeFile(
-        path.join(SCREENSHOTS, "overlay-twice.png"),
-        (await window.webContents.capturePage()).toPNG(),
-      );
+      await saveScreenshot(window, "overlay-twice.webp");
     },
   );

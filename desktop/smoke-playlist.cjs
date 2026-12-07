@@ -2,7 +2,6 @@
 // their files' boxes on the picture, checked on the real canvas in both themes, the smallest window and 200% zoom.
 const { nativeTheme } = require("electron");
 const assert = require("node:assert/strict");
-const fs = require("node:fs/promises");
 const path = require("node:path");
 const fit = require("./fit.cjs");
 const { objects } = require("./smoke-objects.cjs");
@@ -13,7 +12,6 @@ const { fillInput } = require("./smoke-input.cjs");
 const kit = require("./smoke-kit.cjs");
 const { pauseAtStart } = require("./smoke-video.cjs");
 const {
-  SCREENSHOTS,
   SHOWN,
   SMOKE_ROOT,
   begin,
@@ -21,6 +19,7 @@ const {
   dialogSize,
   frames,
   page,
+  saveScreenshot,
   setView,
   showChrome,
 } = kit;
@@ -40,10 +39,7 @@ module.exports.run = async ({ window }) => {
   const { js, wait } = page(window);
   const shoot = async (name) => {
     await frames({ js });
-    await fs.writeFile(
-      path.join(SCREENSHOTS, name),
-      (await window.webContents.capturePage()).toPNG(),
-    );
+    await saveScreenshot(window, name);
   };
   const setTheme = async (theme) => {
     nativeTheme.themeSource = theme;
@@ -144,7 +140,7 @@ module.exports.run = async ({ window }) => {
       await setView(window, [640, 480], zoom);
       await setTheme(theme);
       await openAddPlaylist(resolver);
-      await shoot(`${name}-${theme}${zoom === 1 ? "" : "-200"}.png`);
+      await shoot(`${name}-${theme}${zoom === 1 ? "" : "-200"}.webp`);
       // A folder box scrolls its own long path, which the check reports as text cut off with no name.
       assert.deepEqual(
         (await js(`(${fit.dialog.toString()})()`)).filter((problem) => problem !== 'cut off: ""'),
@@ -231,7 +227,7 @@ module.exports.run = async ({ window }) => {
     await expectOverlays(lanes);
     for (const theme of ["light", "dark"]) {
       await setTheme(theme);
-      await shoot(`playlist-${entry}-${theme}.png`);
+      await shoot(`playlist-${entry}-${theme}.webp`);
     }
   }
 
@@ -244,7 +240,7 @@ module.exports.run = async ({ window }) => {
     await setView(window, [640, 480], zoom);
     await setTheme(theme);
     await expectOverlays(entries[1].lanes);
-    await shoot(`playlist-min-${theme}${zoom === 1 ? "" : "-200"}.png`);
+    await shoot(`playlist-min-${theme}${zoom === 1 ? "" : "-200"}.webp`);
   }
   for (const [theme, zoom] of THEMES_AND_ZOOMS) {
     await setView(window, [640, 480], zoom);
@@ -258,7 +254,7 @@ module.exports.run = async ({ window }) => {
       [],
       `The playlist header menu must fit at ${zoom * 100}% zoom`,
     );
-    await shoot(`playlist-header-${theme}-${zoom}.png`);
+    await shoot(`playlist-header-${theme}-${zoom}.webp`);
     await js(
       "[...document.querySelectorAll('[role=menuitem]')].find(e => e.textContent === 'Information').click()",
     );
@@ -268,7 +264,7 @@ module.exports.run = async ({ window }) => {
       [],
       `Information must fit the 640x480 window at ${zoom * 100}% zoom`,
     );
-    await shoot(`playlist-information-${theme}-${zoom}.png`);
+    await shoot(`playlist-information-${theme}-${zoom}.webp`);
     await clickButton("Close");
     await showChrome(window);
     assert.deepEqual(

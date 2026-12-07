@@ -15,12 +15,16 @@ import type {
 } from "../generated/api";
 import { BrowseButton, Button } from "../kit/Button";
 import { Chip } from "../kit/Chips";
+import { ContextMenu } from "../kit/ContextMenu";
 import { useDelayedLoading } from "../kit/delayedLoading";
 import { IconButton } from "../kit/IconButton";
 import type { IconName } from "../kit/icons";
+import { useKept } from "../kit/keptState";
 import { FIELD } from "../kit/look";
+import type { MenuCommand, MenuEntry } from "../kit/Menu";
 import { SectionCaption, type CaptionMark } from "../kit/SectionCaption";
 import { Refusal } from "../kit/Refusal";
+import { withKey } from "../kit/sets";
 import {
   FieldControl,
   misread,
@@ -29,6 +33,7 @@ import {
   settingsOf,
   textOf,
 } from "../resolvers/fields";
+import { writeClipboard } from "../tools/table/clipboard";
 import type { Settings } from "../resolvers/scan";
 import { usePluginListing } from "./listing";
 
@@ -50,6 +55,8 @@ const ACTION_ICONS: Record<keyof typeof ACTIONS, IconName> = {
 };
 
 type Section = "Failed" | "Installed" | "Built-in";
+
+const NO_FOLDED: ReadonlySet<Section> = new Set();
 
 const SECTIONS: readonly { heading: Section; mark: CaptionMark }[] = [
   { heading: "Failed", mark: "danger" },
@@ -172,7 +179,19 @@ function Row({
   const { source, status } = plugin;
   const installed = source.kind === "installed" ? source : null;
   const name = nameOf(plugin);
-  return (
+  const menu: MenuEntry[] = installed
+    ? [
+        { kind: "action", id: "copy-manifest", label: "Copy manifest path" },
+        ...(onChange
+          ? [
+              { kind: "separator" as const },
+              { kind: "action" as const, id: "update", label: "Update", disabled: busy },
+              { kind: "action" as const, id: "remove", label: "Remove", disabled: busy },
+            ]
+          : []),
+      ]
+    : [];
+  const item = (
     <li data-cursor-id={`plugin:${keyOf(plugin)}`} className="flex flex-col gap-xs px-m py-xs">
       <div className="flex min-h-row items-center gap-s">
         <span title={installed?.manifest} className="min-w-0 flex-1 truncate">
@@ -214,6 +233,18 @@ function Row({
       )}
     </li>
   );
+  if (!installed) return item;
+  return (
+    <ContextMenu
+      entries={menu}
+      onSelect={({ id }: MenuCommand) => {
+        if (id === "copy-manifest") void writeClipboard(installed.manifest);
+        else if ((id === "update" || id === "remove") && onChange) onChange(id, installed.manifest);
+      }}
+    >
+      {item}
+    </ContextMenu>
+  );
 }
 
 /** The sidebar's Plugins view: the plugins that failed, are installed and ship with the app, and installing, updating and removing. */
@@ -227,6 +258,7 @@ export function PluginsView() {
   const [busy, setBusy] = useState(false);
   // Why the last install or remove failed; a list reload never clears it.
   const [refused, setRefused] = useState<string | null>(null);
+  const [folded, setFolded] = useKept("plugins:folded", NO_FOLDED);
   const pick = usePickPath();
 
   const change = async (
@@ -308,28 +340,39 @@ export function PluginsView() {
         const plugins = (info?.plugins ?? [])
           .filter((plugin) => sectionOf(plugin) === heading)
           .sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+        const open = !folded.has(heading);
         return (
           plugins.length > 0 && (
             <section key={heading} aria-label={heading} className="flex flex-col gap-xs">
-              <SectionCaption heading={heading} count={plugins.length} mark={mark} />
-              <ul className="m-0 flex list-none flex-col p-0">
-                {plugins.map((plugin) => (
-                  <Row
-                    key={keyOf(plugin)}
-                    plugin={plugin}
-                    busy={busy}
-                    onSave={(plugin, values) =>
-                      void change("POST /api/plugins/settings", { plugin, values })
-                    }
-                    onChange={
-                      mayChange
-                        ? (action, manifest) =>
-                            void change(`POST /api/plugins/${action}`, { target: manifest })
-                        : undefined
-                    }
-                  />
-                ))}
-              </ul>
+              <SectionCaption
+                heading={heading}
+                count={plugins.length}
+                mark={mark}
+                fold={{
+                  open,
+                  onToggle: () => setFolded((now) => withKey(now, heading, !now.has(heading))),
+                }}
+              />
+              {open && (
+                <ul className="m-0 flex list-none flex-col p-0">
+                  {plugins.map((plugin) => (
+                    <Row
+                      key={keyOf(plugin)}
+                      plugin={plugin}
+                      busy={busy}
+                      onSave={(plugin, values) =>
+                        void change("POST /api/plugins/settings", { plugin, values })
+                      }
+                      onChange={
+                        mayChange
+                          ? (action, manifest) =>
+                              void change(`POST /api/plugins/${action}`, { target: manifest })
+                          : undefined
+                      }
+                    />
+                  ))}
+                </ul>
+              )}
             </section>
           )
         );

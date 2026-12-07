@@ -1,9 +1,7 @@
 // Appearance stays usable at the largest text size, including in a short, zoomed window.
 const assert = require("node:assert/strict");
-const fs = require("node:fs/promises");
-const path = require("node:path");
 const fit = require("./fit.cjs");
-const { SCREENSHOTS, page, setView, frames } = require("./smoke-kit.cjs");
+const { page, saveScreenshot, setView, frames } = require("./smoke-kit.cjs");
 
 const {
   clickVisible,
@@ -39,10 +37,7 @@ module.exports.run = async ({ window }) => {
         await wait(`document.documentElement.dataset.textSize === "${size}"`);
         await setView(window, [640, 480], zoom);
         await frames({ js });
-        await fs.writeFile(
-          path.join(SCREENSHOTS, `appearance-${theme}-${zoom}${suffix}.png`),
-          (await window.webContents.capturePage()).toPNG(),
-        );
+        await saveScreenshot(window, `appearance-${theme}-${zoom}${suffix}.webp`);
         assert.deepEqual(
           await js(`(${fit.dialog.toString()})()`),
           [],
@@ -102,12 +97,9 @@ module.exports.run = async ({ window }) => {
             `Settings ${tab} keeps the dialog, page list and buttons in place, ${theme}, ${zoom * 100}%`,
           );
           await frames({ js });
-          await fs.writeFile(
-            path.join(
-              SCREENSHOTS,
-              `appearance-settings-${tab.replaceAll(" ", "-")}-${theme}-${zoom}${suffix}.png`,
-            ),
-            (await window.webContents.capturePage()).toPNG(),
+          await saveScreenshot(
+            window,
+            `appearance-settings-${tab.replaceAll(" ", "-")}-${theme}-${zoom}${suffix}.webp`,
           );
           assert.deepEqual(
             await js(`(${fit.dialog.toString()})()`),

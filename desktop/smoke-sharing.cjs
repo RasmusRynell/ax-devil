@@ -2,11 +2,8 @@
 // and a third window lists the shared Session. Screenshots of each in both themes.
 const { nativeTheme } = require("electron");
 const assert = require("node:assert/strict");
-const fs = require("node:fs/promises");
-const path = require("node:path");
 const fit = require("./fit.cjs");
 const {
-  SCREENSHOTS,
   button,
   center,
   click,
@@ -17,6 +14,7 @@ const {
   setView,
   showChrome,
   tag,
+  saveScreenshot,
   until: waitFor,
   watchCsp,
 } = require("./smoke-kit.cjs");
@@ -38,10 +36,7 @@ module.exports.run = async ({ window, shell, ownerCsp }) => {
     for (const [suffix, win, driver] of windows) {
       await driver.wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
       await frames(driver);
-      await fs.writeFile(
-        path.join(SCREENSHOTS, `${name}${suffix}-${theme}.png`),
-        (await win.webContents.capturePage()).toPNG(),
-      );
+      await saveScreenshot(win, `${name}${suffix}-${theme}.webp`);
     }
   };
   const shootBoth = async (name, windows) => {

@@ -76,6 +76,6 @@ A control that handles keys the shortcuts also use (Space, Enter, arrows) wraps 
 
 Run in isolation per [testing](../../../docs/runbooks/testing.md#desktop-suite-and-screenshots). `make test-desktop`
 writes `artifacts/screenshots/` in both themes; add your surface as a scenario (`desktop/smoke-<name>.cjs`, listed in `desktop/smoke-groups.cjs`) or to the Gallery and its fit
-check at the window minimum and 200%. Open the PNGs: nothing clipped, overlapping or unreadable, and the new UI
+check at the window minimum and 200%. Open the screenshots (`.webp`): nothing clipped, overlapping or unreadable, and the new UI
 matches its neighbours. Test behaviour and cut-offs, not fonts, colours or paddings. Report
 which screenshots you looked at and what a virtual display cannot show.

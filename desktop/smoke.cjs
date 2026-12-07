@@ -17,6 +17,7 @@ const {
   reload,
   saveFailure,
   setView,
+  saveScreenshot,
   slowdown,
   until,
   watchCsp,
@@ -42,10 +43,7 @@ async function start({ window, ownerCsp }) {
     js("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))");
   const shoot = async (name) => {
     await frame();
-    await fs.writeFile(
-      path.join(SCREENSHOTS, name),
-      (await window.webContents.capturePage()).toPNG(),
-    );
+    await saveScreenshot(window, name);
   };
 
   // The isolated home is a first run, so Quick Setup is open: check it in the smallest window, then Done closes it.
@@ -66,7 +64,7 @@ async function start({ window, ownerCsp }) {
       [],
       `Quick Setup must fit the 640x480 window at ${zoom * 100}% zoom`,
     );
-    await shoot(`quick-setup-${theme}${zoom === 1 ? "" : "-200"}.png`);
+    await shoot(`quick-setup-${theme}${zoom === 1 ? "" : "-200"}.webp`);
     if (zoom === 1) {
       // The largest text size previews live and the dialog still fits; System goes back before Done stores it.
       const textSize = async (value) => {
@@ -80,7 +78,7 @@ async function start({ window, ownerCsp }) {
         [],
         "Quick Setup must fit the 640x480 window at the largest text size",
       );
-      await shoot(`quick-setup-larger-${theme}.png`);
+      await shoot(`quick-setup-larger-${theme}.webp`);
       await textSize("system");
     }
   }

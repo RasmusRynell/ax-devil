@@ -1,10 +1,22 @@
 import { useMemo, type CSSProperties } from "react";
 import { BookmarksView } from "../bookmarks/BookmarksView";
 import { countOf } from "../bookmarks/groups";
+import { command, scopeOf } from "../client/commands";
 import type { SidebarView } from "../generated/api";
+import type { CommandId } from "../generated/settings";
 import type { AddSeed } from "../live/cameras";
+import { MenuButton } from "../kit/Button";
+import type { MenuEntry } from "../kit/Menu";
 import { ViewPanel } from "../kit/ViewPanel";
-import { useCan, useDoc, useRenameWorkspace, useView } from "../session/session";
+import {
+  useAllowed,
+  useCan,
+  useDoc,
+  useParticipants,
+  useRenameWorkspace,
+  useSession,
+  useView,
+} from "../session/session";
 import { PluginsView } from "../plugins/PluginsView";
 import { SidebarFrame } from "../plugins/PluginFrame";
 import { usePluginViews, viewName } from "../plugins/listing";
@@ -40,6 +52,9 @@ const LISTINGS: Partial<
     empty: "No videos or playlists",
   },
 };
+
+/** The items the Workspace header's Add menu offers once the workspace is non-empty. */
+const ADD_ITEMS: readonly CommandId[] = ["add-video", "add-live-stream", "add-playlist"];
 
 /** The views that list the workspace's items. */
 export const LISTED_VIEWS = Object.keys(LISTINGS) as BuiltinView[];
@@ -87,6 +102,44 @@ export function Sidebar({
   const starting = view === "workspace" && (workspace?.items.length ?? 0) === 0;
   const rename = useRenameWorkspace();
   const canEdit = useCan("content");
+  const allowed = useAllowed();
+  const { state: sessionState } = useSession();
+  const { participants } = useParticipants();
+  const addEntries: MenuEntry[] = ADD_ITEMS.map((id) => ({
+    kind: "action",
+    id,
+    label: command(id).label,
+    disabled: !allowed[scopeOf(id)],
+  }));
+  const headerAction =
+    view === "live" && streaming > 0 ? (
+      <span className="text-small text-muted">{`${streaming} streaming`}</span>
+    ) : view === "sessions" && sessionState !== "none" && participants.length > 0 ? (
+      <span className="text-small text-muted">{participants.length}</span>
+    ) : offline + marked > 0 ? (
+      <span className="text-small text-muted">{offline + marked}</span>
+    ) : named ? (
+      <span className="flex items-center gap-xs">
+        {named.modified && (
+          <span
+            role="img"
+            aria-label="Unsaved changes"
+            title="Unsaved changes"
+            className="size-m shrink-0 rounded-full bg-accent"
+          />
+        )}
+        {!starting && (
+          <MenuButton
+            label="Add"
+            icon="plus"
+            alignEnd
+            title="Add to workspace"
+            entries={addEntries}
+            onSelect={({ id }) => onRun(id)}
+          />
+        )}
+      </span>
+    ) : undefined;
   return (
     <aside
       aria-label="Sidebar"
@@ -111,20 +164,7 @@ export function Sidebar({
             : undefined
         }
         cursorId="sidebar:title"
-        action={
-          view === "live" && streaming > 0 ? (
-            <span className="text-small text-muted">{`${streaming} streaming`}</span>
-          ) : offline + marked > 0 ? (
-            <span className="text-small text-muted">{offline + marked}</span>
-          ) : named?.modified ? (
-            <span
-              role="img"
-              aria-label="Unsaved changes"
-              title="Unsaved changes"
-              className="size-m shrink-0 rounded-full bg-accent"
-            />
-          ) : undefined
-        }
+        action={headerAction}
       >
         {plugin ? (
           <SidebarFrame view={plugin} />

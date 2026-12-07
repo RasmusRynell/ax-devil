@@ -1,8 +1,6 @@
 // The smoke test's check of a pane's header menu on a video that is open.
 const assert = require("node:assert/strict");
-const { SCREENSHOTS, frames, setView } = require("./smoke-kit.cjs");
-const fs = require("node:fs/promises");
-const path = require("node:path");
+const { frames, saveScreenshot, setView } = require("./smoke-kit.cjs");
 
 const SIDEBAR = "document.querySelector('[aria-label=Workspace]').click()";
 const SIZES = [
@@ -28,15 +26,12 @@ module.exports.headerMenu = async (window, { js, wait, key, theme }) => {
     );
     assert.deepEqual(
       header.names,
-      ["Open", "Open to the Side", "Information", "Export video", "Remove"],
+      ["Open", "Open to the Side", "Information", "Copy path", "Export video", "Remove"],
       "The header menu is the row's menu without Edit",
     );
     assert.equal(header.inside, true, `The header menu fits the ${String(where)} window`);
     await frames({ js });
-    await fs.writeFile(
-      path.join(SCREENSHOTS, `video-header-menu-${theme}${String(suffix)}.png`),
-      (await window.webContents.capturePage()).toPNG(),
-    );
+    await saveScreenshot(window, `video-header-menu-${theme}${String(suffix)}.webp`);
     await key("Escape");
     await wait("!document.querySelector('[role=menu]')");
     if (zoom === 2) await js(SIDEBAR);

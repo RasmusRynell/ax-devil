@@ -1,6 +1,5 @@
 import { MenuButton } from "../kit/Button";
 import { SearchField } from "../kit/Fields";
-import { IconToggle } from "../kit/IconToggle";
 import type { MenuCommand, MenuEntry } from "../kit/Menu";
 import { ORDERS, type Order } from "./network";
 import { facetKey, type Facet } from "./rows";
@@ -16,23 +15,10 @@ interface Props {
   facets: readonly Facet[];
   hidden: ReadonlySet<string>;
   onToggle: (facet: Facet) => void;
-  /** Whether the hidden items show, and a change of it. */
-  showHidden: boolean;
-  onShowHidden: (shown: boolean) => void;
 }
 
-/** Search, Sort, Filter and Show hidden items over the Live view's rows. The Filter appears once there is a choice to make. */
-export function LiveToolbar({
-  query,
-  onQuery,
-  order,
-  onOrder,
-  facets,
-  hidden,
-  onToggle,
-  showHidden,
-  onShowHidden,
-}: Props) {
+/** Search, Sort and Filter over the Live view's rows. The Filter appears once there is a choice to make. */
+export function LiveToolbar({ query, onQuery, order, onOrder, facets, hidden, onToggle }: Props) {
   const orders: MenuEntry[] = ORDERS.map(([id, label]) => ({ kind: "check", id, label }));
   const filters: MenuEntry[] = facets.flatMap((facet, at) => [
     ...(facet.group === facets[at - 1]?.group
@@ -71,12 +57,6 @@ export function LiveToolbar({
           }}
         />
       )}
-      <IconToggle
-        icon="eye"
-        label="Show hidden items"
-        pressed={showHidden}
-        onChange={onShowHidden}
-      />
     </div>
   );
 }

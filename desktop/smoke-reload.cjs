@@ -14,8 +14,8 @@ const {
   laneCells,
   page,
   removeTemp,
-  SCREENSHOTS,
   setView,
+  saveScreenshot,
   SHOWN,
   SMOKE_ROOT,
 } = require("./smoke-kit.cjs");
@@ -78,10 +78,7 @@ async function shoot(window, banner, name) {
       [],
       `${name} must fit the ${size.join("x")} window at ${zoom * 100}% zoom`,
     );
-    await fs.writeFile(
-      path.join(SCREENSHOTS, `${name}-${theme}${suffix}.png`),
-      (await window.webContents.capturePage()).toPNG(),
-    );
+    await saveScreenshot(window, `${name}-${theme}${suffix}.webp`);
   }
 }
 

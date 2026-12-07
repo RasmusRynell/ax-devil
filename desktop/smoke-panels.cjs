@@ -40,7 +40,7 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
   // The picture stays zoomed on the object while it is chosen and while the interface is at 200%.
   for (const theme of THEMES) {
     await setTheme(theme);
-    await shoot(`zoomed-${theme}.png`);
+    await shoot(`zoomed-${theme}.webp`);
   }
   await moveTo(window, ...point);
   for (const type of ["mouseDown", "mouseUp"]) click(type, point);
@@ -52,7 +52,7 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
     await setTheme(theme);
     // Ids and values the page cuts with an ellipsis on purpose are not cut-off labels.
     await fits(PAGE, `The object page must fit the 640x480 window at 200% zoom, ${theme}`, true);
-    await shoot(`inspector-${theme}-200.png`);
+    await shoot(`inspector-${theme}-200.webp`);
   }
   // At this size the media tools still sit inside the viewer, and their divider inside them.
   const docked = await js(`(() => {
@@ -112,7 +112,7 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
       );
       await toStart();
       await frames({ js });
-      await shoot(`lane-menu-${tab.toLowerCase()}-${theme}.png`);
+      await shoot(`lane-menu-${tab.toLowerCase()}-${theme}.webp`);
     }
   }
   await js(
@@ -131,7 +131,7 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
       await toStart();
       await frames({ js });
       await fits(menu, `Active filter fits at ${zoom * 100}%, ${theme}`);
-      await shoot(`lane-menu-filter-active-${theme}-${zoom * 100}.png`);
+      await shoot(`lane-menu-filter-active-${theme}-${zoom * 100}.webp`);
     }
   }
   await js(
@@ -197,7 +197,7 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
           "Catalog help belongs to the focusable control at 200% zoom",
         );
       }
-      await shoot(`lane-menu-${tab.toLowerCase()}-${theme}-200.png`);
+      await shoot(`lane-menu-${tab.toLowerCase()}-${theme}-200.webp`);
     }
     // A new lane starts as the saved default says, so the Timing tab says so until the lane differs, then offers to
     // save its settings.
@@ -217,7 +217,7 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
       `A lane at the saved default says so, ${theme}`,
     );
     await toEnd();
-    await shoot(`lane-menu-default-state-${theme}-200.png`);
+    await shoot(`lane-menu-default-state-${theme}-200.webp`);
     await timeout(3000);
     await wait(has("Make default"));
     await fits(
@@ -225,7 +225,7 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
       `The Timing tab with Make default must fit the 640x480 window at 200% zoom, ${theme}`,
     );
     await toEnd();
-    await shoot(`lane-menu-make-default-${theme}-200.png`);
+    await shoot(`lane-menu-make-default-${theme}-200.webp`);
     await timeout(2050);
     await wait(has("Default for new views"));
   }
@@ -280,7 +280,7 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
       menu,
       `The Look tab with the copy name must fit the 640x480 window at 200% zoom, ${theme}`,
     );
-    await shoot(`lane-menu-copy-${theme}-200.png`);
+    await shoot(`lane-menu-copy-${theme}-200.webp`);
   }
   await press(menu, "Create");
   await wait(`${catalog}.startsWith('user:')`);
@@ -308,7 +308,7 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
     await setTheme(theme);
     await toStart();
     await frames({ js });
-    await shoot(`lane-menu-invalid-${theme}-200.png`);
+    await shoot(`lane-menu-invalid-${theme}-200.webp`);
   }
   fs.writeFileSync(file, good);
   await wait(`!${disabled("Copy")}`);
@@ -322,7 +322,7 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
       [],
       `The delete confirmation must fit the 640x480 window at 200% zoom, ${theme}`,
     );
-    await shoot(`lane-menu-delete-${theme}-200.png`);
+    await shoot(`lane-menu-delete-${theme}-200.webp`);
   }
   pressShortcut(window, "Escape");
   await delay(300);
@@ -362,13 +362,13 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
     await setTheme(theme);
     await fits(warnings, `The Apply refusal must fit at 200% zoom, ${theme}`);
     await frames({ js });
-    await shoot(`catalog-apply-refused-${theme}-200.png`);
+    await shoot(`catalog-apply-refused-${theme}-200.webp`);
   }
   await setView(window, [1100, 720], 1);
   for (const theme of THEMES) {
     await setTheme(theme);
     await frames({ js });
-    await shoot(`catalog-apply-refused-${theme}.png`);
+    await shoot(`catalog-apply-refused-${theme}.webp`);
   }
   await pressAfterBlur(warnings, "Dismiss");
   await wait(`!document.querySelector('[aria-label="GT: warnings"]')`);

@@ -287,6 +287,7 @@ describe("items", () => {
       "Open",
       "Open to the Side",
       "Information",
+      "Copy path",
       "Export video",
       "Edit",
       "Remove",
@@ -304,6 +305,7 @@ describe("items", () => {
       "Open",
       "Open to the Side",
       "Information",
+      "Copy path",
       "Export video",
       "Hide",
     ]);

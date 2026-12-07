@@ -426,6 +426,26 @@ describe("stream menu", () => {
     expect(await screen.findByText("The camera refused the login saved with it.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Start stream" })).toBeNull();
   });
+
+  it("opens camera Information on added and discovered cameras and seeds Add stream", async () => {
+    const added = vi.fn();
+    await renderView("initial", added);
+    fireEvent.contextMenu(await screen.findByText("Lobby"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Information" }));
+    expect((await screen.findByRole("dialog")).textContent).toContain("10.0.0.9");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+
+    fireEvent.contextMenu(await screen.findByText("10.0.0.2"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Information" }));
+    expect((await screen.findByRole("dialog")).textContent).toContain("10.0.0.2");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+
+    fireEvent.contextMenu(screen.getByText("10.0.0.2"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Add stream" }));
+    expect(added).toHaveBeenCalledWith({
+      found: expect.objectContaining({ address: "10.0.0.2" }),
+    });
+  });
 });
 
 describe("keyboard", () => {

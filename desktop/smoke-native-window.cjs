@@ -1,9 +1,7 @@
 const { nativeTheme } = require("electron");
-const fs = require("node:fs/promises");
-const path = require("node:path");
 const fit = require("./fit.cjs");
 const assert = require("node:assert/strict");
-const { page, until, setView, frames, SCREENSHOTS } = require("./smoke-kit.cjs");
+const { page, until, setView, frames, saveScreenshot } = require("./smoke-kit.cjs");
 const { openWindow } = require("./window.cjs");
 const { input, point, drag, focus } = require("./smoke-x11.cjs");
 const TITLE = "document.querySelector('[data-cursor-id=\"title:drag\"]')";
@@ -221,10 +219,7 @@ module.exports.run = async ({ window }) => {
         [],
         `window chrome at ${zoom * 100}%`,
       );
-      await fs.writeFile(
-        path.join(SCREENSHOTS, `native-window-${theme}-${zoom}.png`),
-        (await window.webContents.capturePage()).toPNG(),
-      );
+      await saveScreenshot(window, `native-window-${theme}-${zoom}.webp`);
     }
   }
   await setView(window, [800, 600], 1);

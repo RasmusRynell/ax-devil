@@ -7,6 +7,7 @@ import { usePluginCommands } from "../plugins/listing";
 import { RunCommandContext } from "../plugins/RunDialog";
 import { useStreamStatuses, type StreamStatus } from "../live/streamState";
 import { useCan, useCommand, useDoc, useView } from "../session/session";
+import { writeClipboard } from "../tools/table/clipboard";
 import { useShow } from "../viewer/useViewers";
 import { useItemDialogs } from "./ItemDialogs";
 import { rowInformation } from "./rowInformation";
@@ -142,6 +143,8 @@ export function useRowActions(): RowActions {
     else if (id === "information") {
       const info = rowInformation(row, workspace?.items ?? [], workspace?.rows ?? []);
       if (info) inform(info);
+    } else if (id === "copy-path") {
+      if (row.info.location) void writeClipboard(row.info.location);
     } else if (id === "edit") editRow(row);
     else if (id === "remove") removeRow(row, say);
     else if (isPluginCommand(id))

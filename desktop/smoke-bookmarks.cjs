@@ -13,6 +13,7 @@ const {
   frames,
   goToFrame,
   page,
+  saveScreenshot,
   setView,
   showChrome,
   until,
@@ -93,10 +94,7 @@ module.exports.run = async ({ window }) => {
       [],
       `The Bookmarks view must fit the window at ${zoom * 100}% zoom`,
     );
-    await fs.writeFile(
-      path.join(SCREENSHOTS, `bookmarks-${shown}${zoom === 1 ? "" : "-200"}.png`),
-      (await window.webContents.capturePage()).toPNG(),
-    );
+    await saveScreenshot(window, `bookmarks-${shown}${zoom === 1 ? "" : "-200"}.webp`);
   }
   nativeTheme.themeSource = theme;
   await setView(window, [1100, 720], 1);

@@ -10,6 +10,7 @@ import { Checkbox } from "../kit/Fields";
 import { Icon } from "../kit/Icon";
 import { FIELD, QUIET } from "../kit/look";
 import type { MenuEntry } from "../kit/Menu";
+import { Refusal } from "../kit/Refusal";
 import { SectionCaption } from "../kit/SectionCaption";
 import { presenceColor } from "../session/Presence";
 import { useCommand, useParticipants, useSession } from "../session/session";
@@ -129,7 +130,10 @@ export function SessionsView() {
     <>
       {(granted || !unshared) && (
         <section aria-label="Session" className="flex flex-col gap-xs">
-          <SectionCaption heading="Session" />
+          <SectionCaption
+            heading="Session"
+            count={!unshared && participants.length > 0 ? participants.length : undefined}
+          />
           {unshared && (
             <Action
               icon="users"
@@ -218,13 +222,13 @@ export function SessionsView() {
         </Action>
       )}
       {failure && (
-        <p role="alert" className="m-0 px-m">
-          {failure}
-        </p>
+        <div className="px-m">
+          <Refusal reason={failure} />
+        </div>
       )}
       {others.length > 0 && (
         <section aria-label="Other sessions" className="flex flex-col gap-xs">
-          <SectionCaption heading="Other sessions" />
+          <SectionCaption heading="Other sessions" count={others.length} />
           <ul className="m-0 flex list-none flex-col p-0">
             {others.map((other) => {
               const name = `Session ${other.id.slice(0, SHORT_ID)}`;

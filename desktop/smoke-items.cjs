@@ -12,9 +12,11 @@ const {
   openAddVideo,
   page,
   removeTemp,
+  saveScreenshot,
   SCREENSHOTS,
   setView,
   SMOKE_ROOT,
+  toWebp,
 } = require("./smoke-kit.cjs");
 
 const FIXTURE = path.join(SMOKE_ROOT, "fixtures/video/long_gop_h264.mp4");
@@ -23,10 +25,7 @@ module.exports.run = async ({ window }) => {
   const { js, wait } = page(window);
   const shoot = async (name) => {
     await frames({ js });
-    await fs.writeFile(
-      path.join(SCREENSHOTS, name),
-      (await window.webContents.capturePage()).toPNG(),
-    );
+    await saveScreenshot(window, name);
   };
   const row = (label) =>
     `[...document.querySelectorAll('[role=treeitem]')].find((r) => r.textContent.startsWith(${JSON.stringify(label)}))`;
@@ -89,19 +88,19 @@ module.exports.run = async ({ window }) => {
             return (r + g + b) / 3 > 128 === (${JSON.stringify(shown)} === 'light');
           })()`,
         );
-        let png;
+        let shot;
         for (let attempt = 0; attempt < 20; attempt++) {
           await frames({ js });
-          png = (await window.webContents.capturePage()).toPNG();
-          if (!before || !png.equals(before)) break;
+          shot = await toWebp(window, await window.webContents.capturePage());
+          if (!before || !shot.equals(before)) break;
           await delay(100);
         }
         assert.ok(
-          !before || !png.equals(before),
+          !before || !shot.equals(before),
           "The light and dark Add video screenshots must differ",
         );
-        await fs.writeFile(path.join(SCREENSHOTS, `add-video-local-${shown}.png`), png);
-        before = png;
+        await fs.writeFile(path.join(SCREENSHOTS, `add-video-local-${shown}.webp`), shot);
+        before = shot;
       }
       // A blank path asks for no reason: Add is off until a path is typed.
       assert.equal(await js("!!document.querySelector('dialog[open] [role=alert]')"), false);
@@ -122,16 +121,16 @@ module.exports.run = async ({ window }) => {
         await js(
           "[...[...document.querySelectorAll('[role=menu]')].at(-1).querySelectorAll('[role=menuitem]')].map((m) => m.textContent)",
         ),
-        ["Open", "Open to the Side", "Information", "Export video", "Edit", "Remove"],
+        ["Open", "Open to the Side", "Information", "Copy path", "Export video", "Edit", "Remove"],
       );
-      await shoot(`items-menu-${shown}.png`);
+      await shoot(`items-menu-${shown}.webp`);
       await choose("Information");
       await wait("document.querySelector('dialog[open] table')");
       assert.match(
         await js("document.querySelector('dialog[open] table').textContent"),
         /seekable video/,
       );
-      await shoot(`items-information-${shown}.png`);
+      await shoot(`items-information-${shown}.webp`);
       await js(`${dialogButton("Close")}.click()`);
       await wait("!document.querySelector('dialog')");
 
@@ -143,7 +142,7 @@ module.exports.run = async ({ window }) => {
         path.join(folder, "clip.mp4"),
         "Edit starts from the item",
       );
-      await shoot(`items-edit-${shown}.png`);
+      await shoot(`items-edit-${shown}.webp`);
       if (shown === "dark") break;
       await js(`${dialogButton("Cancel")}.click()`);
       await wait("!document.querySelector('dialog')");

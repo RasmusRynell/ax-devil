@@ -8,6 +8,8 @@ import type {
 import { ChoiceChips } from "../kit/Chips";
 import { SearchField } from "../kit/Fields";
 import { IconButton } from "../kit/IconButton";
+import { Refusal } from "../kit/Refusal";
+import { withKey } from "../kit/sets";
 import { useCan, useCommand, useDoc } from "../session/session";
 import { useKept } from "../kit/keptState";
 import { useShow } from "../viewer/useViewers";
@@ -26,6 +28,7 @@ const FILTERS: readonly (readonly [Filter, string])[] = [
 ];
 
 const NONE: readonly BookmarkGroupInfo[] = [];
+const NO_FOLDED: ReadonlySet<string> = new Set();
 
 /**
  * The bookmarks of the workspace's videos and playlist entries, a group for each. Above them Search, a filter by kind
@@ -39,8 +42,9 @@ export function BookmarksView() {
   const show = useShow();
   const ask = useAskSeek();
   const mayEdit = useCan("content");
-  const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<Filter>("all");
+  const [query, setQuery] = useKept("bookmarks:query", "");
+  const [filter, setFilter] = useKept<Filter>("bookmarks:filter", "all");
+  const [folded, setFolded] = useKept("bookmarks:folded", NO_FOLDED);
   const [renaming, setRenaming] = useState<BookmarkInfo | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   // The bookmark opened last is marked, through a switch to another view, until a bookmark or review mark changes or
@@ -73,11 +77,11 @@ export function BookmarksView() {
       fail,
     );
   const actions: RowActions = {
-    open: ({ item, target, standing }, { id, frame }) => {
+    open: ({ item, target, standing }, { id, frame }, side = false) => {
       if (standing.status !== "Open") return;
       // A video's viewer shows its one entry; a playlist's is told which. A viewer already showing it is brought
-      // forward, the front one first; else it opens as an ordinary Open does.
-      show(item, target === null ? undefined : standing.entry, { reuse: true }).then(() => {
+      // forward, the front one first; else it opens as an ordinary Open does (or to the side when asked).
+      show(item, target === null ? undefined : standing.entry, { side, reuse: !side }).then(() => {
         setProblem(null);
         setOpened({ id, marks, epoch });
         ask({ entry: standing.entry, frame });
@@ -90,10 +94,12 @@ export function BookmarksView() {
       void send({ type: "setReviewed", item, entry: target ?? undefined, reviewed: !reviewed }),
   };
 
+  const searching = query.trim() !== "";
+
   return (
     <section aria-label="Bookmarks" className="flex min-h-0 flex-1 flex-col gap-xs">
       {total > 0 && (
-        <div className="flex shrink-0 flex-col gap-s px-s pt-s">
+        <div className="flex shrink-0 flex-col gap-s px-m">
           <div className="flex items-center gap-s">
             <SearchField
               placeholder="Search bookmarks"
@@ -106,9 +112,9 @@ export function BookmarksView() {
         </div>
       )}
       {problem && (
-        <p role="alert" className="m-0 px-m break-words">
-          {problem}
-        </p>
+        <div className="px-m">
+          <Refusal reason={problem} />
+        </div>
       )}
       {groups.length === 0 ? (
         <p className="m-0 px-m text-muted">No bookmarks</p>
@@ -122,6 +128,8 @@ export function BookmarksView() {
               group={group}
               active={current?.id ?? null}
               mayEdit={mayEdit}
+              open={searching || !folded.has(group.key)}
+              onToggle={() => setFolded((now) => withKey(now, group.key, !now.has(group.key)))}
               actions={actions}
             />
           ))}

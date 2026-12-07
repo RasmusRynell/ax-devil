@@ -3,7 +3,7 @@ import { useAccess } from "../client/access";
 import type { NewLiveWire } from "../generated/api";
 import { camerasOf, type AddSeed } from "../live/cameras";
 import { useLoginChecks } from "../live/checks";
-import { informationOf } from "../live/information";
+import { cameraInformation, informationOf, networkCameraInformation } from "../live/information";
 import { useNetwork, type Order } from "../live/network";
 import {
   facetKey,
@@ -17,6 +17,7 @@ import {
 import { useStreamStatuses } from "../live/streamState";
 import { useSettings } from "../client/settings";
 import { useCan, useCommand, useDoc } from "../session/session";
+import { writeClipboard } from "../tools/table/clipboard";
 import { useShow, useShownItems } from "../viewer/useViewers";
 import { useItemDialogs } from "./ItemDialogs";
 import { useKept } from "../kit/keptState";
@@ -49,8 +50,6 @@ export function LiveView({ onAdd }: { onAdd: (seed: AddSeed) => void }) {
   const [query, setQuery] = useKept("live:query", "");
   const [order, setOrder] = useKept<Order>("live:order", "address");
   const [hidden, setHidden] = useKept("live:facets", NO_FACETS);
-  // As in the other views; a stream has no way to be hidden, so for now it changes no row.
-  const [showHidden, setShowHidden] = useKept("live:showHidden", false);
   const [problem, setProblem] = useState<string | null>(null);
   const { edit, inform, dialogs } = useItemDialogs();
   // How each stream resolved, which keeps it under its camera while it resolves again or fails.
@@ -95,13 +94,13 @@ export function LiveView({ onAdd }: { onAdd: (seed: AddSeed) => void }) {
       (error: unknown) => setProblem(error instanceof Error ? error.message : String(error)),
     );
   const act = (row: Row, action: RowAction) => {
-    const { item, like, found } = row.subject;
+    const { item, camera, like, found } = row.subject;
     // Start opens beside the open viewers, never in place of one; a stream already in a pane is brought forward.
     if (action === "start" && item)
       void attempt(show(item, undefined, { side: true, reuse: true }));
     else if (action === "stop" && item)
       void attempt(command({ type: "content", command: { type: "closeViewer", item } }));
-    else if (action === "addStream") onAdd({ like });
+    else if (action === "addStream") onAdd(found ? { found } : { like });
     else if (action === "add" && found)
       void attempt(
         command({
@@ -113,11 +112,20 @@ export function LiveView({ onAdd }: { onAdd: (seed: AddSeed) => void }) {
           },
         }),
       );
-    else if (action === "remove" && item)
+    else if (action === "copyAddress") {
+      const address = camera?.address ?? found?.address;
+      if (address) void writeClipboard(address);
+    } else if (action === "remove" && item)
       void attempt(command({ type: "content", command: { type: "remove", item } }));
-    else if (action === "information" && item) {
-      const stream = cameras.flatMap((camera) => camera.streams).find(({ id }) => id === item);
-      if (stream) inform(informationOf(stream));
+    else if (action === "information") {
+      if (item) {
+        const owner = sections[0]?.rows.find((parent) =>
+          parent.children.some((child) => child.id === item),
+        );
+        const stream = cameras.flatMap((entry) => entry.streams).find(({ id }) => id === item);
+        if (stream) inform(informationOf(stream, checks.get(item) ?? owner?.scan ?? null));
+      } else if (camera) inform(cameraInformation(camera, row.scan));
+      else if (found) inform(networkCameraInformation(found));
     } else if (action === "edit" && item) {
       const stored = items?.find(({ id }) => id === item);
       if (stored) edit(stored);
@@ -143,8 +151,6 @@ export function LiveView({ onAdd }: { onAdd: (seed: AddSeed) => void }) {
         facets={facets}
         hidden={hidden}
         onToggle={toggle}
-        showHidden={showHidden}
-        onShowHidden={setShowHidden}
       />
       {noMatches && <p className="m-0 px-m pt-s text-small text-muted">No matches</p>}
       {problem && (

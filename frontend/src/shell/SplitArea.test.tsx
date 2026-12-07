@@ -319,6 +319,7 @@ describe("split area", () => {
       "Open",
       "Open to the Side",
       "Information",
+      "Copy path",
       "Export video",
       "Remove",
     ]);

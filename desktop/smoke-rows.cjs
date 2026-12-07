@@ -4,19 +4,15 @@
 const { nativeTheme } = require("electron");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
-const path = require("node:path");
 const { fillInput } = require("./smoke-input.cjs");
-const { SCREENSHOTS, frames, page, setView } = require("./smoke-kit.cjs");
+const { SCREENSHOTS, frames, page, saveScreenshot, setView } = require("./smoke-kit.cjs");
 
 module.exports.run = async ({ window }) => {
   const { js, wait } = page(window);
   const theme = nativeTheme.themeSource;
   const shoot = async (name) => {
     await frames({ js });
-    await fs.writeFile(
-      path.join(SCREENSHOTS, name),
-      (await window.webContents.capturePage()).toPNG(),
-    );
+    await saveScreenshot(window, name);
   };
   const setTheme = async (shown) => {
     nativeTheme.themeSource = shown;
@@ -80,10 +76,11 @@ module.exports.run = async ({ window }) => {
           ["Open to the Side", true],
           ["Unhide and open", false],
           ["Information", false],
+          ["Copy path", false],
           ["Unhide", false],
         ],
       );
-      await shoot(`rows-hidden-lane-menu-${shown}.png`);
+      await shoot(`rows-hidden-lane-menu-${shown}.webp`);
       await closeMenu();
     }
     await js(`${button("Unhide DPM")}.click()`);
@@ -128,7 +125,7 @@ module.exports.run = async ({ window }) => {
       await setView(window, zoom === 1 ? [1100, 720] : [1500, 1500], zoom);
       for (const shown of ["light", "dark"]) {
         await setTheme(shown);
-        await shoot(`rows-live-mark-${shown}-${zoom * 100}.png`);
+        await shoot(`rows-live-mark-${shown}-${zoom * 100}.webp`);
         await menuAt(lane);
         assert.deepEqual(
           await js(
@@ -142,7 +139,7 @@ module.exports.run = async ({ window }) => {
           await js("document.querySelector('dialog[open] table').textContent"),
           /overlay sourceRTSP/,
         );
-        await shoot(`rows-live-information-${shown}-${zoom * 100}.png`);
+        await shoot(`rows-live-information-${shown}-${zoom * 100}.webp`);
         await js(
           "[...document.querySelectorAll('dialog[open] button')].find((b) => b.textContent === 'Close').click()",
         );
