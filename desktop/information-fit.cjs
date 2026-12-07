@@ -4,7 +4,14 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const fit = require("./fit.cjs");
-const { frames, page, setView, SCREENSHOTS, SMOKE_ROOT } = require("./smoke-kit.cjs");
+const {
+  frames,
+  page,
+  saveScreenshot,
+  setView,
+  SCREENSHOTS,
+  SMOKE_ROOT,
+} = require("./smoke-kit.cjs");
 
 module.exports.run = async (window) => {
   const { js, wait } = page(window);
@@ -72,10 +79,7 @@ module.exports.run = async (window) => {
         measurements.push({ width, height, zoom, theme, ...measure });
         await js("document.querySelector('dialog[open] table').parentElement.scrollTop = 0");
         await frames({ js });
-        await fs.writeFile(
-          path.join(SCREENSHOTS, `information-long-${theme}-${width}-${zoom * 100}.png`),
-          (await window.webContents.capturePage()).toPNG(),
-        );
+        await saveScreenshot(window, `information-long-${theme}-${width}-${zoom * 100}.webp`);
       }
     }
     await fs.writeFile(

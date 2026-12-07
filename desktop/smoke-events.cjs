@@ -5,11 +5,10 @@
 const { pressShortcut } = require("./shortcut-input.cjs");
 const { nativeTheme } = require("electron");
 const assert = require("node:assert/strict");
-const fs = require("node:fs/promises");
 const path = require("node:path");
 const fit = require("./fit.cjs");
 const { fillInput } = require("./smoke-input.cjs");
-const { SCREENSHOTS, SHOWN, SMOKE_ROOT, goToFrame, page, setView } = require("./smoke-kit.cjs");
+const { SHOWN, SMOKE_ROOT, goToFrame, page, saveScreenshot, setView } = require("./smoke-kit.cjs");
 const { VIDEO, inBackendWindow } = require("./smoke-twice.cjs");
 
 const PANEL = 'aside[aria-label="Media tools"]';
@@ -40,10 +39,7 @@ module.exports.run = () =>
           nativeTheme.themeSource = theme;
           await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
           await settle();
-          await fs.writeFile(
-            path.join(SCREENSHOTS, `${name}-${theme}.png`),
-            (await window.webContents.capturePage()).toPNG(),
-          );
+          await saveScreenshot(window, `${name}-${theme}.webp`);
         }
       };
       const fits = async (what) =>

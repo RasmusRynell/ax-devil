@@ -5,11 +5,9 @@
 // themes, and the panes' fit at the window minimum and 200% zoom.
 const { nativeTheme } = require("electron");
 const assert = require("node:assert/strict");
-const fs = require("node:fs/promises");
-const path = require("node:path");
 const fit = require("./fit.cjs");
 const { headerFailure } = require("./smoke-header-failure.cjs");
-const { SCREENSHOTS, delay, frames, moveTo, page, setView } = require("./smoke-kit.cjs");
+const { delay, frames, moveTo, page, saveScreenshot, setView } = require("./smoke-kit.cjs");
 
 const PANES = "[...document.querySelectorAll('[role=group][data-cursor-id^=\"pane:\"]')]";
 const BOXES = `${PANES}.map((pane) => { const r = pane.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; })`;
@@ -23,18 +21,14 @@ module.exports.run = async ({ window }) => {
     await frames({ js });
   };
   const shoot = async (name) => {
-    await fs.mkdir(SCREENSHOTS, { recursive: true });
     await frames({ js });
-    await fs.writeFile(
-      path.join(SCREENSHOTS, name),
-      (await window.webContents.capturePage()).toPNG(),
-    );
+    await saveScreenshot(window, name);
   };
   const both = async (name, check) => {
     for (const shown of ["light", "dark"]) {
       await setTheme(shown);
       await check?.();
-      await shoot(`${name}-${shown}.png`);
+      await shoot(`${name}-${shown}.webp`);
     }
   };
   const sidebar = async (open) => {
@@ -194,7 +188,7 @@ module.exports.run = async ({ window }) => {
   await drag(2000);
   const [low, high] = (await js(BOXES)).map(({ height }) => height);
   assert.ok(low > 100 && high > 100, `Neither pane collapses: ${low} and ${high}`);
-  await shoot("split-resized.png");
+  await shoot("split-resized.webp");
 
   // More panes than the smallest window holds at 200% scroll instead of squeezing: four panes in a row, the area
   // wider than the window, and the last pane's buttons within reach once it is scrolled to its end.

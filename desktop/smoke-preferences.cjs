@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
-const { page, SCREENSHOTS } = require("./smoke-kit.cjs");
+const { page, saveScreenshot } = require("./smoke-kit.cjs");
 const { VIDEO, inBackendWindow } = require("./smoke-twice.cjs");
 
 module.exports.run = async () => {
@@ -48,10 +48,7 @@ module.exports.run = async () => {
               await js(
                 "new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))",
               );
-              await fs.writeFile(
-                path.join(SCREENSHOTS, `recovered-shortcuts-${theme}.png`),
-                (await window.webContents.capturePage()).toPNG(),
-              );
+              await saveScreenshot(window, `recovered-shortcuts-${theme}.webp`);
             }
           } finally {
             nativeTheme.themeSource = themeBefore;

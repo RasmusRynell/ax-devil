@@ -9,12 +9,12 @@ const fit = require("./fit.cjs");
 const { isolatedHome } = require("./smoke-home.cjs");
 const { fillInput } = require("./smoke-input.cjs");
 const {
-  SCREENSHOTS,
   button,
   frames,
   isolatedState,
   page,
   reload,
+  saveScreenshot,
   setView,
   until,
 } = require("./smoke-kit.cjs");
@@ -32,10 +32,7 @@ module.exports.run = async ({ window }) => {
     js("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))");
   const shoot = async (name) => {
     await frame();
-    await fs.writeFile(
-      path.join(SCREENSHOTS, name),
-      (await window.webContents.capturePage()).toPNG(),
-    );
+    await saveScreenshot(window, name);
   };
 
   // Seed before title edits can start recovery writes; later updates preserve this entry under their file lock.
@@ -83,8 +80,7 @@ module.exports.run = async ({ window }) => {
     backgrounds[theme] = await js("getComputedStyle(document.body).backgroundColor");
     // Capturing before the compositor has produced a frame for the new theme fails.
     await js("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))");
-    const image = await window.webContents.capturePage();
-    await fs.writeFile(path.join(SCREENSHOTS, `main-${theme}.png`), image.toPNG());
+    await saveScreenshot(window, `main-${theme}.webp`);
   }
   assert.notEqual(backgrounds.light, backgrounds.dark, "The window must follow the theme");
 
@@ -106,7 +102,7 @@ module.exports.run = async ({ window }) => {
   for (const theme of ["light", "dark"]) {
     nativeTheme.themeSource = theme;
     await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
-    await shoot(`workspace-name-${theme}.png`);
+    await shoot(`workspace-name-${theme}.webp`);
   }
   await editTitle("Untitled");
   press("Enter");
@@ -193,7 +189,7 @@ module.exports.run = async ({ window }) => {
         [],
         `The page must fit the 640x480 window at ${zoom * 100}% zoom, sidebar ${sidebar}`,
       );
-      if (zoom === 2 || sidebar === "open") await shoot(`layout-${sidebar}-${theme}${suffix}.png`);
+      if (zoom === 2 || sidebar === "open") await shoot(`layout-${sidebar}-${theme}${suffix}.webp`);
       await click("document.querySelector('[aria-label=Workspace]')");
       await frame();
     }
@@ -217,7 +213,7 @@ module.exports.run = async ({ window }) => {
       [],
       `The Connect dialog must fit the 640x480 window at ${zoom * 100}% zoom`,
     );
-    await shoot(`connect-${theme}${suffix}.png`);
+    await shoot(`connect-${theme}${suffix}.webp`);
     await click(
       "[...document.querySelectorAll('dialog button')].find((b) => b.textContent === 'Cancel')",
     );
@@ -231,7 +227,7 @@ module.exports.run = async ({ window }) => {
         [],
         "An owner's Sessions view must fit the 640x480 window at 200% zoom",
       );
-      await shoot(`session-owner-${theme}${suffix}.png`);
+      await shoot(`session-owner-${theme}${suffix}.webp`);
       await click(`${button("Stop sharing")}`);
       await wait(button("Start sharing"));
     }
@@ -246,7 +242,7 @@ module.exports.run = async ({ window }) => {
       [],
       `The View menu stays inside the window at ${zoom * 100}% zoom`,
     );
-    await shoot(`menu-${theme}${suffix}.png`);
+    await shoot(`menu-${theme}${suffix}.webp`);
     for (const { name, open, close = "Cancel" } of [
       {
         name: "settings",
@@ -300,7 +296,7 @@ module.exports.run = async ({ window }) => {
         [],
         `The ${name} dialog must fit the 640x480 window at ${zoom * 100}% zoom`,
       );
-      await shoot(`${name}-${theme}${suffix}.png`);
+      await shoot(`${name}-${theme}${suffix}.webp`);
       await click(
         `[...document.querySelectorAll('dialog button')].find((b) => b.textContent === '${close}')`,
       );

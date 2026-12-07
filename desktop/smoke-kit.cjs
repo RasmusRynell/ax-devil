@@ -6,10 +6,15 @@ const os = require("node:os");
 const path = require("node:path");
 
 // Fixtures and screenshots live under the repository, or under `AX_DEVIL_SMOKE_ROOT` when the app is packaged.
-const SMOKE_ROOT = process.env.AX_DEVIL_SMOKE_ROOT || path.resolve(__dirname, "..");
-const SCREENSHOTS = path.join(SMOKE_ROOT, "artifacts/screenshots");
+const {
+  SCREENSHOTS,
+  SMOKE_ROOT,
+  saveFailure,
+  saveScreenshot,
+  toWebp,
+} = require("./smoke-shot.cjs");
 // How long one scenario may run before the launch fails naming it; a scenario that needs longer exports `timeoutMs`.
-const { SCENARIO_TIMEOUT_MS, START_TIMEOUT_MS, FAILURE_MS } = require("./smoke-budget.cjs");
+const { SCENARIO_TIMEOUT_MS, START_TIMEOUT_MS } = require("./smoke-budget.cjs");
 // How long the start of every launch (the first page and Quick Setup) may take before the launch fails naming it.
 
 // AX_DEVIL_SMOKE_SLOWDOWN=4 runs every page's scripts that many times slower, and makes the start and scenario timeouts and the launch
@@ -73,26 +78,6 @@ async function openAddVideo(window) {
     "[...document.querySelectorAll('[role=menuitem]')].find((b) => b.textContent.startsWith('Add Video'))";
   await wait(item);
   await js(`${item}.click()`);
-}
-
-// Saves the window as drawn when a wait times out, for CI to upload with the screenshots; returns the line to add to the
-// failure. The page text alone does not show where a click landed or what was still moving.
-async function saveFailure(window) {
-  try {
-    await fs.mkdir(SCREENSHOTS, { recursive: true });
-    const file = path.join(SCREENSHOTS, `failure-${Date.now()}.png`);
-    // A window the system is not drawing may never answer.
-    const image = await Promise.race([
-      window.webContents.capturePage(),
-      delay(FAILURE_MS).then(() => {
-        throw new Error("no picture in 5 seconds");
-      }),
-    ]);
-    await fs.writeFile(file, image.toPNG());
-    return `Window saved to ${file}`;
-  } catch (error) {
-    return `Window not saved: ${error.message}`;
-  }
 }
 
 // Waits until the window has drawn the state it is in.
@@ -408,9 +393,11 @@ module.exports = {
   SCENARIO_TIMEOUT_MS,
   START_TIMEOUT_MS,
   saveFailure,
+  saveScreenshot,
   slowdown,
   SMOKE_ROOT,
   SCREENSHOTS,
+  toWebp,
   button,
   capture,
   center,

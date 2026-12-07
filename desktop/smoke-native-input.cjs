@@ -2,10 +2,8 @@
 const { pressShortcut, shortcutDisplay } = require("./shortcut-input.cjs");
 const assert = require("node:assert/strict");
 const { nativeTheme } = require("electron");
-const fs = require("node:fs/promises");
-const path = require("node:path");
 const fit = require("./fit.cjs");
-const { SCREENSHOTS, frames, page, setView } = require("./smoke-kit.cjs");
+const { frames, page, saveScreenshot, setView } = require("./smoke-kit.cjs");
 
 module.exports.run = async ({ window }) => {
   const { js, wait } = page(window);
@@ -113,10 +111,7 @@ module.exports.run = async ({ window }) => {
         `Meta chips fit at ${zoom * 100}%`,
       );
       await frames({ js });
-      await fs.writeFile(
-        path.join(SCREENSHOTS, `shortcuts-meta-${theme}-${zoom * 100}.png`),
-        (await window.webContents.capturePage()).toPNG(),
-      );
+      await saveScreenshot(window, `shortcuts-meta-${theme}-${zoom * 100}.webp`);
     }
   }
   nativeTheme.themeSource = originalTheme;

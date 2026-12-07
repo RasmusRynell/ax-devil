@@ -12,6 +12,7 @@ const {
   frames,
   goToFrame,
   page,
+  saveScreenshot,
   setView,
   until,
 } = require("./smoke-kit.cjs");
@@ -216,10 +217,7 @@ async function loadingShots(window) {
         [],
         `The loading indicator must cover the pane at ${size.join("x")} and ${zoom * 100}% zoom in the ${theme} theme`,
       );
-      await fs.writeFile(
-        path.join(SCREENSHOTS, `video-loading-${theme}${suffix}.png`),
-        (await window.webContents.capturePage()).toPNG(),
-      );
+      await saveScreenshot(window, `video-loading-${theme}${suffix}.webp`);
       if (zoom === 2) {
         await setView(window, [1100, 720], 1);
         await js("document.querySelector('[aria-label=Workspace]').click()");
@@ -351,10 +349,7 @@ async function fullscreen(window) {
   const shoot = async (name) => {
     await frames({ js });
     await fs.mkdir(SCREENSHOTS, { recursive: true });
-    await fs.writeFile(
-      path.join(SCREENSHOTS, name),
-      (await window.webContents.capturePage()).toPNG(),
-    );
+    await saveScreenshot(window, name);
   };
 
   for (const theme of ["light", "dark"]) {
@@ -363,14 +358,14 @@ async function fullscreen(window) {
     if (native) {
       await key("F");
       await wait(fullscreenPane);
-      await shoot(`video-lane-fullscreen-${theme}.png`);
+      await shoot(`video-lane-fullscreen-${theme}.webp`);
       await key("Escape");
       await wait("!document.fullscreenElement");
     }
     const info = "document.querySelector('[aria-label$=\"frame info\"]')";
     await key("I");
     await wait(info);
-    await shoot(`video-info-${theme}.png`);
+    await shoot(`video-info-${theme}.webp`);
     assert.equal(await expectInfoHud(window, `the 1100x720 window in the ${theme} theme`), false);
     assert.match(
       await expectHeaderPriority(window, `in the 1100x720 window in the ${theme} theme`),
@@ -388,7 +383,7 @@ async function fullscreen(window) {
       // Only the smallest view cannot hold every row, which is the case the cut is for.
       if (zoom === 2)
         assert.equal(cut, true, "The frame info is cut at 200% zoom in the smallest window");
-      await shoot(`video-info-min-${theme}${zoom === 1 ? "" : "-200"}.png`);
+      await shoot(`video-info-min-${theme}${zoom === 1 ? "" : "-200"}.webp`);
       await expectHeaderPriority(
         window,
         `in the 640x480 window at ${zoom * 100}% zoom in the ${theme} theme`,
@@ -423,7 +418,7 @@ async function fullscreen(window) {
       ["Reset Zoom", "zoom-reset"],
     ].map(([label, id]) => `${label}${shortcuts[id] ? shortcutDisplay(shortcuts[id]).text : ""}`);
     assert.deepEqual(items.slice(0, 5), expected, "The lane menu lists the lane's commands");
-    await shoot(`video-lane-menu-${theme}.png`);
+    await shoot(`video-lane-menu-${theme}.webp`);
     await key("Escape");
     await wait("!document.querySelector('[role=menu]')");
     await headerMenu(window, { js, wait, key, theme });

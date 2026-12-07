@@ -5,7 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const assert = require("node:assert/strict");
 const { observe } = require("./child.cjs");
-const { until, SCREENSHOTS } = require("./smoke-kit.cjs");
+const { saveScreenshot, until } = require("./smoke-kit.cjs");
 const { input, pressShortcut } = require("./smoke-x11.cjs");
 
 module.exports.run = async ({ window }) => {
@@ -71,10 +71,7 @@ module.exports.run = async ({ window }) => {
           sources.length && !sources[0].thumbnail.isEmpty(),
           "private display capture contains the native dialog",
         );
-        await fs.writeFile(
-          path.join(SCREENSHOTS, `start-error-${theme}.png`),
-          sources[0].thumbnail.toPNG(),
-        );
+        await saveScreenshot(window, `start-error-${theme}.webp`, sources[0].thumbnail);
         assert.ok(
           !errors.includes("MUST-NOT-REACH-DIALOG"),
           "startup diagnostics do not expose credentials",

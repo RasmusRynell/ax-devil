@@ -1,7 +1,6 @@
 // The smoke test's remote-server scenario: the app on another machine's server, and the shell's refusals.
 const { BrowserWindow, app, dialog, nativeTheme } = require("electron");
 const assert = require("node:assert/strict");
-const fs = require("node:fs/promises");
 const http = require("node:http");
 const path = require("node:path");
 const { backendExecutable, startProcess } = require("./backend.cjs");
@@ -11,11 +10,11 @@ const { pressShortcut } = require("./shortcut-input.cjs");
 const fit = require("./fit.cjs");
 const { fillInput } = require("./smoke-input.cjs");
 const {
-  SCREENSHOTS,
   SMOKE_ROOT,
   frames,
   openAddVideo,
   page,
+  saveScreenshot,
   setView,
   until,
 } = require("./smoke-kit.cjs");
@@ -92,10 +91,7 @@ async function remote(local, shell) {
       nativeTheme.themeSource = theme;
       await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
       await js("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))");
-      await fs.writeFile(
-        path.join(SCREENSHOTS, `remote-${theme}.png`),
-        (await window.webContents.capturePage()).toPNG(),
-      );
+      await saveScreenshot(window, `remote-${theme}.webp`);
     }
 
     // The window may not browse this machine's files, so Add Video asks for a path on the server instead. The
@@ -145,10 +141,7 @@ async function remote(local, shell) {
       nativeTheme.themeSource = theme;
       await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
       await frames({ js });
-      await fs.writeFile(
-        path.join(SCREENSHOTS, `remote-add-video-${theme}.png`),
-        (await window.webContents.capturePage()).toPNG(),
-      );
+      await saveScreenshot(window, `remote-add-video-${theme}.webp`);
     }
 
     // An overlay path that selects MOT Annotations brings in that decoder's options: the dialog fits the smallest
@@ -168,10 +161,7 @@ async function remote(local, shell) {
       nativeTheme.themeSource = theme;
       await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
       await frames({ js });
-      await fs.writeFile(
-        path.join(SCREENSHOTS, `add-video-options-${theme}${zoom === 1 ? "" : "-200"}.png`),
-        (await window.webContents.capturePage()).toPNG(),
-      );
+      await saveScreenshot(window, `add-video-options-${theme}${zoom === 1 ? "" : "-200"}.webp`);
       // A folder box scrolls its own long path, which the check reports as text cut off with no name.
       assert.deepEqual(
         (await js(`(${fit.dialog.toString()})()`)).filter((problem) => problem !== 'cut off: ""'),

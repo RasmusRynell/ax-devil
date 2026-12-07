@@ -3,15 +3,13 @@
 // Run on frame 0 of MINI-02 (one lane, DET), whose object 3 is the box 31,22 16x24 of its 64x48 picture.
 const { pressShortcut } = require("./shortcut-input.cjs");
 const assert = require("node:assert/strict");
-const fs = require("node:fs/promises");
-const path = require("node:path");
 const {
-  SCREENSHOTS,
   capture,
   colourful,
   delay,
   moveTo,
   page,
+  saveScreenshot,
   setView,
 } = require("./smoke-kit.cjs");
 
@@ -216,10 +214,7 @@ module.exports.overlays = async (window, { setTheme }) => {
     await moveTo(window, hoverX, hoverY);
     await wait("document.querySelector('[role=tooltip]')");
     await js("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))");
-    await fs.writeFile(
-      path.join(SCREENSHOTS, `drw012-chip-${theme}.png`),
-      (await window.webContents.capturePage()).toPNG(),
-    );
+    await saveScreenshot(window, `drw012-chip-${theme}.webp`);
   }
   await setTheme("light");
 

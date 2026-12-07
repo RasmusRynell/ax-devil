@@ -4,7 +4,7 @@ const path = require("node:path");
 const assert = require("node:assert/strict");
 const { openWindow } = require("./window.cjs");
 const { windowBounds } = require("./window-state.cjs");
-const { page, until, frames, SMOKE_ROOT } = require("./smoke-kit.cjs");
+const { page, until, frames, saveScreenshot, SMOKE_ROOT } = require("./smoke-kit.cjs");
 const { input, point, focus, withUnfocused } = require("./smoke-x11.cjs");
 
 module.exports.run = async ({ window }) => {
@@ -43,10 +43,7 @@ module.exports.run = async ({ window }) => {
         );
       }
       await frames(driver);
-      await fs.writeFile(
-        path.join(shots, `restored-bounds-${++index}.png`),
-        (await restored.webContents.capturePage()).toPNG(),
-      );
+      await saveScreenshot(restored, path.join(shots, `restored-bounds-${++index}.webp`));
       await withUnfocused(restored, async () => {
         await focus(restored);
         const close = await point(restored, "document.querySelector('[aria-label=Close]')");

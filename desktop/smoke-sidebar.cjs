@@ -13,6 +13,7 @@ const {
   openAddVideo,
   page,
   removeTemp,
+  saveScreenshot,
   SCREENSHOTS,
   setView,
   SMOKE_ROOT,
@@ -26,10 +27,7 @@ module.exports.run = async ({ window }) => {
   const { js, wait } = page(window);
   const shoot = async (name) => {
     await frames({ js });
-    await fs.writeFile(
-      path.join(SCREENSHOTS, name),
-      (await window.webContents.capturePage()).toPNG(),
-    );
+    await saveScreenshot(window, name);
   };
   const dialogButton = (label) =>
     `[...document.querySelectorAll('dialog[open] button')].find((b) => b.textContent === ${JSON.stringify(label)})`;
@@ -145,7 +143,7 @@ module.exports.run = async ({ window }) => {
       for (const shown of ["light", "dark"]) {
         nativeTheme.themeSource = shown;
         await wait(`matchMedia('(prefers-color-scheme: ${shown})').matches`);
-        await shoot(`sidebar-resized-${shown}${suffix}.png`);
+        await shoot(`sidebar-resized-${shown}${suffix}.webp`);
         // Nothing in the sidebar is cut off, and it stays within its half of the window. A tall list scrolls, as it
         // grows with the user's data, and the viewer's tabs scroll too: neither is this scenario's to check.
         assert.deepEqual(
@@ -189,7 +187,7 @@ module.exports.run = async ({ window }) => {
       for (const shown of ["light", "dark"]) {
         nativeTheme.themeSource = shown;
         await wait(`matchMedia('(prefers-color-scheme: ${shown})').matches`);
-        await shoot(`sidebar-offline-${shown}${suffix}.png`);
+        await shoot(`sidebar-offline-${shown}${suffix}.webp`);
         // Nothing is cut off sideways, and the first Add row is whole inside the window.
         assert.deepEqual(
           await js(`(() => {

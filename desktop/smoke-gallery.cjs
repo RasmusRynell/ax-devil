@@ -4,10 +4,8 @@ const { clickVisible } = require("./settings-smoke-kit.cjs");
 // photographed in both themes, and is checked where components must wrap instead of overflowing.
 const { nativeTheme } = require("electron");
 const assert = require("node:assert/strict");
-const fs = require("node:fs/promises");
-const path = require("node:path");
 const fit = require("./fit.cjs");
-const { SCREENSHOTS, delay, frames, page, reload, setView } = require("./smoke-kit.cjs");
+const { delay, frames, page, reload, saveScreenshot, setView } = require("./smoke-kit.cjs");
 
 // Runs in the page: what leaves the 20-character boxes the gallery narrows components into, or overlaps in them.
 function narrowProblems() {
@@ -95,10 +93,7 @@ async function gallery(window) {
   const size = window.getSize();
   const shoot = async (name) => {
     await frames({ js });
-    await fs.writeFile(
-      path.join(SCREENSHOTS, name),
-      (await window.webContents.capturePage()).toPNG(),
-    );
+    await saveScreenshot(window, name);
   };
 
   await js("history.replaceState(null, '', '#kit-gallery')");
@@ -139,13 +134,13 @@ async function gallery(window) {
     await frames({ js });
     assert.deepEqual(await js(inPage(galleryProblems)), [], `kit gallery, ${theme}`);
     assert.deepEqual(await js(inPage(narrowProblems)), [], `narrow boxes, ${theme}`);
-    await shoot(`kit-gallery-${theme}.png`);
+    await shoot(`kit-gallery-${theme}.webp`);
 
     // A choice dialog ignores Escape and answers with its default on Enter.
     await clickButton("Open choice dialog");
     await wait("document.querySelector('dialog[open]')");
     await wait("document.activeElement?.textContent === 'Later'");
-    await shoot(`kit-choice-dialog-${theme}.png`);
+    await shoot(`kit-choice-dialog-${theme}.webp`);
     key(window, "Escape");
     await delay(300);
     assert.ok(await dialogOpen(), `Escape must not close the choice dialog (${theme})`);
@@ -164,13 +159,13 @@ async function gallery(window) {
     // A dialog's error sits over its buttons; Escape cancels.
     await clickButton("Open dialog with error");
     await wait("document.querySelector('dialog[open] [role=alert]')");
-    await shoot(`kit-dialog-error-${theme}.png`);
+    await shoot(`kit-dialog-error-${theme}.webp`);
     key(window, "Escape");
     await wait("!document.querySelector('dialog[open]')");
 
     // The path picker lists the server's folders; Escape cancels it.
     await openPicker();
-    await shoot(`kit-path-picker-${theme}.png`);
+    await shoot(`kit-path-picker-${theme}.webp`);
     await closePicker();
   }
 
@@ -213,7 +208,7 @@ async function gallery(window) {
       [],
       "path picker, largest text at 200%",
     );
-    await shoot(`appearance-path-picker-${theme}-2.png`);
+    await shoot(`appearance-path-picker-${theme}-2.webp`);
     await clickVisible(
       window,
       "[...document.querySelectorAll('dialog[open] button')].find(b => b.textContent === 'Cancel')",

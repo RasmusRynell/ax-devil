@@ -9,7 +9,7 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const fit = require("./fit.cjs");
-const { frames, page, removeTemp, SCREENSHOTS, setView } = require("./smoke-kit.cjs");
+const { frames, page, removeTemp, saveScreenshot, setView } = require("./smoke-kit.cjs");
 const { inBackendWindow } = require("./smoke-twice.cjs");
 
 const BROKER = "198.51.100.2";
@@ -62,11 +62,7 @@ module.exports.run = async () => {
         const { js, wait } = page(window);
         const row = (text, level = 1) =>
           `[...document.querySelectorAll('[role=treeitem]')].find((r) => r.getAttribute('aria-level') >= ${level} && r.textContent.includes('${text}'))`;
-        const shoot = async (name) =>
-          fs.writeFile(
-            path.join(SCREENSHOTS, name),
-            (await window.webContents.capturePage()).toPNG(),
-          );
+        const shoot = async (name) => saveScreenshot(window, name);
         // Each fit check runs at the normal window, the smallest window and 200% zoom in the smallest, in both themes;
         // the normal one and the 200% one are saved.
         const views = async (name, check) => {
@@ -82,7 +78,7 @@ module.exports.run = async () => {
               await frames({ js });
               const where = `${name} at ${size.join("x")}, ${zoom * 100}% zoom in the ${theme} theme`;
               assert.deepEqual(await js(check), [], `${where} must fit`);
-              if (saved) await shoot(`${name}-${theme}${zoom === 1 ? "" : "-200"}.png`);
+              if (saved) await shoot(`${name}-${theme}${zoom === 1 ? "" : "-200"}.webp`);
             }
           }
           await setView(window, [1100, 720], 1);
@@ -120,7 +116,6 @@ module.exports.run = async () => {
           }
           return problems;
         }`;
-        await fs.mkdir(SCREENSHOTS, { recursive: true });
         await setView(window, [1100, 720], 1);
         await js("document.querySelector('nav [aria-label=Live][aria-pressed=false]')?.click()");
         await wait("document.querySelector('nav [aria-label=Live][aria-pressed=true]')");
@@ -179,7 +174,7 @@ module.exports.run = async () => {
           nativeTheme.themeSource = theme;
           await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
           await frames({ js });
-          await shoot(`live-viewer-waiting-${theme}.png`);
+          await shoot(`live-viewer-waiting-${theme}.webp`);
         }
         await wait("!!window.liveStatusReceiver");
         const alternatives =
@@ -215,7 +210,7 @@ module.exports.run = async () => {
               true,
               "Truncated alternatives keep their full text reachable",
             );
-            await shoot(`live-alternatives-${theme}-${zoom * 100}.png`);
+            await shoot(`live-alternatives-${theme}-${zoom * 100}.webp`);
           }
         }
         await setView(window, [1100, 720], 1);

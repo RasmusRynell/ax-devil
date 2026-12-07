@@ -7,7 +7,15 @@ const os = require("node:os");
 const path = require("node:path");
 const { createHash } = require("node:crypto");
 const fit = require("./fit.cjs");
-const { SCREENSHOTS, SHOWN, page, setView, settled, goToFrame, until } = require("./smoke-kit.cjs");
+const {
+  SHOWN,
+  page,
+  saveScreenshot,
+  setView,
+  settled,
+  goToFrame,
+  until,
+} = require("./smoke-kit.cjs");
 const { VIDEO, inBackendWindow } = require("./smoke-twice.cjs");
 
 const INSPECTOR = 'section[aria-label="Object page"]';
@@ -76,10 +84,7 @@ async function shot(window, name) {
     window,
     `(() => { const r = document.querySelector('${INSPECTOR}').getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`,
   );
-  await fs.writeFile(
-    path.join(SCREENSHOTS, name),
-    (await window.webContents.capturePage()).toPNG(),
-  );
+  await saveScreenshot(window, name);
 }
 
 module.exports.run = async () => {
@@ -103,7 +108,7 @@ module.exports.run = async () => {
         for (const theme of ["light", "dark"]) {
           nativeTheme.themeSource = theme;
           await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
-          await shoot(`inspection-${theme}.png`);
+          await shoot(`inspection-${theme}.webp`);
         }
         await js("document.querySelector('[aria-label=Workspace]').click()");
         for (const zoom of [1, 2]) {
@@ -111,7 +116,7 @@ module.exports.run = async () => {
           for (const theme of ["light", "dark"]) {
             nativeTheme.themeSource = theme;
             await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
-            await shoot(`inspection-min-${zoom * 100}-${theme}.png`);
+            await shoot(`inspection-min-${zoom * 100}-${theme}.webp`);
             assert.deepEqual(
               await js(`(${fit.panel.toString()})(${JSON.stringify(INSPECTOR)}, true)`),
               [],
@@ -148,7 +153,7 @@ module.exports.run = async () => {
         for (const theme of ["light", "dark"]) {
           nativeTheme.themeSource = theme;
           await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
-          await shot(window, `inspection-pins-${theme}.png`);
+          await shot(window, `inspection-pins-${theme}.webp`);
         }
         await js(
           `document.querySelector('${INSPECTOR} [aria-label="Unpin debug.cvat.shape.extra.field4999"]').click()`,
@@ -171,7 +176,7 @@ module.exports.run = async () => {
           await js(`(${fit.panel.toString()})(${JSON.stringify(INSPECTOR)}, true)`),
           [],
         );
-        await shoot("inspection-copy-200-dark.png");
+        await shoot("inspection-copy-200-dark.webp");
         await js(
           `document.querySelector('${INSPECTOR} [data-cursor-id="inspection:cancel"]').click()`,
         );
@@ -208,7 +213,7 @@ module.exports.run = async () => {
         for (const theme of ["light", "dark"]) {
           nativeTheme.themeSource = theme;
           await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
-          await shot(window, `inspection-raw-${theme}.png`);
+          await shot(window, `inspection-raw-${theme}.webp`);
         }
         await js("document.querySelector('[aria-label=Workspace]').click()");
         await setView(window, [640, 480], 2);
@@ -221,7 +226,7 @@ module.exports.run = async () => {
           await js(`(${fit.panel.toString()})(${JSON.stringify(INSPECTOR)}, true)`),
           [],
         );
-        await shot(window, "inspection-raw-copy-200-dark.png");
+        await shot(window, "inspection-raw-copy-200-dark.webp");
         await wait(`document.querySelector('${INSPECTOR}').innerText.includes('Copied')`);
         const expected = JSON.stringify(
           { end_reason: reason, timestamp: "1970-01-01T00:00:00+00:00" },

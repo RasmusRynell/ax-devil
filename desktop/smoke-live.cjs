@@ -4,9 +4,15 @@
 const { nativeTheme } = require("electron");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
-const path = require("node:path");
 const fit = require("./fit.cjs");
-const { SCREENSHOTS, dialogSize, frames, page, setView } = require("./smoke-kit.cjs");
+const {
+  SCREENSHOTS,
+  dialogSize,
+  frames,
+  page,
+  saveScreenshot,
+  setView,
+} = require("./smoke-kit.cjs");
 
 // Each overlay mode, with a label only its page of the dialog has (none for the modes whose page is a note).
 const MODES = [
@@ -31,8 +37,7 @@ module.exports.run = async ({ window }) => {
     })()`);
   const picked = (label) =>
     `document.getElementById([...document.querySelectorAll('dialog[open] label')].find((l) => l.textContent === '${label}').htmlFor).value`;
-  const shoot = async (name) =>
-    fs.writeFile(path.join(SCREENSHOTS, name), (await window.webContents.capturePage()).toPNG());
+  const shoot = async (name) => saveScreenshot(window, name);
 
   await fs.mkdir(SCREENSHOTS, { recursive: true });
   await setView(window, [1100, 720], 1);
@@ -96,7 +101,7 @@ module.exports.run = async ({ window }) => {
       true,
       `The Live view's Search placeholder must show whole ${where}`,
     );
-    await shoot(`live-view-${shown}${suffix}.png`);
+    await shoot(`live-view-${shown}${suffix}.webp`);
 
     await js(
       "[...document.querySelectorAll('[data-top]')].find((b) => b.textContent === 'File').click()",
@@ -124,7 +129,7 @@ module.exports.run = async ({ window }) => {
         [],
         `The Add Live Stream dialog in the ${mode} mode must fit the 640x480 window ${where}`,
       );
-      await shoot(`live-add-${mode}-${shown}${suffix}.png`);
+      await shoot(`live-add-${mode}-${shown}${suffix}.webp`);
     }
     await js(
       "[...document.querySelectorAll('dialog[open] button')].find((b) => b.textContent === 'Cancel').click()",

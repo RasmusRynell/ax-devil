@@ -8,7 +8,7 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const fit = require("./fit.cjs");
-const { SCREENSHOTS, frames, page, setView, until } = require("./smoke-kit.cjs");
+const { frames, page, saveScreenshot, setView, until } = require("./smoke-kit.cjs");
 
 module.exports.run = async ({ window }) => {
   const { js, wait } = page(window);
@@ -49,7 +49,6 @@ module.exports.run = async ({ window }) => {
   await wait(`!${submit}.disabled`);
   assert.equal(await js("document.querySelector('[role=progressbar]')"), null);
 
-  await fs.mkdir(SCREENSHOTS, { recursive: true });
   // The fixed part of the dialog (every field and both buttons) shows whole without scrolling anything, with and
   // without a refusal; only a lane list, which this video has none of, may scroll.
   const everywhere = async (state, suffix) => {
@@ -78,12 +77,9 @@ module.exports.run = async ({ window }) => {
         [],
         `The export dialog's fields and buttons must show without scrolling at ${where}`,
       );
-      await fs.writeFile(
-        path.join(
-          SCREENSHOTS,
-          `export${suffix}-${shown}${zoom === 1 ? "" : "-200"}${size === "larger" ? "-larger" : ""}.png`,
-        ),
-        (await window.webContents.capturePage()).toPNG(),
+      await saveScreenshot(
+        window,
+        `export${suffix}-${shown}${zoom === 1 ? "" : "-200"}${size === "larger" ? "-larger" : ""}.webp`,
       );
     }
     await js('document.documentElement.dataset.textSize = "system"');

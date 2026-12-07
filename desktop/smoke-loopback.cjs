@@ -7,7 +7,14 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const { createInterface } = require("node:readline");
-const { page, frames, settled, saveFailure, SCREENSHOTS, SMOKE_ROOT } = require("./smoke-kit.cjs");
+const {
+  page,
+  frames,
+  settled,
+  saveFailure,
+  saveScreenshot,
+  SMOKE_ROOT,
+} = require("./smoke-kit.cjs");
 const { inBackendWindow } = require("./smoke-twice.cjs");
 
 module.exports.run = async () => {
@@ -123,10 +130,7 @@ module.exports.run = async () => {
               nativeTheme.themeSource = shown;
               await wait(`matchMedia('(prefers-color-scheme: ${shown})').matches`);
               await frames({ js });
-              await fs.writeFile(
-                path.join(SCREENSHOTS, `loopback-${state}-${shown}.png`),
-                (await window.webContents.capturePage()).toPNG(),
-              );
+              await saveScreenshot(window, `loopback-${state}-${shown}.webp`);
             }
           };
           // Read rendered pixels, not styles: each source picture has a distinct colour.
@@ -148,7 +152,6 @@ module.exports.run = async () => {
               `No ${channel} ${hover ? "hover preview" : "viewer"} picture rendered\n${await saveFailure(window)}`,
             );
           };
-          await fs.mkdir(SCREENSHOTS, { recursive: true });
           await wait(row);
           await js(`${row}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
           await wait(`${toolbar}?.textContent.includes('Connecting')`);

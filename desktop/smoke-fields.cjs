@@ -4,11 +4,9 @@
 const { pressShortcut } = require("./shortcut-input.cjs");
 const { nativeTheme } = require("electron");
 const assert = require("node:assert/strict");
-const fs = require("node:fs/promises");
 const path = require("node:path");
 const fit = require("./fit.cjs");
 const {
-  SCREENSHOTS,
   SHOWN,
   SMOKE_ROOT,
   colourCount,
@@ -17,6 +15,7 @@ const {
   laneCells,
   page,
   setView,
+  saveScreenshot,
   settled,
   until,
 } = require("./smoke-kit.cjs");
@@ -48,16 +47,13 @@ module.exports.run = () =>
         js("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))");
       const shoot = async (name) => {
         await settle();
-        await fs.writeFile(
-          path.join(SCREENSHOTS, name),
-          (await window.webContents.capturePage()).toPNG(),
-        );
+        await saveScreenshot(window, name);
       };
       const inBothThemes = async (name) => {
         for (const theme of ["light", "dark"]) {
           nativeTheme.themeSource = theme;
           await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
-          await shoot(`${name}-${theme}.png`);
+          await shoot(`${name}-${theme}.webp`);
         }
       };
       // A real left click on the middle of a lane's picture, where both cars are. Opening or closing the media tools
