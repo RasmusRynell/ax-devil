@@ -83,6 +83,9 @@ export function rowMenu(
       ? []
       : [
           action("information", "Information"),
+          ...(row.info.location
+            ? [action("copy-path", row.itemKind === "live" ? "Copy address" : "Copy path")]
+            : []),
           ...(exports
             ? [
                 action(

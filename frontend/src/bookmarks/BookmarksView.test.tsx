@@ -197,6 +197,24 @@ describe("the Bookmarks view", () => {
     );
     delete window.axDevilWindow;
   });
+
+  it("folds a bookmark group and offers Open and Open to the Side from its context menu", async () => {
+    await renderView("initial");
+    expect(screen.getByText("Blur")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Collapse v.mp4" }));
+    expect(screen.queryByText("Blur")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Expand v.mp4" }));
+    expect(screen.getByText("Blur")).toBeTruthy();
+
+    fireEvent.contextMenu(screen.getByText("Blur"));
+    expect(screen.getAllByRole("menuitem").map((entry) => entry.textContent)).toEqual([
+      "Open",
+      "Open to the Side",
+      "Rename",
+      "Kind",
+      "Remove",
+    ]);
+  });
 });
 
 /** Stands for the playback session of an entry that is on its frame. */

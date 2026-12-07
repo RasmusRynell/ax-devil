@@ -142,6 +142,8 @@ export function useRowActions(): RowActions {
     else if (id === "information") {
       const info = rowInformation(row, workspace?.items ?? [], workspace?.rows ?? []);
       if (info) inform(info);
+    } else if (id === "copy-path") {
+      if (row.info.location) void navigator.clipboard?.writeText(row.info.location).catch(() => {});
     } else if (id === "edit") editRow(row);
     else if (id === "remove") removeRow(row, say);
     else if (isPluginCommand(id))

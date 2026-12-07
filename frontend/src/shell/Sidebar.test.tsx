@@ -51,6 +51,12 @@ it("shows the start panel alone while the workspace is empty, and the list once 
   act(() => (FakeSocket.rooms.get("room-1") as Room).show(scenario("tree")));
   expect(screen.getByRole("searchbox", { name: "Search items" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Open Workspace" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
+  expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+    "Add Video",
+    "Add Live Stream",
+    "Add Playlist",
+  ]);
 });
 
 it("offers the Location order in Offline and not in Workspace", async () => {

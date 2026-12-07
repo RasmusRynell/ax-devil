@@ -3,6 +3,7 @@ import { MenuButton } from "../kit/Button";
 import { SearchField } from "../kit/Fields";
 import { IconToggle } from "../kit/IconToggle";
 import type { MenuCommand, MenuEntry } from "../kit/Menu";
+import { Refusal } from "../kit/Refusal";
 import { withKey } from "../kit/sets";
 import { SectionCaption } from "../kit/SectionCaption";
 import { useCan, useSession } from "../session/session";
@@ -236,9 +237,9 @@ export function WorkspaceTree({
       </div>
       {noMatches && <p className="m-0 px-m text-small text-muted">No matches</p>}
       {problem && (
-        <p role="alert" className="m-0 px-m break-words">
-          {problem}
-        </p>
+        <div className="px-m">
+          <Refusal reason={problem} />
+        </div>
       )}
       {sections.length === 0 ? (
         <p className="m-0 px-m text-muted">{empty}</p>

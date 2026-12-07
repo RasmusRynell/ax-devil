@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { ItemState, NetworkRow } from "../generated/api";
 import { scenario } from "../session/fakeScenario";
-import { camerasOf, streamingCount } from "./cameras";
+import { camerasOf, seedOf, streamingCount } from "./cameras";
+import { cameraInformation, networkCameraInformation } from "./information";
 import { facetKey, offeredFacets, sectionsOf, viewsOf, type Section } from "./rows";
 import { statusOf, type StreamStatus } from "./streamState";
 
@@ -259,5 +260,29 @@ describe("stream status", () => {
       state: "reconnecting",
       text: "Reconnecting",
     });
+  });
+});
+
+describe("camera menus and information", () => {
+  it("offers Copy address and Information on added and discovered cameras, with Add only when signed in", () => {
+    const signedIn = scanned("10.0.0.7", {
+      sign_in: { state: "SignedIn", login_index: 0, architecture: "aarch64", soc: "Artpec-8" },
+    });
+    const unsigned = scanned("10.0.0.8", { sign_in: { state: "NotTried" } });
+    const [live, network] = sections(new Map(), [signedIn, unsigned]);
+    expect(live?.rows[0]?.menu).toEqual(["addStream", "copyAddress", "information"]);
+    expect(network?.rows.map((row) => row.menu)).toEqual([
+      ["add", "addStream", "copyAddress", "information"],
+      ["addStream", "copyAddress", "information"],
+    ]);
+    expect(seedOf({ found: unsigned }, [])).toMatchObject({
+      host: "10.0.0.8",
+      protocol: "https",
+      port: 443,
+    });
+    const info = cameraInformation(camerasOf(WORKSPACE)[0], signedIn);
+    expect(info.fields.find(([k]) => k === "model")?.[1]).toBe("Q1656");
+    expect(info.children).toHaveLength(2);
+    expect(networkCameraInformation(signedIn).fields.find(([k]) => k === "serial")?.[1]).toBe("S1");
   });
 });

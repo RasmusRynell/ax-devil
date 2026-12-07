@@ -2,12 +2,21 @@
 
 import { useMemo } from "react";
 import { reasonOf } from "../client/errors";
-import type { ItemState, LiveOverlayKind, LiveShown, NewLiveWire } from "../generated/api";
+import type {
+  ItemState,
+  LiveOverlayKind,
+  LiveShown,
+  NetworkRow,
+  NewLiveWire,
+} from "../generated/api";
 import { useDoc } from "../session/session";
 import { useShownItems } from "../viewer/useViewers";
 
-/** What the Add Live Stream dialog starts from: the stream whose connection a new one copies. */
-export type AddSeed = { like?: string };
+/** What the Add Live Stream dialog starts from: an existing stream to copy or a discovered camera's address and port. */
+export type AddSeed = {
+  like?: string;
+  found?: Pick<NetworkRow, "address" | "scheme" | "port">;
+};
 
 /** Where a stream stands before its viewer can open: it is resolving or failed to. */
 export type StreamState = "ready" | "resolving" | "failed";
@@ -150,6 +159,10 @@ export function camerasOf(
  * copied: a recipe never holds a literal one, so the dialog sends `like` and the backend fills the blank password in.
  */
 export function seedOf(seed: AddSeed, items: readonly ItemState[]): Partial<NewLiveWire> {
+  if (seed.found) {
+    const { address, scheme, port } = seed.found;
+    return { host: address, protocol: scheme, port };
+  }
   const recipe = camerasOf(items)
     .flatMap((camera) => camera.streams)
     .find((stream) => stream.id === seed.like)?.recipe;

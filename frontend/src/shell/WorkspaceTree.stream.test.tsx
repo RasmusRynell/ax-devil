@@ -15,7 +15,13 @@ const menuOf = (name: RegExp) => {
 it("starts a live stream beside the open viewers from its row and stops it by closing its viewer", async () => {
   await renderTree(KINDS);
   const live = () => screen.getByRole("treeitem", { name: /^Lobby/ });
-  expect(menuOf(/^Lobby/)).toEqual(["Start stream", "Information", "Edit", "Remove"]);
+  expect(menuOf(/^Lobby/)).toEqual([
+    "Start stream",
+    "Information",
+    "Copy address",
+    "Edit",
+    "Remove",
+  ]);
 
   fireEvent.click(screen.getByRole("button", { name: "Start Lobby" }));
   await act(async () => {});

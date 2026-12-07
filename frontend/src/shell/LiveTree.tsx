@@ -27,8 +27,8 @@ const menuEntries = (row: Row, mayAct: boolean): MenuEntry[] =>
         id: action,
         label: look.menu,
         tip: look.tip,
-        // Looking is for everyone; the rest changes the workspace.
-        disabled: action !== "information" && !mayAct,
+        // Looking and copying are for everyone; the rest changes the workspace.
+        disabled: action !== "information" && action !== "copyAddress" && !mayAct,
       },
     ];
   });

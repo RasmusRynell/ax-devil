@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { AccessContext } from "../client/access";
+import { KeptStateProvider } from "../kit/keptState";
 import type { PluginInfo, PluginsInfo } from "../generated/api";
 import { PluginViewsProvider } from "./listing";
 import { PluginsView } from "./PluginsView";
@@ -91,11 +92,13 @@ afterEach(() => {
 
 const view = () =>
   render(
-    <AccessContext value={{ owner: true, fullAccess: true }}>
-      <PluginViewsProvider>
-        <PluginsView />
-      </PluginViewsProvider>
-    </AccessContext>,
+    <KeptStateProvider>
+      <AccessContext value={{ owner: true, fullAccess: true }}>
+        <PluginViewsProvider>
+          <PluginsView />
+        </PluginViewsProvider>
+      </AccessContext>
+    </KeptStateProvider>,
   );
 
 describe("plugins view", () => {
@@ -113,7 +116,9 @@ describe("plugins view", () => {
     expect(within(installed).getByText("Export")).toBeTruthy();
     expect(within(screen.getByRole("region", { name: "Built-in" })).getByText("MOT")).toBeTruthy();
     expect(
-      within(screen.getByRole("region", { name: "Built-in" })).queryByRole("button"),
+      within(screen.getByRole("region", { name: "Built-in" })).queryByRole("button", {
+        name: /Update|Remove/,
+      }),
     ).toBeNull();
 
     // What a plugin lists but the app does not use is said, one line each.
@@ -135,6 +140,17 @@ describe("plugins view", () => {
     await vi.waitFor(() => expect(screen.queryByRole("region", { name: "Failed" })).toBeNull());
     expect(calls).toContain("POST /api/plugins/remove");
     expect(screen.getByRole("region", { name: "Installed" })).toBeTruthy();
+
+    // Sections fold and installed rows offer Copy manifest path, Update and Remove on right click.
+    fireEvent.contextMenu(within(installed).getByText("Acme"));
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "Copy manifest path",
+      "Update",
+      "Remove",
+    ]);
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.click(within(installed).getByRole("button", { name: "Installed" }));
+    expect(within(installed).queryByText("Acme")).toBeNull();
 
     // Installing needs a folder.
     const install = screen.getByRole("button", { name: "Install" }) as HTMLButtonElement;
