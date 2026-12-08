@@ -179,10 +179,15 @@ function ShellBody({ version }: { version: string }) {
   const [mainPluginId, setMainPluginId] = useState<string | null>(null);
   const [mainSplit, setMainSplit] = useState(true);
   const mainPlugin = mainViews.find((view) => viewName(view) === mainPluginId) ?? null;
+  const isNarrow = () => Boolean(window.matchMedia?.("(max-width: 39.999rem)")?.matches);
+  const openMainPlugin = (id: string) => {
+    setMainPluginId(id);
+    if (sidebar.open && isNarrow()) setSidebar({ ...sidebar, open: false });
+  };
   const runner = useRunPlugin(plugins, {
     front: active?.id,
     reveal: (view, place) => {
-      if (place === "main") setMainPluginId(view);
+      if (place === "main") openMainPlugin(view);
       else setSidebar({ view: { plugin: { view } }, open: true });
     },
     notify: setNotice,
@@ -254,8 +259,10 @@ function ShellBody({ version }: { version: string }) {
   };
   const activate = (item: ActivityItem) => {
     if (item.opens === "command") run(item.id);
-    else if (item.opens === "main") setMainPluginId((now) => (now === item.id ? null : item.id));
-    else if (sidebar.open && viewId(sidebar.view) === item.id)
+    else if (item.opens === "main") {
+      if (mainPluginId === item.id && !(sidebar.open && isNarrow())) setMainPluginId(null);
+      else openMainPlugin(item.id);
+    } else if (sidebar.open && viewId(sidebar.view) === item.id)
       setSidebar({ ...sidebar, open: false });
     else setSidebar({ view: viewOf(item), open: true });
   };

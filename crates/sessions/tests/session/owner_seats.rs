@@ -133,3 +133,70 @@ fn an_owner_without_full_access_is_a_guest_of_a_session_that_reads_the_environme
     let owner_seat = attach(&mut state, true);
     assert!(state.seats[&owner_seat].kind.sharing().is_none());
 }
+
+#[test]
+fn set_view_state_refuses_writes_that_exceed_workspace_limits() {
+    use serde_json::json;
+    use sessions::session::Refusal;
+    use std::collections::BTreeMap;
+    use workspace::{MOST_VIEW_STATE_BYTES, MOST_VIEW_STATE_PLUGINS};
+
+    let mut state = SessionState::new(SessionId::generate(), true);
+    let owner = state.seat_owner();
+    let set = |state: &SessionState,
+               plugin: &str,
+               values: BTreeMap<String, Option<serde_json::Value>>| {
+        transition(
+            state,
+            Input::Command {
+                seat: owner,
+                lease: Lease(0),
+                command: Command::Content(DocCommand::SetViewState {
+                    plugin: plugin.to_owned(),
+                    values,
+                    epoch: state.doc.workspace.epoch,
+                }),
+                fresh: Fresh::now(),
+            },
+        )
+    };
+
+    // Two patches each under 64 KiB whose combined size exceeds the limit: the second must be refused.
+    let half = "x".repeat(MOST_VIEW_STATE_BYTES / 2 + 100);
+    let (next, _) = set(
+        &state,
+        "demo",
+        BTreeMap::from([("a".into(), Some(json!(half)))]),
+    )
+    .unwrap();
+    state = next;
+    assert_eq!(
+        set(
+            &state,
+            "demo",
+            BTreeMap::from([("b".into(), Some(json!(half)))])
+        )
+        .unwrap_err(),
+        Refusal::Invalid
+    );
+
+    // Filling up to the plugin cap succeeds; the next distinct plugin is refused.
+    for i in 1..MOST_VIEW_STATE_PLUGINS {
+        let (next, _) = set(
+            &state,
+            &format!("p{i}"),
+            BTreeMap::from([("k".into(), Some(json!(1)))]),
+        )
+        .unwrap();
+        state = next;
+    }
+    assert_eq!(
+        set(
+            &state,
+            "overflow",
+            BTreeMap::from([("k".into(), Some(json!(1)))])
+        )
+        .unwrap_err(),
+        Refusal::Invalid
+    );
+}

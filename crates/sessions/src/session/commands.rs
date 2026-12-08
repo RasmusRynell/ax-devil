@@ -160,6 +160,16 @@ pub(super) fn run(
 ) -> Result<(), Refusal> {
     match command {
         Command::Content(command) => {
+            if let DocCommand::SetViewState {
+                plugin,
+                values,
+                epoch,
+            } = &command
+                && *epoch == next.doc.workspace.epoch
+                && !next.doc.workspace.can_set_view_state(plugin, values)
+            {
+                return Err(Refusal::Invalid);
+            }
             content(next, fx, command);
             Ok(())
         }

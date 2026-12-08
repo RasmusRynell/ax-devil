@@ -13,24 +13,19 @@ impl WorkspaceState {
         }
     }
 
-    /// Merges `values` into `plugin`'s persisted view state (`None` removes a key). Drops invalid plugin ids, invalid
-    /// keys, or updates that would push the plugin's state past [`crate::workspace::MOST_VIEW_STATE_BYTES`] or exceed
-    /// [`crate::workspace::MOST_VIEW_STATE_PLUGINS`].
-    pub(crate) fn set_view_state(
-        &mut self,
+    /// Returns the next map for `plugin` after applying `values`, or `None` when the plugin id or any key is invalid,
+    /// adding `plugin` would exceed [`crate::workspace::MOST_VIEW_STATE_PLUGINS`], or the merged JSON would exceed
+    /// [`crate::workspace::MOST_VIEW_STATE_BYTES`].
+    fn merge_view_state(
+        &self,
         plugin: &str,
-        values: std::collections::BTreeMap<String, Option<serde_json::Value>>,
-    ) {
+        values: &std::collections::BTreeMap<String, Option<serde_json::Value>>,
+    ) -> Option<std::collections::BTreeMap<String, serde_json::Value>> {
         use crate::workspace::{
             MOST_VIEW_STATE_BYTES, MOST_VIEW_STATE_PLUGINS, valid_plugin_id, valid_state_key,
         };
         if !valid_plugin_id(plugin) {
-            return;
-        }
-        if !self.workspace.view_state.contains_key(plugin)
-            && self.workspace.view_state.len() >= MOST_VIEW_STATE_PLUGINS
-        {
-            return;
+            return None;
         }
         let mut merged = self
             .workspace
@@ -39,25 +34,59 @@ impl WorkspaceState {
             .cloned()
             .unwrap_or_default();
         for (key, value) in values {
-            if !valid_state_key(&key) {
-                return;
+            if !valid_state_key(key) {
+                return None;
             }
             match value {
                 Some(v) => {
-                    merged.insert(key, v);
+                    merged.insert(key.clone(), v.clone());
                 }
                 None => {
-                    merged.remove(&key);
+                    merged.remove(key);
                 }
             }
         }
         if merged.is_empty() {
+            return Some(merged);
+        }
+        if !self.workspace.view_state.contains_key(plugin)
+            && self.workspace.view_state.len() >= MOST_VIEW_STATE_PLUGINS
+        {
+            return None;
+        }
+        if serde_json::to_vec(&merged).is_ok_and(|bytes| bytes.len() <= MOST_VIEW_STATE_BYTES) {
+            Some(merged)
+        } else {
+            None
+        }
+    }
+
+    /// Whether [`crate::store::DocCommand::SetViewState`] with `plugin` and `values` satisfies the workspace's
+    /// plugin-id, key, plugin-count, and byte-size limits.
+    pub fn can_set_view_state(
+        &self,
+        plugin: &str,
+        values: &std::collections::BTreeMap<String, Option<serde_json::Value>>,
+    ) -> bool {
+        self.merge_view_state(plugin, values).is_some()
+    }
+
+    /// Merges `values` into `plugin`'s persisted view state (`None` removes a key). Drops invalid plugin ids, invalid
+    /// keys, or updates that would push the plugin's state past [`crate::workspace::MOST_VIEW_STATE_BYTES`] or exceed
+    /// [`crate::workspace::MOST_VIEW_STATE_PLUGINS`].
+    pub(crate) fn set_view_state(
+        &mut self,
+        plugin: &str,
+        values: std::collections::BTreeMap<String, Option<serde_json::Value>>,
+    ) {
+        let Some(merged) = self.merge_view_state(plugin, &values) else {
+            return;
+        };
+        if merged.is_empty() {
             self.workspace.view_state.remove(plugin);
             return;
         }
-        if serde_json::to_vec(&merged).is_ok_and(|bytes| bytes.len() <= MOST_VIEW_STATE_BYTES)
-            && self.workspace.view_state.get(plugin) != Some(&merged)
-        {
+        if self.workspace.view_state.get(plugin) != Some(&merged) {
             self.workspace.view_state.insert(plugin.to_owned(), merged);
         }
     }
