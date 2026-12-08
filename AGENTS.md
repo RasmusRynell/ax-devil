@@ -135,6 +135,7 @@ make build      # Release build with the frontend embedded
 ### Project Rules
 
 - Keep device credentials out of the repo — use `AX_DEVIL_TARGET_*` env vars or config overrides.
+- In pull request descriptions, identify tested devices only by device model; omit IP addresses, usernames, passwords, and firmware versions.
 - Tests must never read or write the user's real files. Every suite runs through `scripts/isolated`, which gives it
   its own home and XDG folders and fails if the user's own ax-devil files change; a test that needs files uses its
   own temporary folder (see `docs/runbooks/testing.md`).
