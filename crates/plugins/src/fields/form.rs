@@ -9,8 +9,8 @@ use super::{Fields, RESERVED_SETTING_KEYS};
 use crate::manifest::ManifestError;
 
 impl Fields<'_> {
-    /// The list `key` of fields; a decoder's options are text, files or folders, a resolver's settings may be any
-    /// kind (`all_kinds`).
+    /// The list `key` of fields; a plugin's settings or a decoder's options are scalar kinds (`text`, `choice`,
+    /// `file`, `folder`, `integer`), while a resolver's settings may be any kind (`all_kinds`).
     pub(crate) fn form(&mut self, key: &str, all_kinds: bool) -> Result<Form, ManifestError> {
         let Some(list) = self.map.remove(key) else {
             return Ok(Form::default());
@@ -142,7 +142,7 @@ impl Fields<'_> {
                 extensions: self.extensions()?,
             },
             "folder" => FieldKind::Folder,
-            "integer" if all_kinds => FieldKind::Integer {
+            "integer" => FieldKind::Integer {
                 min: self.optional_integer("min")?.unwrap_or(0),
             },
             "handler" if all_kinds => FieldKind::Handler,
@@ -157,7 +157,7 @@ impl Fields<'_> {
                 let kinds = if all_kinds {
                     "text, choice, file, folder, integer, handler, decoder_options or scan"
                 } else {
-                    "text, choice, file or folder"
+                    "text, choice, file, folder or integer"
                 };
                 return Err(self.error("kind", format!("'{other}' is not {kinds}")));
             }

@@ -48,7 +48,11 @@ pub(crate) async fn settings(
     Json(request): Json<SettingsRequest>,
 ) -> Result<Json<PluginsInfo>, Failure> {
     changed(super::audience(principal), move || {
-        state.plugins.set_settings(&request.plugin, request.values)
+        state.plugins.set_settings(
+            &request.plugin,
+            request.values,
+            request.merge.unwrap_or(false),
+        )
     })
     .await
 }

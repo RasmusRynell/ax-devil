@@ -114,7 +114,19 @@ epoch: number, } | { "type": "bookmark",
 /**
  * The change.
  */
-command: BookmarkCommand, };
+command: BookmarkCommand, } | { "type": "setViewState", 
+/**
+ * The plugin id whose state is updated.
+ */
+plugin: string, 
+/**
+ * Keys to set (`Some`) or remove (`None`).
+ */
+values: Record<string, unknown>, 
+/**
+ * The `epoch` of the workspace the write was made for.
+ */
+epoch: number, };
 
 /**
  * What a seat asks for, settled by its own `Ack`. Changes to a seat's view travel the View lane instead.

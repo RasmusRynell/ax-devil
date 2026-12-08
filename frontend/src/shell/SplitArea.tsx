@@ -130,7 +130,7 @@ function useSize(): [Size, RefObject<HTMLDivElement | null>] {
  * shows a share while it is dragged and the view takes it when the drag ends. Panes never get less than their least
  * size: an area too small for them scrolls. The panes share the window's frame memory equally.
  */
-export function SplitArea() {
+export function SplitArea({ hidden = false }: { hidden?: boolean } = {}) {
   const { viewers, active } = useViewers();
   const [layout] = useView("layout");
   const setView = useSetView();
@@ -165,7 +165,10 @@ export function SplitArea() {
 
   const room = extent(shown, size);
   return (
-    <div ref={area} className="h-full min-h-0 w-full min-w-0 overflow-auto">
+    <div
+      ref={area}
+      className={hidden ? "hidden" : "h-full min-h-0 w-full min-w-0 flex-1 overflow-auto"}
+    >
       <PaneBudget panes={boxes.size}>
         <div className="relative" style={{ width: room.w, height: room.h }}>
           {viewers.map((viewer) => {

@@ -13,6 +13,55 @@ impl WorkspaceState {
         }
     }
 
+    /// Merges `values` into `plugin`'s persisted view state (`None` removes a key). Drops invalid plugin ids, invalid
+    /// keys, or updates that would push the plugin's state past [`crate::workspace::MOST_VIEW_STATE_BYTES`] or exceed
+    /// [`crate::workspace::MOST_VIEW_STATE_PLUGINS`].
+    pub(crate) fn set_view_state(
+        &mut self,
+        plugin: &str,
+        values: std::collections::BTreeMap<String, Option<serde_json::Value>>,
+    ) {
+        use crate::workspace::{
+            MOST_VIEW_STATE_BYTES, MOST_VIEW_STATE_PLUGINS, valid_plugin_id, valid_state_key,
+        };
+        if !valid_plugin_id(plugin) {
+            return;
+        }
+        if !self.workspace.view_state.contains_key(plugin)
+            && self.workspace.view_state.len() >= MOST_VIEW_STATE_PLUGINS
+        {
+            return;
+        }
+        let mut merged = self
+            .workspace
+            .view_state
+            .get(plugin)
+            .cloned()
+            .unwrap_or_default();
+        for (key, value) in values {
+            if !valid_state_key(&key) {
+                return;
+            }
+            match value {
+                Some(v) => {
+                    merged.insert(key, v);
+                }
+                None => {
+                    merged.remove(&key);
+                }
+            }
+        }
+        if merged.is_empty() {
+            self.workspace.view_state.remove(plugin);
+            return;
+        }
+        if serde_json::to_vec(&merged).is_ok_and(|bytes| bytes.len() <= MOST_VIEW_STATE_BYTES)
+            && self.workspace.view_state.get(plugin) != Some(&merged)
+        {
+            self.workspace.view_state.insert(plugin.to_owned(), merged);
+        }
+    }
+
     /// Replaces the item with `item`'s id by `item`, and returns the job that resolves it when its recipe changed and
     /// no `content` came with it (see [`crate::store::DocCommand::EditItem`]).
     pub(crate) fn edit(

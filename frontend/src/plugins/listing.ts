@@ -2,14 +2,36 @@ import { createContext, createElement, useContext, useMemo } from "react";
 import type { ReactNode } from "react";
 import { useAccess } from "../client/access";
 import { useResource, type Resource } from "../client/resource";
-import type { CommandInfo, LaneReaderInfo, PluginsInfo, ViewInfo } from "../generated/api";
+import type { CommandInfo, Field, LaneReaderInfo, PluginsInfo, ViewInfo } from "../generated/api";
 
-/** A plugin view with what its bus may reach: the plugin's own lane readers and commands. */
+const VIEW_SETTING_KINDS = new Set<Field["kind"]["kind"]>(["Text", "Choice", "Integer"]);
+
+/** Whether a plugin setting field may be shown to and edited by a sandboxed plugin view. */
+export const isViewSetting = (field: Field): boolean => VIEW_SETTING_KINDS.has(field.kind.kind);
+
+/** Effective non-path settings for a plugin view: declared scalar fields with manifest defaults filled in. */
+export function visibleSettings(
+  fields: readonly Field[],
+  values: Record<string, unknown>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const field of fields) {
+    if (!isViewSetting(field)) continue;
+    const value = values[field.key];
+    if (value !== undefined) out[field.key] = value;
+    else if (field.default !== undefined) out[field.key] = field.default;
+  }
+  return out;
+}
+
+/** A plugin view with what its bus may reach: the plugin's own lane readers, commands, and non-path settings. */
 export interface PluginView {
   plugin: string;
   view: ViewInfo;
   readers: readonly LaneReaderInfo[];
   commands: readonly CommandInfo[];
+  settingFields: readonly Field[];
+  settings: Record<string, unknown>;
 }
 
 /** What a plugin view is called across the app: `<plugin id>.<view id>`, which is also its `SidebarView::Plugin` id. */
@@ -35,14 +57,17 @@ const listedOf = (info: PluginsInfo | undefined): Listed => {
   const plugins = Array.isArray(info?.plugins) ? info.plugins : [];
   const loaded = plugins.flatMap(({ status }) => (status.state === "loaded" ? [status] : []));
   return {
-    views: loaded.flatMap((status) =>
-      status.views.map((view) => ({
+    views: loaded.flatMap((status) => {
+      const settings = visibleSettings(status.settings, status.values);
+      return status.views.map((view) => ({
         plugin: status.id,
         view,
         readers: status.readers,
         commands: status.commands,
-      })),
-    ),
+        settingFields: status.settings,
+        settings,
+      }));
+    }),
     commands: loaded.flatMap((status) =>
       status.commands.map((command) => ({
         ...command,

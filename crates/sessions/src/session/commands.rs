@@ -122,10 +122,11 @@ fn content_scope(command: &DocCommand) -> Scope {
                 Scope::Content
             }
         }
-        // Resolving the item again reads the host's files.
+        // Resolving the item again reads the host's files; view state is Owner-only.
         DocCommand::Replace { .. }
         | DocCommand::MarkSaved { .. }
-        | DocCommand::SetDerivedLane { .. } => Scope::Host,
+        | DocCommand::SetDerivedLane { .. }
+        | DocCommand::SetViewState { .. } => Scope::Host,
         DocCommand::OpenViewer(_)
         | DocCommand::CloseViewer(_)
         | DocCommand::Resolve(_)

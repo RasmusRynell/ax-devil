@@ -432,7 +432,7 @@ fn resolver_settings_of_every_kind_load_and_each_refusal_names_the_field() {
         assert_eq!(error.field.as_deref(), Some(field), "{error}");
     }
     let (field, _) = refused(|m| {
-        m["handlers"][0]["options"] = json!([{ "key": "n", "label": "N", "kind": "integer" }]);
+        m["handlers"][0]["options"] = json!([{ "key": "n", "label": "N", "kind": "handler" }]);
     });
     assert_eq!(field.as_deref(), Some("handlers[0].options[0].kind"));
 }

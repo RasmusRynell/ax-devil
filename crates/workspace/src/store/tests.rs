@@ -486,6 +486,59 @@ fn a_change_to_the_files_of_an_open_item_is_counted_and_any_other_resolves_again
     assert!(gone.changed.is_empty());
 }
 
+#[test]
+fn view_state_merges_deletes_respects_epoch_and_triggers_no_resolve() {
+    use std::collections::BTreeMap;
+    let base = WorkspaceState::default();
+    let epoch = base.epoch;
+    let (s1, jobs) = apply(
+        &base,
+        DocCommand::SetViewState {
+            plugin: "acme".into(),
+            values: BTreeMap::from([("mode".into(), Some(serde_json::json!("3d")))]),
+            epoch,
+        },
+    );
+    assert!(jobs.is_empty());
+    assert_eq!(
+        s1.workspace.view_state["acme"]["mode"],
+        serde_json::json!("3d")
+    );
+
+    // No-op write does not change state.
+    let (same, jobs) = apply(
+        &s1,
+        DocCommand::SetViewState {
+            plugin: "acme".into(),
+            values: BTreeMap::from([("mode".into(), Some(serde_json::json!("3d")))]),
+            epoch,
+        },
+    );
+    assert!(jobs.is_empty() && same == s1);
+
+    // Stale epoch is ignored.
+    let (stale, jobs) = apply(
+        &s1,
+        DocCommand::SetViewState {
+            plugin: "acme".into(),
+            values: BTreeMap::from([("mode".into(), Some(serde_json::json!("2d")))]),
+            epoch: epoch + 1,
+        },
+    );
+    assert!(jobs.is_empty() && stale == s1);
+
+    // Deleting the last key removes the plugin entry.
+    let (cleared, jobs) = apply(
+        &s1,
+        DocCommand::SetViewState {
+            plugin: "acme".into(),
+            values: BTreeMap::from([("mode".into(), None)]),
+            epoch,
+        },
+    );
+    assert!(jobs.is_empty() && cleared.workspace.view_state.is_empty());
+}
+
 /// The job that was resolving `id` in `state`.
 fn jobs_of(state: &WorkspaceState, id: ItemId) -> ResolveJob {
     let Some(Resolution::Pending { attempt }) = state.resolutions.get(&id) else {

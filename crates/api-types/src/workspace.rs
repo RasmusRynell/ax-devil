@@ -30,6 +30,11 @@ pub struct WorkspaceState {
     pub rows: Vec<RowInfo>,
     /// The bookmarks and reviewed marks of the items `items` lists, a group for each video or entry with any.
     pub bookmarks: Vec<BookmarkGroupInfo>,
+    /// Persisted view state per plugin id. Only for an audience with host details.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    #[ts(type = "Record<string, Record<string, unknown>>")]
+    pub view_state:
+        std::collections::BTreeMap<String, std::collections::BTreeMap<String, serde_json::Value>>,
 }
 
 /// A workspace file opened or saved lately.

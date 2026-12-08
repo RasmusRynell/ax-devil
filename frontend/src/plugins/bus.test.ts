@@ -3,12 +3,14 @@ import type { LaneReaderInfo } from "../generated/api";
 import {
   createBus,
   deliverCommand,
+  MOST_SETTINGS_BYTES,
+  MOST_VIEW_STATE_BYTES,
   onFrameLoad,
   type Binding,
   type Bus,
   type BusHost,
 } from "./bus";
-import type { PluginView } from "./listing";
+import { visibleSettings, type PluginView } from "./listing";
 
 const options = (kind: "File" | "Folder" | "Text") => [
   {
@@ -40,6 +42,24 @@ const plugin: PluginView = {
     reader("plain", "task"),
   ],
   commands: [{ id: "acme.export", title: "Export", on: "lane", runs: "plain" }],
+  settingFields: [
+    {
+      key: "mode",
+      label: "Mode",
+      kind: { kind: "Choice", choices: ["2d", "3d"] },
+      required: false,
+      default: "3d",
+    },
+    { key: "size", label: "Size", kind: { kind: "Integer", min: 1n }, required: false, default: 2 },
+    { key: "root", label: "Root", kind: { kind: "Folder" }, required: false },
+    {
+      key: "weights",
+      label: "Weights",
+      kind: { kind: "File", extensions: ["bin"] },
+      required: false,
+    },
+  ],
+  settings: { mode: "3d", size: 2 },
 };
 const binding = (item = "i"): Binding => ({
   viewer: 1,
@@ -54,13 +74,20 @@ const buses: Bus[] = [];
 afterEach(() => buses.splice(0).forEach((bus) => bus.close()));
 
 /** A bus bound once (epoch 1), and a way for the view to call it. */
-function open(runTask: BusHost["runTask"] = () => Promise.resolve()) {
+function open(
+  runTask: BusHost["runTask"] = () => Promise.resolve(),
+  overrides: Partial<Pick<BusHost, "setState" | "setSettings">> = {},
+) {
   const host = {
     viewerSet: vi.fn<BusHost["viewerSet"]>(() => true),
     readScenes: vi.fn<BusHost["readScenes"]>(() => Promise.resolve("")),
     setLane: vi.fn<BusHost["setLane"]>(() => Promise.resolve()),
     runTask: vi.fn<BusHost["runTask"]>(runTask),
     runKey: vi.fn<BusHost["runKey"]>(),
+    setState: vi.fn<BusHost["setState"]>(overrides.setState ?? (() => Promise.resolve())),
+    setSettings: vi.fn<BusHost["setSettings"]>(
+      overrides.setSettings ?? ((_p, values) => Promise.resolve(values)),
+    ),
   };
   const bus = createBus(plugin, host);
   buses.push(bus);
@@ -199,6 +226,114 @@ describe("the bus", () => {
     bus.port.postMessage({ type: "call", id: 99, call: "cancel", args: { id: 2 } });
     expect(await set).toMatchObject({ ok: false, error: "cancelled" });
     expect(await read).toMatchObject({ ok: false, error: "cancelled" });
+  });
+
+  it("filters path settings out of visibleSettings and fills defaults", () => {
+    expect(
+      visibleSettings(plugin.settingFields, {
+        mode: "2d",
+        root: "/secret/host/path",
+        weights: "/secret/weights.bin",
+      }),
+    ).toEqual({ mode: "2d", size: 2 });
+  });
+
+  it("persists view state without a viewer, validates keys/size, coalesces writes, and rejects stale workspaceEpoch", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { host, bus, call } = open(undefined, {
+      setState: async () => {
+        await gate;
+      },
+    });
+    bus.rebind({
+      viewer: null,
+      item: null,
+      entry: null,
+      lanes: [],
+      selection: null,
+      theme: "dark",
+      workspaceEpoch: 3,
+      state: { a: 1 },
+    });
+    // epoch is now 2 (viewer changed from 1 to null and workspaceEpoch changed from 0 to 3)
+    expect(await call("state.set", { values: { "bad key": 1 } }, 2)).toMatchObject({
+      ok: false,
+      error: "invalid",
+    });
+    expect(
+      await call("state.set", { values: { big: "x".repeat(MOST_VIEW_STATE_BYTES) } }, 2),
+    ).toMatchObject({ ok: false, error: "too_large" });
+
+    const first = call("state.set", { values: { a: 2 } }, 2);
+    await vi.waitFor(() => expect(host.setState).toHaveBeenCalledTimes(1));
+    const second = call("state.set", { values: { b: 3 } }, 2);
+    const third = call("state.set", { values: { b: 4, c: null } }, 2);
+    // Size check also counts the in-flight batch so concurrent writes cannot bypass the 64 KiB cap.
+    expect(
+      await call("state.set", { values: { d: "x".repeat(MOST_VIEW_STATE_BYTES - 10) } }, 2),
+    ).toMatchObject({ ok: false, error: "too_large" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    release();
+    expect(await first).toMatchObject({ ok: true });
+    expect(await second).toMatchObject({ ok: true });
+    expect(await third).toMatchObject({ ok: true });
+    expect(host.setState).toHaveBeenCalledTimes(2);
+    expect(host.setState).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ workspaceEpoch: 3 }),
+      "acme",
+      { a: 2 },
+    );
+    expect(host.setState).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ workspaceEpoch: 3 }),
+      "acme",
+      { b: 4, c: null },
+    );
+
+    // Changing workspaceEpoch bumps the bus epoch so old calls are stale.
+    bus.rebind({
+      viewer: null,
+      item: null,
+      entry: null,
+      lanes: [],
+      selection: null,
+      theme: "dark",
+      workspaceEpoch: 4,
+    });
+    expect(await call("state.set", { values: { a: 9 } }, 2)).toMatchObject({
+      ok: false,
+      error: "stale",
+    });
+  });
+
+  it("checks settings.set against declared non-path fields and size cap", async () => {
+    const { host, call } = open();
+    expect(await call("settings.set", { values: { root: "/etc" } })).toMatchObject({
+      ok: false,
+      error: "refused",
+    });
+    expect(await call("settings.set", { values: { weights: "/a.bin" } })).toMatchObject({
+      ok: false,
+      error: "refused",
+    });
+    expect(await call("settings.set", { values: { unknown: 1 } })).toMatchObject({
+      ok: false,
+      error: "invalid",
+    });
+    expect(
+      await call("settings.set", { values: { mode: "x".repeat(MOST_SETTINGS_BYTES) } }),
+    ).toMatchObject({ ok: false, error: "too_large" });
+    expect(host.setSettings).not.toHaveBeenCalled();
+
+    expect(await call("settings.set", { values: { mode: "2d", size: null } })).toMatchObject({
+      ok: true,
+      value: { mode: "2d", size: null },
+    });
+    expect(host.setSettings).toHaveBeenCalledWith("acme", { mode: "2d", size: null });
   });
 });
 

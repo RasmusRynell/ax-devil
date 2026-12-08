@@ -120,7 +120,7 @@ to browse the server through `GET /api/files/folder`.
 |--------|--------|
 | A route | Public, Owner, Full access or Local, by the Full access test |
 | A setting | One table row: scope by the four questions, `secret`, `full_access` |
-| A bus call (a plugin view's request, fulfilled by the Owner page) | It is one of the closed table in `frontend/src/plugins/bus.ts`, fulfilled by an Owner route or command; it reaches only its own plugin's handlers and `<plugin id>.<name>` lanes, passes no `file` or `folder` option, and reaches no Full access route |
+| A bus call (a plugin view's request, fulfilled by the Owner page) | It is one of the closed table in `frontend/src/plugins/bus.ts`, fulfilled by an Owner route or command; it reaches only its own plugin's handlers, non-path settings, workspace view state and `<plugin id>.<name>` lanes, passes no `file` or `folder` option, and reaches no Full access route |
 | A Session field | Whether a Guest receives it; if so, it passes the projection rule |
 | A native feature | The shell bridge offers it; what a remote Owner uses instead |
 | Something to choose from | The list lives with the server; the choice is a setting |

@@ -5,7 +5,7 @@ import type {
   ReaderKind,
   TaskProgressInfo,
 } from "../generated/api";
-import { viewName, type PluginView } from "./listing";
+import { isViewSetting, viewName, type PluginView } from "./listing";
 
 export interface BusLane {
   slot: string;
@@ -27,6 +27,12 @@ export interface Binding {
   theme: "light" | "dark";
   /** The video rectangle the view covers, in CSS pixels of the page; absent for a sidebar view. */
   video?: { x: number; y: number; width: number; height: number };
+  /** The workspace epoch; internal to the bus, bumps `epoch` when the workspace is replaced. */
+  workspaceEpoch?: number;
+  /** The plugin's effective non-path settings. */
+  settings?: Record<string, unknown>;
+  /** This plugin's persisted workspace view state. */
+  state?: Record<string, unknown>;
 }
 
 export interface Playhead {
@@ -74,12 +80,22 @@ export interface BusHost {
    * a command that cannot reach that viewer is not run.
    */
   runKey(binding: Binding, key: string, allowed: (command: string) => boolean): void;
+  /** Merges `values` (`null` deletes a key) into `plugin`'s persisted workspace view state. */
+  setState(binding: Binding, plugin: string, values: Record<string, unknown>): Promise<void>;
+  /** Merges non-path `values` (`null` resets to default) into `plugin`'s saved settings and returns the updated view settings. */
+  setSettings(plugin: string, values: Record<string, unknown>): Promise<Record<string, unknown>>;
 }
 
 /** The most a `lanes.set` carries in options: they are kept in the workspace. */
 export const MOST_LANE_OPTIONS_BYTES = 256 << 10;
 /** The most a `task.run` carries in options. */
 export const MOST_TASK_OPTIONS_BYTES = 8 << 20;
+/** The most one plugin's persisted view state may occupy in a workspace. */
+export const MOST_VIEW_STATE_BYTES = 64 << 10;
+/** The most a `settings.set` patch may carry. */
+export const MOST_SETTINGS_BYTES = 16 << 10;
+/** Valid key inside a plugin's persisted view state map. */
+const VALID_STATE_KEY = /^[A-Za-z0-9_.-]{1,64}$/;
 /** How often a changing playhead is told to a view, at most. */
 const PLAYHEAD_MS = 33;
 
@@ -176,6 +192,48 @@ export function createBus(plugin: PluginView, host: BusHost): Bus {
   let waiting: Playhead | null = null;
   let told = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let stateInFlight = false;
+  let inFlightState: Record<string, unknown> | null = null;
+  let pendingState: {
+    binding: Binding;
+    values: Record<string, unknown>;
+    waiters: Array<{ resolve: () => void; reject: (error: unknown) => void }>;
+  } | null = null;
+
+  /** Effective state including any in-flight and queued local writes. */
+  const overlayState = (base: Record<string, unknown> | undefined): Record<string, unknown> => {
+    const merged: Record<string, unknown> = { ...base };
+    for (const patch of [inFlightState, pendingState?.values]) {
+      if (!patch) continue;
+      for (const [key, value] of Object.entries(patch)) {
+        if (value === null) delete merged[key];
+        else merged[key] = value;
+      }
+    }
+    return merged;
+  };
+
+  const flushState = async () => {
+    if (stateInFlight) return;
+    stateInFlight = true;
+    try {
+      while (pendingState && !closed) {
+        const batch = pendingState;
+        pendingState = null;
+        inFlightState = batch.values;
+        try {
+          await host.setState(batch.binding, plugin.plugin, batch.values);
+          batch.waiters.forEach(({ resolve }) => resolve());
+        } catch (error) {
+          batch.waiters.forEach(({ reject }) => reject(error));
+        } finally {
+          if (inFlightState === batch.values) inFlightState = null;
+        }
+      }
+    } finally {
+      stateInFlight = false;
+    }
+  };
 
   const send = (message: Record<string, unknown>) => {
     if (!closed) hostPort.postMessage(message);
@@ -272,6 +330,41 @@ export function createBus(plugin: PluginView, host: BusHost): Bus {
       );
       return undefined;
     },
+    "state.set": (args) => {
+      const now = bound;
+      if (!now) return refuse("stale", "The view is bound to something else");
+      const values = args.values;
+      if (!isRecord(values)) return refuse("invalid", "values is an object");
+      for (const key of Object.keys(values)) {
+        if (!VALID_STATE_KEY.test(key)) return refuse("invalid", `Invalid state key ${key}`);
+      }
+      const merged = overlayState(now.state);
+      for (const [key, value] of Object.entries(values)) {
+        if (value === null) delete merged[key];
+        else merged[key] = value;
+      }
+      if (sizeOf(merged) > MOST_VIEW_STATE_BYTES)
+        return refuse("too_large", "view state is too large");
+      return new Promise<void>((resolve, reject) => {
+        const next = pendingState ?? (pendingState = { binding: now, values: {}, waiters: [] });
+        Object.assign(next.values, values);
+        next.waiters.push({ resolve, reject });
+        void flushState();
+      });
+    },
+    "settings.set": (args) => {
+      const values = args.values;
+      if (!isRecord(values)) return refuse("invalid", "values is an object");
+      if (sizeOf(values) > MOST_SETTINGS_BYTES)
+        return refuse("too_large", "settings patch is too large");
+      for (const key of Object.keys(values)) {
+        const field = plugin.settingFields.find((candidate) => candidate.key === key);
+        if (!field) return refuse("invalid", `Unknown setting ${key}`);
+        if (!isViewSetting(field))
+          return refuse("refused", `Setting ${key} cannot be changed by a view`);
+      }
+      return host.setSettings(plugin.plugin, values);
+    },
   };
 
   const answer = async (call: Record<string, unknown>) => {
@@ -337,17 +430,38 @@ export function createBus(plugin: PluginView, host: BusHost): Bus {
   const bus: Bus = {
     port: channel.port2,
     rebind(binding) {
+      const workspaceChanged = (bound?.workspaceEpoch ?? 0) !== (binding.workspaceEpoch ?? 0);
       if (
+        workspaceChanged ||
         bound?.viewer !== binding.viewer ||
         bound.item !== binding.item ||
         bound.entry !== binding.entry
       ) {
         epoch += 1;
         derived.clear();
+        if (workspaceChanged) {
+          inFlightState = null;
+          if (pendingState) {
+            const stale = new Refused("stale", "The workspace changed");
+            pendingState.waiters.forEach(({ reject }) => reject(stale));
+            pendingState = null;
+          }
+        }
       }
       bound = binding;
-      const { item, entry, lanes, selection, theme, video } = binding;
-      send({ type: "context", epoch, item, entry, lanes, selection, theme, video });
+      const { item, entry, lanes, selection, theme, video, settings, state } = binding;
+      send({
+        type: "context",
+        epoch,
+        item,
+        entry,
+        lanes,
+        selection,
+        theme,
+        video,
+        settings: settings ?? {},
+        state: overlayState(state),
+      });
       // A command run while the view was still opening reaches it once it has its context.
       for (const id of queued.get(name) ?? []) bus.command(id);
       queued.delete(name);
@@ -361,6 +475,11 @@ export function createBus(plugin: PluginView, host: BusHost): Bus {
     close() {
       closed = true;
       clearTimeout(timer);
+      if (pendingState) {
+        const cancelled = new Refused("cancelled", "The view closed");
+        pendingState.waiters.forEach(({ reject }) => reject(cancelled));
+        pendingState = null;
+      }
       running.forEach((controller) => controller.abort());
       hostPort.close();
       alive.get(name)?.delete(bus);

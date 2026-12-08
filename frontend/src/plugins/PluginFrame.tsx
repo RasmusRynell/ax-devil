@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSettings } from "../client/settings";
 import { basisOf } from "../lanes/lanes";
+import { useDoc } from "../session/session";
 import { useBoundViewer, type BoundViewer } from "../viewer/bound";
 import { useViewers } from "../viewer/useViewers";
 import { createBus, onFrameLoad, type Bus, type BusLane } from "./bus";
@@ -84,6 +85,16 @@ export function PluginFrame({
     // oxlint-disable-next-line react-hooks/exhaustive-deps
     [picked?.lane, entity],
   );
+  const doc = useDoc();
+  const workspaceEpoch = doc?.workspace.epoch ?? 0;
+  const viewState = doc?.workspace.view_state?.[view.plugin];
+  const stateJson = useMemo(() => JSON.stringify(viewState ?? {}), [viewState]);
+  const state = useMemo(() => JSON.parse(stateJson) as Record<string, unknown>, [stateJson]);
+  const settingsJson = useMemo(() => JSON.stringify(view.settings), [view.settings]);
+  const settings = useMemo(
+    () => JSON.parse(settingsJson) as Record<string, unknown>,
+    [settingsJson],
+  );
   const viewer = target?.viewer ?? null;
   const item = target?.item ?? null;
   const entry = target?.entry ?? null;
@@ -96,6 +107,9 @@ export function PluginFrame({
       selection,
       theme,
       video: picture && { ...picture },
+      workspaceEpoch,
+      settings,
+      state,
     });
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [
@@ -110,6 +124,9 @@ export function PluginFrame({
     picture?.y,
     picture?.width,
     picture?.height,
+    workspaceEpoch,
+    settings,
+    state,
   ]);
   const frameNow = playing?.playhead;
   const timeUs = playing?.shown?.timestampUs ?? null;

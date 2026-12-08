@@ -407,4 +407,8 @@ rows: Array<RowInfo>,
 /**
  * The bookmarks and reviewed marks of the items `items` lists, a group for each video or entry with any.
  */
-bookmarks: Array<BookmarkGroupInfo>, };
+bookmarks: Array<BookmarkGroupInfo>, 
+/**
+ * Persisted view state per plugin id. Only for an audience with host details.
+ */
+view_state?: Record<string, Record<string, unknown>>, };

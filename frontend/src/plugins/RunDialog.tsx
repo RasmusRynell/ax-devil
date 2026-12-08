@@ -158,10 +158,10 @@ export function RunDialog({
   );
 }
 
-/** What the shell lends the runner: the viewer in front, a way to show a sidebar view, and where to say why nothing ran. */
+/** What the shell lends the runner: the viewer in front, a way to show a sidebar or main view, and where to say why nothing ran. */
 interface Shell {
   front: number | undefined;
-  reveal: (view: string) => void;
+  reveal: (view: string, place: "sidebar" | "main") => void;
   notify: (message: string) => void;
 }
 
@@ -185,8 +185,8 @@ export function useRunPlugin(
     const { reader, view } = command;
     if (view) {
       const name = viewName({ plugin: command.plugin, view });
-      if (view.place === "sidebar") {
-        reveal(name);
+      if (view.place === "sidebar" || view.place === "main") {
+        reveal(name, view.place);
         deliverWhenOpen(name, id);
       } else if (!deliverCommand(name, id)) notify(`Turn on ${view.title} in a lane menu`);
     } else if (reader) {

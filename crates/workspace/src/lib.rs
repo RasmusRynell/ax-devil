@@ -38,4 +38,6 @@ pub use live::{
 pub use metadata::metadata_fields;
 pub use references::{Connection, Previews, Shown, preview};
 pub use sources::{Snapshot, Watch};
-pub use workspace::Workspace;
+pub use workspace::{
+    MOST_VIEW_STATE_BYTES, MOST_VIEW_STATE_PLUGINS, Workspace, valid_plugin_id, valid_state_key,
+};

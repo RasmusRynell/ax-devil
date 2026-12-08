@@ -293,7 +293,7 @@ async fn answer(
         &state.network,
         saved,
     ) {
-        Ok(Request::Session(command, watch)) => (command, watch),
+        Ok(Request::Session(command, watch)) => (*command, watch),
         Ok(Request::Workspace(command)) => {
             let outcome = state.files.run(handle, command).await;
             return SessionServerMessage::Ack { seq, outcome };

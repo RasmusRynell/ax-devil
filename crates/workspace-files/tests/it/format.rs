@@ -110,6 +110,14 @@ fn sample(dir: &Path, outside: &Path) -> Workspace {
         items: vec![inside, elsewhere, playlist, unknown],
         bookmarks,
         reviewed,
+        view_state: [(
+            "room-viewer".into(),
+            [("view".into(), json!("iso")), ("cut".into(), json!(2.1))]
+                .into_iter()
+                .collect(),
+        )]
+        .into_iter()
+        .collect(),
     }
 }
 

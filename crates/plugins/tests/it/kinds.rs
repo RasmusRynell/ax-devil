@@ -26,6 +26,7 @@ fn views_only() -> Value {
         "manifest": 2, "id": "pages", "name": "Pages", "version": "1", "protocol": 3,
         "handlers": [
             { "kind": "view", "id": "page", "title": "Page", "place": "video", "document": "page.html" },
+            { "kind": "view", "id": "canvas", "title": "Canvas", "place": "main", "document": "page.html" },
             { "kind": "command", "id": "open_page", "title": "Open", "on": "app", "runs": "page" }
         ]
     })
@@ -163,7 +164,7 @@ fn the_new_kinds_and_settings_are_refused_naming_the_field() {
         (
             "settings[0].kind",
             Box::new(|m| {
-                m["settings"] = json!([{ "key": "n", "label": "N", "kind": "integer" }]);
+                m["settings"] = json!([{ "key": "n", "label": "N", "kind": "handler" }]);
             }),
         ),
     ];
@@ -171,4 +172,12 @@ fn the_new_kinds_and_settings_are_refused_naming_the_field() {
         let (named, reason) = refused(edit);
         assert_eq!(named.as_deref(), Some(field), "{reason}");
     }
+
+    let folder = tempfile::tempdir().expect("folder");
+    let mut with_int = base();
+    with_int["settings"] =
+        json!([{ "key": "n", "label": "N", "kind": "integer", "min": 1, "default": 2 }]);
+    let manifest = Manifest::load(&install(folder.path(), &with_int)).expect("integer setting");
+    assert_eq!(manifest.settings.fields.len(), 1);
+    assert_eq!(manifest.settings.fields[0].default, Some(json!(2)));
 }

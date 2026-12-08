@@ -54,7 +54,8 @@ pub(super) fn scope(wire: &SessionCommand) -> Option<Scope> {
             }
             api_types::DocCommand::AddResolved { .. }
             | api_types::DocCommand::EditResolved { .. }
-            | api_types::DocCommand::SetDerivedLane { .. } => Scope::Host,
+            | api_types::DocCommand::SetDerivedLane { .. }
+            | api_types::DocCommand::SetViewState { .. } => Scope::Host,
             // Editing a video reads the host's files as adding one does; a live stream is only a recipe.
             api_types::DocCommand::EditItem { new, .. } => match new {
                 NewItem::Video { .. } => Scope::Host,
@@ -92,7 +93,7 @@ mod tests;
 /// What a valid command asks the backend to do.
 pub(super) enum Request {
     /// A change to the session, and for an added item that was resolved before it existed, what it was read from.
-    Session(Command, Option<Box<(ItemId, Watch)>>),
+    Session(Box<Command>, Option<Box<(ItemId, Watch)>>),
     /// A workspace file command, which the adapter runs itself.
     Workspace(WorkspaceCommand),
 }
@@ -108,6 +109,7 @@ pub(super) fn command(
     network: &Network,
     saved: Saved<'_>,
 ) -> Result<Request, Refusal> {
+    let session_req = |cmd, watch| Request::Session(Box::new(cmd), watch);
     Ok(match wire {
         // The scope was checked before this lookup, so a seat without the grant cannot use up a staged item.
         SessionCommand::Content {
@@ -115,7 +117,7 @@ pub(super) fn command(
         } => {
             let (item, content, watch) = staged.take(session, &item).ok_or(Refusal::Invalid)?;
             let id = item.id;
-            Request::Session(
+            session_req(
                 Command::Content(DocCommand::AddResolved {
                     item: Box::new(saved.labelled(item, label.as_deref())),
                     content: Box::new(content),
@@ -140,7 +142,7 @@ pub(super) fn command(
                 Content::Playlist(playlist) => Content::Playlist(playlist.rebound(&item)),
                 other => other,
             };
-            Request::Session(
+            session_req(
                 Command::Content(DocCommand::EditItem {
                     item: Box::new(WorkspaceItem { id: item, ..edited }),
                     content: Some(Box::new(content)),
@@ -148,20 +150,20 @@ pub(super) fn command(
                 watch.map(|watch| Box::new((item, watch))),
             )
         }
-        SessionCommand::Content { command } => Request::Session(
+        SessionCommand::Content { command } => session_req(
             Command::Content(doc_command(command, handlers, live, network, saved)?),
             None,
         ),
-        SessionCommand::Follow => Request::Session(Command::Follow, None),
+        SessionCommand::Follow => session_req(Command::Follow, None),
         SessionCommand::SetViewport { viewer, viewport } => {
-            Request::Session(Command::SetViewport { viewer, viewport }, None)
+            session_req(Command::SetViewport { viewer, viewport }, None)
         }
         SessionCommand::SetOverlay { overlay, shown } => {
-            Request::Session(Command::SetOverlay { overlay, shown }, None)
+            session_req(Command::SetOverlay { overlay, shown }, None)
         }
-        SessionCommand::Control { control } => Request::Session(Command::Control(control), None),
+        SessionCommand::Control { control } => session_req(Command::Control(control), None),
         SessionCommand::RequestTicket { key, release } => {
-            Request::Session(Command::RequestTicket(key, release), None)
+            session_req(Command::RequestTicket(key, release), None)
         }
         SessionCommand::Workspace { command } => Request::Workspace(workspace_command(command)?),
     })
@@ -252,6 +254,24 @@ fn doc_command(
         }
         api_types::DocCommand::Bookmark { command } => {
             DocCommand::Bookmarks(bookmark_command(command)?)
+        }
+        api_types::DocCommand::SetViewState {
+            plugin,
+            values,
+            epoch,
+        } => {
+            if !workspace::valid_plugin_id(&plugin)
+                || !values.keys().all(|key| workspace::valid_state_key(key))
+                || !serde_json::to_vec(&values)
+                    .is_ok_and(|bytes| bytes.len() <= workspace::MOST_VIEW_STATE_BYTES)
+            {
+                return Err(Refusal::Invalid);
+            }
+            DocCommand::SetViewState {
+                plugin,
+                values,
+                epoch,
+            }
         }
         api_types::DocCommand::SetDerivedLane { item, slot, lane } => DocCommand::SetDerivedLane {
             item,
