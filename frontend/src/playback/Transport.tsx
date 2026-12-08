@@ -95,7 +95,7 @@ export function TransportBar({
         role="toolbar"
         aria-label={label}
         data-keeps-chrome="transport"
-        className={`@container/transport w-full ${CONTROLS}`}
+        className={`w-full ${CONTROLS}`}
       >
         {rail}
         <div className="flex flex-wrap items-center gap-x-xs">
@@ -353,7 +353,7 @@ export function Transport({ controls, view, disabled = false, tools }: Props) {
           <output
             aria-label="Time"
             style={{ "--chars": timecode(view.durationUs).length } as CSSProperties}
-            className="chars-wide hidden border border-transparent px-xs text-right font-mono tabular-nums text-on-canvas-muted @min-[36ch]/transport:inline-block"
+            className="chars-wide border border-transparent px-xs text-right font-mono tabular-nums text-on-canvas-muted"
           >
             {timeUs === undefined ? "…" : timecode(timeUs)}
           </output>
