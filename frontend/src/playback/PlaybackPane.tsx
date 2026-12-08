@@ -94,7 +94,7 @@ export function Playback({
   const { outlined, pick, chooseLane, panel } = useMediaTools(stream, objectDetails, tools, stream);
   // One switch for every lane; it lives here so it stays across entries.
   const [info, setInfo] = useState(false);
-  useChromeVisibility(pane);
+  const revealChrome = useChromeVisibility(pane);
   const shown = useMemo(() => shownLanes(view.lanes, hidden, entry), [view.lanes, hidden, entry]);
   const fullscreen = useLaneFullscreen(pane, shown, stream);
   const shownViewport = useRef(viewport);
@@ -190,13 +190,34 @@ export function Playback({
         "zoom-in": () => zoom(ZOOM_STEP),
         "zoom-out": () => zoom(1 / ZOOM_STEP),
         "zoom-reset": () => onViewport?.(FIT),
-        "play-pause": () => stream.togglePlay(),
-        "step-forward": () => stream.step(1),
-        "step-back": () => stream.step(-1),
-        "step-forward-10": () => stream.step(10),
-        "step-back-10": () => stream.step(-10),
-        "speed-up": () => stream.stepSpeed(1),
-        "speed-down": () => stream.stepSpeed(-1),
+        "play-pause": () => {
+          revealChrome();
+          stream.togglePlay();
+        },
+        "step-forward": () => {
+          revealChrome();
+          stream.step(1);
+        },
+        "step-back": () => {
+          revealChrome();
+          stream.step(-1);
+        },
+        "step-forward-10": () => {
+          revealChrome();
+          stream.step(10);
+        },
+        "step-back-10": () => {
+          revealChrome();
+          stream.step(-10);
+        },
+        "speed-up": () => {
+          revealChrome();
+          stream.stepSpeed(1);
+        },
+        "speed-down": () => {
+          revealChrome();
+          stream.stepSpeed(-1);
+        },
         "media-tools": toggleTools,
         "info-overlay": () => setInfo((shown) => !shown),
         "lane-fullscreen": fullscreen.toggle,
@@ -205,6 +226,7 @@ export function Playback({
       }),
       [
         stream,
+        revealChrome,
         zoom,
         onViewport,
         fullscreen.toggle,

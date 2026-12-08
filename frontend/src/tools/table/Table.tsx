@@ -137,7 +137,7 @@ const TableRow = memo(function TableRow<Row>({
       data-cursor-id={cursor}
       onClick={() => onPick(index)}
       className={`${GRID} ${LEAD} group/row relative h-row cursor-pointer hover:bg-hover ${
-        dimmed ? "text-muted [&>:not(button)]:opacity-50" : "text-fg"
+        dimmed ? "text-muted" : "text-fg"
       } ${selected ? "border-accent bg-hover" : "border-transparent"} ${tinted ? "bg-accent/15" : ""} ${
         active
           ? "group-focus-visible/list:outline-(length:--stroke-focus) group-focus-visible/list:-outline-offset-(--stroke-focus) group-focus-visible/list:outline-accent"
@@ -358,7 +358,10 @@ export function Table<Row>({
       return;
     }
     keys[event.key]?.();
-    if (event.key in keys) event.preventDefault();
+    if (event.key in keys) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
   };
 
   return (

@@ -145,6 +145,23 @@ describe("lane menu filter", () => {
     expect(screen.getByRole("textbox", { name: "Filter expression" })).toBeTruthy();
   });
 
+  it("filters a long class list by name while keeping Show all and None over every class", () => {
+    const many = ["person", "car", "truck", "bus", "bicycle", "motorcycle", "license_plate"].map(
+      (id) => ({ id, label: id.replace("_", " "), default_enabled: true }),
+    );
+    const { onChange } = setup({}, { ...READY, filter: many });
+    tab("Filter");
+    const search = screen.getByRole("searchbox", { name: "Filter classes" });
+    fireEvent.change(search, { target: { value: "plate" } });
+    expect(screen.getAllByRole("checkbox").map((el) => el.closest("label")?.textContent)).toEqual([
+      "license plate",
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "None" }));
+    expect(onChange).toHaveBeenLastCalledWith({
+      filter: Object.fromEntries(many.map((option) => [option.id, false])),
+    });
+  });
+
   it("checks the expression at every keystroke and applies it on Enter or blur only when it compiles", () => {
     const { onChange } = setup();
     tab("Filter");

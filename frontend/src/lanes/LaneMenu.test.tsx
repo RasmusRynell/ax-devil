@@ -94,6 +94,9 @@ describe("lane menu", () => {
       show({ look: { themes: [], features: 0b11 } });
       expect(classNames().disabled).toBe(true);
       expect(classNames().checked).toBe(false);
+      // An unhidden feature that the catalog does not draw still renders unchecked, then returns checked when supported.
+      expect(box("Scores").disabled).toBe(true);
+      expect(box("Scores").checked).toBe(false);
       expect(classNames().closest("label")?.title).toBe("This catalog does not draw this detail.");
       expect(box("Object IDs").disabled).toBe(false);
       expect((screen.getByRole("button", { name: "Reset" }) as HTMLButtonElement).disabled).toBe(
@@ -102,6 +105,7 @@ describe("lane menu", () => {
       show({ look: { themes: [], features: ALL_FEATURES } });
       expect(classNames().disabled).toBe(false);
       expect(classNames().checked).toBe(false);
+      expect(box("Scores").checked).toBe(true);
     });
 
     it("saves the lane's catalog as the Personal default, unless it failed or already is", async () => {

@@ -376,7 +376,7 @@ describe("inspector", () => {
     const view = show(ready(FIELDS));
     fireEvent.click(screen.getByRole("button", { name: "Pin class" }));
     const pinned = within(screen.getByRole("region", { name: "Pinned" }));
-    expect(pinned.getByText("classification.class")).toBeTruthy();
+    expect(pinned.getByTitle("classification.class")).toBeTruthy();
     expect(pinned.getByText("car")).toBeTruthy();
 
     view.next(ready([{ group: "motion", path: ["speed"], value: { kind: "int", value: "2" } }]));
@@ -385,7 +385,7 @@ describe("inspector", () => {
     expect(missing.queryByRole("button", { name: /^Copy/ })).toBeNull();
     expect(screen.getByText("speed")).toBeTruthy();
 
-    fireEvent.contextMenu(missing.getByText("classification.class"));
+    fireEvent.contextMenu(missing.getByTitle("classification.class"));
     fireEvent.click(screen.getByRole("menuitem", { name: "Unpin field" }));
     expect(screen.queryByRole("region", { name: "Pinned" })).toBeNull();
     expect(screen.queryByRole("separator")).toBeNull();

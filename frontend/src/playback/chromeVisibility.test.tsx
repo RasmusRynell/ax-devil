@@ -80,11 +80,14 @@ describe("controls over the video (VPC-004)", () => {
 
 function Pane() {
   const pane = useRef<HTMLDivElement>(null);
-  useChromeVisibility(pane);
+  const reveal = useChromeVisibility(pane);
   return (
     <div ref={pane} data-testid="pane">
       <div data-chrome-idle="" data-testid="video" />
       <div data-keeps-chrome="" data-testid="controls" />
+      <button type="button" onClick={reveal}>
+        Reveal
+      </button>
     </div>
   );
 }
@@ -101,6 +104,12 @@ describe("controls over the video, from the DOM events (VPC-004)", () => {
     expect(pane.dataset.chrome).toBe("shown");
 
     fireEvent.pointerMove(video);
+    vi.advanceTimersByTime(2000);
+    expect(pane.dataset.chrome).toBe("hidden");
+
+    // Keyboard reveal shows the controls briefly, then fades them again unless held.
+    fireEvent.click(screen.getByRole("button", { name: "Reveal" }));
+    expect(pane.dataset.chrome).toBe("shown");
     vi.advanceTimersByTime(2000);
     expect(pane.dataset.chrome).toBe("hidden");
   });

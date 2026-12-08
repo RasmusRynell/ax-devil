@@ -65,6 +65,25 @@ interface FieldProps {
   pinLimit?: boolean;
 }
 
+/**
+ * A field label on one line: dotted paths keep their leaf segment intact while eliding the repeated namespace prefix,
+ * so sibling keys such as `cvat.shape.@attributes.occluded` and `...outside` stay distinguishable when narrow.
+ */
+function FieldLabel({ label }: { label: string }) {
+  const dot = label.lastIndexOf(".");
+  if (label.length > 16 && dot > 0 && dot < label.length - 1) {
+    return (
+      <span title={label} className="flex min-w-0">
+        <span className="overflow-hidden text-ellipsis whitespace-pre">
+          {label.slice(0, dot + 1)}
+        </span>
+        <span className="shrink-0 whitespace-pre">{label.slice(dot + 1)}</span>
+      </span>
+    );
+  }
+  return <MiddleElided text={label} title={label} />;
+}
+
 /** The most characters of a long value, such as an id, that the label column leaves room for where it can. */
 const VALUE_ROOM = 20;
 /** An average label character as a share of the label's text size. */
@@ -147,7 +166,7 @@ const FieldLine = memo(function FieldLine({
       ) : (
         <span aria-hidden className="square-row" />
       )}
-      <span title={label} className="flex min-w-0 items-center gap-s text-small text-muted">
+      <span className="flex min-w-0 items-center gap-s text-small text-muted">
         {rgb && (
           <span
             aria-hidden
@@ -156,7 +175,7 @@ const FieldLine = memo(function FieldLine({
             className="size-m shrink-0 rounded-mark border border-line"
           />
         )}
-        <span className="truncate">{label}</span>
+        <FieldLabel label={label} />
       </span>
       {missing ? (
         <span className="col-span-2 truncate text-muted italic">
