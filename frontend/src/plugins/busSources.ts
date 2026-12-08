@@ -117,9 +117,11 @@ export async function fetchSourceSnapshot(
       }
       targetEntry = content.entry.id;
     } else {
-      targetEntry = entry
-        ? content.entries.find(({ id }) => id === entry)?.id
-        : content.entries[0]?.id;
+      const openEntry = sceneSourceFor(itemId)?.entry;
+      const defaultEntry =
+        (openEntry && content.entries.find(({ id }) => id === openEntry)?.id) ||
+        content.entries[0]?.id;
+      targetEntry = entry ? content.entries.find(({ id }) => id === entry)?.id : defaultEntry;
     }
     if (!targetEntry || !sessionId) {
       throw new BusRefusal("not_found", "No snapshot available for this source");

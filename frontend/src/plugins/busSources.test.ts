@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import type { BusEntity } from "../viewer/sceneSources";
+import type { ItemState } from "../generated/api";
+import { registerSceneSource, type BusEntity } from "../viewer/sceneSources";
 import { createBus, type Bus } from "./bus";
 import type { Binding, BusHost, BusSource } from "./busProtocol";
+import { fetchSourceSnapshot } from "./busSources";
 import type { PluginView } from "./listing";
 
 const plugin: PluginView = {
@@ -159,5 +161,50 @@ describe("bus media sources and live scene watch", () => {
         { type: "sources", sources: [] },
       ]),
     );
+  });
+
+  it("defaults playlist snapshots to the open viewer's entry before falling back to the first", async () => {
+    const urls: string[] = [];
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      urls.push(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+      return Promise.resolve(
+        new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/jpeg" } }),
+      );
+    });
+    const items = [
+      {
+        id: "pl-1",
+        label: "Runs",
+        resolution: {
+          status: "Resolved",
+          content: {
+            kind: "Playlist",
+            entries: [{ id: "e1" }, { id: "e2" }],
+          },
+        },
+      },
+    ] as unknown as ItemState[];
+
+    try {
+      const unregister = registerSceneSource({
+        viewer: 1,
+        item: "pl-1",
+        entry: "e2",
+        kind: "video",
+        lanes: () => [],
+        shownBySlot: () => undefined,
+        subscribeShown: () => () => {},
+      });
+      try {
+        await fetchSourceSnapshot(items, "sess-1", "pl-1", undefined, new AbortController().signal);
+        expect(urls.at(-1)).toContain("entry=e2");
+      } finally {
+        unregister();
+      }
+      await fetchSourceSnapshot(items, "sess-1", "pl-1", undefined, new AbortController().signal);
+      expect(urls.at(-1)).toContain("entry=e1");
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });
