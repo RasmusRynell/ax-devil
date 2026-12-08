@@ -73,11 +73,11 @@ function FieldLabel({ label }: { label: string }) {
   const dot = label.lastIndexOf(".");
   if (label.length > 16 && dot > 0 && dot < label.length - 1) {
     return (
-      <span title={label} className="flex min-w-0">
-        <span className="overflow-hidden text-ellipsis whitespace-pre">
+      <span title={label} className="flex min-w-0 overflow-hidden">
+        <span className="min-w-0 shrink-[1000] overflow-hidden text-ellipsis whitespace-pre">
           {label.slice(0, dot + 1)}
         </span>
-        <span className="shrink-0 whitespace-pre">{label.slice(dot + 1)}</span>
+        <span className="min-w-0 shrink truncate">{label.slice(dot + 1)}</span>
       </span>
     );
   }

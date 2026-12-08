@@ -197,7 +197,7 @@ export function MediaToolsPanel({
     } else if (
       plain &&
       event.key !== "Escape" &&
-      (editing(event.target) || activatesControl(event.target, event.key))
+      (event.defaultPrevented || editing(event.target) || activatesControl(event.target, event.key))
     ) {
       event.stopPropagation();
     }

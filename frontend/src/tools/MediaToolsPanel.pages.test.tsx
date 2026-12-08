@@ -154,9 +154,12 @@ describe("Object pages", () => {
     fireEvent.keyDown(list, { key: " " });
     expect(outside).toHaveBeenCalledTimes(3);
 
-    // Arrow keys and Enter stay with the listbox; Space on a button or radio stays with that control.
+    // Arrow keys and Enter stay with the listbox; resize keys stay with dividers; Space on a button or radio stays local.
     outside.mockClear();
     fireEvent.keyDown(list, { key: "ArrowDown" });
+    fireEvent.keyDown(screen.getByRole("separator", { name: "Resize media tools" }), {
+      key: "ArrowLeft",
+    });
     fireEvent.keyDown(screen.getByRole("radio", { name: "File" }), { key: " " });
     fireEvent.keyDown(screen.getByRole("textbox", { name: "Search objects" }), { key: "." });
     expect(outside).not.toHaveBeenCalled();
