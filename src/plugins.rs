@@ -7,11 +7,9 @@ mod problems;
 mod seen;
 
 use crate::shortcut_commands::settle_default_keys;
-use api_types::handlers::{
-    CommandInfo, GrantInfo, GrantKind, GrantListing, PluginSource, PluginStatus, PluginsInfo,
-};
+use api_types::handlers::{CommandInfo, PluginSource, PluginStatus, PluginsInfo};
 use foundation::{ErrorCode, UserError};
-use grants::{GrantError, GrantStore, ReadGrant};
+use grants::GrantStore;
 use handler_api::Settings;
 use handlers::{HandlerSet, Handlers};
 use info::{Installed, built_in_info, installed_info};
@@ -226,16 +224,13 @@ impl Plugins {
         }
         self.swap(handlers, current);
         let info = self.info();
-        let active = (info.problem.is_none() && !self.has_failed()).then(|| installed_ids(&info));
+        let active = (info.problem.is_none() && !has_failed(&info)).then(|| installed_ids(&info));
         self.grants.reconcile(active.as_deref());
         true
     }
 
     fn has_failed(&self) -> bool {
-        self.info().plugins.iter().any(|plugin| {
-            matches!(plugin.source, PluginSource::Installed { .. })
-                && matches!(plugin.status, PluginStatus::Failed { .. })
-        })
+        has_failed(&self.info())
     }
 
     /// Installs the plugin in the folder, or at the manifest file, `path`, and loads it. Blocking.
@@ -251,62 +246,16 @@ impl Plugins {
     /// Stops loading the plugin `target` names: the path of its manifest or folder, or its id when only one declares
     /// it. Its files stay. Work that already runs keeps the plugin until it ends. Blocking.
     pub fn remove(&self, target: &str) -> Result<Arc<PluginsInfo>, UserError> {
+        let before = self.info();
+        let mut removed_manifest = None;
         let after = self.change(target, |installed, _| {
+            if let Some(index) = installed.find(target).map_err(ambiguous)? {
+                removed_manifest = installed.manifests().into_iter().nth(index);
+            }
             installed.remove(target).map_err(ambiguous)
         })?;
-        self.grants.retain_plugins(&installed_ids(&after));
+        self.reconcile_grants_after_remove(&before, &after, removed_manifest.as_deref());
         Ok(after)
-    }
-
-    /// Creates (or reuses) a scoped file/folder grant for an installed plugin. Blocking.
-    pub(crate) fn create_grant(
-        &self,
-        plugin: &str,
-        path: &Path,
-        kind: GrantKind,
-    ) -> Result<GrantInfo, GrantError> {
-        self.ensure_installed(plugin)?;
-        self.grants.create(plugin, path, kind)
-    }
-
-    /// Lists entries under a folder grant owned by `plugin`. Blocking.
-    pub(crate) fn list_grant(
-        &self,
-        plugin: &str,
-        grant: &str,
-        subpath: Option<&str>,
-        recursive: bool,
-    ) -> Result<GrantListing, GrantError> {
-        self.ensure_installed(plugin)?;
-        self.grants.list(plugin, grant, subpath, recursive)
-    }
-
-    /// Reads bytes from a file grant or a file inside a folder grant owned by `plugin`. Blocking.
-    pub(crate) fn read_grant(
-        &self,
-        plugin: &str,
-        grant: &str,
-        subpath: Option<&str>,
-        offset: Option<u64>,
-        length: Option<u64>,
-    ) -> Result<ReadGrant, GrantError> {
-        self.ensure_installed(plugin)?;
-        self.grants.read(plugin, grant, subpath, offset, length)
-    }
-
-    fn ensure_installed(&self, plugin: &str) -> Result<(), GrantError> {
-        if self.loaded_installed_ids().iter().any(|id| id == plugin) {
-            Ok(())
-        } else {
-            Err(GrantError::NotFound(UserError::new(
-                ErrorCode::UnknownHandler,
-                format!("No installed plugin '{plugin}'"),
-            )))
-        }
-    }
-
-    fn loaded_installed_ids(&self) -> Vec<String> {
-        installed_ids(&self.info())
     }
 
     /// Replaces the plugin `target` names by the one at `path`, reading and checking its manifest again. Blocking.
@@ -485,6 +434,13 @@ impl Plugins {
         log_new_problems(&before.info, &self.info());
         self.replaced.send_modify(|revision| *revision += 1);
     }
+}
+
+fn has_failed(info: &PluginsInfo) -> bool {
+    info.plugins.iter().any(|plugin| {
+        matches!(plugin.source, PluginSource::Installed { .. })
+            && matches!(plugin.status, PluginStatus::Failed { .. })
+    })
 }
 
 fn installed_ids(info: &PluginsInfo) -> Vec<String> {

@@ -176,9 +176,26 @@ impl GrantStore {
         }
     }
 
-    /// Drops grants for any plugin not in `active` (called when a plugin is removed).
+    /// Drops grants for any plugin not in `active` (called when a plugin is removed and all remaining plugins loaded).
     pub(crate) fn retain_plugins(&self, active: &[String]) {
         self.reconcile(Some(active));
+    }
+
+    /// Drops grants for the named plugins while preserving all others (used when removing a plugin while another
+    /// installed plugin is temporarily failing to load).
+    pub(crate) fn revoke_plugins(&self, ids: &[String]) {
+        let mut grants = self.lock();
+        self.sync_from_disk(&mut grants);
+        if ids.is_empty() {
+            return;
+        }
+        let before = grants.len();
+        grants.retain(|entry| !ids.iter().any(|id| id == &entry.plugin));
+        if grants.len() != before
+            && let Err(error) = self.save(&grants)
+        {
+            tracing::warn!("Could not persist plugin grants after revoke: {error:?}");
+        }
     }
 
     fn sync_from_disk(&self, grants: &mut Vec<StoredGrant>) {
@@ -379,6 +396,87 @@ impl GrantStore {
         temp.persist(path)
             .map_err(|error| save_error(error.error))?;
         Ok(())
+    }
+}
+
+impl super::Plugins {
+    /// Creates (or reuses) a scoped file/folder grant for an installed plugin. Blocking.
+    pub(crate) fn create_grant(
+        &self,
+        plugin: &str,
+        path: &Path,
+        kind: GrantKind,
+    ) -> Result<GrantInfo, GrantError> {
+        self.ensure_installed(plugin)?;
+        self.grants.create(plugin, path, kind)
+    }
+
+    /// Lists entries under a folder grant owned by `plugin`. Blocking.
+    pub(crate) fn list_grant(
+        &self,
+        plugin: &str,
+        grant: &str,
+        subpath: Option<&str>,
+        recursive: bool,
+    ) -> Result<GrantListing, GrantError> {
+        self.ensure_installed(plugin)?;
+        self.grants.list(plugin, grant, subpath, recursive)
+    }
+
+    /// Reads bytes from a file grant or a file inside a folder grant owned by `plugin`. Blocking.
+    pub(crate) fn read_grant(
+        &self,
+        plugin: &str,
+        grant: &str,
+        subpath: Option<&str>,
+        offset: Option<u64>,
+        length: Option<u64>,
+    ) -> Result<ReadGrant, GrantError> {
+        self.ensure_installed(plugin)?;
+        self.grants.read(plugin, grant, subpath, offset, length)
+    }
+
+    pub(super) fn ensure_installed(&self, plugin: &str) -> Result<(), GrantError> {
+        if super::installed_ids(&self.info())
+            .iter()
+            .any(|id| id == plugin)
+        {
+            Ok(())
+        } else {
+            Err(GrantError::NotFound(UserError::new(
+                ErrorCode::UnknownHandler,
+                format!("No installed plugin '{plugin}'"),
+            )))
+        }
+    }
+
+    pub(super) fn reconcile_grants_after_remove(
+        &self,
+        before: &api_types::handlers::PluginsInfo,
+        after: &api_types::handlers::PluginsInfo,
+        removed_manifest: Option<&Path>,
+    ) {
+        if after.problem.is_none() && !super::has_failed(after) {
+            self.grants.retain_plugins(&super::installed_ids(after));
+            return;
+        }
+        let Some(manifest) = removed_manifest else {
+            return;
+        };
+        let removed_id = before
+            .plugins
+            .iter()
+            .find_map(|plugin| match (&plugin.source, &plugin.status) {
+                (
+                    api_types::handlers::PluginSource::Installed { manifest: path, .. },
+                    api_types::handlers::PluginStatus::Loaded { id, .. },
+                ) if Path::new(path) == manifest => Some(id.clone()),
+                _ => None,
+            })
+            .or_else(|| plugins::Manifest::load(manifest).ok().map(|m| m.id));
+        if let Some(id) = removed_id {
+            self.grants.revoke_plugins(&[id]);
+        }
     }
 }
 

@@ -194,3 +194,66 @@ fn reconcile_picks_up_external_revocation_and_create_does_not_resurrect_it() {
         Err(GrantError::NotFound(_))
     ));
 }
+
+#[test]
+fn removing_other_plugin_preserves_grants_of_temporarily_failed_plugin() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = dir.path().join("plugins.json");
+    let make_plugin = |name: &str| {
+        let folder = dir.path().join(name);
+        fs::create_dir(&folder).unwrap();
+        let manifest = serde_json::json!({
+            "manifest": 2,
+            "id": name,
+            "name": name,
+            "version": "1.0.0",
+            "protocol": 3,
+            "program": ["true"],
+            "handlers": [{
+                "kind": "playlist_resolver",
+                "id": name,
+                "name": name,
+                "description": "test",
+                "settings": []
+            }]
+        })
+        .to_string();
+        fs::write(folder.join("ax-devil-plugin.json"), &manifest).unwrap();
+        (folder, manifest)
+    };
+    let (folder_a, manifest_a) = make_plugin("plugin-a");
+    let (folder_b, _) = make_plugin("plugin-b");
+
+    let data = dir.path().join("data.bin");
+    fs::write(&data, b"hello").unwrap();
+
+    let plugins = crate::plugins::Plugins::new(Ok(registry), handlers::Handlers::built_in());
+    plugins.install(&folder_a).unwrap();
+    plugins.install(&folder_b).unwrap();
+
+    let grant_a = plugins
+        .create_grant("plugin-a", &data, GrantKind::File)
+        .unwrap();
+    let grant_b = plugins
+        .create_grant("plugin-b", &data, GrantKind::File)
+        .unwrap();
+
+    // Break plugin-a temporarily, then remove unrelated plugin-b.
+    fs::write(folder_a.join("ax-devil-plugin.json"), "{broken").unwrap();
+    plugins.remove("plugin-b").unwrap();
+
+    // Repair plugin-a and reload: its grant must survive, while plugin-b's must be revoked.
+    fs::write(folder_a.join("ax-devil-plugin.json"), manifest_a).unwrap();
+    plugins.reread("plugin-a").unwrap();
+
+    let read_a = plugins
+        .read_grant("plugin-a", &grant_a.grant, None, None, None)
+        .unwrap();
+    assert_eq!(read_a.bytes, b"hello");
+
+    let reloaded = GrantStore::new(Some(dir.path().join("plugin-grants.json")));
+    assert!(matches!(
+        reloaded.read("plugin-b", &grant_b.grant, None, None, None),
+        Err(GrantError::NotFound(_))
+    ));
+}
