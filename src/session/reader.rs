@@ -182,7 +182,6 @@ struct Pacer {
     lane: &'static str,
     bucket: Bucket,
     recent: RecentCommands,
-    throttling: bool,
     last_warned: Option<Instant>,
 }
 
@@ -192,7 +191,6 @@ impl Pacer {
             lane,
             bucket: Bucket::new(rate, burst),
             recent: RecentCommands::new(),
-            throttling: false,
             last_warned: None,
         }
     }
@@ -201,16 +199,13 @@ impl Pacer {
         self.recent.record(kind);
         let wait = self.bucket.take_paced();
         if wait.is_zero() {
-            self.throttling = false;
             return;
         }
         let now = Instant::now();
-        let should_warn = !self.throttling
-            || self
-                .last_warned
-                .is_none_or(|at| now.duration_since(at) >= PACE_WARN_INTERVAL);
-        self.throttling = true;
-        if should_warn {
+        if self
+            .last_warned
+            .is_none_or(|at| now.duration_since(at) >= PACE_WARN_INTERVAL)
+        {
             self.last_warned = Some(now);
             tracing::warn!(
                 session = %handle.session(),
