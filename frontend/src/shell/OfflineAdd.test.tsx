@@ -62,6 +62,6 @@ it("offers a single video, then the resolvers in order; a resolver opens Add Pla
   expect(onRun).toHaveBeenCalledWith("add-video");
 
   fireEvent.click(screen.getByRole("button", { name: "MOT Challenge" }));
-  const source = (await screen.findByLabelText("Playlist source")) as HTMLSelectElement;
-  expect(source.value).toBe("mot_challenge");
+  const source = (await screen.findByLabelText("Playlist source")) as HTMLInputElement;
+  expect(source.value).toBe("MOT Challenge");
 });

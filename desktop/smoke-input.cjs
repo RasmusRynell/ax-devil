@@ -36,4 +36,30 @@ async function fillInput(window, expression, text, { byCharacter = false } = {})
   await wait(`(${expression})?.value === ${JSON.stringify(text)}`);
 }
 
-module.exports = { fillInput };
+/** Opens a searchable Dropdown combobox and picks the option whose label matches `label`. */
+async function chooseDropdown(window, expression, label) {
+  const { js, wait } = page(window);
+  await wait(`Boolean(${expression})`);
+  await js(`(() => {
+    const el = ${expression};
+    el.scrollIntoView({ block: 'nearest' });
+    el.focus();
+    if (el.getAttribute('aria-expanded') !== 'true') {
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    }
+  })()`);
+  await wait(`(() => {
+    const el = ${expression};
+    const list = el && document.getElementById(el.getAttribute('aria-controls'));
+    return Boolean(list && [...list.querySelectorAll('[role=option]')].some((o) => o.textContent === ${JSON.stringify(label)}));
+  })()`);
+  await js(`(() => {
+    const el = ${expression};
+    const list = document.getElementById(el.getAttribute('aria-controls'));
+    const option = [...list.querySelectorAll('[role=option]')].find((o) => o.textContent === ${JSON.stringify(label)});
+    option.click();
+  })()`);
+  await wait(`(${expression})?.getAttribute('aria-expanded') === 'false'`);
+}
+
+module.exports = { chooseDropdown, fillInput };

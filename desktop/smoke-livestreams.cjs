@@ -138,7 +138,7 @@ module.exports.run = async () => {
         );
         await wait("document.querySelector('dialog[open] h2')?.textContent === 'Edit Live Stream'");
         await wait(
-          `[...document.querySelectorAll('dialog[open] option')].some((o) => o.textContent === 'GONE_V1 (unavailable)')`,
+          `[...document.querySelectorAll('dialog[open] [role=combobox]')].some((o) => o.value === 'GONE_V1 (unavailable)')`,
         );
         await views("live-edit-unavailable", `(${fit.dialog.toString()})()`);
         await js(

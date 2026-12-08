@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { FakeSocket } from "../session/fakeSession";
+import { pickOption } from "../kit/dropdownTest";
 import { renderShell } from "./shellHarness";
 import type { WindowBridge } from "../client/windowBridge";
 import { waits } from "./dialogTesting";
@@ -167,7 +168,7 @@ describe("add video with an overlay", () => {
       target: { value: "/srv/gt.txt" },
     });
     await enabled();
-    const sparse = screen.getByRole("combobox", { name: "Sparse updates" }) as HTMLSelectElement;
+    const sparse = screen.getByRole("combobox", { name: "Sparse updates" }) as HTMLInputElement;
     expect(sparse.value).toBe("false");
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     expect(screen.getByRole("alert").textContent).toBe("Required");
@@ -177,7 +178,7 @@ describe("add video with an overlay", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Image width" }), {
       target: { value: "1920" },
     });
-    fireEvent.change(sparse, { target: { value: "true" } });
+    pickOption(sparse, "true");
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     await act(async () => {});
     expect(sent()).toMatchObject([

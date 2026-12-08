@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { LOADING_DELAY_MS } from "../kit/delayedLoading";
+import { pickOption } from "../kit/dropdownTest";
 import type { EventDetailWire } from "../generated/api";
 import { unavailable } from "../inspect/fakeFileAnswer";
 import { FRAME, fileEvent, mount, says, showEvents } from "./panelRig";
@@ -258,7 +259,7 @@ describe("Event pages", () => {
 
   it("keeps the lane of its pages when the panel is closed and opened again", () => {
     const shown = mount({}, { second: FRAME });
-    fireEvent.change(screen.getByRole("combobox", { name: "Lane" }), { target: { value: "1" } });
+    pickOption(screen.getByRole("combobox", { name: "Lane" }), "GT");
     showEvents();
     shown.answerEvents(EVENTS, {}, 1);
     fireEvent.click(

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { DEFAULT_SETTINGS } from "../client/fakeSettings";
+import { optionLabels, pickOption } from "../kit/dropdownTest";
 import { ConnectionRows } from "./LiveFields";
 import { formValues, startForm, type LiveForm } from "./liveForm";
 
@@ -32,13 +33,9 @@ const port = () => screen.getByLabelText("RTSP port") as HTMLInputElement;
 describe("the RTSP route of the connection rows", () => {
   it("offers the configured route as the default and sends the one chosen", () => {
     const set = show();
-    const route = screen.getByLabelText("RTSP route") as HTMLSelectElement;
-    expect([...route.options].map((option) => option.textContent)).toEqual([
-      "Default (Direct)",
-      "Direct",
-      "Via web API",
-    ]);
-    fireEvent.change(route, { target: { value: "web_api" } });
+    const route = screen.getByLabelText("RTSP route");
+    expect(optionLabels(route)).toEqual(["Default (Direct)", "Direct", "Via web API"]);
+    pickOption(route, "Via web API");
     expect(set).toHaveBeenCalledWith("rtsp_route", "web_api");
   });
 
@@ -51,9 +48,7 @@ describe("the RTSP route of the connection rows", () => {
     cleanup();
     show({ ...values, "camera.rtsp_route": "web_api" });
     expect(port().disabled).toBe(true);
-    expect((screen.getByLabelText("RTSP route") as HTMLSelectElement).options[0]?.textContent).toBe(
-      "Default (Via web API)",
-    );
+    expect(optionLabels(screen.getByLabelText("RTSP route"))[0]).toBe("Default (Via web API)");
     cleanup();
     show({ ...values, "camera.rtsp_route": "web_api" }, { rtsp_route: "direct" });
     expect(port().disabled).toBe(false);

@@ -5,6 +5,7 @@ import { FakeSocket } from "../session/fakeSession";
 import { scenario } from "../session/fakeScenario";
 import { SessionProvider } from "../session/session";
 import { AddLiveStreamDialog } from "./AddLiveStreamDialog";
+import { optionLabels, pickOption } from "../kit/dropdownTest";
 import { waits } from "./dialogTesting";
 
 const HANDLERS = {
@@ -101,14 +102,17 @@ const open = async (onClose = () => {}, state = DEFAULT_SETTINGS, seed = {}) => 
   );
   // The decoders arrive, and the form takes the overlay the settings choose.
   await waitFor(() =>
-    expect((screen.getByLabelText("Overlay mode") as HTMLSelectElement).value).toBe("datahub"),
+    expect((screen.getByLabelText("Overlay mode") as HTMLInputElement).value).toBe(
+      "DataHub WebSocket",
+    ),
   );
 };
 const type = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const pick = (label: string, name: string) => pickOption(screen.getByLabelText(label), name);
 const ok = () => screen.getByRole("button", { name: "Add" }) as HTMLButtonElement;
-const refresh = (label: string) =>
-  fireEvent.click(screen.getByLabelText(label).closest("div")?.querySelector("button") as Element);
+const refresh = (_label: string) =>
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
 /** The camera has listed the topics, and the configured one is chosen. */
 const listed = () => waitFor(() => expect(waits(ok())).toBe(false));
 const commands = () => FakeSocket.latest.received.filter((message) => message.type === "command");
@@ -163,15 +167,17 @@ describe("add live stream dialog", () => {
     const onClose = vi.fn();
     await open(onClose);
     await listed();
-    type("Overlay mode", "mqtt");
+    pick("Overlay mode", "MQTT");
     type("MQTT host", "broker");
     await waitFor(() =>
-      expect(screen.getByRole("option", { name: "com.axis.scene.frame.v1#1" })).toBeTruthy(),
+      expect(optionLabels(screen.getByLabelText("Data source"))).toContain(
+        "com.axis.scene.frame.v1#1",
+      ),
     );
-    type("Data source", "com.axis.scene.frame.v1#1");
-    type("Overlay mode", "datahub");
+    pick("Data source", "com.axis.scene.frame.v1#1");
+    pick("Overlay mode", "DataHub WebSocket");
     type("Topic channel", "3");
-    type("Overlay mode", "mqtt");
+    pick("Overlay mode", "MQTT");
     expect((screen.getByLabelText("MQTT host") as HTMLInputElement).value).toBe("broker");
     // Each mode's list stays while the connection does.
     expect(listings).toEqual(["datahub", "mqtt"]);
@@ -260,7 +266,7 @@ describe("add live stream dialog", () => {
   it("asks the camera as the stream will be added, naming the stream it is another of", async () => {
     await open(() => {}, DEFAULT_SETTINGS, { like: "item-1" });
     await listed();
-    type("Overlay mode", "mqtt");
+    pick("Overlay mode", "MQTT");
     // Sizes and both lists: the backend authenticates them with that stream's saved login.
     await waitFor(() => expect(asked.length).toBeGreaterThanOrEqual(3));
     expect(asked.every((connection) => connection.like === "item-1")).toBe(true);
@@ -291,7 +297,7 @@ describe("add live stream dialog", () => {
         </SessionProvider>
       </FakeSettings>,
     );
-    const topic = () => screen.getByLabelText("DataHub topic") as HTMLSelectElement;
+    const topic = () => screen.getByLabelText("DataHub topic") as HTMLInputElement;
     await waitFor(() => expect(topic().value).toBe("saved.topic"));
     expect(screen.getByRole("dialog", { name: "Edit Live Stream" })).toBeTruthy();
     const name = screen.getByLabelText("Name") as HTMLInputElement;
@@ -300,21 +306,20 @@ describe("add live stream dialog", () => {
     await waitFor(() => expect(document.activeElement).toBe(name));
     expect([name.selectionStart, name.selectionEnd]).toEqual([0, 4]);
     expect((screen.getByLabelText("Password") as HTMLInputElement).value).toBe("");
-    const handler = screen.getByLabelText("Handler type") as HTMLSelectElement;
-    expect(handler.value).toBe("GONE_V1");
-    expect(handler.selectedOptions[0]?.textContent).toBe("GONE_V1 (unavailable)");
-    type("Overlay mode", "none");
+    const handler = screen.getByLabelText("Handler type") as HTMLInputElement;
+    expect(handler.value).toBe("GONE_V1 (unavailable)");
+    pick("Overlay mode", "None");
     expect(handler.disabled).toBe(true);
-    expect(handler.value).toBe("GONE_V1");
-    type("Overlay mode", "datahub");
+    expect(handler.value).toBe("GONE_V1 (unavailable)");
+    pick("Overlay mode", "DataHub WebSocket");
     expect(handler.disabled).toBe(false);
-    expect(handler.selectedOptions[0]?.textContent).toBe("GONE_V1 (unavailable)");
+    expect(handler.value).toBe("GONE_V1 (unavailable)");
     // The sizes are asked as the stream is saved: by its saved login.
     await waitFor(() => expect(asked.length).toBeGreaterThan(0));
     expect(asked.every((connection) => connection.like === live.ids.a)).toBe(true);
 
     // The backend accepts only a handler it has: the saved one is shown, and a Save needs another.
-    type("Handler type", "ADF_V1_FRAME");
+    pick("Handler type", "ADF v1 Frame");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(commands()).toHaveLength(1));
     expect(commands()[0]).toMatchObject({
@@ -337,13 +342,13 @@ describe("add live stream dialog", () => {
     });
 
     // A source saved for the mode not in use is offered, listed by the camera or not, when that mode is chosen.
-    type("Overlay mode", "mqtt");
-    expect((screen.getByLabelText("Data source") as HTMLSelectElement).value).toBe("custom");
-    type("Overlay mode", "datahub");
+    pick("Overlay mode", "MQTT");
+    expect((screen.getByLabelText("Data source") as HTMLInputElement).value).toBe("custom");
+    pick("Overlay mode", "DataHub WebSocket");
 
     type("Host", "10.0.0.8");
-    await waitFor(() => expect(topic().value).toBe(""));
-    expect(screen.queryByRole("option", { name: "saved.topic" })).toBeNull();
+    await waitFor(() => expect(topic().value).toBe("Refresh to load DataHub topics"));
+    expect(optionLabels(topic())).not.toContain("saved.topic");
   });
 
   it("shows the backend's refusal at its field and keeps Add off until the form changes", async () => {
@@ -370,14 +375,18 @@ describe("add live stream dialog", () => {
   it("adds the data source or topic shown, which the camera's list has, and none else", async () => {
     await open();
     await listed();
-    expect((screen.getByLabelText("DataHub topic") as HTMLSelectElement).value).toBe(
+    expect((screen.getByLabelText("DataHub topic") as HTMLInputElement).value).toBe(
       "com.axis.scene.frame.v1",
     );
     // A changed camera has not listed anything: the old topic is no longer offered or added.
     type("Host", "10.0.0.8");
     await waitFor(() => expect(waits(ok())).toBe(true));
-    expect((screen.getByLabelText("DataHub topic") as HTMLSelectElement).value).toBe("");
-    expect(screen.queryByRole("option", { name: "com.axis.scene.frame.v1" })).toBeNull();
+    expect((screen.getByLabelText("DataHub topic") as HTMLInputElement).value).toBe(
+      "Refresh to load DataHub topics",
+    );
+    expect(optionLabels(screen.getByLabelText("DataHub topic"))).not.toContain(
+      "com.axis.scene.frame.v1",
+    );
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -395,7 +404,9 @@ describe("add live stream dialog", () => {
       await read;
     });
     // The first answer was for a connection the form has left, and coming back does not ask again by itself.
-    expect(screen.getByRole("option", { name: "Refresh to load DataHub topics" })).toBeTruthy();
+    expect(optionLabels(screen.getByLabelText("DataHub topic"))).toContain(
+      "Refresh to load DataHub topics",
+    );
     expect(listings).toEqual(["datahub"]);
     expect(waits(ok())).toBe(true);
 
@@ -403,8 +414,12 @@ describe("add live stream dialog", () => {
     await listed();
     // Refreshing under the same connection keeps the topic.
     refresh("DataHub topic");
-    await screen.findByRole("option", { name: "Select DataHub topics" });
-    expect((screen.getByLabelText("DataHub topic") as HTMLSelectElement).value).toBe(
+    await waitFor(() =>
+      expect(optionLabels(screen.getByLabelText("DataHub topic"))).toContain(
+        "Select DataHub topics",
+      ),
+    );
+    expect((screen.getByLabelText("DataHub topic") as HTMLInputElement).value).toBe(
       "com.axis.scene.frame.v1",
     );
   });
@@ -432,9 +447,13 @@ describe("add live stream dialog", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     type("Host", "$UNSET_HOST");
     // A changed connection is read again on choosing a mode, or on Refresh.
-    type("Overlay mode", "none");
-    type("Overlay mode", "datahub");
-    await screen.findByRole("option", { name: "Enter a device host to load DataHub topics" });
+    pick("Overlay mode", "None");
+    pick("Overlay mode", "DataHub WebSocket");
+    await waitFor(() =>
+      expect(optionLabels(screen.getByLabelText("DataHub topic"))).toContain(
+        "Enter a device host to load DataHub topics",
+      ),
+    );
     expect(screen.getByRole("alert").textContent).toBe("Enter the device host.");
     expect(screen.queryByText(/Could not load/)).toBeNull();
   });
@@ -442,8 +461,15 @@ describe("add live stream dialog", () => {
 
 it("keeps the overlay chosen before the decoders arrive", async () => {
   const before = fetch;
+  let release = () => {};
+  const handlersLoaded = new Promise<void>((resolve) => (release = resolve));
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
-    if (url === "/api/handlers") await new Promise((resolve) => setTimeout(resolve, 50));
+    if (url === "/api/handlers") {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const response = await before(url, init);
+      release();
+      return response;
+    }
     return before(url, init);
   });
   render(
@@ -453,7 +479,7 @@ it("keeps the overlay chosen before the decoders arrive", async () => {
       </SessionProvider>
     </FakeSettings>,
   );
-  fireEvent.change(await screen.findByLabelText("Overlay mode"), { target: { value: "none" } });
-  await screen.findByRole("option", { name: "ADF v1 Frame" });
-  expect((screen.getByLabelText("Overlay mode") as HTMLSelectElement).value).toBe("none");
+  pickOption(await screen.findByLabelText("Overlay mode"), "RTSP Embedded");
+  await act(async () => handlersLoaded);
+  expect((screen.getByLabelText("Overlay mode") as HTMLInputElement).value).toBe("RTSP Embedded");
 });

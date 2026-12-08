@@ -8,6 +8,7 @@ import { deviceStore } from "./client/deviceSettings";
 import { DEFAULT_SETTINGS } from "./client/fakeSettings";
 import type { ErrorWire, SettingsPatch, SettingsState } from "./generated/api";
 import { FakeSocket } from "./session/fakeSession";
+import { pickOption } from "./kit/dropdownTest";
 
 beforeEach(() => vi.stubGlobal("WebSocket", FakeSocket));
 
@@ -94,7 +95,7 @@ describe("app shell", () => {
     const fetchMock = backend(DEFAULT_SETTINGS, undefined, { owner: true, fullAccess: false });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
-    fireEvent.change(await screen.findByLabelText("Theme"), { target: { value: "light" } });
+    pickOption(await screen.findByLabelText("Theme"), "Light");
     fireEvent.click(screen.getByRole("tab", { name: "Storage" }));
     fireEvent.change(screen.getByLabelText("Cache folder"), { target: { value: "/var/cache" } });
     fireEvent.click(screen.getByRole("button", { name: "OK" }));
@@ -117,7 +118,7 @@ describe("app shell", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
-    fireEvent.change(await screen.findByLabelText("Theme"), { target: { value: "light" } });
+    pickOption(await screen.findByLabelText("Theme"), "Light");
     fireEvent.click(screen.getByRole("tab", { name: "Storage" }));
     fireEvent.change(screen.getByLabelText("Cache folder"), { target: { value: "/nowhere" } });
     fireEvent.click(screen.getByRole("button", { name: "OK" }));
@@ -211,7 +212,7 @@ describe("access", () => {
     window.localStorage.setItem("ax-devil.preferences", JSON.stringify({ values: {} }));
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
-    fireEvent.change(await screen.findByLabelText("Theme"), { target: { value: "light" } });
+    pickOption(await screen.findByLabelText("Theme"), "Light");
     expect(screen.queryByLabelText("Show lane names")).toBeNull();
     expect(screen.queryByText("Keyboard shortcuts")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "OK" }));

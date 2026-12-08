@@ -362,7 +362,7 @@ it("opens tools on the targeted lane and leaves the other lane's object page beh
   ]);
   act(() => focusLane(1, s.ids["list/A"], "GT"));
   run("media-tools");
-  expect((screen.getByRole("combobox", { name: "Lane" }) as HTMLSelectElement).value).toBe("1");
+  expect((screen.getByRole("combobox", { name: "Lane" }) as HTMLInputElement).value).toBe("GT");
   const shown = geometry();
   act(() => props().onDrawn?.(shown));
   act(() => props().onSelect?.(SELECTION));
@@ -375,12 +375,12 @@ it("opens tools on the targeted lane and leaves the other lane's object page beh
   fireEvent.contextMenu(screen.getByRole("button", { name: "DPM: settings" }));
   fireEvent.click(screen.getByRole("menuitem", { name: /Media Tools/i }));
   expect(page()?.querySelector("header")?.textContent).toContain("7");
-  expect((screen.getByRole("combobox", { name: "Lane" }) as HTMLSelectElement).value).toBe("0");
+  expect((screen.getByRole("combobox", { name: "Lane" }) as HTMLInputElement).value).toBe("DPM");
   expect(canvas.inspected).toEqual(SELECTION);
   expect(shown.boxes).toHaveBeenLastCalledWith(SELECTION, null);
   run("media-tools");
   act(() => focusLane(1, s.ids["list/A"], "GT"));
   run("media-tools");
-  expect((screen.getByRole("combobox", { name: "Lane" }) as HTMLSelectElement).value).toBe("1");
+  expect((screen.getByRole("combobox", { name: "Lane" }) as HTMLInputElement).value).toBe("GT");
   expect(page()).toBeNull();
 });

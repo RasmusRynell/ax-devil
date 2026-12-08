@@ -6,6 +6,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
+const { chooseDropdown } = require("./smoke-input.cjs");
 const { page, removeTemp, SMOKE_ROOT } = require("./smoke-kit.cjs");
 
 const VIDEO = path.join(SMOKE_ROOT, "fixtures/video/long_gop_h264.mp4");
@@ -58,13 +59,11 @@ module.exports.multiplaylist = async (window) => {
     await js(
       "[...document.querySelectorAll('[role=menuitem]')].find((b) => b.textContent.startsWith('Add Playlist')).click()",
     );
-    await wait("document.querySelector('dialog[open] select')");
-    await js(`(() => {
-      const select = document.querySelector('dialog[open] select');
-      const option = [...select.options].find((o) => o.textContent === 'Two runs');
-      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, option.value);
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-    })()`);
+    await chooseDropdown(
+      window,
+      "document.querySelector('dialog[open] [role=combobox]')",
+      "Two runs",
+    );
 
     // The resolve is held in flight: the dialog stays open, says so, and locks the source but not the name.
     await js(`(() => {
@@ -79,7 +78,7 @@ module.exports.multiplaylist = async (window) => {
     await wait("/Finding playlists/.test(document.querySelector('dialog[open]').innerText)");
     assert.equal(
       await js(
-        "document.querySelector('dialog[open] select').matches(':disabled') && !document.querySelector('dialog[open] input').matches(':disabled')",
+        "document.querySelector('dialog[open] [role=combobox]').matches(':disabled') && !document.querySelector('dialog[open] input:not([role=combobox])').matches(':disabled')",
       ),
       true,
       "The source is locked and Name is not while resolving",

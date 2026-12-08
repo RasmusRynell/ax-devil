@@ -1,4 +1,5 @@
-import { act, fireEvent, render, within } from "@testing-library/react";
+import { act, render, within } from "@testing-library/react";
+import { pickOption } from "../kit/dropdownTest";
 import type { ComponentProps } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { FakeSocket } from "../session/fakeSession";
@@ -74,10 +75,10 @@ it("keeps each Owner seat's tools local while shared overlay toggles cancel both
     JSON.parse(seat.ui.getByLabelText("Inspected object").textContent!);
   expect(inspection(first)).toEqual({ lane: 0, source: 0, entity: "7" });
   expect(inspection(second)).toEqual({ lane: 1, source: 1, entity: "9" });
-  expect((first.ui.getByRole("combobox", { name: "Lane" }) as HTMLSelectElement).value).toBe("0");
-  expect((second.ui.getByRole("combobox", { name: "Lane" }) as HTMLSelectElement).value).toBe("1");
+  expect((first.ui.getByRole("combobox", { name: "Lane" }) as HTMLInputElement).value).toBe("DPM");
+  expect((second.ui.getByRole("combobox", { name: "Lane" }) as HTMLInputElement).value).toBe("GT");
   expect(room.presenter).toEqual(presenter);
-  fireEvent.change(first.ui.getByRole("combobox", { name: "Lane" }), { target: { value: "1" } });
+  pickOption(first.ui.getByRole("combobox", { name: "Lane" }), "GT");
   expect(first.ui.queryByRole("region", { name: "Object page" })).toBeNull();
   expect(inspection(second)).toEqual({ lane: 1, source: 1, entity: "9" });
   act(() => first.ui.getByRole("button", { name: "Pick A7" }).click());

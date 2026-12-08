@@ -15,6 +15,7 @@ import { LANE_SETTINGS } from "../lanes/fakeOpened";
 import type { LaneStatusWire } from "../stream/protocol";
 import { INITIAL_VIEW, type PlaybackView } from "../playback/view";
 import { ExportDialog } from "./ExportDialog";
+import { pickOption } from "../kit/dropdownTest";
 import { ExportJobs } from "./jobs";
 
 const READY: LaneStatusWire = {
@@ -119,7 +120,7 @@ describe("export dialog", () => {
     expect((screen.getByLabelText("GT") as HTMLInputElement).disabled).toBe(true);
     type("From frame", "10");
     type("To frame", "19");
-    fireEvent.change(screen.getByLabelText("Quality"), { target: { value: "high" } });
+    pickOption(screen.getByLabelText("Quality"), "High");
     chosen = "/out/clip.mp4";
     await exportNow();
     expect(exported()).toEqual([
@@ -252,7 +253,7 @@ describe("export dialog", () => {
 
   it("exports the frame on screen as a PNG", async () => {
     const { exported } = open();
-    fireEvent.change(screen.getByLabelText("Format"), { target: { value: "png" } });
+    pickOption(screen.getByLabelText("Format"), "This frame PNG");
     chosen = "/out/frame.png";
     await exportNow();
     expect(exported()[0]).toMatchObject({ first: 40, last: 40, format: { format: "Png" } });

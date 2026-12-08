@@ -5,6 +5,7 @@ const { nativeTheme } = require("electron");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const fit = require("./fit.cjs");
+const { chooseDropdown } = require("./smoke-input.cjs");
 const {
   SCREENSHOTS,
   dialogSize,
@@ -14,12 +15,12 @@ const {
   setView,
 } = require("./smoke-kit.cjs");
 
-// Each overlay mode, with a label only its page of the dialog has (none for the modes whose page is a note).
+// Each overlay mode, with its dropdown label and a label only its page of the dialog has (none for the modes whose page is a note).
 const MODES = [
-  ["none", null],
-  ["rtsp", null],
-  ["mqtt", "MQTT port"],
-  ["datahub", "Topic channel"],
+  ["none", "None", null],
+  ["rtsp", "RTSP Embedded", null],
+  ["mqtt", "MQTT", "MQTT port"],
+  ["datahub", "DataHub WebSocket", "Topic channel"],
 ];
 
 module.exports.run = async ({ window }) => {
@@ -27,14 +28,12 @@ module.exports.run = async ({ window }) => {
   const theme = nativeTheme.themeSource;
   const labelled = (text) =>
     `[...document.querySelectorAll('dialog[open] label')].some((l) => l.textContent === '${text}')`;
-  // Picks an option the way a person does: sets the select and tells React it changed.
-  const choose = (label, value) =>
-    js(`(() => {
-      const label = [...document.querySelectorAll('dialog[open] label')].find((l) => l.textContent === '${label}');
-      const select = document.getElementById(label.htmlFor);
-      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, '${value}');
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-    })()`);
+  const choose = (label, optionLabel) =>
+    chooseDropdown(
+      window,
+      `document.getElementById([...document.querySelectorAll('dialog[open] label')].find((l) => l.textContent === '${label}')?.htmlFor)`,
+      optionLabel,
+    );
   const picked = (label) =>
     `document.getElementById([...document.querySelectorAll('dialog[open] label')].find((l) => l.textContent === '${label}').htmlFor).value`;
   const shoot = async (name) => saveScreenshot(window, name);
@@ -111,10 +110,11 @@ module.exports.run = async ({ window }) => {
       "[...document.querySelectorAll('[role=menuitem]')].find((b) => b.textContent.startsWith('Add Live Stream')).click()",
     );
     await wait("document.querySelector('dialog[open] h2')?.textContent === 'Add Live Stream'");
+    await wait(`${picked("Overlay mode")} === 'DataHub WebSocket'`);
     let size;
-    for (const [mode, field] of MODES) {
-      await choose("Overlay mode", mode);
-      await wait(`${picked("Overlay mode")} === '${mode}'`);
+    for (const [mode, optionLabel, field] of MODES) {
+      await choose("Overlay mode", optionLabel);
+      await wait(`${picked("Overlay mode")} === ${JSON.stringify(optionLabel)}`);
       if (field) await wait(labelled(field));
       await frames({ js });
       // The dialog is as big as its biggest mode's page, so choosing a mode does not resize it.

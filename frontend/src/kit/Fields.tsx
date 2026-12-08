@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type LabelHTMLAttributes, type ReactNode } from "react";
+import { Dropdown } from "./Dropdown";
 import { Icon } from "./Icon";
 import { IconButton } from "./IconButton";
 import { CHECK, FIELD, FIELD_IN } from "./look";
@@ -54,7 +55,7 @@ interface SelectProps<T extends string> {
   wide?: boolean;
 }
 
-/** A labelled drop-down over a closed set. */
+/** A labelled searchable drop-down over a closed set. */
 export function Select<T extends string>({
   label,
   help,
@@ -65,25 +66,26 @@ export function Select<T extends string>({
   action,
   wide = false,
 }: SelectProps<T>) {
+  const id = useId();
   const select = (
-    <select
-      title={help}
-      aria-description={help}
+    <Dropdown
+      id={id}
+      listLabel={typeof label === "string" ? label : undefined}
       value={value}
+      options={options.map(([option, name]) => ({ value: option, label: name }))}
+      onChange={onChange}
       disabled={disabled}
-      onChange={(event) => onChange(event.target.value as T)}
-      className={`${FIELD} min-w-0 ${action ? (wide ? "w-field-wide" : "w-field") : ""}`}
-    >
-      {options.map(([option, name]) => (
-        <option key={option} value={option}>
-          {name}
-        </option>
-      ))}
-    </select>
+      title={help}
+      ariaDescription={help}
+      contentSized={!action}
+      className={action ? (wide ? "w-field-wide" : "w-field") : ""}
+    />
   );
   return (
-    <label className={LABELLED}>
-      {label}
+    <div className={LABELLED}>
+      <label htmlFor={id} className="contents">
+        {label}
+      </label>
       {action ? (
         <span className="flex min-w-0 items-center gap-s">
           {select}
@@ -92,7 +94,7 @@ export function Select<T extends string>({
       ) : (
         select
       )}
-    </label>
+    </div>
   );
 }
 

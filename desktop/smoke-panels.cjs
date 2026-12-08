@@ -189,7 +189,7 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
       if (tab === "Look") {
         assert.equal(
           await js(`(() => {
-          const control = document.querySelector(${JSON.stringify(`${menu} select`)});
+          const control = document.querySelector(${JSON.stringify(`${menu} [role=combobox]`)});
           control.focus();
           return document.activeElement === control && control.getAttribute('aria-description')?.includes('How this lane draws');
         })()`),
@@ -265,14 +265,14 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
       other.destroy();
     }
   };
-  const catalog = `document.querySelector(${JSON.stringify(`${menu} select`)}).value`;
+  const catalog = `document.querySelector(${JSON.stringify(`${menu} [role=combobox]`)}).value`;
   await js(
     `[...document.querySelectorAll(${JSON.stringify(`${menu} [role=tab]`)})].find((b) => b.textContent === 'Look').click()`,
   );
-  await wait(`${catalog}.startsWith('built-in:')`);
+  await wait(`Boolean(${catalog})`);
   const before = await js(catalog);
   await press(menu, "Copy");
-  await wait(`document.querySelector(${JSON.stringify(`${menu} input`)})`);
+  await wait(`document.querySelector(${JSON.stringify(`${menu} input:not([role=combobox])`)})`);
   for (const theme of THEMES) {
     await setTheme(theme);
     await frames({ js });
@@ -283,25 +283,21 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
     await shoot(`lane-menu-copy-${theme}-200.webp`);
   }
   await press(menu, "Create");
-  await wait(`${catalog}.startsWith('user:')`);
+  await wait(`${catalog} !== ${JSON.stringify(before)}`);
   await wait(
     `[...document.querySelectorAll(${JSON.stringify(`${menu} button`)})].some((b) => b.textContent === 'Delete')`,
   );
   // The copy breaks on disk: the lane keeps drawing its last good catalog, but nothing may be saved, copied or applied
   // from it until it works again.
-  const file = path.join(
-    process.env.XDG_DATA_HOME,
-    "ax-devil",
-    "catalogs",
-    (await js(catalog)).slice("user:".length),
-  );
+  const catalogDir = path.join(process.env.XDG_DATA_HOME, "ax-devil", "catalogs");
+  const created = fs.readdirSync(catalogDir).filter((name) => name.endsWith(".json"));
+  assert.equal(created.length, 1, `expected one created catalog file, found ${created.join(", ")}`);
+  const file = path.join(catalogDir, created[0]);
   const good = fs.readFileSync(file, "utf8");
   fs.writeFileSync(file, "not json");
   const disabled = (name) =>
     `[...document.querySelectorAll(${JSON.stringify(`${menu} button`)})].find((b) => b.textContent === ${JSON.stringify(name)}).disabled`;
-  await wait(
-    `document.querySelector(${JSON.stringify(`${menu} select`)}).selectedOptions[0].textContent.includes('(invalid)')`,
-  );
+  await wait(`${catalog}.includes('(invalid)')`);
   for (const name of ["Use as default", "Copy", "Apply to all lanes"])
     assert.ok(await js(disabled(name)), `${name} is disabled while the lane's catalog is invalid`);
   for (const theme of THEMES) {

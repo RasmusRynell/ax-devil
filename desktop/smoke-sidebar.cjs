@@ -174,9 +174,7 @@ module.exports.run = async ({ window }) => {
     await js(`${dialogButton("Cancel")}.click()`);
     await wait("!document.querySelector('dialog')");
     await js(`${add}[2].click()`);
-    await wait(
-      "document.querySelector('dialog[open] select')?.selectedOptions[0]?.textContent === 'MOT Challenge'",
-    );
+    await wait("document.querySelector('dialog[open] [role=combobox]')?.value === 'MOT Challenge'");
     await js(`${dialogButton("Cancel")}.click()`);
     await wait("!document.querySelector('dialog')");
     for (const { zoom, view, suffix } of [

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { DEFAULT_SETTINGS } from "../client/fakeSettings";
 import type { MatchBasis } from "../generated/api";
+import { pickOption } from "../kit/dropdownTest";
 import { LANE_SETTINGS } from "./fakeOpened";
 import { box, READY, setup, tab } from "./laneMenuRig";
 
@@ -160,9 +161,7 @@ describe("lane menu timing", () => {
     const { onChange } = setup({ settings: { ...exact, kept_tolerance_ms: 80 } }, timed);
     tab("Timing");
     expect(screen.queryByRole("spinbutton", { name: "Within (ms)" })).toBeNull();
-    fireEvent.change(screen.getByRole("combobox", { name: "Sync" }), {
-      target: { value: "previous" },
-    });
+    pickOption(screen.getByRole("combobox", { name: "Sync" }), "Previous");
     expect(onChange).toHaveBeenLastCalledWith({ tolerance_ms: 80 });
   });
 
@@ -180,16 +179,12 @@ describe("lane menu timing", () => {
     const { onChange } = setup({}, both);
     tab("Timing");
     expect(screen.queryByRole("combobox", { name: "Sync" })).toBeNull();
-    fireEvent.change(screen.getByRole("combobox", { name: "Match by" }), {
-      target: { value: "Time" },
-    });
+    pickOption(screen.getByRole("combobox", { name: "Match by" }), "Time");
     expect(onChange).toHaveBeenLastCalledWith({ basis: "Time" });
     cleanup();
     const timed = setup({ settings: { ...LANE_SETTINGS, basis: "Time", tolerance_ms: 80 } }, both);
     tab("Timing");
-    fireEvent.change(screen.getByRole("combobox", { name: "Sync" }), {
-      target: { value: "exact" },
-    });
+    pickOption(screen.getByRole("combobox", { name: "Sync" }), "Exact");
     expect(timed.onChange).toHaveBeenLastCalledWith({ tolerance_ms: null });
     const previous = screen.getByRole("spinbutton", { name: "Within (ms)" });
     fireEvent.change(previous, { target: { value: "120" } });
