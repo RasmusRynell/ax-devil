@@ -4,7 +4,8 @@ import { basisOf } from "../lanes/lanes";
 import { useDoc } from "../session/session";
 import { useBoundViewer, type BoundViewer } from "../viewer/bound";
 import { useViewers } from "../viewer/useViewers";
-import { createBus, onFrameLoad, type Bus, type BusLane } from "./bus";
+import { createBus, onFrameLoad, type Bus } from "./bus";
+import type { BusLane } from "./busProtocol";
 import type { PluginView } from "./listing";
 import { useBusHost } from "./useBusHost";
 

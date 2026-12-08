@@ -1,13 +1,17 @@
 //! The plugins the app runs with: the built-in handlers plus the installed plugins' ones, reloaded while the app runs.
 //! Everything that installs, removes or reloads goes through [`Plugins`]; routes and the command line read from it.
 
+pub(crate) mod grants;
 mod info;
 mod problems;
 mod seen;
 
 use crate::shortcut_commands::settle_default_keys;
-use api_types::handlers::{CommandInfo, PluginSource, PluginStatus, PluginsInfo};
+use api_types::handlers::{
+    CommandInfo, GrantInfo, GrantKind, GrantListing, PluginSource, PluginStatus, PluginsInfo,
+};
 use foundation::{ErrorCode, UserError};
+use grants::{GrantError, GrantStore, ReadGrant};
 use handler_api::Settings;
 use handlers::{HandlerSet, Handlers};
 use info::{Installed, built_in_info, installed_info};
@@ -92,6 +96,8 @@ pub struct Plugins {
     seen: Mutex<Seen>,
     /// Rises, from 0, with every replacement of the handlers and `info`.
     replaced: watch::Sender<u64>,
+    /// Persisted scoped file/folder grants for plugin views.
+    grants: GrantStore,
 }
 
 impl Plugins {
@@ -127,6 +133,10 @@ impl Plugins {
             tasks: Vec::new(),
             roots: HashMap::new(),
         };
+        let grants_file = registry
+            .as_ref()
+            .ok()
+            .map(|path| path.with_file_name("plugin-grants.json"));
         Self {
             registry,
             set: HandlerSet::new(built_in.clone()),
@@ -134,6 +144,7 @@ impl Plugins {
             current: RwLock::new(Arc::new(current)),
             seen: Mutex::default(),
             replaced: watch::channel(0).0,
+            grants: GrantStore::new(grants_file),
         }
     }
 
@@ -237,9 +248,54 @@ impl Plugins {
     /// Stops loading the plugin `target` names: the path of its manifest or folder, or its id when only one declares
     /// it. Its files stay. Work that already runs keeps the plugin until it ends. Blocking.
     pub fn remove(&self, target: &str) -> Result<Arc<PluginsInfo>, UserError> {
-        self.change(target, |installed, _| {
+        let after = self.change(target, |installed, _| {
             installed.remove(target).map_err(ambiguous)
-        })
+        })?;
+        self.grants.retain_plugins(&installed_ids(&after));
+        Ok(after)
+    }
+
+    /// Creates (or reuses) a scoped file/folder grant for an installed plugin. Blocking.
+    pub(crate) fn create_grant(
+        &self,
+        plugin: &str,
+        path: &Path,
+        kind: GrantKind,
+    ) -> Result<GrantInfo, GrantError> {
+        if !self.loaded_installed_ids().iter().any(|id| id == plugin) {
+            return Err(GrantError::NotFound(UserError::new(
+                ErrorCode::UnknownHandler,
+                format!("No installed plugin '{plugin}'"),
+            )));
+        }
+        self.grants.create(plugin, path, kind)
+    }
+
+    /// Lists entries under a folder grant owned by `plugin`. Blocking.
+    pub(crate) fn list_grant(
+        &self,
+        plugin: &str,
+        grant: &str,
+        subpath: Option<&str>,
+        recursive: bool,
+    ) -> Result<GrantListing, GrantError> {
+        self.grants.list(plugin, grant, subpath, recursive)
+    }
+
+    /// Reads bytes from a file grant or a file inside a folder grant owned by `plugin`. Blocking.
+    pub(crate) fn read_grant(
+        &self,
+        plugin: &str,
+        grant: &str,
+        subpath: Option<&str>,
+        offset: Option<u64>,
+        length: Option<u64>,
+    ) -> Result<ReadGrant, GrantError> {
+        self.grants.read(plugin, grant, subpath, offset, length)
+    }
+
+    fn loaded_installed_ids(&self) -> Vec<String> {
+        installed_ids(&self.info())
     }
 
     /// Replaces the plugin `target` names by the one at `path`, reading and checking its manifest again. Blocking.
@@ -418,6 +474,16 @@ impl Plugins {
         log_new_problems(&before.info, &self.info());
         self.replaced.send_modify(|revision| *revision += 1);
     }
+}
+
+fn installed_ids(info: &PluginsInfo) -> Vec<String> {
+    info.plugins
+        .iter()
+        .filter_map(|plugin| match (&plugin.source, &plugin.status) {
+            (PluginSource::Installed { .. }, PluginStatus::Loaded { id, .. }) => Some(id.clone()),
+            _ => None,
+        })
+        .collect()
 }
 
 fn ambiguous(error: plugins::RegistryError) -> UserError {

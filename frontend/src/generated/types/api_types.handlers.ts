@@ -56,6 +56,23 @@ detail: string,
 skipped?: string, };
 
 /**
+ * The body of `POST /api/plugins/grants`: binds a user-picked path on the host to an opaque grant for `plugin`.
+ */
+export type CreateGrantRequest = { 
+/**
+ * The installed plugin id receiving the grant.
+ */
+plugin: string, 
+/**
+ * Absolute path on the backend's machine chosen by the Owner.
+ */
+path: string, 
+/**
+ * Whether the path must be a file or a folder.
+ */
+kind: GrantKind, };
+
+/**
  * An overlay file decoder.
  */
 export type DecoderInfo = { 
@@ -83,6 +100,62 @@ options: Array<Field>,
  * Whether it can decode a live stream's overlay, not only a file.
  */
 live: boolean, };
+
+/**
+ * One entry returned by `GET /api/plugins/grants/list`.
+ */
+export type GrantEntry = { 
+/**
+ * Relative POSIX (`/`-separated) path from the grant root.
+ */
+path: string, 
+/**
+ * Entry file or folder name.
+ */
+name: string, 
+/**
+ * Whether this entry is a file or a folder.
+ */
+kind: GrantKind, 
+/**
+ * File size in bytes; absent for folders.
+ */
+size?: number, };
+
+/**
+ * The opaque grant returned to the host and plugin view; never carries the full host path.
+ */
+export type GrantInfo = { 
+/**
+ * Opaque grant token scoped to the owning plugin.
+ */
+grant: string, 
+/**
+ * Whether the grant points to a file or a folder.
+ */
+kind: GrantKind, 
+/**
+ * The final path component (display name) of the granted file or folder.
+ */
+name: string, };
+
+/**
+ * Whether a scoped plugin file grant points to a single file or a folder tree.
+ */
+export type GrantKind = "file" | "folder";
+
+/**
+ * The answer to `GET /api/plugins/grants/list`.
+ */
+export type GrantListing = { 
+/**
+ * Entries under the listed folder, sorted folders-first then case-insensitively by path.
+ */
+entries: Array<GrantEntry>, 
+/**
+ * True when the listing hit the server's entry cap and omitted remaining entries.
+ */
+truncated: boolean, };
 
 /**
  * The body of `GET /api/handlers`.
@@ -160,6 +233,27 @@ from: number,
  * How many samples; at most [`MAX_LANE_SAMPLES`].
  */
 count: number, };
+
+/**
+ * The query of `GET /api/plugins/grants/list`.
+ */
+export type ListGrantRequest = { 
+/**
+ * The owning plugin id.
+ */
+plugin: string, 
+/**
+ * The opaque grant token.
+ */
+grant: string, 
+/**
+ * Optional relative path within a folder grant.
+ */
+path?: string, 
+/**
+ * Whether to list subdirectories recursively (capped at server limits).
+ */
+recursive?: boolean, };
 
 /**
  * One plugin.

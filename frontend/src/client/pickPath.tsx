@@ -22,9 +22,9 @@ export const VIDEO: PathRequest = {
 };
 
 /** One file of one of `extensions` (each lowercase with its dot; none lists every file). */
-export const chooseFile = (extensions: readonly string[]): PathRequest => ({
+export const chooseFile = (extensions: readonly string[], title?: string): PathRequest => ({
   native: (bridge) => bridge.pickOverlay?.(extensions),
-  picker: { mode: "file", title: "Choose file", extensions },
+  picker: { mode: "file", title: title ?? "Choose file", extensions },
 });
 
 /** A folder; `title` names what it is for. */

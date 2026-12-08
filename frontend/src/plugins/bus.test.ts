@@ -1,15 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { LaneReaderInfo } from "../generated/api";
+import { createBus, deliverCommand, onFrameLoad, type Bus } from "./bus";
 import {
-  createBus,
-  deliverCommand,
+  BusRefusal,
+  MOST_GRANT_READ_BYTES,
   MOST_SETTINGS_BYTES,
   MOST_VIEW_STATE_BYTES,
-  onFrameLoad,
   type Binding,
-  type Bus,
   type BusHost,
-} from "./bus";
+} from "./busProtocol";
 import { visibleSettings, type PluginView } from "./listing";
 
 const options = (kind: "File" | "Folder" | "Text") => [
@@ -76,7 +75,9 @@ afterEach(() => buses.splice(0).forEach((bus) => bus.close()));
 /** A bus bound once (epoch 1), and a way for the view to call it. */
 function open(
   runTask: BusHost["runTask"] = () => Promise.resolve(),
-  overrides: Partial<Pick<BusHost, "setState" | "setSettings">> = {},
+  overrides: Partial<
+    Pick<BusHost, "setState" | "setSettings" | "pickFile" | "listGrant" | "readGrant">
+  > = {},
 ) {
   const host = {
     viewerSet: vi.fn<BusHost["viewerSet"]>(() => true),
@@ -87,6 +88,13 @@ function open(
     setState: vi.fn<BusHost["setState"]>(overrides.setState ?? (() => Promise.resolve())),
     setSettings: vi.fn<BusHost["setSettings"]>(
       overrides.setSettings ?? ((_p, values) => Promise.resolve(values)),
+    ),
+    pickFile: vi.fn<BusHost["pickFile"]>(overrides.pickFile ?? (() => Promise.resolve(null))),
+    listGrant: vi.fn<BusHost["listGrant"]>(
+      overrides.listGrant ?? (() => Promise.resolve({ entries: [], truncated: false })),
+    ),
+    readGrant: vi.fn<BusHost["readGrant"]>(
+      overrides.readGrant ?? (() => Promise.resolve({ bytes: new ArrayBuffer(0), totalSize: 0 })),
     ),
   };
   const bus = createBus(plugin, host);
@@ -334,6 +342,64 @@ describe("the bus", () => {
       value: { mode: "2d", size: null },
     });
     expect(host.setSettings).toHaveBeenCalledWith("acme", { mode: "2d", size: null });
+  });
+
+  it("validates files.pick, prevents concurrent pickers, and transfers files.read bytes", async () => {
+    let releasePick!: (value: { grant: string; kind: "folder"; name: string } | null) => void;
+    const { host, call } = open(undefined, {
+      pickFile: () =>
+        new Promise((resolve) => {
+          releasePick = resolve;
+        }),
+      listGrant: () => Promise.reject(new BusRefusal("not_found", "Grant not found")),
+      readGrant: (_plugin, opts) => {
+        if (opts.encoding === "utf8") return Promise.resolve({ text: "hello", totalSize: 5 });
+        const buf = new Uint8Array([10, 20, 30]).buffer;
+        return Promise.resolve({ bytes: buf, totalSize: 3 });
+      },
+    });
+
+    // Invalid pick arguments are rejected before touching the host.
+    expect(await call("files.pick", { mode: "bad" })).toMatchObject({
+      ok: false,
+      error: "invalid",
+    });
+    expect(await call("files.pick", { mode: "file", extensions: ["no-dot"] })).toMatchObject({
+      ok: false,
+      error: "invalid",
+    });
+
+    // Only one picker may be open per bus at a time.
+    const firstPick = call("files.pick", { mode: "folder", title: "Scan folder" });
+    await vi.waitFor(() => expect(host.pickFile).toHaveBeenCalledTimes(1));
+    expect(await call("files.pick", { mode: "folder" })).toMatchObject({
+      ok: false,
+      error: "refused",
+    });
+    releasePick({ grant: "g1", kind: "folder", name: "scan" });
+    expect(await firstPick).toMatchObject({
+      ok: true,
+      value: { grant: "g1", kind: "folder", name: "scan" },
+    });
+
+    // Host BusRefusal codes (like not_found) propagate cleanly.
+    expect(await call("files.list", { grant: "missing" })).toMatchObject({
+      ok: false,
+      error: "not_found",
+    });
+
+    // files.read validates length cap and returns binary ArrayBuffer or UTF-8 text.
+    expect(
+      await call("files.read", { grant: "g1", length: MOST_GRANT_READ_BYTES + 1 }),
+    ).toMatchObject({ ok: false, error: "too_large" });
+    const bin = await call("files.read", { grant: "g1", path: "a.bin" });
+    expect(bin.ok).toBe(true);
+    const binVal = bin.value as { bytes: ArrayBuffer; totalSize: number };
+    expect(new Uint8Array(binVal.bytes)).toEqual(new Uint8Array([10, 20, 30]));
+    expect(binVal.totalSize).toBe(3);
+
+    const txt = await call("files.read", { grant: "g1", path: "a.txt", encoding: "utf8" });
+    expect(txt).toMatchObject({ ok: true, value: { text: "hello", totalSize: 5 } });
   });
 });
 

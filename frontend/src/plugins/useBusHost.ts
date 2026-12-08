@@ -1,15 +1,46 @@
 import { useContext, useMemo, useRef } from "react";
 import { apiFetch, failWith } from "../client/api";
+import { ask } from "../client/ask";
 import { isPluginCommand } from "../client/commands";
+import { reasonOf } from "../client/errors";
+import { chooseFile, chooseFolder, usePickPath } from "../client/pickPath";
 import { useSettings } from "../client/settings";
-import type { PluginsInfo } from "../generated/api";
+import type { ErrorWire, PluginsInfo } from "../generated/api";
 import { useCommand } from "../session/session";
 import type { BoundViewer } from "../viewer/bound";
 import { useViewers } from "../viewer/useViewers";
-import type { BusHost } from "./bus";
+import { BusRefusal, type BusHost, type Refusal } from "./busProtocol";
 import { usePluginListing, visibleSettings } from "./listing";
 import { RunCommandContext } from "./RunDialog";
 import { streamTask } from "./tasks";
+
+function refusalFromWire(error: ErrorWire): BusRefusal {
+  const code: Refusal =
+    error.code === "ContentNotFound" ||
+    error.code === "FileNotFound" ||
+    error.code === "UnknownHandler"
+      ? "not_found"
+      : error.code === "InvalidPath" || error.code === "InvalidRequest"
+        ? "invalid"
+        : error.code === "FileUnreadable" || error.code === "Forbidden"
+          ? "refused"
+          : "failed";
+  return new BusRefusal(code, reasonOf(error));
+}
+
+function refusalFromStatus(status: number, reason: string): BusRefusal {
+  const code: Refusal =
+    status === 404
+      ? "not_found"
+      : status === 413
+        ? "too_large"
+        : status === 400
+          ? "invalid"
+          : status === 403
+            ? "refused"
+            : "failed";
+  return new BusRefusal(code, reason);
+}
 
 /**
  * What fulfils a view's calls: the bound viewer's own actions and the routes the page already uses. The host
@@ -26,10 +57,11 @@ export function useBusHost(
   const run = useContext(RunCommandContext);
   const { active } = useViewers();
   const listing = usePluginListing();
+  const pickPath = usePickPath();
   const latest = useRef({ target, capturing, onCapture });
   latest.current = { target, capturing, onCapture };
-  const used = useRef({ command, shortcuts, run, front: active?.id, listing });
-  used.current = { command, shortcuts, run, front: active?.id, listing };
+  const used = useRef({ command, shortcuts, run, front: active?.id, listing, pickPath });
+  used.current = { command, shortcuts, run, front: active?.id, listing, pickPath };
   return useMemo<BusHost>(
     () => ({
       viewerSet(binding, set) {
@@ -107,6 +139,59 @@ export function useBusHost(
         return next?.status.state === "loaded"
           ? visibleSettings(next.status.settings, next.status.values)
           : {};
+      },
+      async pickFile(plugin, options, signal) {
+        const pick = used.current.pickPath;
+        if (!pick) throw new BusRefusal("refused", "File picking is not available");
+        const request =
+          options.mode === "folder"
+            ? chooseFolder(options.title)
+            : chooseFile(options.extensions ?? [], options.title);
+        const path = await pick(request);
+        if (path === null || signal.aborted) return null;
+        const answer = await ask("POST /api/plugins/grants", {
+          request: { plugin, path, kind: options.mode },
+          signal,
+        });
+        if (!answer.ok) throw refusalFromWire(answer.error);
+        return answer.value;
+      },
+      async listGrant(plugin, grant, path, recursive, signal) {
+        const answer = await ask("GET /api/plugins/grants/list", {
+          request: { plugin, grant, path, recursive: recursive ? true : undefined },
+          signal,
+        });
+        if (!answer.ok) throw refusalFromWire(answer.error);
+        return answer.value;
+      },
+      async readGrant(plugin, options, signal) {
+        const query = new URLSearchParams({ plugin, grant: options.grant });
+        if (options.path !== undefined) query.set("path", options.path);
+        if (options.offset !== undefined) query.set("offset", String(options.offset));
+        if (options.length !== undefined) query.set("length", String(options.length));
+        const response = await apiFetch(`/api/plugins/grants/read?${query}`, { signal });
+        if (!response.ok) {
+          const text = await response.text().catch(() => "");
+          let reason = response.statusText || `HTTP ${response.status}`;
+          try {
+            const parsed = JSON.parse(text) as ErrorWire;
+            if (parsed.reason) reason = parsed.reason;
+          } catch {
+            if (text) reason = text;
+          }
+          throw refusalFromStatus(response.status, reason);
+        }
+        const totalHeader = response.headers.get("x-total-size");
+        if (options.encoding === "utf8") {
+          const text = await response.text();
+          const totalSize = totalHeader
+            ? Number(totalHeader)
+            : new TextEncoder().encode(text).length;
+          return { text, totalSize };
+        }
+        const bytes = await response.arrayBuffer();
+        const totalSize = totalHeader ? Number(totalHeader) : bytes.byteLength;
+        return { bytes, totalSize };
       },
     }),
     [],
