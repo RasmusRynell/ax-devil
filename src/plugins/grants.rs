@@ -176,6 +176,34 @@ impl GrantStore {
         }
     }
 
+    /// Returns existing grants owned by `plugin`, ordered most-recently-used first.
+    pub(crate) fn list_for_plugin(&self, plugin: &str) -> Vec<GrantInfo> {
+        let candidates: Vec<_> = {
+            let grants = self.lock();
+            grants
+                .iter()
+                .rev()
+                .filter(|entry| entry.plugin == plugin)
+                .map(|entry| (entry.id.clone(), entry.kind, entry.path.clone()))
+                .collect()
+        };
+        candidates
+            .into_iter()
+            .filter_map(|(grant, kind, path)| {
+                let meta = fs::metadata(&path).ok()?;
+                let valid = match kind {
+                    GrantKind::File => meta.is_file(),
+                    GrantKind::Folder => meta.is_dir(),
+                };
+                valid.then(|| GrantInfo {
+                    grant,
+                    kind,
+                    name: display_name(&path),
+                })
+            })
+            .collect()
+    }
+
     /// Drops grants for any plugin not in `active` (called when a plugin is removed and all remaining plugins loaded).
     pub(crate) fn retain_plugins(&self, active: &[String]) {
         self.reconcile(Some(active));
@@ -430,6 +458,14 @@ impl super::Plugins {
     ) -> Result<GrantInfo, GrantError> {
         self.ensure_installed(plugin)?;
         self.grants.create(plugin, path, kind)
+    }
+
+    /// Returns existing grants owned by `plugin`, ordered most-recently-used first. Blocking.
+    pub(crate) fn list_grants(&self, plugin: &str) -> Vec<GrantInfo> {
+        if self.ensure_installed(plugin).is_err() {
+            return Vec::new();
+        }
+        self.grants.list_for_plugin(plugin)
     }
 
     /// Lists entries under a folder grant owned by `plugin`. Blocking.

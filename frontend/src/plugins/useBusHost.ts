@@ -6,10 +6,17 @@ import { reasonOf } from "../client/errors";
 import { chooseFile, chooseFolder, usePickPath } from "../client/pickPath";
 import { useSettings } from "../client/settings";
 import type { ErrorWire, PluginsInfo } from "../generated/api";
-import { useCommand } from "../session/session";
+import { useCommand, useDoc, useSession } from "../session/session";
 import type { BoundViewer } from "../viewer/bound";
 import { useViewers } from "../viewer/useViewers";
 import { BusRefusal, type BusHost, type Refusal } from "./busProtocol";
+import {
+  fetchSourceSnapshot,
+  listWorkspaceSources,
+  readErrorReason,
+  refusalFromStatus,
+  watchSceneSources,
+} from "./busSources";
 import { usePluginListing, visibleSettings } from "./listing";
 import { RunCommandContext } from "./RunDialog";
 import { streamTask } from "./tasks";
@@ -28,20 +35,6 @@ function refusalFromWire(error: ErrorWire): BusRefusal {
   return new BusRefusal(code, reasonOf(error));
 }
 
-function refusalFromStatus(status: number, reason: string): BusRefusal {
-  const code: Refusal =
-    status === 404
-      ? "not_found"
-      : status === 413
-        ? "too_large"
-        : status === 400
-          ? "invalid"
-          : status === 403
-            ? "refused"
-            : "failed";
-  return new BusRefusal(code, reason);
-}
-
 /**
  * What fulfils a view's calls: the bound viewer's own actions and the routes the page already uses. The host
  * stays the same object while `target`, `capturing` and `onCapture` change, so a bus made once always acts on the
@@ -53,6 +46,8 @@ export function useBusHost(
   onCapture: (capture: boolean) => void,
 ): BusHost {
   const command = useCommand();
+  const doc = useDoc();
+  const sessionId = useSession().session?.id ?? null;
   const { shortcuts } = useSettings();
   const run = useContext(RunCommandContext);
   const { active } = useViewers();
@@ -60,8 +55,17 @@ export function useBusHost(
   const pickPath = usePickPath();
   const latest = useRef({ target, capturing, onCapture });
   latest.current = { target, capturing, onCapture };
-  const used = useRef({ command, shortcuts, run, front: active?.id, listing, pickPath });
-  used.current = { command, shortcuts, run, front: active?.id, listing, pickPath };
+  const used = useRef({
+    command,
+    doc,
+    sessionId,
+    shortcuts,
+    run,
+    front: active?.id,
+    listing,
+    pickPath,
+  });
+  used.current = { command, doc, sessionId, shortcuts, run, front: active?.id, listing, pickPath };
   return useMemo<BusHost>(
     () => ({
       viewerSet(binding, set) {
@@ -156,6 +160,14 @@ export function useBusHost(
         if (!answer.ok) throw refusalFromWire(answer.error);
         return answer.value;
       },
+      async listGrants(plugin, signal) {
+        const answer = await ask("GET /api/plugins/grants/recent", {
+          request: { plugin },
+          signal,
+        });
+        if (!answer.ok) throw refusalFromWire(answer.error);
+        return answer.value.grants;
+      },
       async listGrant(plugin, grant, path, recursive, signal) {
         const answer = await ask("GET /api/plugins/grants/list", {
           request: { plugin, grant, path, recursive: recursive ? true : undefined },
@@ -171,15 +183,7 @@ export function useBusHost(
         if (options.length !== undefined) query.set("length", String(options.length));
         const response = await apiFetch(`/api/plugins/grants/read?${query}`, { signal });
         if (!response.ok) {
-          const text = await response.text().catch(() => "");
-          let reason = response.statusText || `HTTP ${response.status}`;
-          try {
-            const parsed = JSON.parse(text) as ErrorWire;
-            if (parsed.reason) reason = parsed.reason;
-          } catch {
-            if (text) reason = text;
-          }
-          throw refusalFromStatus(response.status, reason);
+          throw refusalFromStatus(response.status, await readErrorReason(response));
         }
         const totalHeader = response.headers.get("x-total-size");
         if (options.encoding === "utf8") {
@@ -193,6 +197,16 @@ export function useBusHost(
         const totalSize = totalHeader ? Number(totalHeader) : bytes.byteLength;
         return { bytes, totalSize };
       },
+      listSources: () => listWorkspaceSources(used.current.doc?.workspace.items ?? []),
+      snapshotSource: (itemId, entry, signal) =>
+        fetchSourceSnapshot(
+          used.current.doc?.workspace.items ?? [],
+          used.current.sessionId,
+          itemId,
+          entry,
+          signal,
+        ),
+      watchScenes: watchSceneSources,
     }),
     [],
   );

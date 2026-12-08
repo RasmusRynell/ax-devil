@@ -371,6 +371,20 @@ pub struct GrantInfo {
     pub name: String,
 }
 
+/// The query of `GET /api/plugins/grants/recent`.
+#[derive(Serialize, Deserialize, TS)]
+pub struct ListGrantsRequest {
+    /// The owning plugin id.
+    pub plugin: String,
+}
+
+/// The answer to `GET /api/plugins/grants/recent`: existing grants owned by a plugin, most recently used first.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct PluginGrants {
+    /// Opaque grants still present on disk, ordered most-recently-used first.
+    pub grants: Vec<GrantInfo>,
+}
+
 /// The query of `GET /api/plugins/grants/list`.
 #[derive(Serialize, Deserialize, TS)]
 pub struct ListGrantRequest {

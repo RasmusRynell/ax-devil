@@ -223,6 +223,13 @@ pub(crate) const ROUTES: &[Route] = &[
         handler: |method| on(method, plugin_grants::create),
     },
     Route {
+        method: filter(endpoints::ListPluginGrants::METHOD),
+        path: endpoints::ListPluginGrants::PATH,
+        listeners: MEMBERS,
+        who: Who::Owner,
+        handler: |method| on(method, plugin_grants::recent),
+    },
+    Route {
         method: filter(endpoints::ListPluginGrant::METHOD),
         path: endpoints::ListPluginGrant::PATH,
         listeners: MEMBERS,

@@ -1,13 +1,16 @@
 //! Scoped file and folder grant routes for plugin views.
 //!
-//! All three routes require the Owner role (`Who::Owner`). A grant is created only after the Owner picks a path
+//! All grant routes require the Owner role (`Who::Owner`). A grant is created only after the Owner picks a path
 //! through the host UI (`usePickPath`), and subsequent list/read calls enforce both plugin ownership and canonical
 //! containment beneath the granted root.
 
 use crate::{AppState, Failure, access::Principal, plugins::grants::GrantError};
 use api_types::{
     Audience,
-    handlers::{CreateGrantRequest, GrantInfo, GrantListing, ListGrantRequest},
+    handlers::{
+        CreateGrantRequest, GrantInfo, GrantListing, ListGrantRequest, ListGrantsRequest,
+        PluginGrants,
+    },
     project,
 };
 use axum::{
@@ -76,6 +79,20 @@ pub(super) async fn create(
     })
     .await?;
     Ok(Json(info))
+}
+
+/// `GET /api/plugins/grants/recent`: returns existing grants owned by `plugin`, most recently used first.
+pub(super) async fn recent(
+    principal: Principal,
+    State(state): State<AppState>,
+    Query(query): Query<ListGrantsRequest>,
+) -> Result<Json<PluginGrants>, Failure> {
+    let audience = super::audience(principal);
+    let grants = run_blocking(audience, move || {
+        Ok(state.plugins.list_grants(&query.plugin))
+    })
+    .await?;
+    Ok(Json(PluginGrants { grants }))
 }
 
 /// `GET /api/plugins/grants/list`: lists files and folders inside a granted folder.

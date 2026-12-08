@@ -1,6 +1,6 @@
 // Generated from crates/api-types by make; do not edit.
 
-import type { AppInfo, CacheCleared, CheckFilesRequest, Choice, CopiedCatalog, CopyCatalogRequest, CreateGrantRequest, DeleteCatalogRequest, ExpansionsRequest, FileCheck, FolderListing, FreshCatalog, GrantInfo, GrantListing, HandlersInfo, InstallRequest, ListGrantRequest, LiveCheckRequest, LiveExpansions, LiveResolutions, NetworkRow, PageError, PathExists, PathQuery, PluginsInfo, RecentWorkspace, ReloadCatalogRequest, RemoveRequest, ResolutionsRequest, ResolveRequest, ResolvedInfo, ScanRequest, ScanRequestWire, ScanStarted, SessionSummary, SettingsPatch, SettingsRequest, SettingsState, SourcesAnswer, SourcesRequest, UpdateRequest } from "./api";
+import type { AppInfo, CacheCleared, CheckFilesRequest, Choice, CopiedCatalog, CopyCatalogRequest, CreateGrantRequest, DeleteCatalogRequest, ExpansionsRequest, FileCheck, FolderListing, FreshCatalog, GrantInfo, GrantListing, HandlersInfo, InstallRequest, ListGrantRequest, ListGrantsRequest, LiveCheckRequest, LiveExpansions, LiveResolutions, NetworkRow, PageError, PathExists, PathQuery, PluginGrants, PluginsInfo, RecentWorkspace, ReloadCatalogRequest, RemoveRequest, ResolutionsRequest, ResolveRequest, ResolvedInfo, ScanRequest, ScanRequestWire, ScanStarted, SessionSummary, SettingsPatch, SettingsRequest, SettingsState, SourcesAnswer, SourcesRequest, UpdateRequest } from "./api";
 
 /** Every JSON route by `"METHOD /path"`: what it takes (a GET's request is its query), what it answers (`null` for a 204) and its path parameters. */
 export interface Routes {
@@ -15,6 +15,7 @@ export interface Routes {
   "POST /api/plugins/update": { request: UpdateRequest; response: PluginsInfo; params: null };
   "POST /api/plugins/settings": { request: SettingsRequest; response: PluginsInfo; params: null };
   "POST /api/plugins/grants": { request: CreateGrantRequest; response: GrantInfo; params: null };
+  "GET /api/plugins/grants/recent": { request: ListGrantsRequest; response: PluginGrants; params: null };
   "GET /api/plugins/grants/list": { request: ListGrantRequest; response: GrantListing; params: null };
   "POST /api/catalogs/copy": { request: CopyCatalogRequest; response: CopiedCatalog; params: null };
   "POST /api/catalogs/reload": { request: ReloadCatalogRequest; response: FreshCatalog; params: null };

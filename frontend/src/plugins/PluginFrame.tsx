@@ -3,6 +3,7 @@ import { useSettings } from "../client/settings";
 import { basisOf } from "../lanes/lanes";
 import { useDoc } from "../session/session";
 import { useBoundViewer, type BoundViewer } from "../viewer/bound";
+import { subscribeSceneSources } from "../viewer/sceneSources";
 import { useViewers } from "../viewer/useViewers";
 import { createBus, onFrameLoad, type Bus } from "./bus";
 import type { BusLane } from "./busProtocol";
@@ -136,6 +137,14 @@ export function PluginFrame({
     if (bus && frameNow !== undefined)
       bus.playhead({ frame: frameNow, timeUs, playing: isPlaying });
   }, [bus, frameNow, timeUs, isPlaying]);
+
+  const workspaceItems = doc?.workspace.items;
+  useEffect(() => {
+    if (!bus) return;
+    const push = () => bus.sources(host.listSources());
+    push();
+    return subscribeSceneSources(push);
+  }, [bus, host, workspaceItems]);
 
   if (left)
     return (

@@ -10,8 +10,8 @@ use crate::{
     },
     handlers::{
         CreateGrantRequest, GrantInfo, GrantListing, HandlersInfo, InstallRequest,
-        ListGrantRequest, PluginsInfo, RemoveRequest, ResolveRequest, ResolvedInfo, ScanRequest,
-        SettingsRequest, UpdateRequest,
+        ListGrantRequest, ListGrantsRequest, PluginGrants, PluginsInfo, RemoveRequest,
+        ResolveRequest, ResolvedInfo, ScanRequest, SettingsRequest, UpdateRequest,
     },
     live::{
         ExpansionsRequest, LiveCheckRequest, LiveExpansions, LiveResolutions, NetworkRow,
@@ -131,6 +131,7 @@ endpoints! {
     UpdatePlugin: POST "/api/plugins/update", UpdateRequest => PluginsInfo;
     PluginSettings: POST "/api/plugins/settings", SettingsRequest => PluginsInfo;
     CreatePluginGrant: POST "/api/plugins/grants", CreateGrantRequest => GrantInfo;
+    ListPluginGrants: GET "/api/plugins/grants/recent", ListGrantsRequest => PluginGrants;
     ListPluginGrant: GET "/api/plugins/grants/list", ListGrantRequest => GrantListing;
     CopyCatalog: POST "/api/catalogs/copy", CopyCatalogRequest => CopiedCatalog;
     ReloadCatalog: POST "/api/catalogs/reload", ReloadCatalogRequest => FreshCatalog;

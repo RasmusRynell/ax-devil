@@ -58,6 +58,7 @@ export class ViewerData {
   #presentation: readonly (LaneFrame | undefined)[] = [];
   /** How each lane's sample was matched to the frame last composed. */
   #matched: readonly (LaneMatch | null)[] = [];
+  readonly #shownListeners = new Set<() => void>();
 
   /** `send` asks the backend for a catalog document, an object's fields or a file's list; `after` times the asking; `changed` hears when the inspector catches up with the playing frames later. */
   constructor(
@@ -154,7 +155,14 @@ export class ViewerData {
     this.#lanes.states.forEach((_, lane) => {
       changed = this.#lanes.setPending(lane, this.#waiting.includes(lane)) || changed;
     });
+    this.#shownListeners.forEach((listener) => listener());
     return changed;
+  }
+
+  /** Subscribes to updates whenever the lanes' shown frames change (on each presented frame or close). */
+  subscribeShown(listener: () => void): () => void {
+    this.#shownListeners.add(listener);
+    return () => this.#shownListeners.delete(listener);
   }
 
   /** What `lane` drew on the frame on screen. */
@@ -197,6 +205,7 @@ export class ViewerData {
     this.fields.disconnect();
     this.files.suspend();
     this.next.close();
+    this.#shownListeners.forEach((listener) => listener());
   }
 
   /**

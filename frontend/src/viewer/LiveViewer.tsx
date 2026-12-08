@@ -43,6 +43,7 @@ import type { ViewerProps } from "../viewers";
 import { PaneActiveContext, useViewerActions } from "./actions";
 import { useViewerFocus } from "./paneFocus";
 import { NOTHING_HIDDEN } from "./hidden";
+import { registerSceneSource, type SceneSource } from "./sceneSources";
 
 function Live({
   viewer,
@@ -96,6 +97,23 @@ function Live({
     () => session.showInspector(tools && objectDetails, inspector.pins),
     [session, tools, objectDetails, inspector.pins],
   );
+  const ready = view.status === "ready";
+  const sceneSource = useMemo<SceneSource>(
+    () => ({
+      viewer,
+      item,
+      entry,
+      kind: "live",
+      lanes: () => session.getSnapshot().lanes.map(({ slot, label }) => ({ slot, label })),
+      shownBySlot(slot) {
+        const index = session.getSnapshot().lanes.findIndex((lane) => lane.slot === slot);
+        return index >= 0 ? session.shown(index) : undefined;
+      },
+      subscribeShown: (listener) => session.subscribeShown(listener),
+    }),
+    [viewer, item, entry, session],
+  );
+  useEffect(() => (ready ? registerSceneSource(sceneSource) : undefined), [ready, sceneSource]);
   const zoom = useCallback(
     (factor: number) => {
       const next = geometry.current?.zoomAt(shownViewport.current, factor);

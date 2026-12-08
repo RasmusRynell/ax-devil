@@ -256,6 +256,24 @@ path?: string,
 recursive?: boolean, };
 
 /**
+ * The query of `GET /api/plugins/grants/recent`.
+ */
+export type ListGrantsRequest = { 
+/**
+ * The owning plugin id.
+ */
+plugin: string, };
+
+/**
+ * The answer to `GET /api/plugins/grants/recent`: existing grants owned by a plugin, most recently used first.
+ */
+export type PluginGrants = { 
+/**
+ * Opaque grants still present on disk, ordered most-recently-used first.
+ */
+grants: Array<GrantInfo>, };
+
+/**
  * One plugin.
  */
 export type PluginInfo = { 

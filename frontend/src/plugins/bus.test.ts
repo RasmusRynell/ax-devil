@@ -98,12 +98,18 @@ function open(
       overrides.setSettings ?? ((_p, values) => Promise.resolve(values)),
     ),
     pickFile: vi.fn<BusHost["pickFile"]>(overrides.pickFile ?? (() => Promise.resolve(null))),
+    listGrants: vi.fn<BusHost["listGrants"]>(() => Promise.resolve([])),
     listGrant: vi.fn<BusHost["listGrant"]>(
       overrides.listGrant ?? (() => Promise.resolve({ entries: [], truncated: false })),
     ),
     readGrant: vi.fn<BusHost["readGrant"]>(
       overrides.readGrant ?? (() => Promise.resolve({ bytes: new ArrayBuffer(0), totalSize: 0 })),
     ),
+    listSources: vi.fn<BusHost["listSources"]>(() => []),
+    snapshotSource: vi.fn<BusHost["snapshotSource"]>(() =>
+      Promise.resolve({ bytes: new ArrayBuffer(0), mime: "image/jpeg" }),
+    ),
+    watchScenes: vi.fn<BusHost["watchScenes"]>(() => () => {}),
   };
   const bus = createBus(plugin, host);
   buses.push(bus);

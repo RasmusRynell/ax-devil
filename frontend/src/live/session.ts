@@ -159,6 +159,11 @@ export class LiveSession implements LaneDisplay {
     return this.#data.shown(lane);
   }
 
+  /** Subscribes to presented-frame updates for all lanes of this stream. */
+  subscribeShown(listener: () => void): () => void {
+    return this.#data.subscribeShown(listener);
+  }
+
   matched(lane: number): LaneMatch | null {
     return this.#data.matched(lane);
   }
