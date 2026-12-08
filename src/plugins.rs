@@ -225,6 +225,9 @@ impl Plugins {
             return false;
         }
         self.swap(handlers, current);
+        let info = self.info();
+        let active = (info.problem.is_none() && !self.has_failed()).then(|| installed_ids(&info));
+        self.grants.reconcile(active.as_deref());
         true
     }
 
@@ -262,12 +265,7 @@ impl Plugins {
         path: &Path,
         kind: GrantKind,
     ) -> Result<GrantInfo, GrantError> {
-        if !self.loaded_installed_ids().iter().any(|id| id == plugin) {
-            return Err(GrantError::NotFound(UserError::new(
-                ErrorCode::UnknownHandler,
-                format!("No installed plugin '{plugin}'"),
-            )));
-        }
+        self.ensure_installed(plugin)?;
         self.grants.create(plugin, path, kind)
     }
 
@@ -279,6 +277,7 @@ impl Plugins {
         subpath: Option<&str>,
         recursive: bool,
     ) -> Result<GrantListing, GrantError> {
+        self.ensure_installed(plugin)?;
         self.grants.list(plugin, grant, subpath, recursive)
     }
 
@@ -291,7 +290,19 @@ impl Plugins {
         offset: Option<u64>,
         length: Option<u64>,
     ) -> Result<ReadGrant, GrantError> {
+        self.ensure_installed(plugin)?;
         self.grants.read(plugin, grant, subpath, offset, length)
+    }
+
+    fn ensure_installed(&self, plugin: &str) -> Result<(), GrantError> {
+        if self.loaded_installed_ids().iter().any(|id| id == plugin) {
+            Ok(())
+        } else {
+            Err(GrantError::NotFound(UserError::new(
+                ErrorCode::UnknownHandler,
+                format!("No installed plugin '{plugin}'"),
+            )))
+        }
     }
 
     fn loaded_installed_ids(&self) -> Vec<String> {

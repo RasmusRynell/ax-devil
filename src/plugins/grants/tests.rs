@@ -111,3 +111,86 @@ fn file_grant_reads_only_the_granted_file_and_rejects_listing() {
     assert_eq!(data.bytes, b"glTF1234");
     assert_eq!(data.total_size, 8);
 }
+
+#[cfg(unix)]
+#[test]
+fn root_replaced_with_symlink_is_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    let granted = dir.path().join("granted");
+    fs::create_dir(&granted).unwrap();
+    fs::write(dir.path().join("sibling.txt"), "secret").unwrap();
+
+    let store = GrantStore::new(None);
+    let info = store.create("p", &granted, GrantKind::Folder).unwrap();
+
+    fs::remove_dir(&granted).unwrap();
+    std::os::unix::fs::symlink(dir.path(), &granted).unwrap();
+
+    assert!(matches!(
+        store.list("p", &info.grant, None, false),
+        Err(GrantError::Invalid(_))
+    ));
+    assert!(matches!(
+        store.read("p", &info.grant, Some("sibling.txt"), None, None),
+        Err(GrantError::Invalid(_))
+    ));
+}
+
+#[test]
+fn depth_limit_skips_only_deep_subtree_not_shallow_siblings() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut deep = dir.path().join("a_deep");
+    for level in 0..=fs_ops::MOST_LIST_DEPTH + 1 {
+        deep = deep.join(format!("d{level}"));
+    }
+    fs::create_dir_all(&deep).unwrap();
+    fs::write(deep.join("too_deep.txt"), "x").unwrap();
+
+    let sibling = dir.path().join("z_shallow");
+    fs::create_dir(&sibling).unwrap();
+    fs::write(sibling.join("keep.txt"), "ok").unwrap();
+
+    let store = GrantStore::new(None);
+    let info = store.create("p", dir.path(), GrantKind::Folder).unwrap();
+    let listed = store.list("p", &info.grant, None, true).unwrap();
+    assert!(listed.truncated);
+    assert!(
+        listed
+            .entries
+            .iter()
+            .any(|e| e.path == "z_shallow/keep.txt")
+    );
+    assert!(!listed.entries.iter().any(|e| e.name == "too_deep.txt"));
+}
+
+#[test]
+fn reconcile_picks_up_external_revocation_and_create_does_not_resurrect_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("plugin-grants.json");
+    let data = dir.path().join("a.bin");
+    let other = dir.path().join("b.bin");
+    fs::write(&data, b"1").unwrap();
+    fs::write(&other, b"2").unwrap();
+
+    let server = GrantStore::new(Some(file.clone()));
+    let g1 = server.create("p", &data, GrantKind::File).unwrap();
+
+    // Simulate an external `ax-devil plugins remove p` revoking grants on disk.
+    let cli = GrantStore::new(Some(file.clone()));
+    cli.retain_plugins(&[]);
+
+    // Creating a grant for another plugin must not resurrect `g1` on disk.
+    let _g2 = server.create("q", &other, GrantKind::File).unwrap();
+    assert!(matches!(
+        server.read("p", &g1.grant, None, None, None),
+        Err(GrantError::NotFound(_))
+    ));
+
+    // Reconcile drops removed plugins and preserves remaining ones.
+    server.reconcile(Some(&["q".to_owned()]));
+    let reloaded = GrantStore::new(Some(file));
+    assert!(matches!(
+        reloaded.read("p", &g1.grant, None, None, None),
+        Err(GrantError::NotFound(_))
+    ));
+}

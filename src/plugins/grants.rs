@@ -5,14 +5,20 @@
 //! `{grant, kind, name}`. Subsequent [`GrantStore::list`] and [`GrantStore::read`] calls require both the owning
 //! plugin id and the grant token, re-canonicalize the target, and verify containment beneath the granted root.
 
-use api_types::handlers::{GrantEntry, GrantInfo, GrantKind, GrantListing};
+mod fs_ops;
+
+use api_types::handlers::{GrantInfo, GrantKind, GrantListing};
 use foundation::{ErrorCode, UserError};
+use fs_ops::{
+    canonical_root, collect_entries, display_name, io_problem, posix_path, resolve_contained,
+    validate_relative,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
     fs::{self, File},
     io::{self, Read, Seek, SeekFrom, Write},
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
     sync::{Mutex, MutexGuard, PoisonError},
 };
 
@@ -20,10 +26,6 @@ use std::{
 const VERSION: u32 = 1;
 /// Maximum persisted grants per plugin; oldest grants are evicted when exceeded.
 const MOST_GRANTS_PER_PLUGIN: usize = 64;
-/// Maximum entries returned by a single folder listing.
-const MOST_LIST_ENTRIES: usize = 10_000;
-/// Maximum recursion depth for a recursive folder listing.
-const MOST_LIST_DEPTH: usize = 16;
 /// Maximum bytes returned by a single file read (64 MiB); larger files must be read in chunks.
 pub(crate) const MOST_READ_BYTES: u64 = 64 << 20;
 
@@ -125,6 +127,7 @@ impl GrantStore {
 
         let name = display_name(&canonical);
         let mut grants = self.lock();
+        self.sync_from_disk(&mut grants);
         if let Some(pos) = grants.iter().position(|entry| {
             entry.plugin == plugin && entry.kind == kind && entry.path == canonical
         }) {
@@ -157,15 +160,35 @@ impl GrantStore {
         })
     }
 
+    /// Reloads persisted grants from disk (picking up external revocations) and, when `active` is known, drops any
+    /// grants belonging to plugins not in `active`.
+    pub(crate) fn reconcile(&self, active: Option<&[String]>) {
+        let mut grants = self.lock();
+        self.sync_from_disk(&mut grants);
+        if let Some(active) = active {
+            let before = grants.len();
+            grants.retain(|entry| active.iter().any(|id| id == &entry.plugin));
+            if grants.len() != before
+                && let Err(error) = self.save(&grants)
+            {
+                tracing::warn!("Could not persist plugin grants after reconcile: {error:?}");
+            }
+        }
+    }
+
     /// Drops grants for any plugin not in `active` (called when a plugin is removed).
     pub(crate) fn retain_plugins(&self, active: &[String]) {
-        let mut grants = self.lock();
-        let before = grants.len();
-        grants.retain(|entry| active.iter().any(|id| id == &entry.plugin));
-        if grants.len() != before
-            && let Err(error) = self.save(&grants)
-        {
-            tracing::warn!("Could not persist plugin grants after removal: {error:?}");
+        self.reconcile(Some(active));
+    }
+
+    fn sync_from_disk(&self, grants: &mut Vec<StoredGrant>) {
+        let Some(path) = self.file.as_deref() else {
+            return;
+        };
+        match load_grants(path) {
+            Ok(Some(loaded)) => *grants = loaded,
+            Ok(None) => grants.clear(),
+            Err(error) => tracing::warn!("Could not reload plugin grants: {error}"),
         }
     }
 
@@ -388,190 +411,6 @@ fn enforce_plugin_cap(grants: &mut Vec<StoredGrant>, plugin: &str) {
             true
         }
     });
-}
-
-fn display_name(path: &Path) -> String {
-    path.file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.to_string_lossy().into_owned())
-}
-
-fn canonical_root(path: &Path, kind: GrantKind) -> Result<PathBuf, GrantError> {
-    let canonical = fs::canonicalize(path).map_err(|error| io_problem(&error, "Grant"))?;
-    let meta = fs::metadata(&canonical).map_err(|error| io_problem(&error, "Grant"))?;
-    let matches = match kind {
-        GrantKind::File => meta.is_file(),
-        GrantKind::Folder => meta.is_dir(),
-    };
-    if !matches {
-        return Err(GrantError::NotFound(UserError::new(
-            ErrorCode::FileNotFound,
-            "Granted path is no longer available",
-        )));
-    }
-    Ok(canonical)
-}
-
-fn validate_relative(raw: &str) -> Result<PathBuf, GrantError> {
-    if raw.contains('\0') || raw.starts_with('/') || raw.starts_with('\\') {
-        return Err(GrantError::Invalid(UserError::new(
-            ErrorCode::InvalidPath,
-            "Path must be relative to the granted folder",
-        )));
-    }
-    let normalized = raw.replace('\\', "/");
-    let mut out = PathBuf::new();
-    for component in Path::new(&normalized).components() {
-        match component {
-            Component::Normal(part) => out.push(part),
-            Component::CurDir => {}
-            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
-                return Err(GrantError::Invalid(UserError::new(
-                    ErrorCode::InvalidPath,
-                    "Path escapes the granted folder",
-                )));
-            }
-        }
-    }
-    Ok(out)
-}
-
-fn resolve_contained(root: &Path, relative: Option<&Path>) -> Result<PathBuf, GrantError> {
-    let candidate = match relative {
-        Some(rel) if !rel.as_os_str().is_empty() => root.join(rel),
-        _ => root.to_path_buf(),
-    };
-    let canonical = fs::canonicalize(&candidate).map_err(|error| io_problem(&error, "Path"))?;
-    if !canonical.starts_with(root) {
-        return Err(GrantError::Invalid(UserError::new(
-            ErrorCode::InvalidPath,
-            "Path escapes the granted folder",
-        )));
-    }
-    Ok(canonical)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn collect_entries(
-    root: &Path,
-    dir: &Path,
-    prefix: &str,
-    recursive: bool,
-    depth: usize,
-    visited: &mut HashSet<PathBuf>,
-    entries: &mut Vec<GrantEntry>,
-    truncated: &mut bool,
-) -> Result<(), GrantError> {
-    let read = fs::read_dir(dir).map_err(|error| io_problem(&error, "Folder"))?;
-    let mut subdirs: Vec<(PathBuf, String)> = Vec::new();
-    for item in read.filter_map(Result::ok) {
-        if hidden(&item) {
-            continue;
-        }
-        let Ok(canonical) = fs::canonicalize(item.path()) else {
-            continue;
-        };
-        if !canonical.starts_with(root) {
-            continue;
-        }
-        let Ok(meta) = fs::metadata(&canonical) else {
-            continue;
-        };
-        let (kind, size) = if meta.is_dir() {
-            (GrantKind::Folder, None)
-        } else if meta.is_file() {
-            (GrantKind::File, Some(meta.len()))
-        } else {
-            continue;
-        };
-        if entries.len() >= MOST_LIST_ENTRIES {
-            *truncated = true;
-            return Ok(());
-        }
-        let name = item.file_name().to_string_lossy().into_owned();
-        let rel_path = if prefix.is_empty() {
-            name.clone()
-        } else {
-            format!("{prefix}/{name}")
-        };
-        if recursive && kind == GrantKind::Folder {
-            if depth < MOST_LIST_DEPTH {
-                subdirs.push((canonical, rel_path.clone()));
-            } else {
-                *truncated = true;
-            }
-        }
-        entries.push(GrantEntry {
-            path: rel_path,
-            name,
-            kind,
-            size,
-        });
-    }
-    for (subdir, sub_prefix) in subdirs {
-        if *truncated {
-            break;
-        }
-        if !visited.insert(subdir.clone()) {
-            continue;
-        }
-        match collect_entries(
-            root,
-            &subdir,
-            &sub_prefix,
-            true,
-            depth + 1,
-            visited,
-            entries,
-            truncated,
-        ) {
-            Ok(()) | Err(GrantError::NotFound(_) | GrantError::Forbidden(_)) => {}
-            Err(error) => return Err(error),
-        }
-    }
-    Ok(())
-}
-
-fn posix_path(path: &Path) -> String {
-    path.components()
-        .filter_map(|component| match component {
-            Component::Normal(part) => Some(part.to_string_lossy().into_owned()),
-            _ => None,
-        })
-        .collect::<Vec<_>>()
-        .join("/")
-}
-
-#[cfg(windows)]
-fn hidden(entry: &fs::DirEntry) -> bool {
-    use std::os::windows::fs::MetadataExt;
-    const HIDDEN: u32 = 0x2;
-    entry.file_name().to_string_lossy().starts_with('.')
-        || entry
-            .metadata()
-            .is_ok_and(|meta| meta.file_attributes() & HIDDEN != 0)
-}
-
-#[cfg(not(windows))]
-fn hidden(entry: &fs::DirEntry) -> bool {
-    entry.file_name().to_string_lossy().starts_with('.')
-}
-
-fn io_problem(error: &io::Error, what: &str) -> GrantError {
-    match error.kind() {
-        io::ErrorKind::NotFound => GrantError::NotFound(UserError::new(
-            ErrorCode::FileNotFound,
-            format!("{what} not found"),
-        )),
-        io::ErrorKind::PermissionDenied => GrantError::Forbidden(UserError::new(
-            ErrorCode::FileUnreadable,
-            format!("Cannot read {what}"),
-        )),
-        _ => GrantError::Invalid(UserError::new(
-            ErrorCode::InvalidPath,
-            format!("Invalid {what}"),
-        )),
-    }
 }
 
 fn save_error(error: io::Error) -> GrantError {
