@@ -52,6 +52,7 @@ export interface TaskRun {
   handler: string;
   lanes: Record<string, string>;
   options: Record<string, unknown>;
+  grants?: Record<string, string>;
 }
 
 export interface FilePickOptions {
@@ -86,13 +87,13 @@ export interface BusHost {
   ): Promise<string>;
   /** Sets (`null` removes) the derived lane `slot` of the item. */
   setLane(binding: Binding, slot: string, lane: DerivedLaneWire | null): Promise<void>;
-  /** Runs a task over the entry's lanes until it is done, failed or aborted. */
+  /** Runs a task until it is done, failed or aborted, returning any `result` carried by its `done` line. */
   runTask(
     binding: Binding,
     run: TaskRun,
     onProgress: (progress: TaskProgressInfo) => void,
     signal: AbortSignal,
-  ): Promise<void>;
+  ): Promise<unknown>;
   /**
    * Runs the command the pressed `key` is bound to, if `allowed` accepts its id, for the viewer `binding` names:
    * a command that cannot reach that viewer is not run.
@@ -202,6 +203,30 @@ export function lanesOf(value: unknown): Record<string, string> {
   const lanes: Record<string, string> = {};
   for (const [key, slot] of Object.entries(value)) lanes[key] = text(slot, "a slot");
   return lanes;
+}
+
+/** Validates a `grants` map of file/folder option key to grant token. */
+export function grantsOf(
+  value: unknown,
+  reader: LaneReaderInfo,
+  options: Record<string, unknown>,
+): Record<string, string> | undefined {
+  if (value === undefined) return undefined;
+  if (!isRecord(value)) return refuse("invalid", "grants is an object");
+  const pathKeys = new Set(
+    reader.options
+      .filter(({ kind }) => kind.kind === "File" || kind.kind === "Folder")
+      .map(({ key }) => key),
+  );
+  const grants: Record<string, string> = {};
+  for (const [key, token] of Object.entries(value)) {
+    if (!pathKeys.has(key))
+      refuse("refused", `Option ${key} is not a file or folder option of ${reader.id}`);
+    if (key in options)
+      refuse("invalid", `Option ${key} cannot be given as both a value and a grant`);
+    grants[key] = text(token, `grants.${key}`);
+  }
+  return Object.keys(grants).length > 0 ? grants : undefined;
 }
 
 /** Validates `files.pick` call arguments. */

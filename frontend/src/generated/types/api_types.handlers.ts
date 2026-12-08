@@ -434,7 +434,11 @@ merge?: boolean, };
  * One line of the answer to a task run, a stream of JSON lines: any number of `progress`, then one `done` or
  * `error`.
  */
-export type TaskLine = { "progress": TaskProgressInfo } | { "done": Record<string, never> } | { "error": ErrorWire };
+export type TaskLine = { "progress": TaskProgressInfo } | { "done": { 
+/**
+ * Optional JSON value returned by the task.
+ */
+result?: unknown, } } | { "error": ErrorWire };
 
 /**
  * How far a task is, as it last said.
@@ -454,17 +458,18 @@ total?: number,
 text?: string, };
 
 /**
- * The body of `POST /api/tasks/{id}/run`: the lanes of one entry, by the key the task reads them under.
+ * The body of `POST /api/tasks/{id}/run`: the lanes of one entry (when the task reads lanes or video), by the key
+ * the task reads them under, plus options and optional plugin-owned file/folder grants for path options.
  */
 export type TaskRunRequest = { 
 /**
- * The item that holds the entry.
+ * The item that holds the entry; omitted when the task reads neither lanes nor video.
  */
-item: string, 
+item?: string, 
 /**
- * The entry whose lanes the task reads.
+ * The entry whose lanes the task reads; omitted when the task reads neither lanes nor video.
  */
-entry: string, 
+entry?: string, 
 /**
  * The slot of the lane given to each input key the task declares.
  */
@@ -472,7 +477,11 @@ lanes: { [key in string]?: string },
 /**
  * The options the task declares.
  */
-options: Record<string, unknown>, };
+options: Record<string, unknown>, 
+/**
+ * File/folder option keys resolved from capability grants owned by the task's plugin.
+ */
+grants?: { [key in string]?: string }, };
 
 /**
  * The body of `POST /api/plugins/update`.

@@ -116,7 +116,9 @@ fn the_new_kinds_and_settings_are_refused_naming_the_field() {
         (
             "handlers[0].lanes",
             Box::new(|m| {
-                m["handlers"][0] = json!({ "kind": "task", "id": "t", "name": "T", "lanes": [] });
+                m["handlers"][0] = json!({
+                    "kind": "derived_lane", "id": "d", "name": "D", "scene_version": "4.0", "lanes": []
+                });
             }),
         ),
         (

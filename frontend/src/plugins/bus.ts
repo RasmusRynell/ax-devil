@@ -3,6 +3,7 @@ import type { LaneReaderInfo, ReaderKind } from "../generated/api";
 import {
   BusRefusal,
   count,
+  grantsOf,
   isRecord,
   lanesOf,
   MOST_LANE_OPTIONS_BYTES,
@@ -188,20 +189,25 @@ export function createBus(plugin: PluginView, host: BusHost): Bus {
       return undefined;
     },
     "task.run": async (args, id, signal) => {
-      const now = viewer();
       const task = reader(args.handler, "task");
+      const needsViewer = task.lanes.length > 0 || task.video;
+      const now = needsViewer ? viewer() : bound;
+      if (!now) return refuse("stale", "The view is bound to something else");
+      const lanes = args.lanes === undefined ? {} : lanesOf(args.lanes);
+      const options = optionsOf(args.options, task, MOST_TASK_OPTIONS_BYTES);
+      const grants = grantsOf(args.grants, task, options);
       const run: TaskRun = {
         handler: task.id,
-        lanes: lanesOf(args.lanes),
-        options: optionsOf(args.options, task, MOST_TASK_OPTIONS_BYTES),
+        lanes,
+        options,
+        ...(grants ? { grants } : {}),
       };
-      await host.runTask(
+      return await host.runTask(
         now,
         run,
         (progress) => send({ type: "progress", id, ...progress }),
         signal,
       );
-      return undefined;
     },
     "state.set": (args) => {
       const now = bound;

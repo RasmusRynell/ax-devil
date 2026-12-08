@@ -5,9 +5,9 @@
 //! to the task as a bundle. Dropping the response cancels the task.
 
 use super::{CancelOnDrop, audience, find_entry, not_found, refuse};
-use crate::{AppState, Failure, access::Principal};
+use crate::{AppState, Failure, access::Principal, plugins::grants::GrantError};
 use api_types::{
-    handlers::{TaskLine, TaskProgressInfo, TaskRunRequest},
+    handlers::{GrantKind, TaskLine, TaskProgressInfo, TaskRunRequest},
     project,
 };
 use axum::{
@@ -20,7 +20,7 @@ use axum::{
 use bytes::Bytes;
 use foundation::{CancelToken, ErrorCode, Interrupt, UserError};
 use futures_util::stream::unfold;
-use handler_api::{OverlayRef, Settings, VideoRef};
+use handler_api::{FieldKind, OverlayRef, Settings, VideoRef};
 use plugins::{PluginTask, TaskProgress};
 use scene_store::{Admission, build_bundle};
 use std::{convert::Infallible, sync::Arc};
@@ -43,6 +43,16 @@ struct Prepared {
     options: handler_api::Values,
 }
 
+fn grant_status(error: GrantError) -> (StatusCode, UserError) {
+    match error {
+        GrantError::NotFound(err) => (StatusCode::NOT_FOUND, err),
+        GrantError::Invalid(err) => (StatusCode::BAD_REQUEST, err),
+        GrantError::Forbidden(err) => (StatusCode::FORBIDDEN, err),
+        GrantError::TooLarge(err) => (StatusCode::PAYLOAD_TOO_LARGE, err),
+        GrantError::Internal(err) => (StatusCode::INTERNAL_SERVER_ERROR, err),
+    }
+}
+
 fn prepare(
     state: &AppState,
     id: &str,
@@ -54,24 +64,95 @@ fn prepare(
             UserError::new(ErrorCode::UnknownHandler, "No such task"),
         )
     })?;
-    let entry = find_entry(state, &request.item, &request.entry)?;
-    let lanes = request
-        .lanes
-        .into_iter()
-        .map(|(key, slot)| {
-            let lane = entry.lane(&slot).ok_or_else(|| not_found("lane"))?;
-            Ok((key, lane.clone()))
-        })
-        .collect::<Result<_, _>>()?;
+    let inputs = &task.spec().inputs;
+    let needs_entry = !inputs.lanes.is_empty() || inputs.video;
+    let (lanes, video) = if needs_entry {
+        let (Some(item), Some(entry_id)) = (request.item.as_deref(), request.entry.as_deref())
+        else {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                UserError::new(
+                    ErrorCode::InvalidRequest,
+                    "This task needs an open item and entry",
+                ),
+            ));
+        };
+        let entry = find_entry(state, item, entry_id)?;
+        let lanes = request
+            .lanes
+            .into_iter()
+            .map(|(key, slot)| {
+                let lane = entry.lane(&slot).ok_or_else(|| not_found("lane"))?;
+                Ok((key, lane.clone()))
+            })
+            .collect::<Result<_, _>>()?;
+        (lanes, inputs.video.then_some(entry.video))
+    } else {
+        if !request.lanes.is_empty() {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                UserError::new(ErrorCode::InvalidRequest, "This task reads no lanes"),
+            ));
+        }
+        (Vec::new(), None)
+    };
     let form = &task.spec().options;
     let mut options: Settings = request.options;
+    for (key, grant_id) in request.grants {
+        if options.contains_key(&key) {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                UserError::new(
+                    ErrorCode::InvalidRequest,
+                    format!("Option '{key}' cannot be given as both a value and a grant"),
+                ),
+            ));
+        }
+        let field = form
+            .fields
+            .iter()
+            .find(|field| field.key == key)
+            .ok_or_else(|| {
+                (
+                    StatusCode::BAD_REQUEST,
+                    UserError::new(ErrorCode::InvalidRequest, format!("Unknown option '{key}'")),
+                )
+            })?;
+        let expected = match field.kind {
+            FieldKind::File { .. } => GrantKind::File,
+            FieldKind::Folder => GrantKind::Folder,
+            _ => {
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    UserError::new(
+                        ErrorCode::InvalidRequest,
+                        format!("Option '{key}' is not a file or folder"),
+                    ),
+                ));
+            }
+        };
+        let path = state
+            .plugins
+            .resolve_grant(task.plugin_id(), &grant_id, expected)
+            .map_err(grant_status)?;
+        let path_text = path.to_str().ok_or_else(|| {
+            (
+                StatusCode::BAD_REQUEST,
+                UserError::new(
+                    ErrorCode::InvalidPath,
+                    "Granted path is not valid UTF-8, which plugins need",
+                ),
+            )
+        })?;
+        options.insert(key, serde_json::Value::String(path_text.to_owned()));
+    }
     // The plugin runs in its own working folder, so a relative path would not mean what it does here.
     workspace::absolute_paths(form, &mut options, &state.plugins.handlers());
     let options = form
         .validate(&options)
         .map_err(|error| (StatusCode::UNPROCESSABLE_ENTITY, error))?;
     Ok(Prepared {
-        video: task.spec().inputs.video.then_some(entry.video),
+        video,
         task,
         lanes,
         options,
@@ -91,7 +172,7 @@ fn execute(
     folder: &std::path::Path,
     lines: &mpsc::Sender<Bytes>,
     cancel: &CancelToken,
-) -> Result<(), Interrupt<UserError>> {
+) -> Result<Option<serde_json::Value>, Interrupt<UserError>> {
     let bundle = build_bundle(
         &run.lanes,
         run.video.as_ref(),
@@ -142,7 +223,7 @@ pub(super) async fn run(
             })
             .and_then(|folder| execute(&state, &run, folder.path(), &lines, &worker_cancel));
         let last = match outcome {
-            Ok(()) => TaskLine::Done {},
+            Ok(result) => TaskLine::Done { result },
             Err(Interrupt::Failed(error)) => TaskLine::Error(project(&error, audience)),
             // Only a dropped response cancels a run, so nobody reads this.
             Err(Interrupt::Cancelled) => return,
