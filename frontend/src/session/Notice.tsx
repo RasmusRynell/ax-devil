@@ -15,7 +15,6 @@ export const ENDINGS: Record<Ending, string> = {
   replaced: "Opened in another tab.",
   unknown: "That session has ended.",
   invalid: "That link or password is not valid.",
-  limited: "Too many messages: the connection was closed.",
   full: "That session or server is full.",
   refused: "The server refused this session.",
 };

@@ -3,24 +3,28 @@
 //! - Cursor (and time sync): 60 a second, over budget dropped.
 //! - View: only the latest one waits and at most 60 a second are applied; an overwritten one counts as done. Never
 //!   closes the socket. A command sent after a waiting view applies that view first, so order is kept.
-//! - Command: 10 a second, over budget closes the socket with 4429.
+//! - Command: 30 a second with a burst of 60 (and 30 a second / burst 30 for viewports). Over budget is paced (the
+//!   reader waits for the next token and logs a warning with the recent command kinds), never closing the socket.
 //!
 //! Anything a seat's standing does not allow is answered with a refused `Ack` or settled without effect; only a
-//! malformed or oversized message, or too many commands, ends the connection.
+//! malformed or oversized message ends the connection.
 
 use super::{
-    exit::{Exit, INVALID_DATA, NOT_ALLOWED, TOO_BIG, TOO_MANY_COMMANDS},
+    exit::{Exit, INVALID_DATA, NOT_ALLOWED, TOO_BIG},
     live, saved,
     wire::{self, Bucket, Request},
 };
 use crate::AppState;
-use api_types::{AckOutcome, SessionClientMessage, SessionCommand, SessionServerMessage};
+use api_types::{
+    AckOutcome, DocCommand, SessionClientMessage, SessionCommand, SessionServerMessage,
+    WorkspaceCommand,
+};
 use axum::extract::ws::{Message, WebSocket};
 use futures_util::{StreamExt, stream::SplitStream};
 use sessions::session::{
     Command, Control, Handle, Reply, Scope, TICKET_TTL, Use, View, ViewLane, authorize,
 };
-use std::{convert::Infallible, time::Duration};
+use std::{collections::BTreeMap, convert::Infallible, time::Duration};
 use tokio::{
     sync::mpsc,
     time::{Instant, sleep, timeout_at},
@@ -29,9 +33,13 @@ use tokio::{
 /// How long a seat may say nothing before it counts as disconnected. The client's heartbeats and pings keep it alive.
 const SILENCE_TIMEOUT: Duration = Duration::from_secs(25);
 const CURSORS_PER_SECOND: u32 = 60;
-const COMMANDS_PER_SECOND: u32 = 10;
-/// A zoom or pan sends a viewport every 100 ms, which would use all of the commands' allowance.
-const VIEWPORTS_PER_SECOND: u32 = 20;
+const COMMANDS_PER_SECOND: u32 = 30;
+const COMMANDS_BURST: u32 = 60;
+/// A zoom or pan sends a viewport every 100 ms, kept on its own bucket so it never shares budget with other commands.
+const VIEWPORTS_PER_SECOND: u32 = 30;
+const VIEWPORTS_BURST: u32 = 30;
+/// At most one pacing warning per lane in this window, so a flood cannot spam the log.
+const PACE_WARN_INTERVAL: Duration = Duration::from_secs(5);
 
 /// Applies what the seat sends until it leaves, breaks a rule or goes quiet. Answers go to `replies`.
 pub(super) async fn run(
@@ -40,9 +48,9 @@ pub(super) async fn run(
     handle: &Handle,
     replies: mpsc::Sender<SessionServerMessage>,
 ) -> Result<Infallible, Exit> {
-    let mut cursors = Bucket::new(CURSORS_PER_SECOND);
-    let mut commands = Bucket::new(COMMANDS_PER_SECOND);
-    let mut viewports = Bucket::new(VIEWPORTS_PER_SECOND);
+    let mut cursors = Bucket::new(CURSORS_PER_SECOND, CURSORS_PER_SECOND);
+    let mut commands = Pacer::new("commands", COMMANDS_PER_SECOND, COMMANDS_BURST);
+    let mut viewports = Pacer::new("viewports", VIEWPORTS_PER_SECOND, VIEWPORTS_BURST);
     let mut views = ViewLane::default();
     let mut heard = Instant::now();
     loop {
@@ -96,15 +104,18 @@ pub(super) async fn run(
             }
             SessionClientMessage::View { seq, view } => views.offer(seq, view),
             SessionClientMessage::CursorOptions(options) => {
-                take_command(&mut commands)?;
+                commands.pace(handle, "cursorOptions").await;
+                heard = Instant::now();
                 handle.set_cursor_options(options);
             }
             SessionClientMessage::Command { seq, cmd } => {
-                take_command(if matches!(cmd, SessionCommand::SetViewport { .. }) {
-                    &mut viewports
+                let kind = command_kind(&cmd);
+                if matches!(cmd, SessionCommand::SetViewport { .. }) {
+                    viewports.pace(handle, kind).await;
                 } else {
-                    &mut commands
-                })?;
+                    commands.pace(handle, kind).await;
+                }
+                heard = Instant::now();
                 // The seat sent its waiting view first, so it applies first: a `Follow` must not be undone by it.
                 if let Some(waiting) = views.flush(Instant::now()) {
                     apply_view(handle, waiting);
@@ -129,11 +140,123 @@ async fn reply(
     replies.send(message).await.map_err(|_| Exit::Gone)
 }
 
-fn take_command(commands: &mut Bucket) -> Result<(), Exit> {
-    if commands.take() {
-        Ok(())
-    } else {
-        Err(Exit::close(TOO_MANY_COMMANDS, "too many commands"))
+/// Fixed-size ring of recent command kinds on one lane, formatted only when pacing warns.
+struct RecentCommands {
+    ring: [&'static str; 16],
+    next: usize,
+    len: usize,
+}
+
+impl RecentCommands {
+    fn new() -> Self {
+        Self {
+            ring: [""; 16],
+            next: 0,
+            len: 0,
+        }
+    }
+
+    fn record(&mut self, kind: &'static str) {
+        self.ring[self.next] = kind;
+        self.next = (self.next + 1) % self.ring.len();
+        self.len = (self.len + 1).min(self.ring.len());
+    }
+
+    fn summary(&self) -> String {
+        let mut counts: BTreeMap<&'static str, usize> = BTreeMap::new();
+        for &kind in &self.ring[..self.len] {
+            *counts.entry(kind).or_default() += 1;
+        }
+        let mut pairs: Vec<_> = counts.into_iter().collect();
+        pairs.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+        pairs
+            .into_iter()
+            .map(|(kind, count)| format!("{kind}: {count}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
+/// Token-bucket pacer for one command lane: logs a throttled warning with recent command kinds and waits when dry.
+struct Pacer {
+    lane: &'static str,
+    bucket: Bucket,
+    recent: RecentCommands,
+    throttling: bool,
+    last_warned: Option<Instant>,
+}
+
+impl Pacer {
+    fn new(lane: &'static str, rate: u32, burst: u32) -> Self {
+        Self {
+            lane,
+            bucket: Bucket::new(rate, burst),
+            recent: RecentCommands::new(),
+            throttling: false,
+            last_warned: None,
+        }
+    }
+
+    async fn pace(&mut self, handle: &Handle, kind: &'static str) {
+        self.recent.record(kind);
+        let wait = self.bucket.take_paced();
+        if wait.is_zero() {
+            self.throttling = false;
+            return;
+        }
+        let now = Instant::now();
+        let should_warn = !self.throttling
+            || self
+                .last_warned
+                .is_none_or(|at| now.duration_since(at) >= PACE_WARN_INTERVAL);
+        self.throttling = true;
+        if should_warn {
+            self.last_warned = Some(now);
+            tracing::warn!(
+                session = %handle.session(),
+                seat = handle.seat().0,
+                lane = self.lane,
+                command = kind,
+                wait_ms = u64::try_from(wait.as_millis()).unwrap_or(u64::MAX),
+                recent = %self.recent.summary(),
+                "Pacing session commands over budget",
+            );
+        }
+        sleep(wait).await;
+    }
+}
+
+fn command_kind(cmd: &SessionCommand) -> &'static str {
+    match cmd {
+        SessionCommand::Content { command } => match command {
+            DocCommand::AddItems { .. } => "addItems",
+            DocCommand::AddResolved { .. } => "addResolved",
+            DocCommand::OpenViewer { .. } => "openViewer",
+            DocCommand::CloseViewer { .. } => "closeViewer",
+            DocCommand::Resolve { .. } => "resolve",
+            DocCommand::Remove { .. } => "remove",
+            DocCommand::RenameItem { .. } => "renameItem",
+            DocCommand::EditItem { .. } => "editItem",
+            DocCommand::EditResolved { .. } => "editResolved",
+            DocCommand::SetHidden { .. } => "setHidden",
+            DocCommand::SetLaneMatching { .. } => "setLaneMatching",
+            DocCommand::SetDerivedLane { .. } => "setDerivedLane",
+            DocCommand::RenameWorkspace { .. } => "renameWorkspace",
+            DocCommand::Bookmark { .. } => "bookmark",
+        },
+        SessionCommand::Follow => "follow",
+        SessionCommand::SetViewport { .. } => "setViewport",
+        SessionCommand::SetOverlay { .. } => "setOverlay",
+        SessionCommand::Control { .. } => "control",
+        SessionCommand::RequestTicket { .. } => "requestTicket",
+        SessionCommand::Workspace { command } => match command {
+            WorkspaceCommand::New => "workspace.new",
+            WorkspaceCommand::Open { .. } => "workspace.open",
+            WorkspaceCommand::Save { .. } => "workspace.save",
+            WorkspaceCommand::Keep => "workspace.keep",
+            WorkspaceCommand::Discard => "workspace.discard",
+            WorkspaceCommand::ExportBookmarks { .. } => "workspace.exportBookmarks",
+        },
     }
 }
 

@@ -67,11 +67,11 @@ Owns who may reach a backend and the limits that keep one peer or crowd from usi
 | Streams per seat, per Session | 8, 64 |
 | Liveness | The server pings every 10 s; 25 s of silence is a disconnect and starts the 30 s grace |
 | Sending | Each send has a 10 s deadline; a timeout is a disconnect |
-| Per seat | Cursors 60/s, the excess dropped; views 60/s, only the latest kept; commands 10/s, the excess closes the socket |
+| Per seat | Cursors 60/s, the excess dropped; views 60/s, only the latest kept; commands 30/s (burst 60) and viewports 30/s (burst 30), the excess paced with a warning log |
 
 A close the server chose is final and the client stops: 1007 invalid message, 1008 not allowed, 1009 too big, 1013
 full, 4401 invalid password or link, 4404 session ended or unknown, 4409 seat replaced (the Session is open in another
-tab), 4429 too many commands. A lost connection reconnects. The playback socket closes with 4401 for a ticket that is
+tab). A lost connection reconnects. The playback socket closes with 4401 for a ticket that is
 not valid and 4403 when its authority is revoked.
 
 ### Known limits
