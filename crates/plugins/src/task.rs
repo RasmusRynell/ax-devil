@@ -116,11 +116,19 @@ struct ProgressIn {
     text: Option<String>,
 }
 
+/// Deserializes a present JSON value (including `null`) as `Some(...)`, leaving an omitted field as `None`.
+fn present_value<'de, D>(deserializer: D) -> Result<Option<serde_json::Value>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    serde_json::Value::deserialize(deserializer).map(Some)
+}
+
 /// `{"done":{}}` or `{"done":{"result":...}}`: the plugin says it finished; the exit code is what decides.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DoneIn {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "present_value")]
     result: Option<serde_json::Value>,
 }
 
@@ -184,5 +192,34 @@ impl LineHandler for TaskLines<'_> {
             }
         }
         Next::Continue
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn done_distinguishes_omitted_result_from_explicit_null() {
+        let mut noop = |_: TaskProgress| {};
+
+        let mut omitted = TaskLines {
+            on_progress: &mut noop,
+            error: None,
+            result: None,
+        };
+        assert!(matches!(omitted.line(1, br#"{"done":{}}"#), Next::Continue));
+        assert_eq!(omitted.result, None);
+
+        let mut explicit_null = TaskLines {
+            on_progress: &mut noop,
+            error: None,
+            result: None,
+        };
+        assert!(matches!(
+            explicit_null.line(1, br#"{"done":{"result":null}}"#),
+            Next::Continue
+        ));
+        assert_eq!(explicit_null.result, Some(serde_json::Value::Null));
     }
 }
