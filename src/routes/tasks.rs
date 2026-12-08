@@ -208,7 +208,16 @@ pub(super) async fn run(
     Json(request): Json<TaskRunRequest>,
 ) -> Result<Response, Failure> {
     let audience = audience(principal);
-    let run = prepare(&state, &id, request)
+    let prep_state = state.clone();
+    let run = tokio::task::spawn_blocking(move || prepare(&prep_state, &id, request))
+        .await
+        .map_err(|_| {
+            refuse(
+                audience,
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &UserError::new(ErrorCode::Internal, "Task preparation stopped"),
+            )
+        })?
         .map_err(|(status, error)| refuse(audience, status, &error))?;
     let (lines, answer) = mpsc::channel::<Bytes>(16);
     let cancel = CancelToken::new();
