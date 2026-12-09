@@ -14,7 +14,7 @@ use axum::{
 };
 use foundation::{CancelToken, ErrorCode, UserError};
 use scene::Image;
-use scene_store::Admission;
+use scene_store::{Admission, Ingest};
 use serde::Deserialize;
 use sessions::SessionId;
 use workspace::{Content, ContentId, store::Resolution};
@@ -142,16 +142,39 @@ pub(super) async fn get(
     let cancel = CancelToken::new();
     let _cancel_when_dropped = CancelOnDrop(cancel.clone());
     let entity = params.entity;
-    let found = tokio::task::spawn_blocking(move || {
-        lanes
-            .iter()
-            .filter_map(|lane| state.overlays.open_track(lane, admission, &cancel).ok())
-            .filter_map(|track| track.entity_snapshot(&entity))
-            .max_by_key(|image| image.timestamp)
+    let (found, pending) = tokio::task::spawn_blocking(move || {
+        let mut pending = false;
+        let mut best: Option<Image> = None;
+        for lane in &lanes {
+            let Ok(track) = state.overlays.open_track(lane, admission, &cancel) else {
+                continue;
+            };
+            if matches!(track.snapshot().ingest, Ingest::Reading) {
+                pending = true;
+                continue;
+            }
+            if let Some(image) = track.entity_snapshot(&entity)
+                && best
+                    .as_ref()
+                    .is_none_or(|cur| image.timestamp > cur.timestamp)
+            {
+                best = Some(image);
+            }
+        }
+        (best, pending)
     })
     .await
-    .ok()
-    .flatten();
+    .unwrap_or((None, false));
 
-    found.map(image_response).ok_or_else(|| not_found(audience))
+    if let Some(image) = found {
+        return Ok(image_response(image));
+    }
+    if pending {
+        return Err(super::refuse(
+            audience,
+            StatusCode::SERVICE_UNAVAILABLE,
+            &UserError::new(ErrorCode::NotBuilt, "Overlay is still loading"),
+        ));
+    }
+    Err(not_found(audience))
 }

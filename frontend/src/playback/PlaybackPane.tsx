@@ -43,6 +43,9 @@ import type { PlaybackStream } from "./stream";
 import { Transport } from "./Transport";
 import { FIT, ZOOM_STEP } from "./viewport";
 
+// Monotonic revision shared by offline panes so remounts, overlay reloads, and ingest completion invalidate cached entries.
+let nextOfflineRevision = 0;
+
 /** One entry's pane once its stream exists: the lanes, transport and tools while it is ready, else why not. */
 export function Playback({
   stream,
@@ -193,17 +196,36 @@ export function Playback({
   );
   useEffect(() => (ready ? registerSceneSource(sceneSource) : undefined), [ready, sceneSource]);
   const sessionId = useSessionId();
-  const snapshots = useMemo<SnapshotSource | undefined>(
-    () =>
-      sessionId
-        ? {
-            sessionId,
-            entry,
-            slotForLane: (lane) => stream.getSnapshot().lanes[lane]?.slot,
+  const snapshots = useMemo<SnapshotSource | undefined>(() => {
+    if (!sessionId) return undefined;
+    let rev = ++nextOfflineRevision;
+    const laneSignature = () =>
+      stream
+        .getSnapshot()
+        .lanes.map((lane) => {
+          if (lane.status === "plain") return `${lane.slot}:p`;
+          if (lane.status.status === "Ready") {
+            return `${lane.slot}:r:${lane.status.data_revision}:${lane.status.ingest.state}`;
           }
-        : undefined,
-    [sessionId, entry, stream],
-  );
+          return `${lane.slot}:${lane.status.status}`;
+        })
+        .join("|");
+    let signature = laneSignature();
+    return {
+      sessionId,
+      entry,
+      slotForLane: (lane) => stream.getSnapshot().lanes[lane]?.slot,
+      revision: () => rev,
+      subscribe: (listener) =>
+        stream.subscribe(() => {
+          const next = laneSignature();
+          if (next === signature) return;
+          signature = next;
+          rev = ++nextOfflineRevision;
+          listener(rev);
+        }),
+    };
+  }, [sessionId, entry, stream]);
   const addBookmark = useAddBookmark(stream, item, entry);
   useSeekRequest(stream, view.status, entry);
   // Opening the tools shows the lane the shortcuts act on.

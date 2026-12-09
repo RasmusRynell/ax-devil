@@ -41,11 +41,11 @@ impl EntitySnapshots {
         self.rev
     }
 
-    /// Records every entity's latest image from `scene`. Returns whether any stored image changed.
+    /// Records every entity's newest image by timestamp from `scene`. Returns whether any stored image changed.
     pub(crate) fn record_scene(&mut self, scene: &Scene) -> bool {
         let mut changed = false;
         for entity in scene.entities() {
-            if let Some(image) = entity.images.last()
+            if let Some(image) = newest_image(&entity.images)
                 && self.insert(entity.id().as_str().to_owned(), image.clone())
             {
                 changed = true;
@@ -91,6 +91,10 @@ impl EntitySnapshots {
     pub(crate) fn get(&self, entity: &str) -> Option<Image> {
         self.entries.get(entity).cloned()
     }
+}
+
+fn newest_image(images: &[Image]) -> Option<&Image> {
+    images.iter().max_by_key(|image| image.timestamp)
 }
 
 fn entry_bytes(entity: &str, image: &Image) -> usize {
@@ -142,7 +146,7 @@ impl SnapshotCache {
                     .entities()
                     .iter()
                     .find(|item| item.id().as_str() == entity)
-                    .and_then(|item| item.images.last())
+                    .and_then(|item| newest_image(&item.images))
                 {
                     self.0
                         .lock()
@@ -206,5 +210,22 @@ mod tests {
             store.get("b").expect("kept newest b").timestamp,
             MediaTime(4)
         );
+    }
+
+    #[test]
+    fn record_scene_selects_newest_image_by_timestamp_regardless_of_order() {
+        let mut entity = scene::Entity::new(scene::EntityId::new("t1").expect("id"));
+        entity.images = vec![img(20, b"newest"), img(10, b"older"), img(15, b"middle")];
+        let scene = Scene::new(scene::TimeSlice::at(scene::SceneTime::Timestamp(
+            MediaTime(100),
+        )))
+        .with_entities(vec![entity])
+        .expect("scene");
+
+        let mut store = EntitySnapshots::new(SNAPSHOT_CACHE_BYTES);
+        assert!(store.record_scene(&scene));
+        let stored = store.get("t1").expect("stored t1");
+        assert_eq!(stored.timestamp, MediaTime(20));
+        assert_eq!(stored.data.as_ref(), b"newest");
     }
 }

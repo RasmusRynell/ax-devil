@@ -178,7 +178,7 @@ export async function fetchEntitySnapshot(
   const query = new URLSearchParams({ session: sessionId, entry: targetEntry, entity });
   if (slot !== undefined) query.set("slot", slot);
   const response = await apiFetch(`/api/entity-snapshot?${query}`, { signal });
-  if (response.status === 404) return null;
+  if (response.status === 404 || response.status === 503) return null;
   if (!response.ok) {
     throw refusalFromStatus(response.status, await readErrorReason(response));
   }
