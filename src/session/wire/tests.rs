@@ -278,3 +278,19 @@ fn a_new_live_stream_arrives_with_what_the_user_entered_and_its_password_never_p
         ))
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn take_paced_allows_burst_then_paces_at_rate() {
+    let mut bucket = Bucket::new(10, 3);
+    for _ in 0..3 {
+        assert_eq!(bucket.take_paced(), std::time::Duration::ZERO);
+    }
+    let wait = bucket.take_paced();
+    assert_eq!(wait, std::time::Duration::from_millis(100));
+    tokio::time::advance(wait).await;
+    assert_eq!(bucket.take_paced(), std::time::Duration::from_millis(100));
+    tokio::time::advance(std::time::Duration::from_secs(1)).await;
+    for _ in 0..3 {
+        assert_eq!(bucket.take_paced(), std::time::Duration::ZERO);
+    }
+}

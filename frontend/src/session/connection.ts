@@ -22,7 +22,6 @@ export type Ending =
   | "replaced"
   | "unknown"
   | "invalid"
-  | "limited"
   | "full"
   | "refused";
 
@@ -64,7 +63,6 @@ const TERMINAL: Record<number, Ending> = {
   4401: "invalid",
   4404: "unknown",
   4409: "replaced",
-  4429: "limited",
 };
 
 function socketUrl(): string {
@@ -83,7 +81,7 @@ function authOf(entry: Entry | null, serverPassword?: string): SessionAuth {
 /**
  * Opens the Session socket and keeps it: `Hello` first, then `Hello` with the token each `Welcome` brings after
  * every drop, with growing pauses. A server that says nothing for [`SILENCE_MS`] counts as gone. Close codes 4401,
- * 4404, 4409, 4429 and 1013 and a session's `Ended` message are final and reported once through `onStatus`.
+ * 4404, 4409 and 1013 and a session's `Ended` message are final and reported once through `onStatus`.
  */
 export function connect(options: ConnectionOptions): Connection {
   let socket: WebSocket | null = null;

@@ -61,7 +61,12 @@ async fn run(state: &AppState, mut slot: Slot, socket: WebSocket) {
     let (mut sink, mut stream) = socket.split();
     let (handle, owner) = match hello(state, &mut slot, &mut stream).await {
         Ok(seated) => seated,
-        Err(exit) => return finish(&mut sink, exit).await,
+        Err(exit) => {
+            if let Exit::Close(code, ref reason) = exit {
+                tracing::warn!(code, reason, "Session socket closed before seating");
+            }
+            return finish(&mut sink, exit).await;
+        }
     };
     let (replies, outgoing) = mpsc::channel(REPLIES);
     let result = tokio::select! {
@@ -69,7 +74,15 @@ async fn run(state: &AppState, mut slot: Slot, socket: WebSocket) {
         result = writer::run(state, &mut sink, &handle, outgoing, owner) => result,
     };
     let Err(exit) = result;
-    if matches!(exit, Exit::Left) {
+    if let Exit::Close(code, ref reason) = exit {
+        tracing::warn!(
+            session = %handle.session(),
+            seat = handle.seat().0,
+            code,
+            reason,
+            "Session socket closed",
+        );
+    } else if matches!(exit, Exit::Left) {
         handle.leave();
     }
     finish(&mut sink, exit).await;

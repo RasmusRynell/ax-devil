@@ -1,10 +1,10 @@
 //! How a Session socket ends: the close codes and what the peer is told.
 //!
 //! Close codes: 1000 the client left, 1007 not a valid message, 1008 not allowed, 1009 frame too big, 1013 full,
-//! 4401 invalid password or link, 4404 session ended or unknown, 4409 seat replaced, 4429 too many commands. The
-//! client treats 1007, 1008, 1009, 1013, 4401, 4404, 4409 and 4429 as final and reports them; any other close, or a
-//! connection that drops without one, is retried with the seat's resume token. (A 4404 answering a resume of a seat
-//! the server no longer holds is retried once with the way in the client entered by.)
+//! 4401 invalid password or link, 4404 session ended or unknown, 4409 seat replaced. The client treats 1007, 1008,
+//! 1009, 1013, 4401, 4404 and 4409 as final and reports them; any other close, or a connection that drops without one,
+//! is retried with the seat's resume token. (A 4404 answering a resume of a seat the server no longer holds is retried
+//! once with the way in the client entered by.)
 
 use api_types::SessionServerMessage;
 use axum::extract::ws::{CloseFrame, Message};
@@ -20,7 +20,6 @@ pub(super) const FULL: u16 = 1013;
 pub(super) const INVALID_CREDENTIAL: u16 = 4401;
 pub(super) const ENDED: u16 = 4404;
 const REPLACED: u16 = 4409;
-pub(super) const TOO_MANY_COMMANDS: u16 = 4429;
 
 /// How long one send may take before the peer counts as gone.
 pub(super) const SEND_DEADLINE: Duration = Duration::from_secs(10);

@@ -432,3 +432,31 @@ async fn a_password_holder_with_full_access_does_not_take_the_launch_meant_for_t
     let doc = owner.until("doc message", of_type("doc")).await;
     assert_eq!(doc["doc"]["workspace"]["items"], json!([]));
 }
+
+#[tokio::test]
+async fn a_command_burst_over_budget_is_paced_without_closing_the_socket() {
+    let folder = tempfile::tempdir().unwrap();
+    let address = serve(folder.path()).await;
+    let mut owner = Socket::own(&address, Some(PASSWORD)).await;
+    owner.until("seat message", of_type("seat")).await;
+
+    // Exceed the 60-command burst in one go; every command should still be acknowledged without a close.
+    let total = 70u64;
+    for seq in 1..=total {
+        owner.say(command(seq, json!({"type": "follow"}))).await;
+    }
+    for seq in 1..=total {
+        let ack = owner
+            .until("command ack", |m| m["type"] == "ack" && m["seq"] == seq)
+            .await;
+        assert_eq!(ack["outcome"], json!({"status": "ok"}));
+    }
+
+    // The socket stays healthy after pacing.
+    owner.say(view(1, false)).await;
+    owner
+        .until("seat acknowledging view 1", |m| {
+            m["type"] == "seat" && m["viewsDone"] == 1
+        })
+        .await;
+}

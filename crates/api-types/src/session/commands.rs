@@ -123,8 +123,8 @@ pub enum DocCommand {
     },
     /// Rename the workspace; surrounding whitespace is dropped and a blank name or `Untitled` is Untitled; the file
     /// keeps its name. Ignored when `epoch` is not the workspace's, so a rename that was sent before another seat
-    /// replaced the workspace does not name the replacement. Senders throttle it: the session command budget is 10/s
-    /// (`src/session/reader.rs`).
+    /// replaced the workspace does not name the replacement. Senders throttle it so typing stays well within the
+    /// session command pacing budget (`src/session/reader.rs`).
     RenameWorkspace {
         /// The name the user entered.
         name: String,

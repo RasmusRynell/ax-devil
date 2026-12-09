@@ -32,30 +32,10 @@ async function setup(sharedItem = false) {
   let requests = 0;
   let refusals = 0;
   let commands = 0;
-  let limited = 0;
-  // src/session/reader.rs: ten commands at once, replenished by ten per second.
-  const BURST = 10;
-  const PER_SECOND = 10;
   class AdmissionSocket extends FakeSocket {
-    tokens = BURST;
-    last = performance.now();
     override send(text: string) {
       const message = JSON.parse(text) as SessionClientMessage;
       if (message.type === "hello") streams.clear(); // Welcome rotates the lease, sweeping older grants.
-      if (
-        message.type === "cursorOptions" ||
-        (message.type === "command" && message.cmd.type !== "setViewport")
-      ) {
-        const now = performance.now();
-        this.tokens = Math.min(BURST, this.tokens + ((now - this.last) * PER_SECOND) / 1000);
-        this.last = now;
-        if (this.tokens < 1) {
-          limited++;
-          this.drop(4429);
-          return;
-        }
-        this.tokens--;
-      }
       if (message.type === "command") {
         commands++;
       }
@@ -157,9 +137,6 @@ async function setup(sharedItem = false) {
     get refusals() {
       return refusals;
     },
-    get limited() {
-      return limited;
-    },
   };
 }
 
@@ -173,17 +150,13 @@ it("reopens a preview twice at eight streams even when the old worker never ackn
   await act(async () => {});
   flushFrames();
   expect(within(pane()).getByRole("button", { name: "Pause" })).toBeTruthy();
-  expect([
-    state.requests,
-    state.streams.size,
-    state.refusals,
-    state.commands,
-    state.limited,
-  ]).toEqual([10, 8, 0, 10, 0]);
+  expect([state.requests, state.streams.size, state.refusals, state.commands]).toEqual([
+    10, 8, 0, 10,
+  ]);
   expect(screen.queryByRole("alert")).toBeNull();
 }, 5000);
 
-it("reconnects eight viewers ready and paused with eight commands and no command-limit close", async () => {
+it("reconnects eight viewers ready and paused with eight commands", async () => {
   const state = await setup();
   expect(screen.getAllByRole("button", { name: "Pause" })).toHaveLength(8);
   vi.useFakeTimers();
@@ -193,13 +166,12 @@ it("reconnects eight viewers ready and paused with eight commands and no command
   const commands = FakeSocket.latest.received.filter((message) => message.type === "command");
   expect(commands).toHaveLength(8);
   expect(commands.every((message) => message.cmd.type === "requestTicket")).toBe(true);
-  expect(state.limited).toBe(0);
   expect(state.store.getSnapshot().connection).toBe("online");
   expect(screen.getAllByRole("slider", { name: "Timeline" })).toHaveLength(8);
   expect(screen.getAllByRole("button", { name: "Play" })).toHaveLength(8);
 }, 5000);
 
-it("reloading eight panes then New Workspace stays within the ten-command burst", async () => {
+it("reloading eight panes then New Workspace sends ten commands", async () => {
   vi.useFakeTimers();
   const state = await setup(true);
   await act(() => vi.advanceTimersByTimeAsync(1000));
@@ -211,7 +183,6 @@ it("reloading eight panes then New Workspace stays within the ten-command burst"
   await act(() => state.store.command({ type: "workspace", command: { type: "new" } }));
   expect(screen.queryAllByRole("slider", { name: "Timeline" })).toHaveLength(0);
   expect(state.commands - before).toBe(10);
-  expect(state.limited).toBe(0);
   expect(state.refusals).toBe(0);
   expect(state.store.getSnapshot().connection).toBe("online");
 }, 5000);

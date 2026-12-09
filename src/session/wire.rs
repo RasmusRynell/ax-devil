@@ -418,34 +418,51 @@ fn fraction(value: f32) -> f32 {
     }
 }
 
-/// Allows `rate` takes per second, with a burst of one second's worth.
+/// Allows `rate` takes per second, with a burst up to `burst`.
 pub(super) struct Bucket {
     rate: f64,
+    burst: f64,
     tokens: f64,
     at: Instant,
 }
 
 impl Bucket {
     /// A full bucket.
-    pub(super) fn new(rate: u32) -> Self {
+    pub(super) fn new(rate: u32, burst: u32) -> Self {
         Self {
             rate: f64::from(rate),
-            tokens: f64::from(rate),
+            burst: f64::from(burst),
+            tokens: f64::from(burst),
             at: Instant::now(),
         }
     }
 
-    /// Takes one token; false when none is left.
-    pub(super) fn take(&mut self) -> bool {
+    fn refill(&mut self) {
         let now = Instant::now();
         let elapsed = now.duration_since(self.at).as_secs_f64();
         self.at = now;
-        self.tokens = (self.tokens + elapsed * self.rate).min(self.rate);
+        self.tokens = (self.tokens + elapsed * self.rate).min(self.burst);
+    }
+
+    /// Takes one token; false when none is left.
+    pub(super) fn take(&mut self) -> bool {
+        self.refill();
         if self.tokens >= 1.0 {
             self.tokens -= 1.0;
             true
         } else {
             false
+        }
+    }
+
+    /// Takes one token, returning how long the caller must wait first (`Duration::ZERO` when a token was ready).
+    pub(super) fn take_paced(&mut self) -> std::time::Duration {
+        self.refill();
+        self.tokens -= 1.0;
+        if self.tokens < 0.0 {
+            std::time::Duration::from_secs_f64(-self.tokens / self.rate)
+        } else {
+            std::time::Duration::ZERO
         }
     }
 }
