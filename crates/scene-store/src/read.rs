@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Weak};
 
-use foundation::{UserError, Warning};
+use foundation::{CancelToken, Cancelled, UserError, Warning};
 use handler_api::Form;
 use scene::MatchBasis;
 use scene::{
@@ -79,8 +79,12 @@ pub trait TrackRead: Send + Sync {
         self.item_in(&self.snapshot(), index)
     }
 
-    /// The newest stored picture for `entity` on this track, if any.
-    fn entity_snapshot(&self, _entity: &str) -> Option<Image> {
-        None
+    /// The newest stored picture for `entity` on this track, if any, stopping early if `cancel` is triggered.
+    fn entity_snapshot(
+        &self,
+        _entity: &str,
+        _cancel: &CancelToken,
+    ) -> Result<Option<Image>, Cancelled> {
+        Ok(None)
     }
 }

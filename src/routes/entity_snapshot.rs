@@ -146,6 +146,9 @@ pub(super) async fn get(
         let mut pending = false;
         let mut best: Option<Image> = None;
         for lane in &lanes {
+            if cancel.is_cancelled() {
+                break;
+            }
             let Ok(track) = state.overlays.open_track(lane, admission, &cancel) else {
                 continue;
             };
@@ -153,12 +156,16 @@ pub(super) async fn get(
                 pending = true;
                 continue;
             }
-            if let Some(image) = track.entity_snapshot(&entity)
-                && best
-                    .as_ref()
-                    .is_none_or(|cur| image.timestamp > cur.timestamp)
-            {
-                best = Some(image);
+            match track.entity_snapshot(&entity, &cancel) {
+                Ok(Some(image))
+                    if best
+                        .as_ref()
+                        .is_none_or(|cur| image.timestamp > cur.timestamp) =>
+                {
+                    best = Some(image);
+                }
+                Ok(_) => {}
+                Err(_) => break,
             }
         }
         (best, pending)

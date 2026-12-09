@@ -302,11 +302,16 @@ impl TrackRead for LiveTrack {
         Ok(item)
     }
 
-    fn entity_snapshot(&self, entity: &str) -> Option<Image> {
-        self.snapshots
+    fn entity_snapshot(
+        &self,
+        entity: &str,
+        _cancel: &foundation::CancelToken,
+    ) -> Result<Option<Image>, foundation::Cancelled> {
+        Ok(self
+            .snapshots
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .get(entity)
+            .get(entity))
     }
 }
 

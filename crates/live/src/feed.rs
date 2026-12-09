@@ -160,10 +160,11 @@ impl Shared {
 
     /// The newest stored picture for `entity` across this feed's primary and extra overlay tracks.
     pub(super) fn entity_snapshot(&self, entity: &str) -> Option<scene::Image> {
+        let cancel = foundation::CancelToken::new();
         self.extra_tracks
             .iter()
             .chain(self.track.iter())
-            .filter_map(|track| track.entity_snapshot(entity))
+            .filter_map(|track| track.entity_snapshot(entity, &cancel).ok().flatten())
             .max_by_key(|image| image.timestamp)
     }
 }

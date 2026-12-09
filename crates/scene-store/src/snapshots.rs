@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::history::History;
+use foundation::{CancelToken, Cancelled};
 use scene::{Image, Scene};
 
 /// Default memory budget for one track's per-entity snapshot index.
@@ -117,29 +118,34 @@ impl SnapshotCache {
         }))
     }
 
-    /// Resolves the newest stored image for `entity`, caching both hits and definitive misses.
+    /// Resolves the newest stored image for `entity`, caching both hits and definitive misses; stops early without
+    /// caching a miss if `cancel` is triggered.
     pub(crate) fn lookup<F>(
         &self,
         history: &History,
         entity: &str,
+        cancel: &CancelToken,
         mut read_scene: F,
-    ) -> Option<Image>
+    ) -> Result<Option<Image>, Cancelled>
     where
         F: FnMut(usize) -> Option<Arc<Scene>>,
     {
         {
             let guard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
             if let Some(hit) = guard.hits.get(entity) {
-                return Some(hit);
+                return Ok(Some(hit));
             }
             if guard.misses.contains(entity) {
-                return None;
+                return Ok(None);
             }
         }
-        let id = history.find(entity)?;
+        let Some(id) = history.find(entity) else {
+            return Ok(None);
+        };
         let mut best: Option<Image> = None;
         for &[first, last] in history.runs(id).iter().rev() {
             for sample in (first..=last).rev() {
+                cancel.check()?;
                 let Some(scene) = read_scene(sample as usize) else {
                     continue;
                 };
@@ -162,14 +168,14 @@ impl SnapshotCache {
                 .unwrap_or_else(PoisonError::into_inner)
                 .hits
                 .insert(entity.to_owned(), image.clone());
-            return Some(image);
+            return Ok(Some(image));
         }
         let mut guard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if guard.misses.len() >= MAX_CACHED_MISSES {
             guard.misses.clear();
         }
         guard.misses.insert(entity.to_owned());
-        None
+        Ok(None)
     }
 }
 
@@ -265,9 +271,57 @@ mod tests {
 
         let cache = SnapshotCache::new();
         let found = cache
-            .lookup(&history, "t1", |idx| scenes.get(idx).cloned().map(Arc::new))
+            .lookup(&history, "t1", &CancelToken::new(), |idx| {
+                scenes.get(idx).cloned().map(Arc::new)
+            })
+            .expect("not cancelled")
             .expect("found t1");
         assert_eq!(found.timestamp, MediaTime(50));
         assert_eq!(found.data.as_ref(), b"newer-crop");
+    }
+
+    #[test]
+    fn offline_lookup_stops_on_cancel_without_caching_a_miss() {
+        let mut with_image = scene::Entity::new(scene::EntityId::new("t1").expect("id"));
+        with_image.images = vec![img(50, b"crop")];
+        let without_image = scene::Entity::new(scene::EntityId::new("t1").expect("id"));
+
+        let scenes = [
+            Scene::new(scene::TimeSlice::at(scene::SceneTime::Timestamp(
+                MediaTime(100),
+            )))
+            .with_entities(vec![with_image])
+            .expect("scene 0"),
+            Scene::new(scene::TimeSlice::at(scene::SceneTime::Timestamp(
+                MediaTime(200),
+            )))
+            .with_entities(vec![without_image])
+            .expect("scene 1"),
+        ];
+        let mut builder = crate::history::HistoryBuilder::new();
+        for scene in &scenes {
+            builder.add(scene);
+        }
+        let crate::history::Built::Ready(history) =
+            builder.finish(None, &CancelToken::new()).expect("history");
+
+        let cache = SnapshotCache::new();
+        let cancel = CancelToken::new();
+        let mut reads = 0usize;
+        let cancelled = cache.lookup(&history, "t1", &cancel, |idx| {
+            reads += 1;
+            cancel.cancel();
+            scenes.get(idx).cloned().map(Arc::new)
+        });
+        assert!(cancelled.is_err());
+        assert_eq!(reads, 1);
+
+        let found = cache
+            .lookup(&history, "t1", &CancelToken::new(), |idx| {
+                scenes.get(idx).cloned().map(Arc::new)
+            })
+            .expect("uncancelled")
+            .expect("not cached as miss");
+        assert_eq!(found.data.as_ref(), b"crop");
     }
 }

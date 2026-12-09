@@ -456,10 +456,16 @@ impl TrackRead for Track {
         Ok(item)
     }
 
-    fn entity_snapshot(&self, entity: &str) -> Option<Image> {
-        let history = self.history().ok()?;
+    fn entity_snapshot(
+        &self,
+        entity: &str,
+        cancel: &CancelToken,
+    ) -> Result<Option<Image>, foundation::Cancelled> {
+        let Ok(history) = self.history() else {
+            return Ok(None);
+        };
         let snapshot = self.snapshot();
-        self.snapshots.lookup(&history, entity, |sample| {
+        self.snapshots.lookup(&history, entity, cancel, |sample| {
             self.scene_in(&snapshot, sample).ok()
         })
     }
