@@ -261,18 +261,28 @@ pub struct ResolvedInfo {
     pub item: foundation::ItemId,
 }
 
-/// The body of `POST /api/tasks/{id}/run`: the lanes of one entry, by the key the task reads them under.
+/// The body of `POST /api/tasks/{id}/run`: the lanes of one entry (when the task reads lanes or video), by the key
+/// the task reads them under, plus options and optional plugin-owned file/folder grants for path options.
 #[derive(Serialize, Deserialize, TS)]
 pub struct TaskRunRequest {
-    /// The item that holds the entry.
-    pub item: String,
-    /// The entry whose lanes the task reads.
-    pub entry: String,
+    /// The item that holds the entry; omitted when the task reads neither lanes nor video.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub item: Option<String>,
+    /// The entry whose lanes the task reads; omitted when the task reads neither lanes nor video.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub entry: Option<String>,
     /// The slot of the lane given to each input key the task declares.
+    #[serde(default)]
     pub lanes: BTreeMap<String, String>,
     /// The options the task declares.
+    #[serde(default)]
     #[ts(type = "Record<string, unknown>")]
     pub options: serde_json::Map<String, serde_json::Value>,
+    /// File/folder option keys resolved from capability grants owned by the task's plugin.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub grants: BTreeMap<String, String>,
 }
 
 /// How far a task is, as it last said.
@@ -299,8 +309,13 @@ pub struct TaskProgressInfo {
 pub enum TaskLine {
     /// The task reported how far it is.
     Progress(TaskProgressInfo),
-    /// The task finished.
-    Done {},
+    /// The task finished, optionally carrying a structured JSON result.
+    Done {
+        /// Optional JSON value returned by the task.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional, type = "unknown")]
+        result: Option<serde_json::Value>,
+    },
     /// The task did not finish.
     Error(ErrorWire),
 }

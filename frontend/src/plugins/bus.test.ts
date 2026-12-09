@@ -39,6 +39,14 @@ const plugin: PluginView = {
     reader("paths", "derived_lane", options("Folder")),
     reader("coco", "task", options("File")),
     reader("plain", "task"),
+    {
+      id: "viewerless",
+      kind: "task",
+      name: "viewerless",
+      lanes: [],
+      video: false,
+      options: options("Folder"),
+    },
   ],
   commands: [{ id: "acme.export", title: "Export", on: "lane", runs: "plain" }],
   settingFields: [
@@ -216,6 +224,37 @@ describe("the bus", () => {
     await vi.waitFor(() => expect(host.runTask).toHaveBeenCalled());
     bus.port.postMessage({ type: "call", id: 99, call: "cancel", args: { id: 1 } });
     expect(await running).toMatchObject({ ok: false, error: "cancelled" });
+  });
+
+  it("runs a viewerless task without an open viewer, forwards path grants, and returns its result", async () => {
+    const { host, call, bus } = open(() => Promise.resolve({ pose: [1, 2, 3] }));
+    bus.rebind({
+      viewer: null,
+      item: null,
+      entry: null,
+      lanes: [],
+      selection: null,
+      theme: "dark",
+    });
+    expect(await call("task.run", { handler: "plain", lanes: {} }, 2)).toMatchObject({
+      ok: false,
+      error: "no_viewer",
+    });
+    expect(
+      await call("task.run", { handler: "viewerless", grants: { not_a_path: "g1" } }, 2),
+    ).toMatchObject({ ok: false, error: "refused" });
+    expect(
+      await call("task.run", { handler: "viewerless", grants: { out: "g1" } }, 2),
+    ).toMatchObject({
+      ok: true,
+      value: { pose: [1, 2, 3] },
+    });
+    expect(host.runTask).toHaveBeenCalledWith(
+      expect.objectContaining({ item: null, entry: null }),
+      { handler: "viewerless", lanes: {}, options: {}, grants: { out: "g1" } },
+      expect.any(Function),
+      expect.any(AbortSignal),
+    );
   });
 
   it("ends a lane or scenes call that cannot be interrupted at its cancel", async () => {

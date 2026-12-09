@@ -257,3 +257,22 @@ fn removing_other_plugin_preserves_grants_of_temporarily_failed_plugin() {
         Err(GrantError::NotFound(_))
     ));
 }
+
+#[test]
+fn resolve_checks_plugin_ownership_and_kind() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = GrantStore::new(None);
+    let info = store.create("p", dir.path(), GrantKind::Folder).unwrap();
+    assert_eq!(
+        store.resolve("p", &info.grant, GrantKind::Folder).unwrap(),
+        fs::canonicalize(dir.path()).unwrap()
+    );
+    assert!(matches!(
+        store.resolve("other", &info.grant, GrantKind::Folder),
+        Err(GrantError::NotFound(_))
+    ));
+    assert!(matches!(
+        store.resolve("p", &info.grant, GrantKind::File),
+        Err(GrantError::Invalid(_))
+    ));
+}

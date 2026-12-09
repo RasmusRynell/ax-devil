@@ -17,11 +17,11 @@ use crate::{
 
 impl Fields<'_> {
     /// The `lanes` list and optional `video` flag.
-    pub(super) fn lane_inputs(&mut self) -> Result<LaneInputs, ManifestError> {
+    pub(super) fn lane_inputs(&mut self, require_lanes: bool) -> Result<LaneInputs, ManifestError> {
         let Value::Array(items) = self.take("lanes")? else {
             return Err(self.error("lanes", "must be a list"));
         };
-        if items.is_empty() {
+        if require_lanes && items.is_empty() {
             return Err(self.error("lanes", "must name at least one lane"));
         }
         let mut lanes: Vec<(String, String)> = Vec::with_capacity(items.len());
@@ -53,7 +53,7 @@ impl Fields<'_> {
             id: self.id("id")?,
             name: self.non_empty("name")?,
             description: self.optional_non_empty("description")?,
-            inputs: self.lane_inputs()?,
+            inputs: self.lane_inputs(false)?,
             options: self.form("options", false)?,
         })
     }

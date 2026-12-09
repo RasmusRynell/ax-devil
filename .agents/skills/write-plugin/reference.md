@@ -43,10 +43,10 @@ Decoder handler (`"kind": "decoder"`):
 | `default_basis` | no | One of `bases`, the one a lane starts with; default the first listed |
 | `options` | no | A list of fields, below, of kind `text`, `choice`, `file`, `folder` or `integer` only |
 
-Task handler (`"kind": "task"`): `id`, `name`, optional `description`, `lanes` and `video` as under [Lanes](#lanes), and `options`
+Task handler (`"kind": "task"`): `id`, `name`, optional `description`, `lanes` (may be empty `[]` when the task reads no lanes) and `video` as under [Lanes](#lanes), and `options`
 as a decoder's. Its output has no Scenes: `{"progress":{"done"?,"total"?,"text"?}}`, `warning`, `error` and
-`{"done":{}}`; the exit code decides the end, and the user dropping the run kills the program. A task writes where
-its own `folder` option or setting says.
+`{"done":{"result"?}}`; the exit code decides the end, and the user dropping the run kills the program. A task writes where
+its own `folder` option or setting says, and any JSON `result` in `done` is returned to a view calling `task.run`.
 
 Playlist resolver handler (`"kind": "playlist_resolver"`): an `id` other than `help`, `description` (one sentence, required) and `settings`, an
 optional list of fields, below. The settings become a form in the app and arguments of `ax-devil playlist ID`.

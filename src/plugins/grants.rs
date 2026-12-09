@@ -360,6 +360,27 @@ impl GrantStore {
         })
     }
 
+    /// Resolves a plugin-owned grant to its canonical path after verifying its kind and existence on disk.
+    pub(crate) fn resolve(
+        &self,
+        plugin: &str,
+        grant_id: &str,
+        expected: GrantKind,
+    ) -> Result<PathBuf, GrantError> {
+        let grant = self.lookup(plugin, grant_id)?;
+        if grant.kind != expected {
+            let need = match expected {
+                GrantKind::File => "a file",
+                GrantKind::Folder => "a folder",
+            };
+            return Err(GrantError::Invalid(UserError::new(
+                ErrorCode::InvalidRequest,
+                format!("Grant does not refer to {need}"),
+            )));
+        }
+        canonical_root(&grant.path, expected)
+    }
+
     fn lookup(&self, plugin: &str, grant_id: &str) -> Result<StoredGrant, GrantError> {
         self.lock()
             .iter()
@@ -434,6 +455,17 @@ impl super::Plugins {
     ) -> Result<ReadGrant, GrantError> {
         self.ensure_installed(plugin)?;
         self.grants.read(plugin, grant, subpath, offset, length)
+    }
+
+    /// Resolves a grant token owned by `plugin` to its canonical host path. Blocking.
+    pub(crate) fn resolve_grant(
+        &self,
+        plugin: &str,
+        grant: &str,
+        expected: GrantKind,
+    ) -> Result<PathBuf, GrantError> {
+        self.ensure_installed(plugin)?;
+        self.grants.resolve(plugin, grant, expected)
     }
 
     pub(super) fn ensure_installed(&self, plugin: &str) -> Result<(), GrantError> {

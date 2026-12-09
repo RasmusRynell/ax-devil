@@ -47,16 +47,21 @@ impl PluginTask {
         &self.spec
     }
 
+    /// The id of the plugin that owns this task.
+    pub fn plugin_id(&self) -> &str {
+        &self.program.manifest().id
+    }
+
     /// Runs the task over the lanes of `bundle`, calling `on_progress` for each `progress` line. It succeeds when
-    /// the plugin exits 0 without an `error` line; the plugin's `error` reason, or why it ended otherwise, is the
-    /// failure.
+    /// the plugin exits 0 without an `error` line, returning any `result` carried by its `done` line; the plugin's
+    /// `error` reason, or why it ended otherwise, is the failure.
     pub fn run(
         &self,
         bundle: &Bundle,
         options: &Values,
         on_progress: &mut dyn FnMut(TaskProgress),
         cancel: &CancelToken,
-    ) -> Result<(), Interrupt<UserError>> {
+    ) -> Result<Option<serde_json::Value>, Interrupt<UserError>> {
         cancel.check()?;
         let failed =
             |reason: String| Interrupt::Failed(UserError::new(ErrorCode::PluginInvalid, reason));
@@ -77,6 +82,7 @@ impl PluginTask {
         let mut lines = TaskLines {
             on_progress,
             error: None,
+            result: None,
         };
         let end = self
             .program
@@ -85,7 +91,7 @@ impl PluginTask {
             return Err(failed(reason));
         }
         match end {
-            End::Complete => Ok(()),
+            End::Complete => Ok(lines.result),
             End::Incomplete(reason) => Err(failed(reason)),
             End::Stopped => Err(Interrupt::Cancelled),
         }
@@ -110,16 +116,29 @@ struct ProgressIn {
     text: Option<String>,
 }
 
-/// `{"done":{}}`: the plugin says it finished; the exit code is what decides.
+/// Deserializes a present JSON value (including `null`) as `Some(...)`, leaving an omitted field as `None`.
+fn present_value<'de, D>(deserializer: D) -> Result<Option<serde_json::Value>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    serde_json::Value::deserialize(deserializer).map(Some)
+}
+
+/// `{"done":{}}` or `{"done":{"result":...}}`: the plugin says it finished; the exit code is what decides.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct DoneIn {}
+struct DoneIn {
+    #[serde(default, deserialize_with = "present_value")]
+    result: Option<serde_json::Value>,
+}
 
 /// The lines of one task run.
 struct TaskLines<'a> {
     on_progress: &'a mut dyn FnMut(TaskProgress),
     /// The plugin's `error` line, which ends the run.
     error: Option<String>,
+    /// Optional structured result carried by the plugin's `done` line.
+    result: Option<serde_json::Value>,
 }
 
 impl LineHandler for TaskLines<'_> {
@@ -166,8 +185,41 @@ impl LineHandler for TaskLines<'_> {
                 self.error = Some(reason.clone());
                 return Next::Stop(reason);
             }
-            LineIn::Done(DoneIn {}) => {}
+            LineIn::Done(done) => {
+                if done.result.is_some() {
+                    self.result = done.result;
+                }
+            }
         }
         Next::Continue
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn done_distinguishes_omitted_result_from_explicit_null() {
+        let mut noop = |_: TaskProgress| {};
+
+        let mut omitted = TaskLines {
+            on_progress: &mut noop,
+            error: None,
+            result: None,
+        };
+        assert!(matches!(omitted.line(1, br#"{"done":{}}"#), Next::Continue));
+        assert_eq!(omitted.result, None);
+
+        let mut explicit_null = TaskLines {
+            on_progress: &mut noop,
+            error: None,
+            result: None,
+        };
+        assert!(matches!(
+            explicit_null.line(1, br#"{"done":{"result":null}}"#),
+            Next::Continue
+        ));
+        assert_eq!(explicit_null.result, Some(serde_json::Value::Null));
     }
 }

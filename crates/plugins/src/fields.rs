@@ -287,7 +287,7 @@ impl<'a> Fields<'a> {
         let name = self.non_empty("name")?;
         let description = self.optional_non_empty("description")?;
         let scene_version = self.scene_version()?;
-        let inputs = self.lane_inputs()?;
+        let inputs = self.lane_inputs(true)?;
         let options = self.form("options", false)?;
         let (bases, default_basis) = self.bases()?;
         Ok(DerivedLaneHandler {
