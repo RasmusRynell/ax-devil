@@ -151,11 +151,13 @@ function resolutionStatus(
   hostUsable: boolean,
   sizes: readonly string[],
 ) {
-  const { phase } = asked.state;
+  const { state } = asked;
   if (!hostUsable) return "Enter a device host to list resolutions";
-  if (phase === "loading") return "Loading resolutions…";
-  if (phase === "failed") return "Could not read resolutions";
-  return phase === "ready" && sizes.length === 0
+  if (state.phase === "loading") return "Loading resolutions…";
+  if (state.phase === "failed") {
+    return state.text ? `Could not read resolutions: ${state.text}` : "Could not read resolutions";
+  }
+  return state.phase === "ready" && sizes.length === 0
     ? "Camera lists no resolutions"
     : "Resolutions not read yet";
 }
@@ -240,11 +242,15 @@ export function ConnectionRows({
 /** What the camera's list of `what` says in place of choices: the line the list opens on. */
 function choiceStatus(listing: Listing, what: string, hostUsable: boolean) {
   const { asked, fresh, choices } = listing;
-  const { phase } = asked.state;
+  const { state } = asked;
   if (!fresh) return { text: `Refresh to load ${what}`, failed: false };
   if (!hostUsable) return { text: `Enter a device host to load ${what}`, failed: false };
-  switch (phase) {
+  switch (state.phase) {
     case "failed":
+      return {
+        text: state.text ? `Could not load ${what}: ${state.text}` : `Could not load ${what}`,
+        failed: true,
+      };
     case "invalid":
       return { text: `Could not load ${what}`, failed: true };
     case "ready":
