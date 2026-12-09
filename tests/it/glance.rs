@@ -398,6 +398,59 @@ async fn a_guest_plugin_view_reads_pictures_only_of_its_own_session_while_it_all
         );
     }
 
+    // Regenerating the join link invalidates the old link while keeping an already-seated Guest's X-Seat-Token working.
+    let guest_seat = world
+        .state
+        .sessions
+        .join(&own.parse().unwrap(), CursorOptions::default())
+        .unwrap();
+    let seat_token = guest_seat.resume_token().to_string();
+    world
+        .handle
+        .command(Command::Control(Control::RegenerateLink))
+        .unwrap();
+    let get_with_seat = |path: String, token: &str| {
+        let request = Request::get(path)
+            .header(header::HOST, "192.168.1.20:7340")
+            .header("x-join-link", &own)
+            .header("x-seat-token", token);
+        let lan = lan.clone();
+        async move {
+            lan.oneshot(request.body(Body::empty()).unwrap())
+                .await
+                .unwrap()
+                .status()
+        }
+    };
+    assert_eq!(
+        get(snapshot.clone(), Some(&own)).await,
+        StatusCode::UNAUTHORIZED
+    );
+    for path in [
+        snapshot.clone(),
+        thumbnail(&session),
+        format!("/api/plugins/grants/read?plugin=derived-demo&grant={shared_token}&path=pub.txt"),
+    ] {
+        assert_eq!(
+            get_with_seat(path.clone(), &seat_token).await,
+            StatusCode::OK,
+            "{path}"
+        );
+    }
+    guest_seat.leave();
+    assert_eq!(
+        get_with_seat(snapshot.clone(), &seat_token).await,
+        StatusCode::UNAUTHORIZED
+    );
+    let own = world
+        .handle
+        .state()
+        .sharing
+        .as_ref()
+        .unwrap()
+        .link
+        .to_string();
+
     // Closing the viewer revokes Guest access to its picture and thumbnail.
     world
         .handle

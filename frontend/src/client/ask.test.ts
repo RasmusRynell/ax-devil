@@ -65,11 +65,16 @@ it("sends X-Join-Link for a sendable join credential and Authorization for a pas
     "ax-devil.credential",
     JSON.stringify({ kind: "join", session: "room-1", secret: "s3cret" }),
   );
+  window.sessionStorage.setItem(
+    "ax-devil.seat",
+    JSON.stringify({ session: "room-1", token: "seat-tok-1", own: false }),
+  );
   await apiFetch("/api/plugins/grants/recent");
   const joinHeaders = new Headers(
     (sent.mock.calls[0] as unknown as [string, RequestInit])[1].headers,
   );
   expect(joinHeaders.get("X-Join-Link")).toBe("room-1.s3cret");
+  expect(joinHeaders.get("X-Seat-Token")).toBe("seat-tok-1");
   expect(joinHeaders.get("Authorization")).toBeNull();
 
   window.sessionStorage.setItem(

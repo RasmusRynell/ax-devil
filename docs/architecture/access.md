@@ -43,10 +43,11 @@ Each route row names who may call it: **Public**, **Owner**, **Full access**, **
 No handler checks an address, a listener or a list of grants itself.
 
 **Plugin view read** rows (reading grants, a stream's picture, a thumbnail) admit an Owner, or a Guest whose
-`X-Join-Link` header holds the join link of a Session that allows plugin views. They are served on every listener,
-and the handler takes the `Caller`: a Guest sees no host detail and reaches only open items and view-state-referenced
-grants of plugins with views in its own Session. Creating a grant, the plugin listing, tasks and lane scenes stay Owner
-rows.
+`X-Seat-Token` header holds an admitted seat's current resume token (preserving seated Guests when the join link is
+regenerated) or whose `X-Join-Link` header holds the current join link of a Session that allows plugin views. They are
+served on every listener, and the handler takes the `Caller`: a Guest sees no host detail and reaches only open items
+and view-state-referenced grants of plugins with views in its own Session. Creating a grant, the plugin listing, tasks
+and lane scenes stay Owner rows.
 
 A plugin view's files (`/views/{token}/...`) are Public rows on every listener, admitted by the random token in the
 address alone: a sandboxed frame has no usable `Origin`, so the Local listener checks `Host` there and not `Origin`. Every response

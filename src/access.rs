@@ -133,6 +133,10 @@ pub enum Who {
 /// The header a Guest's plugin view sends its join link (`<id>.<secret>`) in.
 pub const JOIN_LINK: &str = "x-join-link";
 
+/// The header an already-seated Guest sends its current seat resume token in, so regenerating the join link does not
+/// break plugin HTTP reads for Guests already admitted.
+pub const SEAT_TOKEN: &str = "x-seat-token";
+
 /// Who passed a [`Who::PluginViewRead`] gate.
 #[derive(Clone, Copy, Debug)]
 pub enum Caller {
@@ -143,12 +147,19 @@ pub enum Caller {
 }
 
 impl Caller {
-    /// The caller of a request with `headers`, or `None` for one that is neither an Owner nor holds the join link of
-    /// a session shared with plugin views allowed.
+    /// The caller of a request with `headers`, or `None` for one that is neither an Owner nor holds a valid seat token
+    /// or join link of a session shared with plugin views allowed.
     fn of(state: &AppState, headers: &HeaderMap) -> Option<Self> {
         let principal = state.policy.principal(headers);
         if principal.is_owner() {
             return Some(Self::Owner(principal));
+        }
+        if let Some(token) = headers
+            .get(SEAT_TOKEN)
+            .and_then(|value| value.to_str().ok())
+            && let Some(session) = state.sessions.plugin_view_seat_session(token)
+        {
+            return Some(Self::Guest(session));
         }
         let link = headers.get(JOIN_LINK)?.to_str().ok()?;
         state.sessions.plugin_view_session(link).map(Self::Guest)
