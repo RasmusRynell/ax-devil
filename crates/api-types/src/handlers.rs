@@ -323,3 +323,76 @@ pub struct LaneScenesQuery {
 
 /// The most samples one `GET /api/lanes/scenes` answers.
 pub const MAX_LANE_SAMPLES: u32 = 2_000;
+
+/// Whether a scoped plugin file grant points to a single file or a folder tree.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum GrantKind {
+    /// One regular file.
+    File,
+    /// A folder whose subtree may be listed and read.
+    Folder,
+}
+
+/// The body of `POST /api/plugins/grants`: binds a user-picked path on the host to an opaque grant for `plugin`.
+#[derive(Serialize, Deserialize, TS)]
+pub struct CreateGrantRequest {
+    /// The installed plugin id receiving the grant.
+    pub plugin: String,
+    /// Absolute path on the backend's machine chosen by the Owner.
+    pub path: String,
+    /// Whether the path must be a file or a folder.
+    pub kind: GrantKind,
+}
+
+/// The opaque grant returned to the host and plugin view; never carries the full host path.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct GrantInfo {
+    /// Opaque grant token scoped to the owning plugin.
+    pub grant: String,
+    /// Whether the grant points to a file or a folder.
+    pub kind: GrantKind,
+    /// The final path component (display name) of the granted file or folder.
+    pub name: String,
+}
+
+/// The query of `GET /api/plugins/grants/list`.
+#[derive(Serialize, Deserialize, TS)]
+pub struct ListGrantRequest {
+    /// The owning plugin id.
+    pub plugin: String,
+    /// The opaque grant token.
+    pub grant: String,
+    /// Optional relative path within a folder grant.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub path: Option<String>,
+    /// Whether to list subdirectories recursively (capped at server limits).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub recursive: Option<bool>,
+}
+
+/// One entry returned by `GET /api/plugins/grants/list`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct GrantEntry {
+    /// Relative POSIX (`/`-separated) path from the grant root.
+    pub path: String,
+    /// Entry file or folder name.
+    pub name: String,
+    /// Whether this entry is a file or a folder.
+    pub kind: GrantKind,
+    /// File size in bytes; absent for folders.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub size: Option<u64>,
+}
+
+/// The answer to `GET /api/plugins/grants/list`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct GrantListing {
+    /// Entries under the listed folder, sorted folders-first then case-insensitively by path.
+    pub entries: Vec<GrantEntry>,
+    /// True when the listing hit the server's entry cap and omitted remaining entries.
+    pub truncated: bool,
+}

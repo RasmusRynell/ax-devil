@@ -1,159 +1,31 @@
 import { scopeOf } from "../client/commands";
-import type {
-  DerivedLaneWire,
-  LaneReaderInfo,
-  ReaderKind,
-  TaskProgressInfo,
-} from "../generated/api";
+import type { LaneReaderInfo, ReaderKind } from "../generated/api";
+import {
+  BusRefusal,
+  count,
+  isRecord,
+  lanesOf,
+  MOST_LANE_OPTIONS_BYTES,
+  MOST_SETTINGS_BYTES,
+  MOST_TASK_OPTIONS_BYTES,
+  MOST_VIEW_STATE_BYTES,
+  optionsOf,
+  parsePickOptions,
+  parseReadOptions,
+  refuse,
+  sizeOf,
+  text,
+  VALID_STATE_KEY,
+  type Binding,
+  type BusHost,
+  type Playhead,
+  type TaskRun,
+  type ViewerSet,
+} from "./busProtocol";
 import { isViewSetting, viewName, type PluginView } from "./listing";
 
-export interface BusLane {
-  slot: string;
-  label: string;
-  basis: string | null;
-  complete: boolean;
-}
-
-/**
- * What a view is bound to: the viewer, with the item and entry it plays. Each is null while no viewer is bound. The bus
- * numbers the bindings: when the viewer, item or entry changes, a call made under the old number is refused.
- */
-export interface Binding {
-  viewer: number | null;
-  item: string | null;
-  entry: string | null;
-  lanes: readonly BusLane[];
-  selection: { slot: string; entity: string } | null;
-  theme: "light" | "dark";
-  /** The video rectangle the view covers, in CSS pixels of the page; absent for a sidebar view. */
-  video?: { x: number; y: number; width: number; height: number };
-  /** The workspace epoch; internal to the bus, bumps `epoch` when the workspace is replaced. */
-  workspaceEpoch?: number;
-  /** The plugin's effective non-path settings. */
-  settings?: Record<string, unknown>;
-  /** This plugin's persisted workspace view state. */
-  state?: Record<string, unknown>;
-}
-
-export interface Playhead {
-  frame: number;
-  timeUs: number | null;
-  playing: boolean;
-}
-
-export interface ViewerSet {
-  frame?: number;
-  playing?: boolean;
-  select?: { slot: string; entity: string } | null;
-  capture?: boolean;
-}
-
-export interface TaskRun {
-  handler: string;
-  lanes: Record<string, string>;
-  options: Record<string, unknown>;
-}
-
-/** What fulfils a call: the page's own routes and commands. The bus checks every call before it reaches one. */
-export interface BusHost {
-  /** Changes the bound viewer; false when it no longer shows `binding`'s item and entry. */
-  viewerSet(binding: Binding, set: ViewerSet): boolean;
-  /** The lane file text of up to `count` samples of the lane `slot` from sample `from`. */
-  readScenes(
-    binding: Binding,
-    slot: string,
-    from: number,
-    count: number,
-    signal: AbortSignal,
-  ): Promise<string>;
-  /** Sets (`null` removes) the derived lane `slot` of the item. */
-  setLane(binding: Binding, slot: string, lane: DerivedLaneWire | null): Promise<void>;
-  /** Runs a task over the entry's lanes until it is done, failed or aborted. */
-  runTask(
-    binding: Binding,
-    run: TaskRun,
-    onProgress: (progress: TaskProgressInfo) => void,
-    signal: AbortSignal,
-  ): Promise<void>;
-  /**
-   * Runs the command the pressed `key` is bound to, if `allowed` accepts its id, for the viewer `binding` names:
-   * a command that cannot reach that viewer is not run.
-   */
-  runKey(binding: Binding, key: string, allowed: (command: string) => boolean): void;
-  /** Merges `values` (`null` deletes a key) into `plugin`'s persisted workspace view state. */
-  setState(binding: Binding, plugin: string, values: Record<string, unknown>): Promise<void>;
-  /** Merges non-path `values` (`null` resets to default) into `plugin`'s saved settings and returns the updated view settings. */
-  setSettings(plugin: string, values: Record<string, unknown>): Promise<Record<string, unknown>>;
-}
-
-/** The most a `lanes.set` carries in options: they are kept in the workspace. */
-export const MOST_LANE_OPTIONS_BYTES = 256 << 10;
-/** The most a `task.run` carries in options. */
-export const MOST_TASK_OPTIONS_BYTES = 8 << 20;
-/** The most one plugin's persisted view state may occupy in a workspace. */
-export const MOST_VIEW_STATE_BYTES = 64 << 10;
-/** The most a `settings.set` patch may carry. */
-export const MOST_SETTINGS_BYTES = 16 << 10;
-/** Valid key inside a plugin's persisted view state map. */
-const VALID_STATE_KEY = /^[A-Za-z0-9_.-]{1,64}$/;
 /** How often a changing playhead is told to a view, at most. */
 const PLAYHEAD_MS = 33;
-
-/** Why a call was refused; the view reads it as `error`. */
-export type Refusal =
-  | "stale"
-  | "no_viewer"
-  | "refused"
-  | "too_large"
-  | "invalid"
-  | "unknown_slot"
-  | "unknown_call"
-  | "cancelled"
-  | "failed";
-
-class Refused extends Error {
-  constructor(
-    readonly code: Refusal,
-    reason: string,
-  ) {
-    super(reason);
-  }
-}
-
-const refuse = (code: Refusal, reason: string): never => {
-  throw new Refused(code, reason);
-};
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-const text = (value: unknown, name: string): string =>
-  typeof value === "string" && value !== "" ? value : refuse("invalid", `${name} is text`);
-
-const count = (value: unknown, name: string): number =>
-  Number.isInteger(value) && (value as number) >= 0
-    ? (value as number)
-    : refuse("invalid", `${name} is a whole number`);
-
-const sizeOf = (value: unknown): number => new TextEncoder().encode(JSON.stringify(value)).length;
-
-/** The call's options, as an object, that no option of a `file` or `folder` kind is among, and at most `most` bytes. */
-function optionsOf(value: unknown, reader: LaneReaderInfo, most: number): Record<string, unknown> {
-  const options = value === undefined ? {} : value;
-  if (!isRecord(options)) return refuse("invalid", "options is an object");
-  const paths = reader.options.filter(({ kind }) => kind.kind === "File" || kind.kind === "Folder");
-  if (paths.some(({ key }) => key in options))
-    refuse("refused", "A path option cannot be given by a view");
-  if (sizeOf(options) > most) refuse("too_large", "options is too large");
-  return options;
-}
-
-function lanesOf(value: unknown): Record<string, string> {
-  if (!isRecord(value)) return refuse("invalid", "lanes is an object");
-  const lanes: Record<string, string> = {};
-  for (const [key, slot] of Object.entries(value)) lanes[key] = text(slot, "a slot");
-  return lanes;
-}
 
 const whenAborted = (signal: AbortSignal): Promise<never> =>
   new Promise((_done, fail) =>
@@ -192,6 +64,7 @@ export function createBus(plugin: PluginView, host: BusHost): Bus {
   let waiting: Playhead | null = null;
   let told = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let picking = false;
   let stateInFlight = false;
   let inFlightState: Record<string, unknown> | null = null;
   let pendingState: {
@@ -235,8 +108,8 @@ export function createBus(plugin: PluginView, host: BusHost): Bus {
     }
   };
 
-  const send = (message: Record<string, unknown>) => {
-    if (!closed) hostPort.postMessage(message);
+  const send = (message: Record<string, unknown>, transfer?: Transferable[]) => {
+    if (!closed) hostPort.postMessage(message, transfer ?? []);
   };
   const reader = (id: unknown, kind: ReaderKind): LaneReaderInfo => {
     const found = plugin.readers.find((candidate) => candidate.id === id);
@@ -365,12 +238,30 @@ export function createBus(plugin: PluginView, host: BusHost): Bus {
       }
       return host.setSettings(plugin.plugin, values);
     },
+    "files.pick": async (args, _id, signal) => {
+      if (picking) refuse("refused", "A file picker is already open");
+      const options = parsePickOptions(args);
+      picking = true;
+      try {
+        return await host.pickFile(plugin.plugin, options, signal);
+      } finally {
+        picking = false;
+      }
+    },
+    "files.list": (args, _id, signal) => {
+      const grant = text(args.grant, "grant");
+      const path = args.path === undefined ? undefined : text(args.path, "path");
+      return host.listGrant(plugin.plugin, grant, path, args.recursive === true, signal);
+    },
+    "files.read": (args, _id, signal) =>
+      host.readGrant(plugin.plugin, parseReadOptions(args), signal),
   };
 
   const answer = async (call: Record<string, unknown>) => {
     const id = call.id;
     if (typeof id !== "number") return;
-    const reply = (fields: Record<string, unknown>) => send({ type: "reply", id, ...fields });
+    const reply = (fields: Record<string, unknown>, transfer?: Transferable[]) =>
+      send({ type: "reply", id, ...fields }, transfer);
     const controller = new AbortController();
     try {
       // A cancel only ends a call of this view, so it lands nothing on a later binding and needs no epoch.
@@ -391,9 +282,12 @@ export function createBus(plugin: PluginView, host: BusHost): Bus {
         handle(args, id, controller.signal),
         whenAborted(controller.signal),
       ]);
-      reply({ ok: true, value });
+      const transfer =
+        isRecord(value) && value.bytes instanceof ArrayBuffer ? [value.bytes] : undefined;
+      reply({ ok: true, value }, transfer);
     } catch (error) {
-      if (error instanceof Refused) reply({ ok: false, error: error.code, reason: error.message });
+      if (error instanceof BusRefusal)
+        reply({ ok: false, error: error.code, reason: error.message });
       else if (controller.signal.aborted) reply({ ok: false, error: "cancelled" });
       else
         reply({
@@ -442,7 +336,7 @@ export function createBus(plugin: PluginView, host: BusHost): Bus {
         if (workspaceChanged) {
           inFlightState = null;
           if (pendingState) {
-            const stale = new Refused("stale", "The workspace changed");
+            const stale = new BusRefusal("stale", "The workspace changed");
             pendingState.waiters.forEach(({ reject }) => reject(stale));
             pendingState = null;
           }
@@ -476,7 +370,7 @@ export function createBus(plugin: PluginView, host: BusHost): Bus {
       closed = true;
       clearTimeout(timer);
       if (pendingState) {
-        const cancelled = new Refused("cancelled", "The view closed");
+        const cancelled = new BusRefusal("cancelled", "The view closed");
         pendingState.waiters.forEach(({ reject }) => reject(cancelled));
         pendingState = null;
       }

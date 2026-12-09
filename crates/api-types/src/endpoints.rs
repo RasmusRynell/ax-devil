@@ -9,8 +9,9 @@ use crate::{
         CopiedCatalog, CopyCatalogRequest, DeleteCatalogRequest, FreshCatalog, ReloadCatalogRequest,
     },
     handlers::{
-        HandlersInfo, InstallRequest, PluginsInfo, RemoveRequest, ResolveRequest, ResolvedInfo,
-        ScanRequest, SettingsRequest, UpdateRequest,
+        CreateGrantRequest, GrantInfo, GrantListing, HandlersInfo, InstallRequest,
+        ListGrantRequest, PluginsInfo, RemoveRequest, ResolveRequest, ResolvedInfo, ScanRequest,
+        SettingsRequest, UpdateRequest,
     },
     live::{
         ExpansionsRequest, LiveCheckRequest, LiveExpansions, LiveResolutions, NetworkRow,
@@ -129,6 +130,8 @@ endpoints! {
     RemovePlugin: POST "/api/plugins/remove", RemoveRequest => PluginsInfo;
     UpdatePlugin: POST "/api/plugins/update", UpdateRequest => PluginsInfo;
     PluginSettings: POST "/api/plugins/settings", SettingsRequest => PluginsInfo;
+    CreatePluginGrant: POST "/api/plugins/grants", CreateGrantRequest => GrantInfo;
+    ListPluginGrant: GET "/api/plugins/grants/list", ListGrantRequest => GrantListing;
     CopyCatalog: POST "/api/catalogs/copy", CopyCatalogRequest => CopiedCatalog;
     ReloadCatalog: POST "/api/catalogs/reload", ReloadCatalogRequest => FreshCatalog;
     DeleteCatalog: POST "/api/catalogs/delete", DeleteCatalogRequest => ();

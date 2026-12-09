@@ -1,6 +1,7 @@
 //! The plugins the app runs with: the built-in handlers plus the installed plugins' ones, reloaded while the app runs.
 //! Everything that installs, removes or reloads goes through [`Plugins`]; routes and the command line read from it.
 
+pub(crate) mod grants;
 mod info;
 mod problems;
 mod seen;
@@ -8,6 +9,7 @@ mod seen;
 use crate::shortcut_commands::settle_default_keys;
 use api_types::handlers::{CommandInfo, PluginSource, PluginStatus, PluginsInfo};
 use foundation::{ErrorCode, UserError};
+use grants::GrantStore;
 use handler_api::Settings;
 use handlers::{HandlerSet, Handlers};
 use info::{Installed, built_in_info, installed_info};
@@ -92,6 +94,8 @@ pub struct Plugins {
     seen: Mutex<Seen>,
     /// Rises, from 0, with every replacement of the handlers and `info`.
     replaced: watch::Sender<u64>,
+    /// Persisted scoped file/folder grants for plugin views.
+    grants: GrantStore,
 }
 
 impl Plugins {
@@ -127,6 +131,10 @@ impl Plugins {
             tasks: Vec::new(),
             roots: HashMap::new(),
         };
+        let grants_file = registry
+            .as_ref()
+            .ok()
+            .map(|path| path.with_file_name("plugin-grants.json"));
         Self {
             registry,
             set: HandlerSet::new(built_in.clone()),
@@ -134,6 +142,7 @@ impl Plugins {
             current: RwLock::new(Arc::new(current)),
             seen: Mutex::default(),
             replaced: watch::channel(0).0,
+            grants: GrantStore::new(grants_file),
         }
     }
 
@@ -214,14 +223,14 @@ impl Plugins {
             return false;
         }
         self.swap(handlers, current);
+        let info = self.info();
+        let active = (info.problem.is_none() && !has_failed(&info)).then(|| installed_ids(&info));
+        self.grants.reconcile(active.as_deref());
         true
     }
 
     fn has_failed(&self) -> bool {
-        self.info().plugins.iter().any(|plugin| {
-            matches!(plugin.source, PluginSource::Installed { .. })
-                && matches!(plugin.status, PluginStatus::Failed { .. })
-        })
+        has_failed(&self.info())
     }
 
     /// Installs the plugin in the folder, or at the manifest file, `path`, and loads it. Blocking.
@@ -237,9 +246,16 @@ impl Plugins {
     /// Stops loading the plugin `target` names: the path of its manifest or folder, or its id when only one declares
     /// it. Its files stay. Work that already runs keeps the plugin until it ends. Blocking.
     pub fn remove(&self, target: &str) -> Result<Arc<PluginsInfo>, UserError> {
-        self.change(target, |installed, _| {
+        let before = self.info();
+        let mut removed_manifest = None;
+        let after = self.change(target, |installed, _| {
+            if let Some(index) = installed.find(target).map_err(ambiguous)? {
+                removed_manifest = installed.manifests().into_iter().nth(index);
+            }
             installed.remove(target).map_err(ambiguous)
-        })
+        })?;
+        self.reconcile_grants_after_remove(&before, &after, removed_manifest.as_deref());
+        Ok(after)
     }
 
     /// Replaces the plugin `target` names by the one at `path`, reading and checking its manifest again. Blocking.
@@ -418,6 +434,23 @@ impl Plugins {
         log_new_problems(&before.info, &self.info());
         self.replaced.send_modify(|revision| *revision += 1);
     }
+}
+
+fn has_failed(info: &PluginsInfo) -> bool {
+    info.plugins.iter().any(|plugin| {
+        matches!(plugin.source, PluginSource::Installed { .. })
+            && matches!(plugin.status, PluginStatus::Failed { .. })
+    })
+}
+
+fn installed_ids(info: &PluginsInfo) -> Vec<String> {
+    info.plugins
+        .iter()
+        .filter_map(|plugin| match (&plugin.source, &plugin.status) {
+            (PluginSource::Installed { .. }, PluginStatus::Loaded { id, .. }) => Some(id.clone()),
+            _ => None,
+        })
+        .collect()
 }
 
 fn ambiguous(error: plugins::RegistryError) -> UserError {

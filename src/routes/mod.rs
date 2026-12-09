@@ -17,6 +17,7 @@ mod launch;
 mod live;
 mod network;
 pub mod playback;
+mod plugin_grants;
 mod plugins;
 pub(crate) mod resolve;
 mod scan;
@@ -213,6 +214,27 @@ pub(crate) const ROUTES: &[Route] = &[
         listeners: MEMBERS,
         who: Who::Owner,
         handler: |method| on(method, plugins::settings),
+    },
+    Route {
+        method: filter(endpoints::CreatePluginGrant::METHOD),
+        path: endpoints::CreatePluginGrant::PATH,
+        listeners: MEMBERS,
+        who: Who::Owner,
+        handler: |method| on(method, plugin_grants::create),
+    },
+    Route {
+        method: filter(endpoints::ListPluginGrant::METHOD),
+        path: endpoints::ListPluginGrant::PATH,
+        listeners: MEMBERS,
+        who: Who::Owner,
+        handler: |method| on(method, plugin_grants::list),
+    },
+    Route {
+        method: MethodFilter::GET,
+        path: "/api/plugins/grants/read",
+        listeners: MEMBERS,
+        who: Who::Owner,
+        handler: |method| on(method, plugin_grants::read),
     },
     Route {
         method: filter(endpoints::CopyCatalog::METHOD),

@@ -35,7 +35,8 @@ On its first load the host posts one `MessagePort`; everything below travels ove
 
 - The view sends `{"type": "call", "id", "call", "epoch", "args"}`; `id` is a number it picks. The reply is
   `{"type": "reply", "id", "ok": true, "value"}` or `{"type": "reply", "id", "ok": false, "error", "reason"}`, where
-  `error` is `stale`, `no_viewer`, `refused`, `too_large`, `invalid`, `unknown_slot`, `unknown_call`, `cancelled` or `failed`.
+  `error` is `stale`, `no_viewer`, `refused`, `not_found`, `too_large`, `invalid`, `unknown_slot`, `unknown_call`,
+  `cancelled` or `failed`.
 - The view sends `{"type": "key", "key", "epoch"}` for a key it did not handle, with no reply; a key of another `epoch` is dropped.
 - The host sends the events below, each `{"type": ...}`.
 - Every call but `cancel` carries the `epoch` of the last `context` event. The epoch changes when the workspace is
@@ -59,6 +60,9 @@ On its first load the host posts one `MessagePort`; everything below travels ove
 | `task.run {handler, lanes, options}` | Runs one of the plugin's own tasks, `lanes` as above; `progress` events carry the call's id and the reply comes at the end |
 | `state.set {values}` | Merges top-level keys (`[A-Za-z0-9_.-]{1,64}`, `null` deletes) into this plugin's workspace view state (64 KiB cap); works without a viewer bound and coalesces concurrent writes |
 | `settings.set {values}` | Merges declared non-path plugin settings (`text`, `choice`, `integer`; `null` resets to default, 16 KiB cap) and returns the updated view settings; reloads the plugin, so use only for explicit plugin-wide defaults, not interactive UI state |
+| `files.pick {mode, title?, extensions?}` | Opens the host picker (`mode`: `file` or `folder`; optional `extensions` like `[".json"]`) and binds the Owner's choice to a persistent opaque grant `{grant, kind, name}`, or `null` when cancelled; never reveals full host paths |
+| `files.list {grant, path?, recursive?}` | Lists `{entries: [{path, name, kind, size?}], truncated}` under a folder grant owned by this plugin (POSIX relative paths, hidden entries and escaping symlinks omitted); `not_found` if the grant is unknown or gone |
+| `files.read {grant, path?, offset?, length?, encoding?}` | Reads a file grant (no `path`) or a relative `path` inside a folder grant, returning `{bytes: ArrayBuffer, totalSize}` (`encoding: "bytes"`, default, transferred zero-copy) or `{text, totalSize}` (`encoding: "utf8"`); capped at 64 MiB per read (`too_large` — pass `offset` + `length` for larger files) |
 | `cancel {id}` | Aborts that outstanding call of this view, which then fails `cancelled`; always answered `ok`, whatever the epoch |
 
 | Event | Content |
