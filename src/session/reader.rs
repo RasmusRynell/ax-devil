@@ -238,6 +238,7 @@ fn command_kind(cmd: &SessionCommand) -> &'static str {
             DocCommand::SetDerivedLane { .. } => "setDerivedLane",
             DocCommand::RenameWorkspace { .. } => "renameWorkspace",
             DocCommand::Bookmark { .. } => "bookmark",
+            DocCommand::SetViewState { .. } => "setViewState",
         },
         SessionCommand::Follow => "follow",
         SessionCommand::SetViewport { .. } => "setViewport",
