@@ -58,6 +58,7 @@ async fn all_accepted_metadata_remains_readable() {
             &state.doc,
             audience_of(&state, seat.seat(), seat.lease()),
             true,
+            None,
         ))
         .unwrap()
     };

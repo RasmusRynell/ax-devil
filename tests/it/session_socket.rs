@@ -460,3 +460,36 @@ async fn a_command_burst_over_budget_is_paced_without_closing_the_socket() {
         })
         .await;
 }
+
+#[tokio::test]
+async fn a_watcher_is_sent_the_doc_again_when_sharing_allows_or_stops_allowing_plugin_views() {
+    let folder = tempfile::tempdir().unwrap();
+    let address = serve(folder.path()).await;
+    let mut owner = Socket::own(&address, Some(PASSWORD)).await;
+    owner.until("seat message", of_type("seat")).await;
+    let share = json!({"type": "control", "control": {"type": "share", "access": "watch"}});
+    owner.say(command(1, share)).await;
+    let seat = owner
+        .until("sharing", |m| {
+            m["type"] == "seat" && !m["sharing"].is_null()
+        })
+        .await;
+    let link = seat["sharing"]["link"].as_str().unwrap();
+    let link = link.split("join=").nth(1).unwrap();
+    let mut guest = Socket::connect(&address, "/api/session").await;
+    let hello = json!({"type": "hello", "auth": {"type": "join", "link": link},
+                       "cursors": {"show": true, "share": true}});
+    guest.say(hello).await;
+    guest.until("first doc", of_type("doc")).await;
+    for (seq, enabled) in [(2, true), (3, false)] {
+        let allow =
+            json!({"type": "control", "control": {"type": "setPluginViews", "enabled": enabled}});
+        owner.say(command(seq, allow)).await;
+        guest.until("doc sent again", of_type("doc")).await;
+        guest
+            .until("seat", |m| {
+                m["type"] == "seat" && m["sharing"]["pluginViews"] == enabled
+            })
+            .await;
+    }
+}

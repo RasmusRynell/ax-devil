@@ -56,6 +56,10 @@ export interface Binding {
   settings?: Record<string, unknown>;
   /** This plugin's persisted workspace view state. */
   state?: Record<string, unknown>;
+  /** Whether this view runs in a read-only Guest session. */
+  readonly?: boolean;
+  /** Whether this seat may control viewer playback/selection (Owner or Explore-mode Guest). */
+  canControlView?: boolean;
 }
 
 export interface Playhead {

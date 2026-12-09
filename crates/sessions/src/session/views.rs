@@ -32,7 +32,7 @@ pub enum SidebarView {
     Plugins,
     /// The session this client is in, and the sessions it can watch.
     Sessions,
-    /// A plugin's view, named `<plugin id>.<view id>`. Only an Owner has plugin views.
+    /// A plugin's view, named `<plugin id>.<view id>`. A Guest has them only while sharing allows plugin views.
     Plugin {
         /// The view's qualified id.
         view: String,
@@ -181,13 +181,22 @@ pub struct View {
     /// ones stored, so a stale copy never reverts another seat's toggle.
     #[serde(default)]
     pub overlays: Overlays,
+    /// The plugin view, `<plugin id>.<view id>`, shown in the main area instead of the viewers; absent shows the
+    /// viewers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub main_plugin: Option<String>,
 }
 
 impl View {
-    /// This view as a Guest is shown it: a Guest has no plugin views, so a sidebar that shows one shows the Workspace.
-    pub fn for_guest(mut self) -> Self {
-        if matches!(self.sidebar.view, SidebarView::Plugin { .. }) {
-            self.sidebar.view = SidebarView::Workspace;
+    /// This view as a Guest is shown it. Without `plugin_views` a Guest has no plugin views, so a sidebar that shows
+    /// one shows the Workspace and the main area shows the viewers.
+    pub fn for_guest(mut self, plugin_views: bool) -> Self {
+        if !plugin_views {
+            self.main_plugin = None;
+            if matches!(self.sidebar.view, SidebarView::Plugin { .. }) {
+                self.sidebar.view = SidebarView::Workspace;
+            }
         }
         self
     }
@@ -205,6 +214,7 @@ pub fn restrict(view: &View, doc: &Doc) -> View {
         viewers,
         layout,
         overlays,
+        main_plugin,
     } = view;
     let Doc { workspace } = doc;
     let open = &workspace.open;
@@ -259,6 +269,8 @@ pub fn restrict(view: &View, doc: &Doc) -> View {
         viewers,
         layout,
         overlays: *overlays,
+        // A plugin view does not depend on the Doc.
+        main_plugin: main_plugin.clone(),
     }
 }
 

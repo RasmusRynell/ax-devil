@@ -156,7 +156,7 @@ pub struct ContributionRow {
 }
 
 /// A page a plugin shows.
-#[derive(Clone, PartialEq, Serialize, Deserialize, TS)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 pub struct ViewInfo {
     /// The view id, unique within its plugin.
     pub id: String,

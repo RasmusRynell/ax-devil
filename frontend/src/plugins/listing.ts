@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { useAccess } from "../client/access";
 import { useResource, type Resource } from "../client/resource";
 import type { CommandInfo, Field, LaneReaderInfo, PluginsInfo, ViewInfo } from "../generated/api";
+import { useDoc } from "../session/session";
 
 const VIEW_SETTING_KINDS = new Set<Field["kind"]["kind"]>(["Text", "Choice", "Integer"]);
 
@@ -92,18 +93,47 @@ const NOTHING: Listing = {
 };
 const ListingContext = createContext<Listing>(NOTHING);
 
-/**
- * Reads the plugin listing for what is below it. Only an Owner reads it, so a Guest's window has none; a page without
- * this provider has none either.
- */
-export function PluginViewsProvider({ children }: { children: ReactNode }) {
-  const { owner } = useAccess();
-  const { value, error, apply, reload } = useResource("plugins", owner ? "GET /api/plugins" : null);
+function OwnerPluginViews({ children }: { children: ReactNode }) {
+  const { value, error, apply, reload } = useResource("plugins", "GET /api/plugins");
   const listing = useMemo(
     () => ({ value, error, apply, reload, ...listedOf(value) }),
     [value, error, apply, reload],
   );
   return createElement(ListingContext, { value: listing }, children);
+}
+
+function GuestPluginViews({ children }: { children: ReactNode }) {
+  const doc = useDoc();
+  const guestViews = doc?.pluginViews;
+  const listing = useMemo<Listing>(
+    () => ({
+      value: undefined,
+      error: undefined,
+      apply: () => {},
+      reload: () => {},
+      views: (guestViews ?? []).map(({ plugin, view, settings }) => ({
+        plugin,
+        view,
+        readers: [],
+        commands: [],
+        settingFields: [],
+        settings,
+      })),
+      commands: [],
+      failed: 0,
+    }),
+    [guestViews],
+  );
+  return createElement(ListingContext, { value: listing }, children);
+}
+
+/**
+ * Reads the plugin listing for what is below it: an Owner reads `/api/plugins`, while a Guest projects the read-only
+ * `pluginViews` carried in its Session Doc; a page without this provider has none.
+ */
+export function PluginViewsProvider({ children }: { children: ReactNode }) {
+  const { owner } = useAccess();
+  return createElement(owner ? OwnerPluginViews : GuestPluginViews, null, children);
 }
 
 export function usePluginListing(): Listing {

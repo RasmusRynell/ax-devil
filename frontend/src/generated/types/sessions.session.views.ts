@@ -67,7 +67,12 @@ layout?: Layout,
  * The overlays every viewer of the view draws. Only an overlay command sets them: a view sent whole keeps the
  * ones stored, so a stale copy never reverts another seat's toggle.
  */
-overlays: Overlays, };
+overlays: Overlays, 
+/**
+ * The plugin view, `<plugin id>.<view id>`, shown in the main area instead of the viewers; absent shows the
+ * viewers.
+ */
+mainPlugin?: string, };
 
 /**
  * What one open viewer shows.

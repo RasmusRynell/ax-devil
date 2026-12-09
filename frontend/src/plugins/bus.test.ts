@@ -446,6 +446,27 @@ describe("the bus", () => {
     const txt = await call("files.read", { grant: "g1", path: "a.txt", encoding: "utf8" });
     expect(txt).toMatchObject({ ok: true, value: { text: "hello", totalSize: 5 } });
   });
+
+  it("refuses mutations in a read-only session while keeping reads and Explore viewer control", async () => {
+    const { host, bus, call } = open();
+    const refused = { ok: false, error: "refused" };
+    bus.rebind({ ...binding(), readonly: true, canControlView: false });
+
+    expect(await call("state.set", { values: { a: 1 } })).toMatchObject(refused);
+    expect(await call("files.pick", { mode: "file" })).toMatchObject(refused);
+    expect(await call("scenes.read", { slot: "x", from: 0, count: 1 })).toMatchObject(refused);
+    expect(await call("viewer.set", { frame: 5 })).toMatchObject(refused);
+    expect(await call("viewer.set", { capture: true })).toMatchObject({ ok: true });
+    expect(await call("files.grants", {})).toMatchObject({ ok: true });
+    expect(host.setState).not.toHaveBeenCalled();
+
+    bus.rebind({ ...binding(), readonly: true, canControlView: true });
+    expect(await call("viewer.set", { frame: 5, playing: false })).toMatchObject({ ok: true });
+    expect(await call("state.set", { values: { a: 1 } })).toMatchObject(refused);
+
+    bus.rebind({ ...binding(), readonly: false, canControlView: false });
+    expect(await call("viewer.set", { frame: 5 })).toMatchObject(refused);
+  });
 });
 
 describe("the frame", () => {

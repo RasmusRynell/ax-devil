@@ -60,7 +60,32 @@ describe("sessions view", () => {
     fireEvent.click(session.getByRole("checkbox", { name: "Let guests explore on their own" }));
     await act(async () => {});
     expect(FakeSocket.rooms.get("room-1")?.access).toBe("explore");
-    expect((session.getByRole("checkbox") as HTMLInputElement).checked).toBe(true);
+    expect(
+      (
+        session.getByRole("checkbox", {
+          name: "Let guests explore on their own",
+        }) as HTMLInputElement
+      ).checked,
+    ).toBe(true);
+
+    // Guests see plugin views only while the owner enables it.
+    const pluginViewsBox = session.getByRole("checkbox", {
+      name: "Let guests view plugins",
+    }) as HTMLInputElement;
+    expect(pluginViewsBox.checked).toBe(false);
+    fireEvent.click(pluginViewsBox);
+    await act(async () => {});
+    expect(FakeSocket.rooms.get("room-1")?.pluginViews).toBe(true);
+    expect(pluginViewsBox.checked).toBe(true);
+    expect(FakeSocket.latest.received).toContainEqual({
+      type: "command",
+      seq: expect.any(Number),
+      cmd: { type: "control", control: { type: "setPluginViews", enabled: true } },
+    });
+    fireEvent.click(pluginViewsBox);
+    await act(async () => {});
+    expect(FakeSocket.rooms.get("room-1")?.pluginViews).toBe(false);
+    expect(pluginViewsBox.checked).toBe(false);
 
     // The owner sees which guest explores, and none once exploring is off (everyone follows then).
     const room = FakeSocket.rooms.get("room-1")!;
@@ -95,7 +120,11 @@ describe("sessions view", () => {
         access: "owner",
         can: { view: true, content: true, host: true, control: true },
         mode: "following",
-        sharing: { access: "explore", linkProblem: "cannot listen on 0.0.0.0:7340: in use" },
+        sharing: {
+          access: "explore",
+          linkProblem: "cannot listen on 0.0.0.0:7340: in use",
+          pluginViews: false,
+        },
         view: EMPTY_VIEW,
         viewsDone: 0,
       }),

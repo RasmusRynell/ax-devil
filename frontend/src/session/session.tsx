@@ -253,6 +253,8 @@ export interface SessionApi {
   session: { id: string; you: number; link: string | null; linkProblem: string | null } | null;
   /** What Guests may do while sharing is on. */
   sharing: Access | null;
+  /** Whether Guests see the Owner's plugin views while sharing is on. */
+  pluginViews: boolean;
   /** Whether the window follows the presenter or explores. */
   mode: SeatMode | null;
   cursorOptions: CursorOptions;
@@ -276,6 +278,7 @@ export function useSession(): SessionApi {
   const store = useStore();
   const access = useSelect((state) => state.seat?.access ?? null);
   const sharing = useSelect((state) => state.seat?.sharing?.access ?? null);
+  const pluginViews = useSelect((state) => state.seat?.sharing?.pluginViews ?? false);
   const link = useSelect((state) => state.seat?.sharing?.link ?? null);
   const linkProblem = useSelect((state) => state.seat?.sharing?.linkProblem ?? null);
   const mode = useSelect((state) => state.seat?.mode ?? null);
@@ -293,6 +296,7 @@ export function useSession(): SessionApi {
       ended,
       session: id !== null && you !== null ? { id, you, link, linkProblem } : null,
       sharing,
+      pluginViews,
       mode,
       cursorOptions,
       attach: (session) => store.attach(session),
@@ -308,6 +312,7 @@ export function useSession(): SessionApi {
       access,
       attached,
       sharing,
+      pluginViews,
       link,
       linkProblem,
       mode,

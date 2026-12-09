@@ -47,6 +47,7 @@ export function shareView(previous: View, next: View): View {
     viewers: sameViewers ? previous.viewers : viewers,
     layout: same(previous.layout, next.layout) ? previous.layout : next.layout,
     overlays: same(previous.overlays, next.overlays) ? previous.overlays : next.overlays,
+    mainPlugin: next.mainPlugin,
   };
 }
 

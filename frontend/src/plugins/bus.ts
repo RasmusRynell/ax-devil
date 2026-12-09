@@ -30,6 +30,16 @@ import { isViewSetting, viewName, type PluginView } from "./listing";
 /** How often a changing playhead is told to a view, at most. */
 const PLAYHEAD_MS = 33;
 
+/** Bus calls refused unconditionally in a read-only Guest session. */
+const READONLY_REFUSED = new Set([
+  "lanes.set",
+  "task.run",
+  "state.set",
+  "settings.set",
+  "files.pick",
+  "scenes.read",
+]);
+
 const whenAborted = (signal: AbortSignal): Promise<never> =>
   new Promise((_done, fail) =>
     signal.addEventListener("abort", () => fail(new Error("cancelled")), { once: true }),
@@ -164,8 +174,13 @@ export function createBus(plugin: PluginView, host: BusHost): Bus {
     (args: Record<string, unknown>, id: number, signal: AbortSignal) => unknown
   > = {
     "viewer.set": (args) => {
-      const now = viewer();
       const { frame, playing, select, capture } = args;
+      if (
+        bound?.canControlView === false &&
+        (frame !== undefined || playing !== undefined || select !== undefined)
+      )
+        refuse("refused", "Read-only session");
+      const now = viewer();
       const set: ViewerSet = {};
       if (frame !== undefined) set.frame = count(frame, "frame");
       if (playing !== undefined) set.playing = playing === true;
@@ -326,9 +341,11 @@ export function createBus(plugin: PluginView, host: BusHost): Bus {
         return reply({ ok: true });
       }
       if (bound === null || call.epoch !== epoch)
-        refuse("stale", "The view is bound to something else");
+        return refuse("stale", "The view is bound to something else");
       const handle = typeof call.call === "string" ? calls[call.call] : undefined;
       if (!handle) return refuse("unknown_call", `No call ${String(call.call)}`);
+      if (bound.readonly && READONLY_REFUSED.has(call.call as string))
+        return refuse("refused", "Read-only session");
       const args = call.args === undefined ? {} : call.args;
       if (!isRecord(args)) return refuse("invalid", "args is an object");
       running.set(id, controller);
@@ -411,6 +428,7 @@ export function createBus(plugin: PluginView, host: BusHost): Bus {
         video,
         settings: settings ?? {},
         state: overlayState(state),
+        readonly: Boolean(binding.readonly),
       });
       // A command run while the view was still opening reaches it once it has its context.
       for (const id of queued.get(name) ?? []) bus.command(id);

@@ -253,7 +253,7 @@ impl AppState {
 
     /// State for another listener of this backend: the same settings and sessions, its own policy and limits, and no
     /// join links of its own.
-    pub(crate) fn shared_with(&self, policy: Policy) -> Self {
+    pub fn shared_with(&self, policy: Policy) -> Self {
         Self {
             policy: Arc::new(policy),
             gate: Arc::new(ConnectionGate::new(Limits::default())),
