@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { apiFetch } from "../client/api";
 
 /** Identifies where to fetch an entity's snapshot from, with optional live invalidation. */
@@ -79,43 +79,79 @@ export function useEntitySnapshot(
   const key =
     source && entity ? `${source.sessionId}\0${source.entry}\0${slot ?? ""}\0${entity}` : null;
   const cached = key ? cacheGet(key) : undefined;
-  const fresh = cached !== undefined && cached.revision === revision;
+  const latestRevRef = useRef(revision);
+  latestRevRef.current = revision;
+  const revalidateRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    if (!source || !entity || !key || fresh) return;
+    if (!source || !entity || !key) {
+      revalidateRef.current = null;
+      return;
+    }
     const controller = new AbortController();
-    const query = new URLSearchParams({
-      session: source.sessionId,
-      entry: source.entry,
-      entity,
-    });
-    if (slot !== undefined) query.set("slot", slot);
-    void apiFetch(`/api/entity-snapshot?${query}`, { signal: controller.signal })
-      .then(async (response) => {
-        if (controller.signal.aborted) return;
-        if (response.status === 404) {
-          cacheSet(key, { url: null, revision });
-          setLoaded({ key, url: null });
-          return;
-        }
-        if (!response.ok) return;
-        const bytes = new Uint8Array(await response.arrayBuffer());
-        if (controller.signal.aborted) return;
-        if (bytes.length === 0) {
-          cacheSet(key, { url: null, revision });
-          setLoaded({ key, url: null });
-          return;
-        }
-        const mime = response.headers.get("content-type")?.split(";")[0]?.trim() || "image/jpeg";
-        const url = toDataUrl(bytes, mime);
-        cacheSet(key, { url, revision });
-        setLoaded({ key, url });
-      })
-      .catch(() => {
-        // Ignore aborts and transient network errors; leave snapshot absent or retain previous image.
+    let inFlight = false;
+    let needsFollowUp = false;
+
+    const runFetch = () => {
+      const rev = latestRevRef.current;
+      const existing = cacheGet(key);
+      if (existing !== undefined && existing.revision === rev) return;
+      if (inFlight) {
+        needsFollowUp = true;
+        return;
+      }
+      inFlight = true;
+      needsFollowUp = false;
+      const query = new URLSearchParams({
+        session: source.sessionId,
+        entry: source.entry,
+        entity,
       });
-    return () => controller.abort();
-  }, [source, entity, slot, key, revision, fresh]);
+      if (slot !== undefined) query.set("slot", slot);
+      void apiFetch(`/api/entity-snapshot?${query}`, { signal: controller.signal })
+        .then(async (response) => {
+          if (controller.signal.aborted) return;
+          if (response.status === 404) {
+            cacheSet(key, { url: null, revision: rev });
+            setLoaded({ key, url: null });
+            return;
+          }
+          if (!response.ok) return;
+          const bytes = new Uint8Array(await response.arrayBuffer());
+          if (controller.signal.aborted) return;
+          if (bytes.length === 0) {
+            cacheSet(key, { url: null, revision: rev });
+            setLoaded({ key, url: null });
+            return;
+          }
+          const mime = response.headers.get("content-type")?.split(";")[0]?.trim() || "image/jpeg";
+          const url = toDataUrl(bytes, mime);
+          cacheSet(key, { url, revision: rev });
+          setLoaded({ key, url });
+        })
+        .catch(() => {
+          // Ignore aborts and transient network errors; leave snapshot absent or retain previous image.
+        })
+        .finally(() => {
+          inFlight = false;
+          if (!controller.signal.aborted && (needsFollowUp || latestRevRef.current !== rev)) {
+            needsFollowUp = false;
+            runFetch();
+          }
+        });
+    };
+
+    revalidateRef.current = runFetch;
+    runFetch();
+    return () => {
+      revalidateRef.current = null;
+      controller.abort();
+    };
+  }, [source, entity, slot, key]);
+
+  useEffect(() => {
+    revalidateRef.current?.();
+  }, [revision]);
 
   if (!key) return null;
   if (cached) return cached.url;

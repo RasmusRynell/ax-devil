@@ -137,6 +137,7 @@ impl SnapshotCache {
             }
         }
         let id = history.find(entity)?;
+        let mut best: Option<Image> = None;
         for &[first, last] in history.runs(id).iter().rev() {
             for sample in (first..=last).rev() {
                 let Some(scene) = read_scene(sample as usize) else {
@@ -147,15 +148,21 @@ impl SnapshotCache {
                     .iter()
                     .find(|item| item.id().as_str() == entity)
                     .and_then(|item| newest_image(&item.images))
+                    && best
+                        .as_ref()
+                        .is_none_or(|cur| image.timestamp > cur.timestamp)
                 {
-                    self.0
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .hits
-                        .insert(entity.to_owned(), image.clone());
-                    return Some(image.clone());
+                    best = Some(image.clone());
                 }
             }
+        }
+        if let Some(image) = best {
+            self.0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .hits
+                .insert(entity.to_owned(), image.clone());
+            return Some(image);
         }
         let mut guard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if guard.misses.len() >= MAX_CACHED_MISSES {
@@ -227,5 +234,40 @@ mod tests {
         let stored = store.get("t1").expect("stored t1");
         assert_eq!(stored.timestamp, MediaTime(20));
         assert_eq!(stored.data.as_ref(), b"newest");
+    }
+
+    #[test]
+    fn offline_lookup_selects_newest_image_timestamp_across_samples() {
+        let mut earlier = scene::Entity::new(scene::EntityId::new("t1").expect("id"));
+        earlier.images = vec![img(50, b"newer-crop")];
+        let mut later = scene::Entity::new(scene::EntityId::new("t1").expect("id"));
+        later.images = vec![img(30, b"older-crop")];
+
+        let scenes = [
+            Scene::new(scene::TimeSlice::at(scene::SceneTime::Timestamp(
+                MediaTime(100),
+            )))
+            .with_entities(vec![earlier])
+            .expect("scene 0"),
+            Scene::new(scene::TimeSlice::at(scene::SceneTime::Timestamp(
+                MediaTime(200),
+            )))
+            .with_entities(vec![later])
+            .expect("scene 1"),
+        ];
+        let mut builder = crate::history::HistoryBuilder::new();
+        for scene in &scenes {
+            builder.add(scene);
+        }
+        let crate::history::Built::Ready(history) = builder
+            .finish(None, &foundation::CancelToken::new())
+            .expect("history");
+
+        let cache = SnapshotCache::new();
+        let found = cache
+            .lookup(&history, "t1", |idx| scenes.get(idx).cloned().map(Arc::new))
+            .expect("found t1");
+        assert_eq!(found.timestamp, MediaTime(50));
+        assert_eq!(found.data.as_ref(), b"newer-crop");
     }
 }
