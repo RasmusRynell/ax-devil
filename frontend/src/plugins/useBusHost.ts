@@ -2,10 +2,12 @@ import { useContext, useMemo, useRef } from "react";
 import { apiFetch, failWith } from "../client/api";
 import { isPluginCommand } from "../client/commands";
 import { useSettings } from "../client/settings";
+import type { PluginsInfo } from "../generated/api";
 import { useCommand } from "../session/session";
 import type { BoundViewer } from "../viewer/bound";
 import { useViewers } from "../viewer/useViewers";
 import type { BusHost } from "./bus";
+import { usePluginListing, visibleSettings } from "./listing";
 import { RunCommandContext } from "./RunDialog";
 import { streamTask } from "./tasks";
 
@@ -23,10 +25,11 @@ export function useBusHost(
   const { shortcuts } = useSettings();
   const run = useContext(RunCommandContext);
   const { active } = useViewers();
+  const listing = usePluginListing();
   const latest = useRef({ target, capturing, onCapture });
   latest.current = { target, capturing, onCapture };
-  const used = useRef({ command, shortcuts, run, front: active?.id });
-  used.current = { command, shortcuts, run, front: active?.id };
+  const used = useRef({ command, shortcuts, run, front: active?.id, listing });
+  used.current = { command, shortcuts, run, front: active?.id, listing };
   return useMemo<BusHost>(
     () => ({
       viewerSet(binding, set) {
@@ -77,6 +80,33 @@ export function useBusHost(
         if (isPluginCommand(found))
           runCommand(found, { item: binding.item ?? undefined, entry: binding.entry ?? undefined });
         else if (now.viewer === front) runCommand(found);
+      },
+      setState(binding, plugin, values) {
+        return used.current.command({
+          type: "content",
+          command: {
+            type: "setViewState",
+            plugin,
+            values,
+            epoch: binding.workspaceEpoch ?? 0,
+          },
+        });
+      },
+      async setSettings(plugin, patch) {
+        const response = await apiFetch("/api/plugins/settings", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ plugin, values: patch, merge: true }),
+        });
+        if (!response.ok) return failWith(response);
+        const updated = (await response.json()) as PluginsInfo;
+        used.current.listing.apply(updated);
+        const next = updated.plugins.find(
+          ({ status }) => status.state === "loaded" && status.id === plugin,
+        );
+        return next?.status.state === "loaded"
+          ? visibleSettings(next.status.settings, next.status.values)
+          : {};
       },
     }),
     [],

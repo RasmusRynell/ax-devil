@@ -36,6 +36,7 @@ variants! {
     SessionCommand::Content { command: DocWire::SetLaneMatching { .. } } => "setLaneMatching",
     SessionCommand::Content { command: DocWire::SetDerivedLane { .. } } => "setDerivedLane",
     SessionCommand::Content { command: DocWire::RenameWorkspace { .. } } => "renameWorkspace",
+    SessionCommand::Content { command: DocWire::SetViewState { .. } } => "setViewState",
     SessionCommand::Content { command: DocWire::Bookmark { command: BookmarkWire::Add { .. } } } => "bookmarkAdd",
     SessionCommand::Content { command: DocWire::Bookmark { command: BookmarkWire::Edit { .. } } } => "bookmarkEdit",
     SessionCommand::Content { command: DocWire::Bookmark { command: BookmarkWire::Remove { .. } } } => "bookmarkRemove",
@@ -151,6 +152,13 @@ fn cases() -> Vec<(Value, Expect)> {
         ),
         (
             doc("renameWorkspace", json!({ "name": "x", "epoch": 0 })),
+            Converted,
+        ),
+        (
+            doc(
+                "setViewState",
+                json!({ "plugin": "room-viewer", "values": { "view": "iso" }, "epoch": 0 }),
+            ),
             Converted,
         ),
         (

@@ -328,9 +328,13 @@ export type SettingsRequest = {
  */
 plugin: string, 
 /**
- * The plugin's settings, checked against its form; replaces the stored ones.
+ * The plugin's settings, checked against its form; replaces the stored ones unless `merge` is true.
  */
-values: Record<string, unknown>, };
+values: Record<string, unknown>, 
+/**
+ * When true, merges `values` into the currently stored settings (`null` removes a key) under the server lock.
+ */
+merge?: boolean, };
 
 /**
  * One line of the answer to a task run, a stream of JSON lines: any number of `progress`, then one `done` or

@@ -137,6 +137,18 @@ pub enum DocCommand {
         /// The change.
         command: BookmarkCommand,
     },
+    /// Merge keys into a plugin's persisted view state (`null` removes a key). Ignored unless `epoch` matches the
+    /// workspace's current epoch.
+    SetViewState {
+        /// The plugin id whose state is updated.
+        plugin: String,
+        /// Keys to set (`Some`) or remove (`None`).
+        #[ts(type = "Record<string, unknown>")]
+        values: std::collections::BTreeMap<String, Option<serde_json::Value>>,
+        /// The `epoch` of the workspace the write was made for.
+        #[ts(type = "number")]
+        epoch: u64,
+    },
 }
 
 /// What a seat asks for, settled by its own `Ack`. Changes to a seat's view travel the View lane instead.

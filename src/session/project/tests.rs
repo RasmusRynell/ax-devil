@@ -135,6 +135,10 @@ fn doc() -> (Doc, [ItemId; 6]) {
     };
     let mut state = State::default();
     state.workspace.name = Some("Review".into());
+    state.workspace.view_state.insert(
+        "acme".into(),
+        std::collections::BTreeMap::from([("note".into(), serde_json::json!("SECRET-VIEW-STATE"))]),
+    );
     state.workspace.items = vec![
         item(shown, "gate.mp4", "SECRET-PATH-A"),
         item(playlist, "MOT sequences", "SECRET-PATH-D"),

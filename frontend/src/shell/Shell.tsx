@@ -33,7 +33,13 @@ import { RECENT_ID } from "../client/recents";
 import { SettingsDialog } from "./SettingsDialog";
 import { ShortcutsDialog } from "./ShortcutsDialog";
 import { KeptStateProvider } from "../kit/keptState";
-import { PluginViewsProvider, usePluginCommands } from "../plugins/listing";
+import {
+  PluginViewsProvider,
+  usePluginCommands,
+  usePluginViews,
+  viewName,
+} from "../plugins/listing";
+import { MainPluginPane } from "./MainPluginPane";
 import { RunCommandContext, useRunPlugin, type RunAt } from "../plugins/RunDialog";
 import { RevealLive, RevealShown } from "./RevealShown";
 import { LISTED_VIEWS, Sidebar } from "./Sidebar";
@@ -169,9 +175,21 @@ function ShellBody({ version }: { version: string }) {
 
   // Commands with behavior; every other command is a placeholder that does nothing yet. The open viewer adds its own.
   const plugins = usePluginCommands();
+  const mainViews = usePluginViews("main");
+  const [mainPluginId, setMainPluginId] = useState<string | null>(null);
+  const [mainSplit, setMainSplit] = useState(true);
+  const mainPlugin = mainViews.find((view) => viewName(view) === mainPluginId) ?? null;
+  const isNarrow = () => Boolean(window.matchMedia?.("(max-width: 39.999rem)")?.matches);
+  const openMainPlugin = (id: string) => {
+    setMainPluginId(id);
+    if (sidebar.open && isNarrow()) setSidebar({ ...sidebar, open: false });
+  };
   const runner = useRunPlugin(plugins, {
     front: active?.id,
-    reveal: (view) => setSidebar({ view: { plugin: { view } }, open: true }),
+    reveal: (view, place) => {
+      if (place === "main") openMainPlugin(view);
+      else setSidebar({ view: { plugin: { view } }, open: true });
+    },
     notify: setNotice,
   });
   const actions: Record<string, (at?: RunAt) => void> = {
@@ -241,14 +259,17 @@ function ShellBody({ version }: { version: string }) {
   };
   const activate = (item: ActivityItem) => {
     if (item.opens === "command") run(item.id);
-    else if (sidebar.open && viewId(sidebar.view) === item.id)
+    else if (item.opens === "main") {
+      if (mainPluginId === item.id && !(sidebar.open && isNarrow())) setMainPluginId(null);
+      else openMainPlugin(item.id);
+    } else if (sidebar.open && viewId(sidebar.view) === item.id)
       setSidebar({ ...sidebar, open: false });
     else setSidebar({ view: viewOf(item), open: true });
   };
   // What each region of this window shows, so a cursor lands by region only where the same thing is shown.
   const scopes: Scopes = {
     sidebar: viewId(sidebar.view),
-    main: active?.item.id ?? "welcome",
+    main: mainPlugin ? viewName(mainPlugin) : (active?.item.id ?? "welcome"),
   };
 
   useEffect(() => {
@@ -360,13 +381,28 @@ function ShellBody({ version }: { version: string }) {
             </Banner>
           )}
           <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
-            <ActivityBar active={sidebar.open ? viewId(sidebar.view) : null} onSelect={activate} />
+            <ActivityBar
+              active={sidebar.open ? viewId(sidebar.view) : null}
+              activeMain={mainPlugin ? viewName(mainPlugin) : null}
+              onSelect={activate}
+            />
             {sidebar.open && <Sidebar view={sidebar.view} onRun={run} onAddLive={addLive} />}
             <main
               data-cursor-region="main"
               className={`flex min-h-0 min-w-0 flex-1 overflow-auto ${sidebar.open ? "max-sm:hidden" : ""}`}
             >
-              {viewers.length > 0 ? <SplitArea /> : <Welcome onRun={run} />}
+              {viewers.length > 0 && <SplitArea hidden={Boolean(mainPlugin && !mainSplit)} />}
+              {mainPlugin ? (
+                <MainPluginPane
+                  view={mainPlugin}
+                  hasViewers={viewers.length > 0}
+                  split={mainSplit}
+                  onToggleSplit={() => setMainSplit((now) => !now)}
+                  onClose={() => setMainPluginId(null)}
+                />
+              ) : viewers.length === 0 ? (
+                <Welcome onRun={run} />
+              ) : null}
             </main>
           </div>
           <Presence scopes={scopes} />

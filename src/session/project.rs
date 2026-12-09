@@ -76,6 +76,7 @@ pub(super) fn project_in(doc: &Doc, audience: Audience, env: &Environment) -> Do
         // Listed as groups, which also carry the reviewed marks.
         bookmarks: _,
         reviewed: _,
+        view_state,
     } = workspace;
     let sees_everything = audience.host_details;
     let listed: Vec<&WorkspaceItem> = items
@@ -182,6 +183,11 @@ pub(super) fn project_in(doc: &Doc, audience: Audience, env: &Environment) -> Do
             items,
             rows,
             bookmarks,
+            view_state: if sees_everything {
+                view_state.clone()
+            } else {
+                std::collections::BTreeMap::new()
+            },
         },
     }
 }

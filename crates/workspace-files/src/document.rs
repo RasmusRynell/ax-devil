@@ -31,6 +31,8 @@ struct Top {
     #[serde(default)]
     reviewed: Vec<Value>,
     #[serde(default)]
+    view_state: BTreeMap<String, BTreeMap<String, Value>>,
+    #[serde(default)]
     recovers: Option<Value>,
 }
 
@@ -277,6 +279,9 @@ pub(crate) fn to_document(
             entry: target.entry.clone(),
         })).collect::<Vec<_>>(),
     });
+    if !workspace.view_state.is_empty() {
+        document["view_state"] = json!(workspace.view_state);
+    }
     if let Some(recovers) = recovers {
         document["recovers"] = json!(recovers.map(|path| path.to_string_lossy()));
     }
@@ -469,6 +474,25 @@ pub(crate) fn from_document(
         });
     }
 
+    let mut view_state = BTreeMap::new();
+    for (plugin, entries) in top.view_state {
+        if view_state.len() >= workspace::MOST_VIEW_STATE_PLUGINS
+            || !workspace::valid_plugin_id(&plugin)
+        {
+            continue;
+        }
+        let cleaned: BTreeMap<String, Value> = entries
+            .into_iter()
+            .filter(|(key, _)| workspace::valid_state_key(key))
+            .collect();
+        if !cleaned.is_empty()
+            && serde_json::to_vec(&cleaned)
+                .is_ok_and(|bytes| bytes.len() <= workspace::MOST_VIEW_STATE_BYTES)
+        {
+            view_state.insert(plugin, cleaned);
+        }
+    }
+
     let title = top
         .name
         .map(|title| title.trim().to_owned())
@@ -479,6 +503,7 @@ pub(crate) fn from_document(
             items,
             bookmarks,
             reviewed,
+            view_state,
         },
         recovers,
     ))

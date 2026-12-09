@@ -10,6 +10,8 @@ import { ACTIVITY, pluginItem, type ActivityItem } from "./views";
 interface Props {
   /** The view shown in the open sidebar, or null while it is hidden. */
   active: string | null;
+  /** The plugin view shown in the main area, or null while none is open. */
+  activeMain?: string | null;
   onSelect: (item: ActivityItem) => void;
 }
 
@@ -17,15 +19,21 @@ interface Props {
  * The left-edge icon strip: views at the top, plugins' after them, other windows at the bottom. A view that needs attention carries a
  * warning mark on its icon and says why in its tooltip: Plugins, while any plugin failed to load.
  */
-export function ActivityBar({ active, onSelect }: Props) {
+export function ActivityBar({ active, activeMain = null, onSelect }: Props) {
   const allowed = useAllowed();
   const { failed } = usePluginListing();
-  const plugins = usePluginViews("sidebar").map(pluginItem);
+  const plugins = [...usePluginViews("sidebar"), ...usePluginViews("main")].map(pluginItem);
   const { shortcuts } = useSettings();
   const warnings: Record<string, string> =
     failed > 0 ? { plugins: `${failed} failed to load` } : {};
   const button = (item: ActivityItem) => {
     const warning = warnings[item.id];
+    const pressed =
+      item.opens === "view"
+        ? active === item.id
+        : item.opens === "main"
+          ? activeMain === item.id
+          : undefined;
     return (
       <span key={item.id} className="relative flex">
         <IconButton
@@ -33,9 +41,9 @@ export function ActivityBar({ active, onSelect }: Props) {
           data-cursor-id={`activity:${item.id}`}
           label={warning ? `${item.label}: ${warning}` : item.label}
           shortcut={item.opens === "command" ? shortcuts[item.id as CommandId] : null}
-          disabled={!allowed[item.opens === "view" ? "view" : scopeOf(item.id)]}
+          disabled={!allowed[item.opens === "command" ? scopeOf(item.id) : "view"]}
           className="size-activity border-transparent aria-pressed:border-accent max-sm:border-b-edge sm:border-l-edge"
-          aria-pressed={item.opens === "view" ? active === item.id : undefined}
+          aria-pressed={pressed}
           onClick={() => onSelect(item)}
         />
         {warning && (

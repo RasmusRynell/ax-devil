@@ -122,10 +122,11 @@ fn content_scope(command: &DocCommand) -> Scope {
                 Scope::Content
             }
         }
-        // Resolving the item again reads the host's files.
+        // Resolving the item again reads the host's files; view state is Owner-only.
         DocCommand::Replace { .. }
         | DocCommand::MarkSaved { .. }
-        | DocCommand::SetDerivedLane { .. } => Scope::Host,
+        | DocCommand::SetDerivedLane { .. }
+        | DocCommand::SetViewState { .. } => Scope::Host,
         DocCommand::OpenViewer(_)
         | DocCommand::CloseViewer(_)
         | DocCommand::Resolve(_)
@@ -159,6 +160,16 @@ pub(super) fn run(
 ) -> Result<(), Refusal> {
     match command {
         Command::Content(command) => {
+            if let DocCommand::SetViewState {
+                plugin,
+                values,
+                epoch,
+            } = &command
+                && *epoch == next.doc.workspace.epoch
+                && !next.doc.workspace.can_set_view_state(plugin, values)
+            {
+                return Err(Refusal::Invalid);
+            }
             content(next, fx, command);
             Ok(())
         }

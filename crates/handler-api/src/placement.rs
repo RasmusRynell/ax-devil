@@ -11,6 +11,8 @@ use ts_rs::TS;
 pub enum Place {
     /// A button in the activity bar opens it in the sidebar.
     Sidebar,
+    /// A button in the activity bar opens it in the main area.
+    Main,
     /// A layer over one lane's viewer.
     Video,
 }
@@ -32,6 +34,7 @@ impl fmt::Display for Place {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Sidebar => "sidebar",
+            Self::Main => "main",
             Self::Video => "video",
         })
     }

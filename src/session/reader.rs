@@ -238,6 +238,7 @@ fn command_kind(cmd: &SessionCommand) -> &'static str {
             DocCommand::SetDerivedLane { .. } => "setDerivedLane",
             DocCommand::RenameWorkspace { .. } => "renameWorkspace",
             DocCommand::Bookmark { .. } => "bookmark",
+            DocCommand::SetViewState { .. } => "setViewState",
         },
         SessionCommand::Follow => "follow",
         SessionCommand::SetViewport { .. } => "setViewport",
@@ -293,7 +294,7 @@ async fn answer(
         &state.network,
         saved,
     ) {
-        Ok(Request::Session(command, watch)) => (command, watch),
+        Ok(Request::Session(command, watch)) => (*command, watch),
         Ok(Request::Workspace(command)) => {
             let outcome = state.files.run(handle, command).await;
             return SessionServerMessage::Ack { seq, outcome };

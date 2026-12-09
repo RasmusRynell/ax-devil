@@ -154,7 +154,7 @@ impl Recording {
             saved,
         );
         let command_in = match request {
-            Ok(wire::Request::Session(command_in, _)) => command_in,
+            Ok(wire::Request::Session(command_in, _)) => *command_in,
             Ok(wire::Request::Workspace(file_command)) => workspace_input(file_command, session),
             Err(refusal) => panic!("{command} was refused: {refusal:?}"),
         };

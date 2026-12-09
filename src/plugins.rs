@@ -270,12 +270,14 @@ impl Plugins {
         })
     }
 
-    /// Stores `values` as the settings of the plugin `target` names, after checking them against the form its
-    /// manifest declares, and loads it again, which rebuilds the lanes it derived. Blocking.
+    /// Stores `values` as the settings of the plugin `target` names (or merges them into the currently stored settings
+    /// when `merge` is true, removing keys whose value is `null`), after checking them against the form its manifest
+    /// declares, and loads it again, which rebuilds the lanes it derived. Blocking.
     pub fn set_settings(
         &self,
         target: &str,
         values: Settings,
+        merge: bool,
     ) -> Result<Arc<PluginsInfo>, UserError> {
         self.change(target, |installed, _| {
             let Some(index) = installed.find(target).map_err(ambiguous)? else {
@@ -283,7 +285,20 @@ impl Plugins {
             };
             let manifest = Manifest::load(&installed.manifests()[index])
                 .map_err(|error| UserError::new(ErrorCode::PluginInvalid, error.capitalised()))?;
-            installed.set_settings(index, manifest.stored_settings(values)?);
+            let next = if merge {
+                let mut merged = installed.settings(index).clone();
+                for (key, value) in values {
+                    if value.is_null() {
+                        merged.remove(&key);
+                    } else {
+                        merged.insert(key, value);
+                    }
+                }
+                merged
+            } else {
+                values
+            };
+            installed.set_settings(index, manifest.stored_settings(next)?);
             Ok(true)
         })
     }

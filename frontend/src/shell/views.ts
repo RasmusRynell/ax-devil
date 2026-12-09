@@ -9,8 +9,8 @@ export interface ActivityItem {
   id: string;
   label: string;
   icon: IconName;
-  /** A sidebar view, or a command that opens something else. */
-  opens: "view" | "command";
+  /** A sidebar view, a main-area plugin view, or a command that opens something else. */
+  opens: "view" | "main" | "command";
   /** A plugin's view, which `id` names as `<plugin id>.<view id>`. */
   plugin?: true;
 }
@@ -23,12 +23,12 @@ export const viewId = (view: SidebarView): string =>
 export const viewOf = (item: ActivityItem): SidebarView =>
   item.plugin ? { plugin: { view: item.id } } : (item.id as BuiltinView);
 
-/** The activity item of a plugin's sidebar view. */
+/** The activity item of a plugin's sidebar or main-area view. */
 export const pluginItem = (view: PluginView): ActivityItem => ({
   id: viewName(view),
   label: view.view.title,
   icon: view.view.icon && view.view.icon in ICONS ? (view.view.icon as IconName) : "plug",
-  opens: "view",
+  opens: view.view.place === "main" ? "main" : "view",
   plugin: true,
 });
 

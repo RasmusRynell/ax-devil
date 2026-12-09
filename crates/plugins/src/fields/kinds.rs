@@ -64,7 +64,7 @@ impl Fields<'_> {
         let icon = self.optional_non_empty("icon")?;
         let place = self.string("place")?;
         let place: Place = serde_json::from_value(place.clone().into())
-            .map_err(|_| self.error("place", format!("'{place}' is not sidebar or video")))?;
+            .map_err(|_| self.error("place", format!("'{place}' is not sidebar, main or video")))?;
         let document = PathBuf::from(self.non_empty("document")?);
         if !is_inside(&document) {
             return Err(self.error("document", "must be a path inside the plugin's folder"));

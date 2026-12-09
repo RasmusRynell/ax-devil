@@ -64,9 +64,13 @@ pub struct RemoveRequest {
 pub struct SettingsRequest {
     /// The id of an installed plugin, or the absolute path of its manifest or folder.
     pub plugin: String,
-    /// The plugin's settings, checked against its form; replaces the stored ones.
+    /// The plugin's settings, checked against its form; replaces the stored ones unless `merge` is true.
     #[ts(type = "Record<string, unknown>")]
     pub values: serde_json::Map<String, serde_json::Value>,
+    /// When true, merges `values` into the currently stored settings (`null` removes a key) under the server lock.
+    #[serde(default)]
+    #[ts(optional)]
+    pub merge: Option<bool>,
 }
 
 /// The body of `POST /api/plugins/update`.
