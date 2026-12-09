@@ -103,22 +103,17 @@ fn restricting_drops_the_viewers_of_closed_items_and_unplaced_ones_and_keeps_the
 }
 
 #[test]
-fn a_plugin_view_is_shared_by_name_and_a_guest_sees_the_workspace_instead() {
+fn a_guest_sees_plugin_views_only_while_sharing_allows_them() {
     let wire = json!({ "view": { "plugin": { "view": "acme.review" } }, "open": true });
     let sidebar: Sidebar = serde_json::from_value(wire.clone()).unwrap();
     assert_eq!(serde_json::to_value(&sidebar).unwrap(), wire);
     let view = View {
         sidebar,
+        main_plugin: Some("acme.board".into()),
         ..View::default()
     };
-    assert_eq!(
-        view.clone().for_guest().sidebar.view,
-        SidebarView::Workspace
-    );
-    assert_eq!(
-        view.sidebar.view,
-        SidebarView::Plugin {
-            view: "acme.review".into()
-        }
-    );
+    let hidden = view.clone().for_guest(false);
+    assert_eq!(hidden.sidebar.view, SidebarView::Workspace);
+    assert_eq!(hidden.main_plugin, None);
+    assert_eq!(view.clone().for_guest(true), view);
 }

@@ -7,10 +7,11 @@
 //! workspace name, is shared on purpose. A live stream shows only its label, overlay kind and lane: never the camera's
 //! host, a login or a broker, and an unnamed one is called `Live stream` to an audience without host details. An
 //! audience with host details also gets its recipe as stored, with `$NAME` references as references and no literal
-//! password.
+//! password. A Guest sees the workspace's plugin view state and the plugin views only while sharing allows plugin
+//! views, and then only as [`GuestPluginView`]s.
 
 use api_types::{
-    Audience, DocWire,
+    Audience, DocWire, GuestPluginView,
     bookmarks::{BookmarkGroupInfo, BookmarkInfo, BookmarkStanding},
     content::{ContentInfo, EntryInfo, PlaylistSpanInfo},
     live::{LiveOverlayKind, NewLiveWire},
@@ -46,17 +47,29 @@ pub fn audience_of(
 
 /// `doc` as `audience` may see it. `expands` is the Session's right to read this machine's environment, which
 /// resolving its items has too: without it a live stream's `$NAME` host is named as typed, never by its value.
-pub fn project(doc: &Doc, audience: Audience, expands: bool) -> DocWire {
+/// `plugin_views` is `Some` while sharing allows plugin views, with the views a Guest may show; an audience with host
+/// details is an Owner, which reads the plugins' own route instead.
+pub fn project(
+    doc: &Doc,
+    audience: Audience,
+    expands: bool,
+    plugin_views: Option<&[GuestPluginView]>,
+) -> DocWire {
     let env = if expands {
         Environment::of_process()
     } else {
         Environment::literal()
     };
-    project_in(doc, audience, &env)
+    project_in(doc, audience, &env, plugin_views)
 }
 
 /// [`project`] with the environment `env` reads references from.
-pub(super) fn project_in(doc: &Doc, audience: Audience, env: &Environment) -> DocWire {
+pub(super) fn project_in(
+    doc: &Doc,
+    audience: Audience,
+    env: &Environment,
+    plugin_views: Option<&[GuestPluginView]>,
+) -> DocWire {
     let Doc { workspace: state } = doc;
     let WorkspaceParts {
         workspace,
@@ -79,6 +92,8 @@ pub(super) fn project_in(doc: &Doc, audience: Audience, env: &Environment) -> Do
         view_state,
     } = workspace;
     let sees_everything = audience.host_details;
+    // What a Guest's plugin views read; `None` while it has none.
+    let guest_views = plugin_views.filter(|_| !sees_everything);
     let listed: Vec<&WorkspaceItem> = items
         .iter()
         .filter(|item| sees_everything || open.contains(&item.id))
@@ -183,12 +198,13 @@ pub(super) fn project_in(doc: &Doc, audience: Audience, env: &Environment) -> Do
             items,
             rows,
             bookmarks,
-            view_state: if sees_everything {
+            view_state: if sees_everything || guest_views.is_some() {
                 view_state.clone()
             } else {
                 std::collections::BTreeMap::new()
             },
         },
+        plugin_views: guest_views.map(<[_]>::to_vec).unwrap_or_default(),
     }
 }
 

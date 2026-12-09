@@ -76,6 +76,8 @@ pub struct Sharing {
     pub access: Access,
     /// The link that admits a Guest.
     pub link: JoinLink,
+    /// Whether Guests see the Owner's plugin views, read-only. Off when sharing starts.
+    pub plugin_views: bool,
 }
 
 /// Everything about one session at one moment.

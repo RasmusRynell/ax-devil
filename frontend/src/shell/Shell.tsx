@@ -176,7 +176,7 @@ function ShellBody({ version }: { version: string }) {
   // Commands with behavior; every other command is a placeholder that does nothing yet. The open viewer adds its own.
   const plugins = usePluginCommands();
   const mainViews = usePluginViews("main");
-  const [mainPluginId, setMainPluginId] = useState<string | null>(null);
+  const [mainPluginId, setMainPluginId] = useView("mainPlugin");
   const [mainSplit, setMainSplit] = useState(true);
   const mainPlugin = mainViews.find((view) => viewName(view) === mainPluginId) ?? null;
   const isNarrow = () => Boolean(window.matchMedia?.("(max-width: 39.999rem)")?.matches);
@@ -260,7 +260,7 @@ function ShellBody({ version }: { version: string }) {
   const activate = (item: ActivityItem) => {
     if (item.opens === "command") run(item.id);
     else if (item.opens === "main") {
-      if (mainPluginId === item.id && !(sidebar.open && isNarrow())) setMainPluginId(null);
+      if (mainPluginId === item.id && !(sidebar.open && isNarrow())) setMainPluginId(undefined);
       else openMainPlugin(item.id);
     } else if (sidebar.open && viewId(sidebar.view) === item.id)
       setSidebar({ ...sidebar, open: false });
@@ -397,8 +397,9 @@ function ShellBody({ version }: { version: string }) {
                   view={mainPlugin}
                   hasViewers={viewers.length > 0}
                   split={mainSplit}
+                  canClose={allowed.view}
                   onToggleSplit={() => setMainSplit((now) => !now)}
-                  onClose={() => setMainPluginId(null)}
+                  onClose={() => setMainPluginId(undefined)}
                 />
               ) : viewers.length === 0 ? (
                 <Welcome onRun={run} />

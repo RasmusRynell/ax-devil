@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { AccessContext } from "../client/access";
 import { KeptStateProvider } from "../kit/keptState";
 import type { PluginInfo, PluginsInfo } from "../generated/api";
-import { PluginViewsProvider } from "./listing";
+import { FakeSocket } from "../session/fakeSession";
+import { SessionProvider } from "../session/session";
+import { PluginViewsProvider, usePluginListing } from "./listing";
 import { PluginsView } from "./PluginsView";
 
 const NOTHING = { settings: [], values: {}, views: [], commands: [], readers: [] };
@@ -263,5 +265,71 @@ describe("plugins view", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(screen.getByRole("region", { name: "Installed" })).toBeTruthy();
     expect(screen.getByText("Acme")).toBeTruthy();
+  });
+
+  it("projects read-only guest pluginViews from the session Doc without fetching /api/plugins", async () => {
+    vi.stubGlobal("WebSocket", FakeSocket);
+    const fetched = vi.fn(async () => ({ ok: true, json: async () => ({ plugins: [] }) }));
+    vi.stubGlobal("fetch", fetched);
+    const room = FakeSocket.host("watch");
+    window.sessionStorage.setItem(
+      "ax-devil.credential",
+      JSON.stringify({ kind: "join", session: room.id, secret: room.secret }),
+    );
+    const latest: { current: ReturnType<typeof usePluginListing> | null } = { current: null };
+    function Probe() {
+      const listing = usePluginListing();
+      latest.current = listing;
+      return <div data-testid="count">{listing.views.length}</div>;
+    }
+    try {
+      render(
+        <AccessContext value={{ owner: false, fullAccess: false }}>
+          <SessionProvider>
+            <PluginViewsProvider>
+              <Probe />
+            </PluginViewsProvider>
+          </SessionProvider>
+        </AccessContext>,
+      );
+      await screen.findByTestId("count");
+      expect(fetched).not.toHaveBeenCalled();
+      expect(latest.current?.views).toEqual([]);
+      expect(latest.current?.commands).toEqual([]);
+      expect(latest.current?.failed).toBe(0);
+
+      act(() =>
+        FakeSocket.latest.emit({
+          type: "doc",
+          docRev: 1,
+          doc: {
+            workspace: room.shown.doc(false).workspace,
+            pluginViews: [
+              {
+                plugin: "acme",
+                view: { id: "map", title: "Map", place: "main", url: "/views/tok/index.html" },
+                settings: { mode: "3d" },
+              },
+            ],
+          },
+        }),
+      );
+      expect(screen.getByTestId("count").textContent).toBe("1");
+      expect(latest.current?.views).toEqual([
+        {
+          plugin: "acme",
+          view: { id: "map", title: "Map", place: "main", url: "/views/tok/index.html" },
+          settings: { mode: "3d" },
+          readers: [],
+          commands: [],
+          settingFields: [],
+        },
+      ]);
+      expect(latest.current?.commands).toEqual([]);
+      expect(latest.current?.failed).toBe(0);
+    } finally {
+      window.sessionStorage.clear();
+      FakeSocket.reset();
+    }
   });
 });

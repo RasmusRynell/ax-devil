@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSettings } from "../client/settings";
 import { basisOf } from "../lanes/lanes";
-import { useDoc } from "../session/session";
+import { useAllowed, useDoc, useOwnerSeat } from "../session/session";
 import { useBoundViewer, type BoundViewer } from "../viewer/bound";
 import { subscribeSceneSources } from "../viewer/sceneSources";
 import { useViewers } from "../viewer/useViewers";
@@ -97,6 +97,10 @@ export function PluginFrame({
     () => JSON.parse(settingsJson) as Record<string, unknown>,
     [settingsJson],
   );
+  const ownerSeat = useOwnerSeat();
+  const allowed = useAllowed();
+  const readonly = !ownerSeat;
+  const canControlView = allowed.view;
   const viewer = target?.viewer ?? null;
   const item = target?.item ?? null;
   const entry = target?.entry ?? null;
@@ -112,6 +116,8 @@ export function PluginFrame({
       workspaceEpoch,
       settings,
       state,
+      readonly,
+      canControlView,
     });
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [
@@ -129,6 +135,8 @@ export function PluginFrame({
     workspaceEpoch,
     settings,
     state,
+    readonly,
+    canControlView,
   ]);
   const frameNow = playing?.playhead;
   const timeUs = playing?.shown?.timestampUs ?? null;

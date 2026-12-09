@@ -50,7 +50,6 @@ use axum::{
 };
 use foundation::{CancelToken, ErrorCode, ItemId, UserError};
 use futures_util::StreamExt;
-use std::sync::Arc;
 use workspace::Entry;
 
 /// Cancels the blocking work of a request or socket when its future is dropped, as the server does when the client
@@ -72,6 +71,16 @@ pub(super) fn refuse(audience: Audience, status: StatusCode, error: &UserError) 
 pub(super) fn audience(principal: Principal) -> Audience {
     Audience {
         host_details: principal.full_access(),
+    }
+}
+
+/// What `caller` may read of a failure: a Guest never learns host details.
+pub(super) fn audience_of(caller: crate::access::Caller) -> Audience {
+    match caller {
+        crate::access::Caller::Owner(principal) => audience(principal),
+        crate::access::Caller::Guest(_) => Audience {
+            host_details: false,
+        },
     }
 }
 
@@ -225,22 +234,22 @@ pub(crate) const ROUTES: &[Route] = &[
     Route {
         method: filter(endpoints::ListPluginGrants::METHOD),
         path: endpoints::ListPluginGrants::PATH,
-        listeners: MEMBERS,
-        who: Who::Owner,
+        listeners: EVERY,
+        who: Who::PluginViewRead,
         handler: |method| on(method, plugin_grants::recent),
     },
     Route {
         method: filter(endpoints::ListPluginGrant::METHOD),
         path: endpoints::ListPluginGrant::PATH,
-        listeners: MEMBERS,
-        who: Who::Owner,
+        listeners: EVERY,
+        who: Who::PluginViewRead,
         handler: |method| on(method, plugin_grants::list),
     },
     Route {
         method: MethodFilter::GET,
         path: "/api/plugins/grants/read",
-        listeners: MEMBERS,
-        who: Who::Owner,
+        listeners: EVERY,
+        who: Who::PluginViewRead,
         handler: |method| on(method, plugin_grants::read),
     },
     Route {
@@ -295,8 +304,8 @@ pub(crate) const ROUTES: &[Route] = &[
     Route {
         method: MethodFilter::GET,
         path: "/api/live/snapshot/{item}",
-        listeners: MEMBERS,
-        who: Who::Owner,
+        listeners: EVERY,
+        who: Who::PluginViewRead,
         handler: |method| on(method, glance::snapshot),
     },
     Route {
@@ -379,8 +388,8 @@ pub(crate) const ROUTES: &[Route] = &[
     Route {
         method: MethodFilter::GET,
         path: "/api/thumbnail",
-        listeners: MEMBERS,
-        who: Who::Owner,
+        listeners: EVERY,
+        who: Who::PluginViewRead,
         handler: |method| on(method, thumbnails::get),
     },
     Route {
@@ -400,7 +409,7 @@ pub(crate) const ROUTES: &[Route] = &[
     Route {
         method: MethodFilter::GET,
         path: "/views/{token}/{*path}",
-        listeners: MEMBERS,
+        listeners: EVERY,
         who: Who::Public,
         handler: |method| on(method, views::get),
     },
@@ -496,7 +505,7 @@ pub(crate) fn mount(listener: Listener, state: AppState) -> Router {
         .filter(|route| route.listeners.contains(&listener))
     {
         // On the method router, so a method no row lists is 405 before anyone's credentials are looked at.
-        let gate = from_fn_with_state((Arc::clone(&state.policy), route.who), access::require);
+        let gate = from_fn_with_state((state.clone(), route.who), access::require);
         router = router.route(route.path, (route.handler)(route.method).route_layer(gate));
     }
     #[cfg(feature = "embed-assets")]

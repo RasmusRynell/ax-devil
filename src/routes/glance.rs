@@ -6,7 +6,7 @@
 //! as unknown without a request, so opening a workspace file sends nothing. A found camera's picture uses the scan login the scan
 //! already signed in with. Nothing here returns or logs a login.
 
-use crate::{AppState, session::live::defaults};
+use crate::{AppState, access::Caller, session::live::defaults};
 use api_types::live::{ExpansionsRequest, LiveCheckRequest, LiveExpansions, NetworkSignIn};
 use axum::{
     Json,
@@ -16,16 +16,28 @@ use axum::{
 };
 use bytes::Bytes;
 use live::{Camera, Head, Host, Scheme, Web, camera_of, glance::SNAPSHOT_TIMEOUT};
-use sessions::session::HeldItem;
+use sessions::{SessionId, session::HeldItem};
 use std::net::Ipv4Addr;
 use workspace::{
     Connection, Content, Environment, HostReading, ItemId, LiveVideoContent, Protocol,
     ResolvedCamera,
 };
 
-/// The live stream `id` names and what it resolved to, if it is a resolved live stream.
-fn live_item(state: &AppState, id: &str) -> Option<(HeldItem, LiveVideoContent)> {
-    let held = state.sessions.find_item(ItemId::parse(id)?)?;
+/// The live stream `id` names and what it resolved to, if it is a resolved live stream. A Guest of a session finds
+/// only an open item of it.
+fn live_item(
+    state: &AppState,
+    guest_of: Option<SessionId>,
+    id: &str,
+) -> Option<(HeldItem, LiveVideoContent)> {
+    let id = ItemId::parse(id)?;
+    let held = match guest_of {
+        None => state.sessions.find_item(id),
+        Some(session) => state
+            .sessions
+            .find_item_in(session, id)
+            .filter(|held| held.open),
+    }?;
     match held.content.clone()? {
         Content::LiveVideo(content) => Some((held, *content)),
         Content::SeekableVideo(_) | Content::Playlist(_) => None,
@@ -54,8 +66,16 @@ pub(super) fn jpeg(picture: Option<Bytes>) -> Response {
 }
 
 /// The picture of the stream `item` names, 404 when it is not a resolved live stream or has none.
-pub(super) async fn snapshot(State(state): State<AppState>, Path(item): Path<String>) -> Response {
-    let Some((held, content)) = live_item(&state, &item) else {
+pub(super) async fn snapshot(
+    caller: Caller,
+    State(state): State<AppState>,
+    Path(item): Path<String>,
+) -> Response {
+    let guest_of = match caller {
+        Caller::Owner(_) => None,
+        Caller::Guest(session) => Some(session),
+    };
+    let Some((held, content)) = live_item(&state, guest_of, &item) else {
         return jpeg(None);
     };
     jpeg(
@@ -115,7 +135,7 @@ pub(super) async fn check(
     if !signs_in {
         return unknown();
     }
-    let Some((held, content)) = live_item(&state, &request.item) else {
+    let Some((held, content)) = live_item(&state, None, &request.item) else {
         return unknown();
     };
     let resolved = &content.camera;

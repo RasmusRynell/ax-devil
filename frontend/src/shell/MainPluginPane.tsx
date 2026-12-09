@@ -7,12 +7,20 @@ interface Props {
   view: PluginView;
   hasViewers: boolean;
   split: boolean;
+  canClose?: boolean;
   onToggleSplit: () => void;
   onClose: () => void;
 }
 
 /** A `main`-placed plugin view shown in the main area, full-width or side-by-side with open viewers. */
-export function MainPluginPane({ view, hasViewers, split, onToggleSplit, onClose }: Props) {
+export function MainPluginPane({
+  view,
+  hasViewers,
+  split,
+  canClose = true,
+  onToggleSplit,
+  onClose,
+}: Props) {
   return (
     <section
       aria-label={view.view.title}
@@ -26,7 +34,7 @@ export function MainPluginPane({ view, hasViewers, split, onToggleSplit, onClose
               {split ? "Full" : "Split"}
             </Button>
           )}
-          <IconButton icon="x" label={`Close ${view.view.title}`} onClick={onClose} />
+          {canClose && <IconButton icon="x" label={`Close ${view.view.title}`} onClick={onClose} />}
         </div>
       </header>
       <div className="min-h-0 flex-1">
