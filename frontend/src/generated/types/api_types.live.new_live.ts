@@ -104,6 +104,10 @@ url?: string,
  */
 overlay?: NewLiveOverlayWire, 
 /**
+ * Additional overlays attached to the same live stream (for example an object snapshot topic).
+ */
+extra_overlays?: Array<NewLiveOverlayWire>, 
+/**
  * What the form holds for MQTT while another overlay mode is chosen, kept with the stream.
  */
 kept_mqtt?: KeptMqttWire, 

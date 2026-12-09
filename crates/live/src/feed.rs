@@ -120,8 +120,12 @@ pub struct Shared {
     pub(super) camera: workspace::ResolvedCamera,
     pub(super) overlay: LiveOverlay,
     pub(super) track: Option<Arc<LiveTrack>>,
+    pub(super) extra_tracks: Vec<Arc<LiveTrack>>,
     /// The overlay task's way to start decoder sessions.
     pub(super) sessions: Option<Sessions>,
+    pub(super) extra_sessions: Vec<(LiveOverlay, Sessions)>,
+    /// Bumped whenever any track on this feed indexes a new entity picture.
+    pub(super) snapshot_rev: watch::Sender<u64>,
     /// Woken after every publication of the track, so a held frame its overlay settled may leave.
     pub(super) published: Arc<Notify>,
     /// Viewers that are not paused. With none, the video is read and dropped, not decoded.
@@ -129,8 +133,8 @@ pub struct Shared {
     /// The capture time of the newest video unit, microseconds, or `i64::MIN` before the first: the video clock
     /// where an overlay document has no time of its own.
     video_us: AtomicI64,
-    // Kept so the track's weak reference to it stays valid.
-    _listener: Option<Arc<dyn Fn() + Send + Sync>>,
+    // Kept so the tracks' weak references to their listeners stay valid.
+    _listeners: Vec<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl Shared {
@@ -152,6 +156,15 @@ impl Shared {
     /// The track as a reader.
     pub(super) fn track_read(&self) -> Option<Arc<dyn TrackRead>> {
         self.track.clone().map(|track| track as Arc<dyn TrackRead>)
+    }
+
+    /// The newest stored picture for `entity` across this feed's primary and extra overlay tracks.
+    pub(super) fn entity_snapshot(&self, entity: &str) -> Option<scene::Image> {
+        self.extra_tracks
+            .iter()
+            .chain(self.track.iter())
+            .filter_map(|track| track.entity_snapshot(entity))
+            .max_by_key(|image| image.timestamp)
     }
 }
 
@@ -189,12 +202,13 @@ pub struct Feed {
 }
 
 impl Feed {
-    /// Starts the pipeline of `spec` and opens its connections. `decoder` is the overlay's, when it has one. Needs a
-    /// running Tokio runtime.
+    /// Starts the pipeline of `spec` and opens its connections. `decoder` is the primary overlay's, when it has one,
+    /// and `extra_decoders` pairs each extra DataHub overlay with its decoder. Needs a running Tokio runtime.
     pub fn start(
         spec: Spec,
         connector: Arc<dyn Connector>,
         decoder: Option<Arc<dyn Decoder>>,
+        extra_decoders: Vec<(LiveOverlay, Arc<dyn Decoder>)>,
     ) -> Result<Arc<Self>, UserError> {
         let clock = Clock::start();
         let link = match &spec.overlay {
@@ -203,7 +217,9 @@ impl Feed {
             LiveOverlay::Mqtt { .. } | LiveOverlay::DataHub { .. } => OverlayLink::Separate,
         };
         let published = Arc::new(Notify::new());
-        let (track, sessions, listener) = match decoder {
+        let (snapshot_rev, _) = watch::channel(0u64);
+        let mut listeners: Vec<Arc<dyn Fn() + Send + Sync>> = Vec::new();
+        let (track, sessions) = match decoder {
             Some(decoder) => {
                 let values = decoder.spec().options.validate(&Settings::new())?;
                 let (sessions, feed) = sessions();
@@ -215,12 +231,53 @@ impl Feed {
                         )
                     })?;
                 let wake = Arc::clone(&published);
-                let listener: Arc<dyn Fn() + Send + Sync> = Arc::new(move || wake.notify_one());
+                let rev_tx = snapshot_rev.clone();
+                let seen = AtomicU64::new(0);
+                let track_ref = Arc::downgrade(&track);
+                let listener: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+                    wake.notify_one();
+                    if let Some(track) = track_ref.upgrade() {
+                        let rev = track.entity_snapshot_rev();
+                        if rev != seen.swap(rev, Ordering::AcqRel) {
+                            rev_tx.send_modify(|n| *n = n.wrapping_add(1));
+                        }
+                    }
+                });
                 track.on_change(Arc::downgrade(&listener));
-                (Some(track), Some(sessions), Some(listener))
+                listeners.push(listener);
+                (Some(track), Some(sessions))
             }
-            None => (None, None, None),
+            None => (None, None),
         };
+        let mut extra_tracks = Vec::with_capacity(extra_decoders.len());
+        let mut extra_sessions = Vec::with_capacity(extra_decoders.len());
+        for (extra_overlay, decoder) in extra_decoders {
+            let values = decoder.spec().options.validate(&Settings::new())?;
+            let (extra_session, feed) = super::bridge::sessions();
+            let track = LiveTrack::start(decoder, values, Box::new(feed), TRACK_SAMPLES).map_err(
+                |error| {
+                    UserError::new(
+                        ErrorCode::Internal,
+                        format!("The secondary live overlay could not start: {error}"),
+                    )
+                },
+            )?;
+            let rev_tx = snapshot_rev.clone();
+            let seen = AtomicU64::new(0);
+            let track_ref = Arc::downgrade(&track);
+            let listener: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+                if let Some(track) = track_ref.upgrade() {
+                    let rev = track.entity_snapshot_rev();
+                    if rev != seen.swap(rev, Ordering::AcqRel) {
+                        rev_tx.send_modify(|n| *n = n.wrapping_add(1));
+                    }
+                }
+            });
+            track.on_change(Arc::downgrade(&listener));
+            listeners.push(listener);
+            extra_tracks.push(track);
+            extra_sessions.push((extra_overlay, extra_session));
+        }
         let shared = Arc::new(Shared {
             clock,
             next_sequence: AtomicU64::new(1),
@@ -232,11 +289,14 @@ impl Feed {
             camera: spec.camera.clone(),
             overlay: spec.overlay.clone(),
             track,
+            extra_tracks,
             sessions,
+            extra_sessions,
+            snapshot_rev,
             published,
             watching: AtomicUsize::new(0),
             video_us: AtomicI64::new(i64::MIN),
-            _listener: listener,
+            _listeners: listeners,
         });
         let run = Self::connect(&shared, 0);
         Ok(Arc::new(Self {
@@ -251,6 +311,7 @@ impl Feed {
 
     /// Opens every connection of the pipeline and starts the tasks that read them.
     fn connect(shared: &Arc<Shared>, attempt: u64) -> Run {
+        shared.board.clear_warnings(shared.clock.now());
         let (stop, stopped) = watch::channel(false);
         let mut tasks = Vec::new();
         let mut closers = Vec::new();
@@ -308,8 +369,28 @@ impl Feed {
         };
         if let Some((docs, link)) = overlay {
             tasks.push(tokio::spawn(
-                OverlayTask::new(Arc::clone(shared), docs, link, stopped).run(),
+                OverlayTask::new(Arc::clone(shared), docs, link, stopped.clone()).run(),
             ));
+        }
+        for (extra, sessions) in &shared.extra_sessions {
+            let LiveOverlay::DataHub { topic, channel, .. } = extra else {
+                continue;
+            };
+            let transport = shared.connector.datahub(&shared.camera, topic, *channel);
+            let (inputs, closer) = transport.split();
+            closers.push(closer);
+            tasks.push(tokio::spawn(
+                OverlayTask::secondary(
+                    Arc::clone(shared),
+                    sessions.clone(),
+                    inputs.docs,
+                    stopped.clone(),
+                )
+                .run(),
+            ));
+        }
+        if let Some(check) = super::snapshot_check::check_object_snapshots(shared, stopped) {
+            tasks.push(check);
         }
         Run {
             attempt,

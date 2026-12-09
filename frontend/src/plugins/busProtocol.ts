@@ -37,6 +37,13 @@ export interface SnapshotResult {
   mime: string;
 }
 
+/** A stored picture for a single tracked entity. */
+export interface EntitySnapshotResult {
+  bytes: ArrayBuffer;
+  mime: string;
+  timestampUs: number;
+}
+
 /**
  * What a view is bound to: the viewer, with the item and entry it plays. Each is null while no viewer is bound. The bus
  * numbers the bindings: when the viewer, item or entry changes, a call made under the old number is refused.
@@ -156,13 +163,23 @@ export interface BusHost {
     entry: string | undefined,
     signal: AbortSignal,
   ): Promise<SnapshotResult>;
+  /** Fetches the newest stored picture for one tracked entity on a workspace media source, or `null` when none exists. */
+  entitySnapshot(
+    item: string,
+    entry: string | undefined,
+    entity: string,
+    slot: string | undefined,
+    signal: AbortSignal,
+  ): Promise<EntitySnapshotResult | null>;
   /**
    * Watches a set of `(item, slot)` sources and calls `onScene` with the current entities whenever a watched
-   * open viewer presents a new frame. Returns a cleanup function that ends the watch.
+   * open viewer presents a new frame. Optional `onSnapshots` fires when a watched live source indexes a new entity
+   * snapshot. Returns a cleanup function that ends the watch.
    */
   watchScenes(
     targets: readonly SceneWatchTarget[],
     onScene: (item: string, slot: string, entities: readonly BusEntity[]) => void,
+    onSnapshots?: (item: string, revision: number) => void,
   ): () => void;
 }
 

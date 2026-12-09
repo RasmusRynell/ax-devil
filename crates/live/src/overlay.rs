@@ -278,6 +278,8 @@ impl Docs {
 /// Reads one overlay connection until it is stopped.
 pub struct OverlayTask {
     shared: Arc<Shared>,
+    sessions: Option<Sessions>,
+    primary: bool,
     docs: Option<Docs>,
     /// The overlay's own connection; `None` when the metadata rides in the video's.
     link: Option<watch::Receiver<Status>>,
@@ -293,15 +295,39 @@ impl OverlayTask {
         link: Option<watch::Receiver<Status>>,
         stop: watch::Receiver<bool>,
     ) -> Self {
+        let sessions = shared.sessions.clone();
         Self {
             shared,
+            sessions,
+            primary: true,
             docs,
             link,
             stop,
         }
     }
 
+    /// A secondary overlay task (for example an object snapshot topic): decodes into its own live track without
+    /// altering the primary overlay's link status or gap log.
+    pub fn secondary(
+        shared: Arc<Shared>,
+        sessions: Sessions,
+        docs: Option<Docs>,
+        stop: watch::Receiver<bool>,
+    ) -> Self {
+        Self {
+            shared,
+            sessions: Some(sessions),
+            primary: false,
+            docs,
+            link: None,
+            stop,
+        }
+    }
+
     fn apply(&self, effects: Effects) {
+        if !self.primary {
+            return;
+        }
         if let Some(behind) = effects.behind {
             self.shared.board.behind(behind, self.shared.clock.now());
         }
@@ -312,7 +338,7 @@ impl OverlayTask {
 
     /// Runs until stopped.
     pub async fn run(mut self) {
-        let Some(sessions) = self.shared.sessions.clone() else {
+        let Some(sessions) = self.sessions.clone() else {
             return;
         };
         let waiting = self.docs.as_ref().map_or(Waiting::Queue, Docs::waiting);
@@ -335,7 +361,9 @@ impl OverlayTask {
                     }
                 } => match arrival {
                     Some(arrival) => {
-                        if let Arrival::Doc { epoch, .. } = arrival {
+                        if self.primary
+                            && let Arrival::Doc { epoch, .. } = arrival
+                        {
                             self.shared.board.overlay_data(epoch, self.shared.clock.now());
                         }
                         let effects = intake.take(arrival, self.shared.video_now());

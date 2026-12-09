@@ -65,6 +65,7 @@ mod tests {
             resolution: None,
             url: Some(url.clone()),
             overlay: LiveOverlay::None,
+            extra_overlays: Vec::new(),
             kept: Default::default(),
         };
         let resolved = ResolvedCamera {

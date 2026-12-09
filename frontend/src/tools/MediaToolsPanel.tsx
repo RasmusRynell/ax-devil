@@ -14,6 +14,7 @@ import { Tabs } from "../kit/Tabs";
 import type { EventLog } from "../live/eventLog";
 import type { InspectorMemory } from "../inspect/fields";
 import { Inspector, reachOf } from "../playback/Inspector";
+import type { SnapshotSource } from "../playback/entitySnapshot";
 import { SECTION_HELP } from "../lanes/sectionHelp";
 import type { PlaybackView } from "../playback/view";
 import { EventPageBody } from "./EventPageBody";
@@ -102,6 +103,7 @@ export function MediaToolsPanel({
   width,
   onWidth,
   onClose,
+  snapshots,
 }: {
   source: ObjectSource;
   view: PlaybackView;
@@ -131,6 +133,8 @@ export function MediaToolsPanel({
   width: number | null;
   onWidth: (width: number) => void;
   onClose: () => void;
+  /** Optional source for entity snapshot previews in the object inspector. */
+  snapshots?: SnapshotSource;
 }) {
   const [live, setLive] = useState(width);
   const panel = useId();
@@ -262,6 +266,7 @@ export function MediaToolsPanel({
                     memory={memory}
                     onMemory={onMemory}
                     reach={reachOf(source, view, canSeek)}
+                    snapshots={snapshots}
                     onEvent={(row, revision) =>
                       openEvent(itemOf(row, (at) => source.frameTime(at), revision))
                     }

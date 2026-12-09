@@ -12,6 +12,7 @@ import {
   problemLine,
   toneOf,
   utcTime,
+  warningText,
 } from "./words";
 import type { LiveView } from "./view";
 
@@ -64,11 +65,12 @@ export function LiveBar({
   disabled: boolean;
   tools: TransportTools;
 }) {
-  const { shown, paused, video, overlay, behind, waiting } = view;
+  const { shown, paused, video, overlay, behind, waiting, liveWarnings } = view;
   const problems = [
     problemLine("Video", video),
     overlay && problemLine("Overlay", overlay, view.alternatives),
     overlay && behind && overlay.status !== "Failed" ? "Overlay: Behind" : null,
+    ...liveWarnings.map(warningText),
   ].filter((line): line is string => line !== null);
   const retry = (needsRetry(video) || needsRetry(overlay)) && (
     <IconButton

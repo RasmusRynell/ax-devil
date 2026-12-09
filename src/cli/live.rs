@@ -82,6 +82,9 @@ pub(super) struct LiveArgs {
     /// The DataHub topic instance ID.
     #[arg(long, value_name = "ID")]
     channel_id: Option<i64>,
+    /// Additional DataHub overlay topic (`TOPIC`, `TOPIC:CHANNEL`, or `TOPIC:CHANNEL:HANDLER`), repeatable.
+    #[arg(long = "extra-datahub", value_name = "SPEC", value_parser = parse_extra_datahub)]
+    extra_datahub: Vec<NewLiveOverlay>,
 }
 
 impl LiveArgs {
@@ -108,6 +111,7 @@ impl LiveArgs {
                 channel: self.channel_id,
             }),
         };
+        let extra_overlays = (!self.extra_datahub.is_empty()).then_some(self.extra_datahub);
         NewLive {
             host: self.host,
             username: self.username,
@@ -123,9 +127,41 @@ impl LiveArgs {
             }),
             resolution: self.resolution,
             overlay: Some(overlay),
+            extra_overlays,
             ..NewLive::default()
         }
     }
+}
+
+/// Parses `TOPIC`, `TOPIC:CHANNEL`, or `TOPIC:CHANNEL:HANDLER` into a DataHub overlay.
+/// Object snapshot topics default to `ADF_V1_OBJECT_SNAPSHOT` when no handler is named.
+fn parse_extra_datahub(spec: &str) -> Result<NewLiveOverlay, String> {
+    let mut parts = spec.splitn(3, ':');
+    let topic = parts.next().unwrap_or_default().trim().to_owned();
+    if topic.is_empty() {
+        return Err("--extra-datahub requires a non-empty TOPIC".to_owned());
+    }
+    let channel = match parts.next().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => Some(raw.parse::<i64>().map_err(|_| {
+            format!("--extra-datahub channel '{raw}' must be an integer (expected TOPIC[:CHANNEL[:HANDLER]])")
+        })?),
+        None => Some(1),
+    };
+    let handler = parts
+        .next()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .or_else(|| {
+            topic
+                .contains("object_snapshot")
+                .then(|| "ADF_V1_OBJECT_SNAPSHOT".to_owned())
+        });
+    Ok(NewLiveOverlay::DataHub(NewDataHub {
+        handler,
+        topic: Some(topic),
+        channel,
+    }))
 }
 
 /// The overlay mode a `--overlay` value names.

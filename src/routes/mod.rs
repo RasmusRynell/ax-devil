@@ -8,6 +8,7 @@
 mod cache;
 pub(crate) mod catalogs;
 mod client_errors;
+mod entity_snapshot;
 mod folder;
 mod glance;
 mod handlers;
@@ -391,6 +392,13 @@ pub(crate) const ROUTES: &[Route] = &[
         listeners: EVERY,
         who: Who::PluginViewRead,
         handler: |method| on(method, thumbnails::get),
+    },
+    Route {
+        method: MethodFilter::GET,
+        path: "/api/entity-snapshot",
+        listeners: EVERY,
+        who: Who::PluginViewRead,
+        handler: |method| on(method, entity_snapshot::get),
     },
     Route {
         method: MethodFilter::POST,

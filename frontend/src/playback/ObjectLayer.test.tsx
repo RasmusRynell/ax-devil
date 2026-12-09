@@ -1,11 +1,16 @@
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { act, createRef } from "react";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { clearEntitySnapshotCache, type SnapshotSource } from "./entitySnapshot";
 import { ObjectLayer, type ObjectLayerHandle } from "./ObjectLayer";
 import type { Outline } from "./outlines";
 import type { Geometry } from "./renderer";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  clearEntitySnapshotCache();
+  vi.restoreAllMocks();
+});
 
 /** Mounts the layer with `outlines` reported by the pictures' geometry. */
 function show(outlines: Outline[]) {
@@ -60,5 +65,116 @@ describe("object layer outlines", () => {
     ]);
     expect(stroked?.getAttribute("x")).toBeNull();
     expect(Number(stroked?.getAttribute("stroke-width"))).toBeGreaterThan(0);
+  });
+});
+
+describe("hover snapshot", () => {
+  const picked = {
+    lane: 0,
+    source: 0,
+    sample: 0,
+    row: 0,
+    entity: "42",
+    label: "42 · Person",
+    detail: "0.95",
+    category: 0,
+    box: { x: 10, y: 10, width: 40, height: 80 },
+  };
+
+  it("renders a snapshot thumbnail in the hover chip when available", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(new Uint8Array([1, 2, 3]), {
+        status: 200,
+        headers: { "content-type": "image/jpeg" },
+      }),
+    );
+
+    const handle = createRef<ObjectLayerHandle>();
+    const snapshots: SnapshotSource = { sessionId: "s1", entry: "e1" };
+    render(<ObjectLayer selection={null} objectDetails handle={handle} snapshots={snapshots} />);
+    act(() => handle.current?.hover(picked));
+
+    const img = await screen.findByRole("img", { name: "Snapshot of 42 · Person" });
+    expect(img.getAttribute("src")).toBe("data:image/jpeg;base64,AQID");
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/entity-snapshot?session=s1&entry=e1&entity=42",
+      expect.any(Object),
+    );
+  });
+
+  it("omits the image on 404 and reloads when live snapshots arrive", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(
+        new Response(new Uint8Array([4, 5, 6]), {
+          status: 200,
+          headers: { "content-type": "image/png" },
+        }),
+      );
+
+    let notify: ((rev: number) => void) | null = null;
+    const snapshots: SnapshotSource = {
+      sessionId: "s1",
+      entry: "live-1",
+      subscribe: (listener) => {
+        notify = listener;
+        return () => {
+          notify = null;
+        };
+      },
+    };
+    const handle = createRef<ObjectLayerHandle>();
+    render(<ObjectLayer selection={null} objectDetails handle={handle} snapshots={snapshots} />);
+    act(() => handle.current?.hover(picked));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("img")).toBeNull();
+
+    act(() => notify?.(1));
+    const img = await screen.findByRole("img", { name: "Snapshot of 42 · Person" });
+    expect(img.getAttribute("src")).toBe("data:image/png;base64,BAUG");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("refetches on re-hover when a live snapshot arrives while unmounted", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(
+        new Response(new Uint8Array([7, 8, 9]), {
+          status: 200,
+          headers: { "content-type": "image/jpeg" },
+        }),
+      );
+
+    let rev = 0;
+    const listeners = new Set<(r: number) => void>();
+    const snapshots: SnapshotSource = {
+      sessionId: "s1",
+      entry: "live-2",
+      revision: () => rev,
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+    const handle = createRef<ObjectLayerHandle>();
+    render(<ObjectLayer selection={null} objectDetails handle={handle} snapshots={snapshots} />);
+
+    // First hover gets 404, then pointer leaves (unmounting Chip).
+    act(() => handle.current?.hover(picked));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    act(() => handle.current?.hover(null));
+
+    // Snapshot arrives while nothing is mounted.
+    rev = 1;
+    listeners.forEach((listener) => listener(rev));
+
+    // Re-hovering reads the current revision and fetches the newly arrived snapshot.
+    act(() => handle.current?.hover(picked));
+    const img = await screen.findByRole("img", { name: "Snapshot of 42 · Person" });
+    expect(img.getAttribute("src")).toBe("data:image/jpeg;base64,BwgJ");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

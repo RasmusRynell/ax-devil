@@ -362,6 +362,7 @@ mod tests {
                 login: None,
             },
             overlay: LiveOverlay::None,
+            extra_overlays: Vec::new(),
             slot: LIVE_SLOT.to_owned(),
         };
         let _viewer = live

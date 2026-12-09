@@ -405,7 +405,11 @@ request: number,
 /**
  * What the file holds, or why it cannot be asked.
  */
-answer: FileAnswer, } | { "type": "LiveOpened" } & LiveOpenedWire | { "type": "LiveStatus" } & LiveStatusWire | { "type": "LiveEvents" } & LiveEventsWire | { "type": "LiveGap" } & LiveGapWire | { "type": "Error" } & ErrorWire;
+answer: FileAnswer, } | { "type": "LiveOpened" } & LiveOpenedWire | { "type": "LiveStatus" } & LiveStatusWire | { "type": "LiveEvents" } & LiveEventsWire | { "type": "LiveGap" } & LiveGapWire | { "type": "EntitySnapshotsUpdated", 
+/**
+ * Monotonic revision of the feed's entity snapshot index.
+ */
+revision: number, } | { "type": "Error" } & ErrorWire;
 
 /**
  * Raised when the messages or the envelope change in a way an older frontend cannot read, or a message is added

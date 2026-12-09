@@ -225,6 +225,7 @@ impl Scene {
             resolution: None,
             url: None,
             overlay: LiveOverlay::None,
+            extra_overlays: Vec::new(),
             kept: Default::default(),
         };
         tweak(&mut live);

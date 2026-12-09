@@ -6,6 +6,7 @@
 mod consolidated;
 mod frame;
 mod parse;
+mod snapshot;
 
 use std::sync::Arc;
 
@@ -74,13 +75,15 @@ enum Lines {
     Frames,
     /// Tracks: their observations are Scenes of their own times, which join the others of that time.
     Tracks,
+    /// Snapshots: sparse object crops that join other snapshots at the same time and skip bad lines.
+    Snapshots,
 }
 
 impl Lines {
     fn on_equal_key(self) -> OnEqualKey {
         match self {
             Self::Frames => OnEqualKey::Replace,
-            Self::Tracks => OnEqualKey::Merge,
+            Self::Tracks | Self::Snapshots => OnEqualKey::Merge,
         }
     }
 }
@@ -178,6 +181,15 @@ pub(crate) fn decoders() -> Vec<Arc<dyn Decoder>> {
             |record, notes| consolidated::read(record, true, notes),
             true,
         ),
+        adf(
+            "ADF_V1_OBJECT_SNAPSHOT",
+            "adf-v1",
+            "ADF v1 Object Snapshot",
+            Format::V1,
+            Lines::Snapshots,
+            snapshot::read_v1,
+            true,
+        ),
     ]
 }
 
@@ -193,7 +205,7 @@ impl AdfDecoder {
     ) -> Self {
         let (bases, default_basis) = match lines {
             Lines::Frames => (vec![MatchBasis::Time, MatchBasis::Frame], MatchBasis::Time),
-            Lines::Tracks => (vec![MatchBasis::Time], MatchBasis::Time),
+            Lines::Tracks | Lines::Snapshots => (vec![MatchBasis::Time], MatchBasis::Time),
         };
         Self {
             spec: Spec {
@@ -203,7 +215,7 @@ impl AdfDecoder {
                 extensions: vec![".jsonl".to_owned(), ".json".to_owned()],
                 description: None,
                 input_mode: InputMode::Stream,
-                live: matches!(lines, Lines::Frames),
+                live: matches!(lines, Lines::Frames | Lines::Snapshots),
                 bases,
                 default_basis,
                 options: Form::default(),
@@ -255,7 +267,7 @@ impl Decoder for AdfDecoder {
                     }
                 }
                 Err(reason) => match self.lines {
-                    Lines::Frames => sink.skip(record.position, reason),
+                    Lines::Frames | Lines::Snapshots => sink.skip(record.position, reason),
                     Lines::Tracks => {
                         return Err(Interrupt::Failed(DecodeError(format!(
                             "Line {}: {reason}",

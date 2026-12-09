@@ -162,6 +162,7 @@ fn a_workspace_round_trips_with_paths_inside_its_folder_relative() {
                 broker_pass: Secret::new("literal-secret"),
                 source_key: "com.axis.scene.frame.v1#1".into(),
             },
+            extra_overlays: Vec::new(),
             kept: KeptTransports {
                 mqtt: None,
                 datahub: Some(DataHubSettings {
@@ -197,6 +198,7 @@ fn a_workspace_round_trips_with_paths_inside_its_folder_relative() {
             resolution: None,
             url: None,
             overlay: LiveOverlay::None,
+            extra_overlays: Vec::new(),
             kept: KeptTransports::default(),
         }),
     ));

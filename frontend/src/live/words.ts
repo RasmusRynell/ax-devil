@@ -1,6 +1,6 @@
 /** What a live viewer says of its feeds and times: the wire carries codes, and this is the one place that words them. */
 
-import type { LiveFeedStatus, LiveReason } from "../generated/api";
+import type { LiveFeedStatus, LiveReason, LiveWarning } from "../generated/api";
 import type { Tone } from "../kit/look";
 
 /** A short reason for each code. Never the device's own text, which the backend does not send. */
@@ -31,6 +31,15 @@ const REASONS: Record<LiveReason, string> = {
 
 /** The reason a feed is not live, in words. */
 export const reasonText = (reason: LiveReason): string => REASONS[reason];
+
+/** Advisory notices for a live stream, in words. */
+const WARNINGS: Record<LiveWarning, string> = {
+  ObjectSnapshotDisabled:
+    "Object snapshots are disabled on this camera. Enable them via VAPIX (/config/rest/object-snapshot/v1) or the camera's web UI.",
+};
+
+/** One advisory notice of a live stream, in words. */
+export const warningText = (warning: LiveWarning): string => WARNINGS[warning];
 
 type FeedState = LiveFeedStatus["status"];
 

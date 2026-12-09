@@ -66,7 +66,8 @@ On its first load the host posts one `MessagePort`; everything below travels ove
 | `files.read {grant, path?, offset?, length?, encoding?}` | Reads a file grant (no `path`) or a relative `path` inside a folder grant, returning `{bytes: ArrayBuffer, totalSize}` (`encoding: "bytes"`, default, transferred zero-copy) or `{text, totalSize}` (`encoding: "utf8"`); capped at 64 MiB per read (`too_large` — pass `offset` + `length` for larger files) |
 | `sources.list {}` | Lists resolved workspace media sources as `[{item, entry, label, kind: "live" \| "video", open, lanes: [{slot, label}]}]` without paths or credentials |
 | `source.snapshot {item, entry?}` | Grabs a JPEG frame for a resolved workspace source, returning `{bytes: ArrayBuffer, mime}` transferred zero-copy; `not_found` if the source is missing or has no snapshot |
-| `scenes.watch {sources: [{item, slot}]}` | Replaces this view's watched `(item, slot)` pairs (up to 32; `[]` stops watching); pushes throttled `scene` events as open viewers present frames, and clears automatically on workspace change or close |
+| `entity.snapshot {item, entry?, entity, slot?}` | Fetches the newest cropped picture for one tracked entity on a resolved workspace source, returning `{bytes: ArrayBuffer, mime, timestampUs}` transferred zero-copy, or `null` when none exists |
+| `scenes.watch {sources: [{item, slot}]}` | Replaces this view's watched `(item, slot)` pairs (up to 32; `[]` stops watching); pushes throttled `scene` events as open viewers present frames and `snapshots` events when watched live sources index new entity pictures, clearing automatically on workspace change or close |
 | `cancel {id}` | Aborts that outstanding call of this view, which then fails `cancelled`; always answered `ok`, whatever the epoch |
 
 | Event | Content |
@@ -74,6 +75,7 @@ On its first load the host posts one `MessagePort`; everything below travels ove
 | `context` | `epoch`, `item`, `entry` (null while no viewer is bound), `lanes` as `[{slot, label, basis, complete}]`, `selection` (`{slot, entity}` or null), `theme` (`light` or `dark`), `video` (`{x, y, width, height}` in CSS pixels of the page; only for a `video` view), `settings` (this plugin's effective non-path settings), `state` (this plugin's persisted workspace view state) |
 | `playhead` | `frame`, `time` (microseconds or null), `playing`; at most every 33 ms, only the latest |
 | `scene` | `item`, `slot`, `entities` (`[{id, className, box: [l, t, r, b], score, confidence}]`) for each watched open viewer; at most every 33 ms |
+| `snapshots` | `item`, `revision` when a watched live source indexes a newer entity snapshot |
 | `sources` | `sources` (same shape as `sources.list`), pushed whenever workspace media items or open viewers change |
 | `command` | `id`: `<plugin id>.<id>` of a `command` whose `runs` is this view |
 | `progress` | `id` of the `task.run`, with `done`, `total`, `text` as the task gave them |

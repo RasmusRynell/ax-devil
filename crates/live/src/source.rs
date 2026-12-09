@@ -29,6 +29,8 @@ pub struct Spec {
     pub camera: ResolvedCamera,
     /// The overlay.
     pub overlay: LiveOverlay,
+    /// Additional overlays attached to the same live stream.
+    pub extra_overlays: Vec<LiveOverlay>,
 }
 
 impl Spec {
@@ -37,6 +39,7 @@ impl Spec {
         Self {
             camera: content.camera.clone(),
             overlay: content.overlay.clone(),
+            extra_overlays: content.extra_overlays.clone(),
         }
     }
 }
@@ -55,6 +58,7 @@ impl Hash for Spec {
             // The URL's login is a credential; equality still tells two URLs apart.
             camera.url.as_deref().map(url_without_password),
             self.overlay.mode_name(),
+            self.extra_overlays.len(),
         )
             .hash(state);
     }
@@ -64,8 +68,12 @@ impl Spec {
     /// The camera endpoint (host and web port) whose MQTT client this spec holds, or `None` for a spec without an
     /// MQTT overlay. A camera has one MQTT client per endpoint, whatever else differs between specs.
     fn mqtt_endpoint(&self) -> Option<(String, u16)> {
-        matches!(self.overlay, LiveOverlay::Mqtt { .. })
-            .then(|| (self.camera.host.to_ascii_lowercase(), self.camera.port))
+        let uses_mqtt = matches!(self.overlay, LiveOverlay::Mqtt { .. })
+            || self
+                .extra_overlays
+                .iter()
+                .any(|extra| matches!(extra, LiveOverlay::Mqtt { .. }));
+        uses_mqtt.then(|| (self.camera.host.to_ascii_lowercase(), self.camera.port))
     }
 }
 
@@ -203,6 +211,19 @@ impl LiveSources {
         }
     }
 
+    /// The newest stored picture for `entity` on the open feed of `content`, if any. Asking connects to nothing.
+    pub fn entity_snapshot(
+        &self,
+        content: &LiveVideoContent,
+        entity: &str,
+    ) -> Option<scene::Image> {
+        let slots = self.0.slots.lock().unwrap_or_else(PoisonError::into_inner);
+        match slots.get(&Spec::of(content)) {
+            Some(Slot::Open(feed)) => feed.shared.entity_snapshot(entity),
+            Some(Slot::Closing(_)) | None => None,
+        }
+    }
+
     /// Whether a viewer was opened for `host` since the app started: the user started a stream there.
     pub fn has_started(&self, host: &str) -> bool {
         self.0
@@ -213,16 +234,27 @@ impl LiveSources {
     }
 
     fn start(&self, spec: &Spec, handlers: &Handlers) -> Result<Arc<Feed>, UserError> {
-        let decoder = match spec.overlay.handler() {
-            Some(id) => Some(handlers.decoder(id).cloned().ok_or_else(|| {
+        let lookup = |id: &str| {
+            handlers.decoder(id).cloned().ok_or_else(|| {
                 UserError::new(
                     ErrorCode::UnknownHandler,
                     format!("Unknown live overlay handler type: {id}"),
                 )
-            })?),
-            None => None,
+            })
         };
-        Feed::start(spec.clone(), Arc::clone(&self.0.connector), decoder)
+        let decoder = spec.overlay.handler().map(lookup).transpose()?;
+        let mut extra_decoders = Vec::with_capacity(spec.extra_overlays.len());
+        for extra in &spec.extra_overlays {
+            if let LiveOverlay::DataHub { handler, .. } = extra {
+                extra_decoders.push((extra.clone(), lookup(handler)?));
+            }
+        }
+        Feed::start(
+            spec.clone(),
+            Arc::clone(&self.0.connector),
+            decoder,
+            extra_decoders,
+        )
     }
 
     /// Closes every pipeline and waits up to `deadline` for the connections to end, so a camera's temporary MQTT
@@ -294,6 +326,7 @@ mod spec_tests {
                 login: None,
             },
             overlay: LiveOverlay::None,
+            extra_overlays: Vec::new(),
         }
     }
 

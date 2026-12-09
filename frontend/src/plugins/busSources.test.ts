@@ -28,7 +28,9 @@ const buses: Bus[] = [];
 afterEach(() => buses.splice(0).forEach((bus) => bus.close()));
 
 function openBus(
-  overrides: Partial<Pick<BusHost, "listSources" | "snapshotSource" | "watchScenes">> = {},
+  overrides: Partial<
+    Pick<BusHost, "listSources" | "snapshotSource" | "entitySnapshot" | "watchScenes">
+  > = {},
 ) {
   const host: BusHost = {
     viewerSet: vi.fn<BusHost["viewerSet"]>(() => true),
@@ -50,6 +52,7 @@ function openBus(
     snapshotSource: vi.fn<BusHost["snapshotSource"]>(() =>
       Promise.resolve({ bytes: new ArrayBuffer(0), mime: "image/jpeg" }),
     ),
+    entitySnapshot: vi.fn<BusHost["entitySnapshot"]>(() => Promise.resolve(null)),
     watchScenes: vi.fn<BusHost["watchScenes"]>(() => () => {}),
     ...overrides,
   };
@@ -77,6 +80,7 @@ describe("bus media sources and live scene watch", () => {
   it("lists sources, transfers snapshot bytes, watches scenes, and cleans up on close", async () => {
     let pushScene: ((item: string, slot: string, entities: readonly BusEntity[]) => void) | null =
       null;
+    let pushSnapshots: ((item: string, revision: number) => void) | null = null;
     const unwatch = vi.fn();
     const { bus, events, call } = openBus({
       listSources: () => [
@@ -93,8 +97,17 @@ describe("bus media sources and live scene watch", () => {
         bytes: new Uint8Array([0xff, 0xd8, 0xff]).buffer,
         mime: "image/jpeg",
       }),
-      watchScenes: (_targets, onScene) => {
+      entitySnapshot: async (_item, _entry, entity) =>
+        entity === "t1"
+          ? {
+              bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47]).buffer,
+              mime: "image/png",
+              timestampUs: 1_234_567,
+            }
+          : null,
+      watchScenes: (_targets, onScene, onSnapshots) => {
         pushScene = onScene;
+        pushSnapshots = onSnapshots ?? null;
         return unwatch;
       },
     });
@@ -110,6 +123,25 @@ describe("bus media sources and live scene watch", () => {
     const snapVal = snap.value as { bytes: ArrayBuffer; mime: string };
     expect(snapVal.mime).toBe("image/jpeg");
     expect(new Uint8Array(snapVal.bytes)).toEqual(new Uint8Array([0xff, 0xd8, 0xff]));
+
+    const entitySnap = await call("entity.snapshot", {
+      item: "cam1",
+      entity: "t1",
+    });
+    expect(entitySnap.ok).toBe(true);
+    const entityVal = entitySnap.value as {
+      bytes: ArrayBuffer;
+      mime: string;
+      timestampUs: number;
+    };
+    expect(entityVal.mime).toBe("image/png");
+    expect(entityVal.timestampUs).toBe(1_234_567);
+    expect(new Uint8Array(entityVal.bytes)).toEqual(new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
+
+    expect(await call("entity.snapshot", { item: "cam1", entity: "missing" })).toMatchObject({
+      ok: true,
+      value: null,
+    });
 
     expect(await call("scenes.watch", { sources: "bad" })).toMatchObject({
       ok: false,
@@ -132,6 +164,11 @@ describe("bus media sources and live scene watch", () => {
           entities: [expect.objectContaining({ id: "t1", className: "Human" })],
         }),
       ),
+    );
+
+    pushSnapshots!("cam1", 3);
+    await vi.waitFor(() =>
+      expect(events).toContainEqual({ type: "snapshots", item: "cam1", revision: 3 }),
     );
 
     bus.close();

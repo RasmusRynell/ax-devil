@@ -1,6 +1,6 @@
 /** What a live session shows the UI: one immutable snapshot, replaced only when something in it changed. */
 
-import type { LiveFeedStatus } from "../generated/api";
+import type { LiveFeedStatus, LiveWarning } from "../generated/api";
 import type { InspectionView } from "../lanes/contract";
 import type { LaneState } from "../lanes/lanes";
 import type { CatalogInfoWire, VideoFrame } from "../stream/protocol";
@@ -22,12 +22,22 @@ export type LiveView = PlaybackView & {
   behind: boolean;
   /** The overlay is up but has sent nothing yet; frames play without it meanwhile. */
   waiting: boolean;
+  /** Advisory notices for this live stream (for example disabled camera features). */
+  liveWarnings: readonly LiveWarning[];
 };
 
 /** What the session itself knows of the stream; the lanes, catalogs, inspection and frame come with it to `viewOf`. */
 export type Parts = Pick<
   LiveView,
-  "status" | "failure" | "paused" | "video" | "overlay" | "behind" | "waiting" | "alternatives"
+  | "status"
+  | "failure"
+  | "paused"
+  | "video"
+  | "overlay"
+  | "behind"
+  | "waiting"
+  | "alternatives"
+  | "liveWarnings"
 >;
 
 /** The stream before the backend has said anything. */
@@ -39,6 +49,7 @@ export const REST: Parts = {
   overlay: null,
   behind: false,
   waiting: false,
+  liveWarnings: [],
 };
 
 /** What the lane grid and the panels read, as the session holds it. */
@@ -83,6 +94,11 @@ export function sameFeed(a: LiveFeedStatus | null, b: LiveFeedStatus | null): bo
   return a.status === b.status;
 }
 
+/** Whether two warning lists say the same. */
+function sameWarnings(a: readonly LiveWarning[], b: readonly LiveWarning[]): boolean {
+  return a.length === b.length && a.every((warning, i) => warning === b[i]);
+}
+
 /** Whether two views would draw the same; the session publishes a new one only when they differ. */
 export const sameLive = (a: LiveView, b: LiveView): boolean =>
   a.status === b.status &&
@@ -91,6 +107,7 @@ export const sameLive = (a: LiveView, b: LiveView): boolean =>
   a.behind === b.behind &&
   a.waiting === b.waiting &&
   a.alternatives === b.alternatives &&
+  sameWarnings(a.liveWarnings, b.liveWarnings) &&
   sameFeed(a.video, b.video) &&
   sameFeed(a.overlay, b.overlay) &&
   a.shown?.sequenceId === b.shown?.sequenceId &&

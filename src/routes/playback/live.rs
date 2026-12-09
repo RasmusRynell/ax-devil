@@ -412,6 +412,10 @@ impl<I: Incoming> Live<'_, I> {
                     Some(Update::Gap { time_us }) => {
                         self.send(text(&ServerMessage::LiveGap(LiveGapWire { time_us }))).await?;
                     }
+                    Some(Update::SnapshotRev(revision)) => {
+                        self.send(text(&ServerMessage::EntitySnapshotsUpdated { revision }))
+                            .await?;
+                    }
                     None => return Err(End::Closed),
                 },
                 // A follower is shown the stream as the presenter has it: a pause of its own ends.

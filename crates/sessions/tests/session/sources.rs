@@ -274,6 +274,7 @@ async fn a_reference_is_read_for_a_local_owner_and_kept_literal_for_a_remote_one
                     resolution: None,
                     url: None,
                     overlay: LiveOverlay::None,
+                    extra_overlays: Vec::new(),
                     kept: Default::default(),
                 }),
                 lane_matching: Default::default(),

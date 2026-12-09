@@ -73,6 +73,7 @@ fn live_stream(item: ItemId) -> (WorkspaceItem, Content) {
             broker_pass: Secret::new("$SECRET_BROKER_REF"),
             source_key: "SECRET-SOURCE".into(),
         },
+        extra_overlays: Vec::new(),
         kept: Default::default(),
     };
     let recipe = Recipe::new(Source::Live(recipe));

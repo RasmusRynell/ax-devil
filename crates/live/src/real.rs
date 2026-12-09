@@ -181,6 +181,18 @@ impl Connector for CameraConnector {
         }
     }
 
+    fn object_snapshot_enabled(
+        &self,
+        resolved: &ResolvedCamera,
+    ) -> Pin<Box<dyn Future<Output = Option<bool>> + Send>> {
+        let camera = camera_of(resolved, self.timeout());
+        Box::pin(async move {
+            let camera = camera.ok()?;
+            let device = camera::Device::new(&camera).ok()?;
+            device.object_snapshot_enabled().await.ok()
+        })
+    }
+
     fn decoder(
         &self,
         codec: VideoCodec,

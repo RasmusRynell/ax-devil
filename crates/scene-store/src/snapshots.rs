@@ -1,0 +1,210 @@
+//! Bounded per-entity cache of the latest [`Image`] seen on a track.
+//!
+//! Snapshots are sparse compared to per-frame detections: an entity's image may arrive once and stay relevant for the
+//! rest of its track. Keeping the newest image per entity id inside a byte budget lets live and offline tracks answer
+//! snapshot requests in O(1) without touching the hot-path Sample Item columns.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use crate::history::History;
+use scene::{Image, Scene};
+
+/// Default memory budget for one track's per-entity snapshot index.
+pub(crate) const SNAPSHOT_CACHE_BYTES: usize = 16 << 20;
+
+/// Cap on cached offline negative lookups so tracks with many entities stay bounded.
+const MAX_CACHED_MISSES: usize = 4_096;
+
+/// Bounded LRU-ish store of the newest [`Image`] per entity id.
+pub(crate) struct EntitySnapshots {
+    cap: usize,
+    used: usize,
+    rev: u64,
+    order: VecDeque<String>,
+    entries: HashMap<String, Image>,
+}
+
+impl EntitySnapshots {
+    pub(crate) fn new(cap: usize) -> Self {
+        Self {
+            cap,
+            used: 0,
+            rev: 0,
+            order: VecDeque::new(),
+            entries: HashMap::new(),
+        }
+    }
+
+    /// Monotonic revision bumped whenever a newer image is stored.
+    pub(crate) fn rev(&self) -> u64 {
+        self.rev
+    }
+
+    /// Records every entity's latest image from `scene`. Returns whether any stored image changed.
+    pub(crate) fn record_scene(&mut self, scene: &Scene) -> bool {
+        let mut changed = false;
+        for entity in scene.entities() {
+            if let Some(image) = entity.images.last()
+                && self.insert(entity.id().as_str().to_owned(), image.clone())
+            {
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// Stores `image` for `entity` if it is newer than any stored image, evicting oldest entries to stay within `cap`.
+    /// Returns whether the stored image changed.
+    pub(crate) fn insert(&mut self, entity: String, image: Image) -> bool {
+        let size = entry_bytes(&entity, &image);
+        if size > self.cap {
+            return false;
+        }
+        if self
+            .entries
+            .get(&entity)
+            .is_some_and(|prev| prev.timestamp >= image.timestamp)
+        {
+            return false;
+        }
+        if let Some(prev) = self.entries.remove(&entity) {
+            self.used = self.used.saturating_sub(entry_bytes(&entity, &prev));
+            self.order.retain(|id| id != &entity);
+        }
+        while self.used + size > self.cap {
+            let Some(oldest) = self.order.pop_front() else {
+                break;
+            };
+            if let Some(removed) = self.entries.remove(&oldest) {
+                self.used = self.used.saturating_sub(entry_bytes(&oldest, &removed));
+            }
+        }
+        self.used += size;
+        self.order.push_back(entity.clone());
+        self.entries.insert(entity, image);
+        self.rev = self.rev.wrapping_add(1);
+        true
+    }
+
+    /// The newest stored image for `entity`, if any.
+    pub(crate) fn get(&self, entity: &str) -> Option<Image> {
+        self.entries.get(entity).cloned()
+    }
+}
+
+fn entry_bytes(entity: &str, image: &Image) -> usize {
+    entity.len() + image.data.len() + size_of::<Image>()
+}
+
+struct OfflineSnapshots {
+    hits: EntitySnapshots,
+    misses: HashSet<String>,
+}
+
+/// Thread-safe lazy snapshot cache owned by an offline track.
+pub(crate) struct SnapshotCache(Mutex<OfflineSnapshots>);
+
+impl SnapshotCache {
+    pub(crate) fn new() -> Self {
+        Self(Mutex::new(OfflineSnapshots {
+            hits: EntitySnapshots::new(SNAPSHOT_CACHE_BYTES),
+            misses: HashSet::new(),
+        }))
+    }
+
+    /// Resolves the newest stored image for `entity`, caching both hits and definitive misses.
+    pub(crate) fn lookup<F>(
+        &self,
+        history: &History,
+        entity: &str,
+        mut read_scene: F,
+    ) -> Option<Image>
+    where
+        F: FnMut(usize) -> Option<Arc<Scene>>,
+    {
+        {
+            let guard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(hit) = guard.hits.get(entity) {
+                return Some(hit);
+            }
+            if guard.misses.contains(entity) {
+                return None;
+            }
+        }
+        let id = history.find(entity)?;
+        for &[first, last] in history.runs(id).iter().rev() {
+            for sample in (first..=last).rev() {
+                let Some(scene) = read_scene(sample as usize) else {
+                    continue;
+                };
+                if let Some(image) = scene
+                    .entities()
+                    .iter()
+                    .find(|item| item.id().as_str() == entity)
+                    .and_then(|item| item.images.last())
+                {
+                    self.0
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .hits
+                        .insert(entity.to_owned(), image.clone());
+                    return Some(image.clone());
+                }
+            }
+        }
+        let mut guard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if guard.misses.len() >= MAX_CACHED_MISSES {
+            guard.misses.clear();
+        }
+        guard.misses.insert(entity.to_owned());
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use foundation::MediaTime;
+    use scene::BoundingBox;
+
+    use super::*;
+
+    fn img(ts: i64, payload: &'static [u8]) -> Image {
+        Image {
+            timestamp: MediaTime(ts),
+            bounding_box: BoundingBox::new(0.1, 0.2, 0.3, 0.4).expect("box"),
+            data: payload.into(),
+        }
+    }
+
+    #[test]
+    fn evicts_oldest_when_over_budget_and_keeps_newest_timestamp() {
+        let one = img(1, b"1234567890");
+        let cap = entry_bytes("a", &one) * 2;
+        let mut store = EntitySnapshots::new(cap);
+
+        assert!(store.insert("a".into(), img(1, b"1234567890")));
+        assert!(store.insert("b".into(), img(2, b"1234567890")));
+        assert!(store.get("a").is_some() && store.get("b").is_some());
+
+        assert!(store.insert("c".into(), img(3, b"1234567890")));
+        assert!(store.get("a").is_none());
+        assert_eq!(store.get("b").expect("b").timestamp, MediaTime(2));
+        assert_eq!(store.get("c").expect("c").timestamp, MediaTime(3));
+
+        // Newer timestamp replaces the stored image; equal or older timestamps are ignored.
+        let rev_before_update = store.rev();
+        assert!(store.insert("b".into(), img(4, b"1234567890")));
+        let rev_after_update = store.rev();
+        assert!(rev_after_update > rev_before_update);
+        assert_eq!(store.get("b").expect("updated b").timestamp, MediaTime(4));
+
+        assert!(!store.insert("b".into(), img(4, b"1234567890")));
+        assert!(!store.insert("b".into(), img(3, b"1234567890")));
+        assert_eq!(store.rev(), rev_after_update);
+        assert_eq!(
+            store.get("b").expect("kept newest b").timestamp,
+            MediaTime(4)
+        );
+    }
+}

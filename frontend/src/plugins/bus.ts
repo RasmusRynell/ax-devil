@@ -313,16 +313,29 @@ export function createBus(plugin: PluginView, host: BusHost): Bus {
       const entry = args.entry === undefined ? undefined : text(args.entry, "entry");
       return host.snapshotSource(item, entry, signal);
     },
+    "entity.snapshot": (args, _id, signal) => {
+      const item = text(args.item, "item");
+      const entry = args.entry === undefined ? undefined : text(args.entry, "entry");
+      const entity = text(args.entity, "entity");
+      const slot = args.slot === undefined ? undefined : text(args.slot, "slot");
+      return host.entitySnapshot(item, entry, entity, slot, signal);
+    },
     "scenes.watch": (args) => {
       const targets = parseWatchTargets(args);
       stopWatchingScenes();
       if (targets.length === 0) return undefined;
-      unwatchScenes = host.watchScenes(targets, (item, slot, entities) => {
-        pendingScenes.set(`${item}\0${slot}`, { item, slot, entities });
-        if (sceneTimer === undefined) {
-          sceneTimer = setTimeout(flushScenes, Math.max(0, sceneTold + PLAYHEAD_MS - Date.now()));
-        }
-      });
+      unwatchScenes = host.watchScenes(
+        targets,
+        (item, slot, entities) => {
+          pendingScenes.set(`${item}\0${slot}`, { item, slot, entities });
+          if (sceneTimer === undefined) {
+            sceneTimer = setTimeout(flushScenes, Math.max(0, sceneTold + PLAYHEAD_MS - Date.now()));
+          }
+        },
+        (item, revision) => {
+          send({ type: "snapshots", item, revision });
+        },
+      );
       return undefined;
     },
   };

@@ -129,7 +129,7 @@ enum Command {
         overlay_option: Vec<OverlayOption>,
     },
     /// Open a live stream in a new Untitled workspace, with the stream settings as defaults.
-    Live(live::LiveArgs),
+    Live(Box<live::LiveArgs>),
     /// Open a saved workspace.
     Open {
         /// The workspace file, ending in .ax-devil.workspace.

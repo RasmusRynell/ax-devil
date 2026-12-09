@@ -22,6 +22,7 @@ import { LIVE_LANE_COMMANDS, laneContextEntries } from "../lanes/laneContextMenu
 import { useLaneFullscreen } from "../playback/laneFullscreen";
 import { LaneGrid } from "../playback/LaneGrid";
 import { ObjectLayer, type ObjectLayerHandle } from "../playback/ObjectLayer";
+import type { SnapshotSource } from "../playback/entitySnapshot";
 import type { Geometry } from "../playback/renderer";
 import { Status } from "../playback/VideoViewer";
 import { useSharedViewport } from "../playback/sharedViewport";
@@ -34,6 +35,7 @@ import {
   useFollowing,
   useOverlays,
   useOwnerSeat,
+  useSessionId,
   useStream,
 } from "../session/session";
 import { useSettings } from "../client/settings";
@@ -110,10 +112,24 @@ function Live({
         return index >= 0 ? session.shown(index) : undefined;
       },
       subscribeShown: (listener) => session.subscribeShown(listener),
+      subscribeSnapshots: (listener) => session.subscribeSnapshots(listener),
     }),
     [viewer, item, entry, session],
   );
   useEffect(() => (ready ? registerSceneSource(sceneSource) : undefined), [ready, sceneSource]);
+  const sessionId = useSessionId();
+  const snapshots = useMemo<SnapshotSource | undefined>(
+    () =>
+      sessionId
+        ? {
+            sessionId,
+            entry,
+            revision: session.snapshotRevision,
+            subscribe: (listener) => session.subscribeSnapshots(listener),
+          }
+        : undefined,
+    [sessionId, entry, session],
+  );
   const zoom = useCallback(
     (factor: number) => {
       const next = geometry.current?.zoomAt(shownViewport.current, factor);
@@ -199,6 +215,7 @@ function Live({
               selection={outlined ? view.selection : null}
               objectDetails={objectDetails}
               handle={objects}
+              snapshots={snapshots}
             />
             {!view.shown && <NoPicture video={view.video} />}
             <LiveBar
@@ -223,6 +240,7 @@ function Live({
               log={session.events}
               memory={inspector}
               onMemory={setInspector}
+              snapshots={snapshots}
               onClose={() => setTools(false)}
             />
           )}

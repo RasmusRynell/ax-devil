@@ -407,6 +407,12 @@ pub enum ServerMessage {
     LiveEvents(LiveEventsWire),
     /// Samples a live lane lost, for the Events list.
     LiveGap(LiveGapWire),
+    /// New entity pictures were indexed on the live stream; clients may refresh entity snapshots.
+    EntitySnapshotsUpdated {
+        /// Monotonic revision of the feed's entity snapshot index.
+        #[ts(type = "number")]
+        revision: u64,
+    },
     /// The session cannot go on and ends.
     Error(ErrorWire),
 }

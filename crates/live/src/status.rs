@@ -6,7 +6,7 @@
 use std::{sync::Mutex, time::Duration};
 
 use crate::gate::Mono;
-use api_types::live::{LiveFeedStatus, LiveReason, LiveStatusWire};
+use api_types::live::{LiveFeedStatus, LiveReason, LiveStatusWire, LiveWarning};
 use camera::Status;
 use tokio::sync::watch;
 
@@ -129,6 +129,7 @@ struct Inner {
     overlay: Option<FeedState>,
     embedded: bool,
     behind: bool,
+    warnings: Vec<LiveWarning>,
 }
 
 impl Inner {
@@ -139,6 +140,7 @@ impl Inner {
             overlay: self.overlay.as_ref().map(|overlay| overlay.wire(now)),
             behind: self.behind,
             waiting: self.overlay.as_ref().is_some_and(FeedState::waits),
+            warnings: self.warnings.clone(),
         }
     }
 }
@@ -160,6 +162,7 @@ impl Board {
             },
             embedded: overlay == OverlayLink::Embedded,
             behind: false,
+            warnings: Vec::new(),
         };
         let (tx, _) = watch::channel(inner.wire(now));
         Self {
@@ -211,6 +214,22 @@ impl Board {
             if let Some(overlay) = &mut inner.overlay {
                 overlay.set(link, now);
             }
+        });
+    }
+
+    /// Adds an advisory warning to the live status if not already present.
+    pub fn warn(&self, warning: LiveWarning, now: Mono) {
+        self.update(now, |inner| {
+            if !inner.warnings.contains(&warning) {
+                inner.warnings.push(warning);
+            }
+        });
+    }
+
+    /// Clears advisory warnings (for example before reconnecting on Retry).
+    pub fn clear_warnings(&self, now: Mono) {
+        self.update(now, |inner| {
+            inner.warnings.clear();
         });
     }
 

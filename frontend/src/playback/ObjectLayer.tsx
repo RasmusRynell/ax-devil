@@ -1,5 +1,6 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { elideMiddle, GAP, LABEL_CEILING, labelRoom, MARGIN, placeChip } from "./chipPlacement";
+import { useEntitySnapshot, type SnapshotSource } from "./entitySnapshot";
 import type { Picked, Selection } from "../lanes/contract";
 import { strokeWidth, type Outline } from "./outlines";
 import type { CellRect, Geometry } from "./renderer";
@@ -41,14 +42,19 @@ const DOTS = [
 ];
 
 /**
- * The chip beside the hovered object, as the reference shows it: a dot in the class's color, the id and class, and the
- * facts. It sits on the side of the object with the most room, kept inside the layer. The id and class are elided in
- * the middle and the facts at the end when the layer is too narrow for them.
+ * The chip beside the hovered object, as the reference shows it: a dot in the class's color, the id and class, the
+ * facts, and the entity's latest cropped snapshot when available. It sits on the side of the object with the most room,
+ * kept inside the layer. The id and class are elided in the middle and the facts at the end when the layer is too
+ * narrow for them.
  */
-function Chip({ picked }: { picked: Picked }) {
+function Chip({ picked, snapshots }: { picked: Picked; snapshots?: SnapshotSource }) {
   const chip = useRef<HTMLDivElement>(null);
+  const row = useRef<HTMLDivElement>(null);
   const label = useRef<HTMLSpanElement>(null);
   const detail = useRef<HTMLSpanElement>(null);
+  const image = useRef<HTMLImageElement>(null);
+  const snapshot = useEntitySnapshot(snapshots, picked.entity, picked.lane);
+  const [imageLoads, setImageLoads] = useState(0);
   useLayoutEffect(() => {
     const element = chip.current;
     const name = label.current;
@@ -62,7 +68,10 @@ function Chip({ picked }: { picked: Picked }) {
     name.textContent = picked.label;
     const factsWidth = facts?.offsetWidth ?? 0;
     const gap = facts ? GAP : 0;
-    const chrome = element.offsetWidth - name.offsetWidth - factsWidth - gap;
+    const rowWidth = row.current?.offsetWidth ?? element.offsetWidth;
+    const contentWidth = Math.max(rowWidth, image.current?.offsetWidth ?? 0);
+    const outerChrome = element.offsetWidth - contentWidth;
+    const chrome = outerChrome + (rowWidth - name.offsetWidth - factsWidth - gap);
     const room = layer.clientWidth - 2 * MARGIN - chrome;
     const wanted = labelRoom(room, factsWidth, ceiling);
     name.textContent = elideMiddle(picked.label, (text) => {
@@ -77,24 +86,35 @@ function Chip({ picked }: { picked: Picked }) {
     );
     element.style.left = `${left}px`;
     element.style.top = `${top}px`;
-  }, [picked]);
+  }, [picked, snapshot, imageLoads]);
   return (
     <div
       ref={chip}
       role="tooltip"
-      className="absolute flex w-max items-center gap-s rounded-control border border-canvas-chip-line bg-canvas-chip p-s whitespace-nowrap"
+      className="absolute flex w-max flex-col gap-s rounded-control border border-canvas-chip-line bg-canvas-chip p-s"
     >
-      <span aria-hidden className={`size-m shrink-0 rounded-full ${DOTS[picked.category]}`} />
-      <span ref={label} className="font-mono text-aside text-on-canvas">
-        {picked.label}
-      </span>
-      {picked.detail && (
-        <span
-          ref={detail}
-          className="ml-s overflow-hidden text-small text-ellipsis text-on-canvas-muted"
-        >
-          {picked.detail}
+      <div ref={row} className="flex w-max items-center gap-s whitespace-nowrap">
+        <span aria-hidden className={`size-m shrink-0 rounded-full ${DOTS[picked.category]}`} />
+        <span ref={label} className="font-mono text-aside text-on-canvas">
+          {picked.label}
         </span>
+        {picked.detail && (
+          <span
+            ref={detail}
+            className="ml-s overflow-hidden text-small text-ellipsis text-on-canvas-muted"
+          >
+            {picked.detail}
+          </span>
+        )}
+      </div>
+      {snapshot && (
+        <img
+          ref={image}
+          src={snapshot}
+          alt={`Snapshot of ${picked.label}`}
+          onLoad={() => setImageLoads((n) => n + 1)}
+          className="max-h-32 max-w-40 self-center rounded-sm object-contain"
+        />
       )}
     </div>
   );
@@ -108,10 +128,13 @@ export function ObjectLayer({
   selection,
   objectDetails,
   handle,
+  snapshots,
 }: {
   selection: Selection;
   objectDetails: boolean;
   handle: Ref<ObjectLayerHandle>;
+  /** Optional source for entity snapshot thumbnails shown in the hover chip. */
+  snapshots?: SnapshotSource;
 }) {
   const geometry = useRef<Geometry | null>(null);
   const hovered = useRef<Picked | null>(null);
@@ -178,7 +201,7 @@ export function ObjectLayer({
           </div>
         );
       })}
-      {chip && <Chip picked={chip} />}
+      {chip && <Chip picked={chip} snapshots={snapshots} />}
     </div>
   );
 }

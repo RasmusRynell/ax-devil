@@ -86,6 +86,8 @@ const SNAPSHOT: &str = "/axis-cgi/jpg/image.cgi";
 const LARGEST_SNAPSHOT: usize = 8 << 20;
 /// The analytics-mqtt REST API; the MQTT publisher lease uses the same base.
 pub(crate) const ANALYTICS_MQTT: &str = "/config/rest/analytics-mqtt/v1beta";
+/// The object-snapshot configuration REST API.
+const OBJECT_SNAPSHOT_ENABLED: &str = "/config/rest/object-snapshot/v1/enabled";
 
 impl Device {
     /// Asks who the device is without sending any login, so it is safe to call on an unknown address.
@@ -101,6 +103,31 @@ impl Device {
     /// is [`ErrorKind::LoginRequired`] without a request.
     pub async fn sign_in(&self) -> Result<Identity, CameraError> {
         self.device_info("getAllProperties", true).await
+    }
+
+    /// Whether the camera's Object Snapshot API (`/config/rest/object-snapshot/v1/enabled`) is enabled.
+    pub async fn object_snapshot_enabled(&self) -> Result<bool, CameraError> {
+        let body = self
+            .call(&Call {
+                method: Method::GET,
+                path: OBJECT_SNAPSHOT_ENABLED,
+                query: &[],
+                json: None,
+                signed: true,
+            })
+            .await?;
+        let reply: Value = serde_json::from_slice(&body).map_err(|_| {
+            CameraError::new(
+                ErrorKind::Malformed,
+                "unreadable object-snapshot configuration response",
+            )
+        })?;
+        reply["data"].as_bool().ok_or_else(|| {
+            CameraError::new(
+                ErrorKind::Malformed,
+                "object-snapshot enabled flag is not a boolean",
+            )
+        })
     }
 
     /// How long the camera has been up, from `systemready.cgi`, which needs no login.

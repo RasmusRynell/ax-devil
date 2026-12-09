@@ -326,6 +326,13 @@ impl Scene {
         &self.entities
     }
 
+    /// Drops attached entity images after moving them into a separate bounded snapshot index.
+    pub fn clear_images(&mut self) {
+        for entity in &mut self.entities {
+            entity.images.clear();
+        }
+    }
+
     /// The entity with this id.
     pub fn entity(&self, id: &str) -> Option<&Entity> {
         self.entities.iter().find(|entity| entity.id == id)
