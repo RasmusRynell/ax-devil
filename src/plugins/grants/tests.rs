@@ -276,3 +276,31 @@ fn resolve_checks_plugin_ownership_and_kind() {
         Err(GrantError::Invalid(_))
     ));
 }
+
+#[test]
+fn list_for_plugin_orders_recent_first_isolates_and_skips_missing() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder_a = dir.path().join("a");
+    let folder_b = dir.path().join("b");
+    let file_c = dir.path().join("c.json");
+    fs::create_dir(&folder_a).unwrap();
+    fs::create_dir(&folder_b).unwrap();
+    fs::write(&file_c, "{}").unwrap();
+
+    let store = GrantStore::new(None);
+    let a = store.create("p1", &folder_a, GrantKind::Folder).unwrap();
+    let b = store.create("p1", &folder_b, GrantKind::Folder).unwrap();
+    let c = store.create("p1", &file_c, GrantKind::File).unwrap();
+    let _other = store.create("p2", &folder_a, GrantKind::Folder).unwrap();
+
+    // Re-creating `a` promotes it to most-recently-used.
+    store.create("p1", &folder_a, GrantKind::Folder).unwrap();
+    // Deleting `c` hides it from the listing.
+    fs::remove_file(&file_c).unwrap();
+    let _ = c;
+
+    let listed = store.list_for_plugin("p1");
+    let ids: Vec<_> = listed.iter().map(|g| g.grant.as_str()).collect();
+    assert_eq!(ids, [a.grant.as_str(), b.grant.as_str()]);
+    assert_eq!(store.list_for_plugin("p2").len(), 1);
+}

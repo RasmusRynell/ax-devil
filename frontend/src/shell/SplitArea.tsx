@@ -110,6 +110,8 @@ function useSize(): [Size, RefObject<HTMLDivElement | null>] {
         Math.floor(box.width - (element.offsetWidth - element.clientWidth)),
         Math.floor(box.height - (element.offsetHeight - element.clientHeight)),
       ];
+      // Keeping the last non-zero size while hidden prevents panes from unmounting when a full-width plugin view covers them.
+      if (w === 0 && h === 0) return;
       setSize((now) => (now.w === w && now.h === h ? now : { w, h }));
     };
     read();
@@ -154,8 +156,12 @@ export function SplitArea({ hidden = false }: { hidden?: boolean } = {}) {
     [layout, viewers],
   );
   const shown = placed && dragging ? resize(placed, dragging.path, dragging.share) : placed;
-  const boxes = useMemo(() => rects(shown, size), [shown, size]);
-  const bars = useMemo(() => seams(shown, size), [shown, size]);
+  const layoutSize = useMemo(
+    () => (hidden && size.w === 0 && size.h === 0 ? { w: 640, h: 480 } : size),
+    [hidden, size],
+  );
+  const boxes = useMemo(() => rects(shown, layoutSize), [shown, layoutSize]);
+  const bars = useMemo(() => seams(shown, layoutSize), [shown, layoutSize]);
 
   const onResize = (path: Path, share: number, final: boolean) => {
     if (!final) return setDragging({ path, share });

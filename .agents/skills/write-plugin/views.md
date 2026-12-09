@@ -61,14 +61,20 @@ On its first load the host posts one `MessagePort`; everything below travels ove
 | `state.set {values}` | Merges top-level keys (`[A-Za-z0-9_.-]{1,64}`, `null` deletes) into this plugin's workspace view state (64 KiB cap); works without a viewer bound and coalesces concurrent writes |
 | `settings.set {values}` | Merges declared non-path plugin settings (`text`, `choice`, `integer`; `null` resets to default, 16 KiB cap) and returns the updated view settings; reloads the plugin, so use only for explicit plugin-wide defaults, not interactive UI state |
 | `files.pick {mode, title?, extensions?}` | Opens the host picker (`mode`: `file` or `folder`; optional `extensions` like `[".json"]`) and binds the Owner's choice to a persistent opaque grant `{grant, kind, name}`, or `null` when cancelled; never reveals full host paths |
+| `files.grants {}` | Lists existing grants owned by this plugin whose targets still exist on disk as `[{grant, kind, name}]`, most recently used first |
 | `files.list {grant, path?, recursive?}` | Lists `{entries: [{path, name, kind, size?}], truncated}` under a folder grant owned by this plugin (POSIX relative paths, hidden entries and escaping symlinks omitted); `not_found` if the grant is unknown or gone |
 | `files.read {grant, path?, offset?, length?, encoding?}` | Reads a file grant (no `path`) or a relative `path` inside a folder grant, returning `{bytes: ArrayBuffer, totalSize}` (`encoding: "bytes"`, default, transferred zero-copy) or `{text, totalSize}` (`encoding: "utf8"`); capped at 64 MiB per read (`too_large` — pass `offset` + `length` for larger files) |
+| `sources.list {}` | Lists resolved workspace media sources as `[{item, entry, label, kind: "live" \| "video", open, lanes: [{slot, label}]}]` without paths or credentials |
+| `source.snapshot {item, entry?}` | Grabs a JPEG frame for a resolved workspace source, returning `{bytes: ArrayBuffer, mime}` transferred zero-copy; `not_found` if the source is missing or has no snapshot |
+| `scenes.watch {sources: [{item, slot}]}` | Replaces this view's watched `(item, slot)` pairs (up to 32; `[]` stops watching); pushes throttled `scene` events as open viewers present frames, and clears automatically on workspace change or close |
 | `cancel {id}` | Aborts that outstanding call of this view, which then fails `cancelled`; always answered `ok`, whatever the epoch |
 
 | Event | Content |
 |-------|---------|
 | `context` | `epoch`, `item`, `entry` (null while no viewer is bound), `lanes` as `[{slot, label, basis, complete}]`, `selection` (`{slot, entity}` or null), `theme` (`light` or `dark`), `video` (`{x, y, width, height}` in CSS pixels of the page; only for a `video` view), `settings` (this plugin's effective non-path settings), `state` (this plugin's persisted workspace view state) |
 | `playhead` | `frame`, `time` (microseconds or null), `playing`; at most every 33 ms, only the latest |
+| `scene` | `item`, `slot`, `entities` (`[{id, className, box: [l, t, r, b], score, confidence}]`) for each watched open viewer; at most every 33 ms |
+| `sources` | `sources` (same shape as `sources.list`), pushed whenever workspace media items or open viewers change |
 | `command` | `id`: `<plugin id>.<id>` of a `command` whose `runs` is this view |
 | `progress` | `id` of the `task.run`, with `done`, `total`, `text` as the task gave them |
 

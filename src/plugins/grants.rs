@@ -6,6 +6,7 @@
 //! plugin id and the grant token, re-canonicalize the target, and verify containment beneath the granted root.
 
 mod fs_ops;
+mod plugin_api;
 
 use api_types::handlers::{GrantInfo, GrantKind, GrantListing};
 use foundation::{ErrorCode, UserError};
@@ -174,6 +175,34 @@ impl GrantStore {
                 tracing::warn!("Could not persist plugin grants after reconcile: {error:?}");
             }
         }
+    }
+
+    /// Returns existing grants owned by `plugin`, ordered most-recently-used first.
+    pub(crate) fn list_for_plugin(&self, plugin: &str) -> Vec<GrantInfo> {
+        let candidates: Vec<_> = {
+            let grants = self.lock();
+            grants
+                .iter()
+                .rev()
+                .filter(|entry| entry.plugin == plugin)
+                .map(|entry| (entry.id.clone(), entry.kind, entry.path.clone()))
+                .collect()
+        };
+        candidates
+            .into_iter()
+            .filter_map(|(grant, kind, path)| {
+                let meta = fs::metadata(&path).ok()?;
+                let valid = match kind {
+                    GrantKind::File => meta.is_file(),
+                    GrantKind::Folder => meta.is_dir(),
+                };
+                valid.then(|| GrantInfo {
+                    grant,
+                    kind,
+                    name: display_name(&path),
+                })
+            })
+            .collect()
     }
 
     /// Drops grants for any plugin not in `active` (called when a plugin is removed and all remaining plugins loaded).
@@ -417,98 +446,6 @@ impl GrantStore {
         temp.persist(path)
             .map_err(|error| save_error(error.error))?;
         Ok(())
-    }
-}
-
-impl super::Plugins {
-    /// Creates (or reuses) a scoped file/folder grant for an installed plugin. Blocking.
-    pub(crate) fn create_grant(
-        &self,
-        plugin: &str,
-        path: &Path,
-        kind: GrantKind,
-    ) -> Result<GrantInfo, GrantError> {
-        self.ensure_installed(plugin)?;
-        self.grants.create(plugin, path, kind)
-    }
-
-    /// Lists entries under a folder grant owned by `plugin`. Blocking.
-    pub(crate) fn list_grant(
-        &self,
-        plugin: &str,
-        grant: &str,
-        subpath: Option<&str>,
-        recursive: bool,
-    ) -> Result<GrantListing, GrantError> {
-        self.ensure_installed(plugin)?;
-        self.grants.list(plugin, grant, subpath, recursive)
-    }
-
-    /// Reads bytes from a file grant or a file inside a folder grant owned by `plugin`. Blocking.
-    pub(crate) fn read_grant(
-        &self,
-        plugin: &str,
-        grant: &str,
-        subpath: Option<&str>,
-        offset: Option<u64>,
-        length: Option<u64>,
-    ) -> Result<ReadGrant, GrantError> {
-        self.ensure_installed(plugin)?;
-        self.grants.read(plugin, grant, subpath, offset, length)
-    }
-
-    /// Resolves a grant token owned by `plugin` to its canonical host path. Blocking.
-    pub(crate) fn resolve_grant(
-        &self,
-        plugin: &str,
-        grant: &str,
-        expected: GrantKind,
-    ) -> Result<PathBuf, GrantError> {
-        self.ensure_installed(plugin)?;
-        self.grants.resolve(plugin, grant, expected)
-    }
-
-    pub(super) fn ensure_installed(&self, plugin: &str) -> Result<(), GrantError> {
-        if super::installed_ids(&self.info())
-            .iter()
-            .any(|id| id == plugin)
-        {
-            Ok(())
-        } else {
-            Err(GrantError::NotFound(UserError::new(
-                ErrorCode::UnknownHandler,
-                format!("No installed plugin '{plugin}'"),
-            )))
-        }
-    }
-
-    pub(super) fn reconcile_grants_after_remove(
-        &self,
-        before: &api_types::handlers::PluginsInfo,
-        after: &api_types::handlers::PluginsInfo,
-        removed_manifest: Option<&Path>,
-    ) {
-        if after.problem.is_none() && !super::has_failed(after) {
-            self.grants.retain_plugins(&super::installed_ids(after));
-            return;
-        }
-        let Some(manifest) = removed_manifest else {
-            return;
-        };
-        let removed_id = before
-            .plugins
-            .iter()
-            .find_map(|plugin| match (&plugin.source, &plugin.status) {
-                (
-                    api_types::handlers::PluginSource::Installed { manifest: path, .. },
-                    api_types::handlers::PluginStatus::Loaded { id, .. },
-                ) if Path::new(path) == manifest => Some(id.clone()),
-                _ => None,
-            })
-            .or_else(|| plugins::Manifest::load(manifest).ok().map(|m| m.id));
-        if let Some(id) = removed_id {
-            self.grants.revoke_plugins(&[id]);
-        }
     }
 }
 

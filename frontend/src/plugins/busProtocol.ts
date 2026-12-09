@@ -6,12 +6,35 @@ import type {
   LaneReaderInfo,
   TaskProgressInfo,
 } from "../generated/api";
+import type { BusEntity } from "../viewer/sceneSources";
 
 export interface BusLane {
   slot: string;
   label: string;
   basis: string | null;
   complete: boolean;
+}
+
+/** A workspace media source (live stream or recorded video) visible to a plugin view, without paths or credentials. */
+export interface BusSource {
+  item: string;
+  entry: string;
+  label: string;
+  kind: "live" | "video";
+  open: boolean;
+  lanes: readonly { slot: string; label: string }[];
+}
+
+/** A `(item, slot)` pair watched by a plugin view for live/current-frame entity updates. */
+export interface SceneWatchTarget {
+  item: string;
+  slot: string;
+}
+
+/** A JPEG snapshot grabbed from a workspace media source. */
+export interface SnapshotResult {
+  bytes: ArrayBuffer;
+  mime: string;
 }
 
 /**
@@ -109,6 +132,8 @@ export interface BusHost {
     options: FilePickOptions,
     signal: AbortSignal,
   ): Promise<GrantInfo | null>;
+  /** Lists existing grants owned by `plugin`, ordered most-recently-used first. */
+  listGrants(plugin: string, signal: AbortSignal): Promise<readonly GrantInfo[]>;
   /** Lists files and folders under a folder grant owned by `plugin`. */
   listGrant(
     plugin: string,
@@ -119,6 +144,22 @@ export interface BusHost {
   ): Promise<GrantListing>;
   /** Reads bytes or UTF-8 text from a file grant or a file inside a folder grant owned by `plugin`. */
   readGrant(plugin: string, options: FileReadOptions, signal: AbortSignal): Promise<FileReadResult>;
+  /** Lists resolved workspace media sources (live cameras and videos) without paths or credentials. */
+  listSources(): readonly BusSource[];
+  /** Fetches a JPEG snapshot for a workspace media source (`item`, optional `entry`). */
+  snapshotSource(
+    item: string,
+    entry: string | undefined,
+    signal: AbortSignal,
+  ): Promise<SnapshotResult>;
+  /**
+   * Watches a set of `(item, slot)` sources and calls `onScene` with the current entities whenever a watched
+   * open viewer presents a new frame. Returns a cleanup function that ends the watch.
+   */
+  watchScenes(
+    targets: readonly SceneWatchTarget[],
+    onScene: (item: string, slot: string, entities: readonly BusEntity[]) => void,
+  ): () => void;
 }
 
 /** The most a `lanes.set` carries in options: they are kept in the workspace. */
@@ -269,4 +310,23 @@ export function parseReadOptions(args: Record<string, unknown>): FileReadOptions
         ? "utf8"
         : refuse("invalid", "encoding is 'bytes' or 'utf8'");
   return { grant, path, offset, length, encoding };
+}
+
+/** Validates `scenes.watch` call arguments. */
+export function parseWatchTargets(args: Record<string, unknown>): SceneWatchTarget[] {
+  const raw = args.sources;
+  if (!Array.isArray(raw) || raw.length > 32)
+    return refuse("invalid", "sources is an array of up to 32 {item, slot} entries");
+  const seen = new Set<string>();
+  const out: SceneWatchTarget[] = [];
+  for (const entry of raw) {
+    if (!isRecord(entry)) refuse("invalid", "each source is an object");
+    const item = text(entry.item, "source.item");
+    const slot = text(entry.slot, "source.slot");
+    const key = `${item}\0${slot}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ item, slot });
+  }
+  return out;
 }

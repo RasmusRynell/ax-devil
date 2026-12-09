@@ -13,12 +13,14 @@ import {
   optionsOf,
   parsePickOptions,
   parseReadOptions,
+  parseWatchTargets,
   refuse,
   sizeOf,
   text,
   VALID_STATE_KEY,
   type Binding,
   type BusHost,
+  type BusSource,
   type Playhead,
   type TaskRun,
   type ViewerSet,
@@ -40,6 +42,8 @@ export interface Bus {
   rebind(binding: Binding): void;
   /** Tells the view where the bound viewer is; only the latest is kept while one waits. */
   playhead(playhead: Playhead): void;
+  /** Pushes the workspace's resolved media sources when they change. */
+  sources(list: readonly BusSource[]): void;
   command(id: string): void;
   close(): void;
 }
@@ -65,6 +69,14 @@ export function createBus(plugin: PluginView, host: BusHost): Bus {
   let waiting: Playhead | null = null;
   let told = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let unwatchScenes: (() => void) | null = null;
+  let sceneTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastSourcesJson = "";
+  let sceneTold = 0;
+  const pendingScenes = new Map<
+    string,
+    { item: string; slot: string; entities: readonly unknown[] }
+  >();
   let picking = false;
   let stateInFlight = false;
   let inFlightState: Record<string, unknown> | null = null;
@@ -111,6 +123,22 @@ export function createBus(plugin: PluginView, host: BusHost): Bus {
 
   const send = (message: Record<string, unknown>, transfer?: Transferable[]) => {
     if (!closed) hostPort.postMessage(message, transfer ?? []);
+  };
+  const flushScenes = () => {
+    sceneTimer = undefined;
+    if (pendingScenes.size === 0) return;
+    sceneTold = Date.now();
+    for (const next of pendingScenes.values()) {
+      send({ type: "scene", item: next.item, slot: next.slot, entities: next.entities });
+    }
+    pendingScenes.clear();
+  };
+  const stopWatchingScenes = () => {
+    unwatchScenes?.();
+    unwatchScenes = null;
+    clearTimeout(sceneTimer);
+    sceneTimer = undefined;
+    pendingScenes.clear();
   };
   const reader = (id: unknown, kind: ReaderKind): LaneReaderInfo => {
     const found = plugin.readers.find((candidate) => candidate.id === id);
@@ -254,6 +282,9 @@ export function createBus(plugin: PluginView, host: BusHost): Bus {
         picking = false;
       }
     },
+    "files.grants": async (_args, _id, signal) => [
+      ...(await host.listGrants(plugin.plugin, signal)),
+    ],
     "files.list": (args, _id, signal) => {
       const grant = text(args.grant, "grant");
       const path = args.path === undefined ? undefined : text(args.path, "path");
@@ -261,6 +292,24 @@ export function createBus(plugin: PluginView, host: BusHost): Bus {
     },
     "files.read": (args, _id, signal) =>
       host.readGrant(plugin.plugin, parseReadOptions(args), signal),
+    "sources.list": () => [...host.listSources()],
+    "source.snapshot": (args, _id, signal) => {
+      const item = text(args.item, "item");
+      const entry = args.entry === undefined ? undefined : text(args.entry, "entry");
+      return host.snapshotSource(item, entry, signal);
+    },
+    "scenes.watch": (args) => {
+      const targets = parseWatchTargets(args);
+      stopWatchingScenes();
+      if (targets.length === 0) return undefined;
+      unwatchScenes = host.watchScenes(targets, (item, slot, entities) => {
+        pendingScenes.set(`${item}\0${slot}`, { item, slot, entities });
+        if (sceneTimer === undefined) {
+          sceneTimer = setTimeout(flushScenes, Math.max(0, sceneTold + PLAYHEAD_MS - Date.now()));
+        }
+      });
+      return undefined;
+    },
   };
 
   const answer = async (call: Record<string, unknown>) => {
@@ -340,6 +389,7 @@ export function createBus(plugin: PluginView, host: BusHost): Bus {
         epoch += 1;
         derived.clear();
         if (workspaceChanged) {
+          stopWatchingScenes();
           inFlightState = null;
           if (pendingState) {
             const stale = new BusRefusal("stale", "The workspace changed");
@@ -371,10 +421,17 @@ export function createBus(plugin: PluginView, host: BusHost): Bus {
       if (timer === undefined)
         timer = setTimeout(flush, Math.max(0, told + PLAYHEAD_MS - Date.now()));
     },
+    sources(list) {
+      const json = JSON.stringify(list);
+      if (json === lastSourcesJson) return;
+      lastSourcesJson = json;
+      send({ type: "sources", sources: [...list] });
+    },
     command: (id) => send({ type: "command", id }),
     close() {
       closed = true;
       clearTimeout(timer);
+      stopWatchingScenes();
       if (pendingState) {
         const cancelled = new BusRefusal("cancelled", "The view closed");
         pendingState.waiters.forEach(({ reject }) => reject(cancelled));

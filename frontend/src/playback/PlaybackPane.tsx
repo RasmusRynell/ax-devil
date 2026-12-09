@@ -23,6 +23,7 @@ import { PaneActiveContext, useHeaderDetails, useViewerActions } from "../viewer
 import { usePluginCommands } from "../plugins/listing";
 import { RunCommandContext } from "../plugins/RunDialog";
 import { bindViewer, type BoundViewer } from "../viewer/bound";
+import { registerSceneSource, type SceneSource } from "../viewer/sceneSources";
 import { registerExport } from "../viewer/exportTargets";
 import type { Hidden } from "../viewer/hidden";
 import { useLaneFocus } from "../viewer/laneFocus";
@@ -174,6 +175,22 @@ export function Playback({
     [viewer, item, entry, stream],
   );
   useEffect(() => (ready ? bindViewer(bound) : undefined), [ready, bound]);
+  const sceneSource = useMemo<SceneSource>(
+    () => ({
+      viewer,
+      item,
+      entry,
+      kind: "video",
+      lanes: () => stream.getSnapshot().lanes.map(({ slot, label }) => ({ slot, label })),
+      shownBySlot(slot) {
+        const index = stream.getSnapshot().lanes.findIndex((lane) => lane.slot === slot);
+        return index >= 0 ? stream.shown(index) : undefined;
+      },
+      subscribeShown: (listener) => stream.subscribe(listener),
+    }),
+    [viewer, item, entry, stream],
+  );
+  useEffect(() => (ready ? registerSceneSource(sceneSource) : undefined), [ready, sceneSource]);
   const addBookmark = useAddBookmark(stream, item, entry);
   useSeekRequest(stream, view.status, entry);
   // Opening the tools shows the lane the shortcuts act on.
