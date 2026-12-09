@@ -211,19 +211,36 @@ export function Playback({
         })
         .join("|");
     let signature = laneSignature();
+    const listeners = new Set<(revision: number) => void>();
+    let unsubscribeStream: (() => void) | null = null;
+    const ensureSubscribed = () => {
+      if (unsubscribeStream !== null) return;
+      unsubscribeStream = stream.subscribe(() => {
+        const next = laneSignature();
+        if (next === signature) return;
+        signature = next;
+        rev = ++nextOfflineRevision;
+        for (const listener of listeners) {
+          listener(rev);
+        }
+      });
+    };
     return {
       sessionId,
       entry,
       slotForLane: (lane) => stream.getSnapshot().lanes[lane]?.slot,
       revision: () => rev,
-      subscribe: (listener) =>
-        stream.subscribe(() => {
-          const next = laneSignature();
-          if (next === signature) return;
-          signature = next;
-          rev = ++nextOfflineRevision;
-          listener(rev);
-        }),
+      subscribe: (listener) => {
+        listeners.add(listener);
+        ensureSubscribed();
+        return () => {
+          listeners.delete(listener);
+          if (listeners.size === 0 && unsubscribeStream !== null) {
+            unsubscribeStream();
+            unsubscribeStream = null;
+          }
+        };
+      },
     };
   }, [sessionId, entry, stream]);
   const addBookmark = useAddBookmark(stream, item, entry);

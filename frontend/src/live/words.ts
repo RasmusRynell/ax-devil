@@ -36,6 +36,7 @@ export const reasonText = (reason: LiveReason): string => REASONS[reason];
 const WARNINGS: Record<LiveWarning, string> = {
   ObjectSnapshotDisabled:
     "Object snapshots are disabled on this camera. Enable them via VAPIX (/config/rest/object-snapshot/v1) or the camera's web UI.",
+  ExtraOverlayFailed: "An extra overlay stream failed. Use Retry to reconnect.",
 };
 
 /** One advisory notice of a live stream, in words. */

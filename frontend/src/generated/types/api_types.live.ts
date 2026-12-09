@@ -147,4 +147,4 @@ warnings: Array<LiveWarning>, };
 /**
  * Advisory notices about a live stream that do not stop playback, as stable codes the client words.
  */
-export type LiveWarning = "ObjectSnapshotDisabled";
+export type LiveWarning = "ObjectSnapshotDisabled" | "ExtraOverlayFailed";

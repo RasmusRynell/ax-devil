@@ -307,11 +307,13 @@ impl OverlayTask {
     }
 
     /// A secondary overlay task (for example an object snapshot topic): decodes into its own live track without
-    /// altering the primary overlay's link status or gap log.
+    /// altering the primary overlay's link status or gap log, while surfacing terminal connection failures so Retry
+    /// can reopen it.
     pub fn secondary(
         shared: Arc<Shared>,
         sessions: Sessions,
         docs: Option<Docs>,
+        link: watch::Receiver<Status>,
         stop: watch::Receiver<bool>,
     ) -> Self {
         Self {
@@ -319,7 +321,7 @@ impl OverlayTask {
             sessions: Some(sessions),
             primary: false,
             docs,
-            link: None,
+            link: Some(link),
             stop,
         }
     }
@@ -395,9 +397,14 @@ impl OverlayTask {
 
     fn report(&self, link: &mut watch::Receiver<Status>) {
         let now = self.shared.clock.now();
-        self.shared
-            .board
-            .overlay_link(&link.borrow_and_update(), now);
+        let status = link.borrow_and_update();
+        if self.primary {
+            self.shared.board.overlay_link(&status, now);
+        } else if matches!(&*status, Status::Failed(_)) {
+            self.shared
+                .board
+                .warn(api_types::live::LiveWarning::ExtraOverlayFailed, now);
+        }
     }
 }
 

@@ -301,6 +301,7 @@ impl Board {
                 overlay.set(&Status::Connecting, now);
             }
             inner.behind = false;
+            inner.warnings.clear();
         });
     }
 
@@ -316,6 +317,7 @@ impl Board {
         failed(&wire.video)
             || matches!(wire.video, LiveFeedStatus::Stalled { .. })
             || wire.overlay.as_ref().is_some_and(failed)
+            || wire.warnings.contains(&LiveWarning::ExtraOverlayFailed)
     }
 }
 
@@ -418,5 +420,22 @@ mod tests {
         board.overlay_data(3, at(4));
         board.video_link(&Status::Live { epoch: 3 }, at(4));
         waiting(false);
+    }
+
+    #[test]
+    fn extra_overlay_failure_enables_retry_and_restart_clears_warnings() {
+        let board = Board::new(OverlayLink::Separate, at(0));
+        board.video_link(&Status::Live { epoch: 1 }, at(0));
+        board.video_data(at(0));
+        board.overlay_link(&Status::Live { epoch: 1 }, at(0));
+        assert!(!board.needs_retry(at(1)));
+
+        board.warn(LiveWarning::ExtraOverlayFailed, at(2));
+        assert_eq!(board.current().overlay, Some(LiveFeedStatus::Live));
+        assert!(board.needs_retry(at(2)));
+
+        board.restart(at(3));
+        assert!(board.current().warnings.is_empty());
+        assert!(!board.needs_retry(at(3)));
     }
 }

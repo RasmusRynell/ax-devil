@@ -73,6 +73,10 @@ impl LiveViewer {
         shared.watching.fetch_add(1, Ordering::AcqRel);
         let gaps = shared.gaps.subscribe();
         let gaps_seen = gaps.borrow().count();
+        let mut snapshot_rev = shared.snapshot_rev.subscribe();
+        if *snapshot_rev.borrow() > 0 {
+            snapshot_rev.mark_changed();
+        }
         Self {
             frames: shared.frames.subscribe(),
             status: shared.board.subscribe(),
@@ -81,7 +85,7 @@ impl LiveViewer {
                 .as_ref()
                 .map(|track| LiveLane::new(track.clone(), &track.snapshot_with_open(), 0, 0, 0)),
             gaps,
-            snapshot_rev: shared.snapshot_rev.subscribe(),
+            snapshot_rev,
             gaps_seen,
             gaps_waiting: VecDeque::new(),
             policy: LanePolicy {

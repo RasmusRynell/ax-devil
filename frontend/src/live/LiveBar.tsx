@@ -72,7 +72,9 @@ export function LiveBar({
     overlay && behind && overlay.status !== "Failed" ? "Overlay: Behind" : null,
     ...liveWarnings.map(warningText),
   ].filter((line): line is string => line !== null);
-  const retry = (needsRetry(video) || needsRetry(overlay)) && (
+  const retry = (needsRetry(video) ||
+    needsRetry(overlay) ||
+    liveWarnings.includes("ExtraOverlayFailed")) && (
     <IconButton
       onCanvas
       icon="refresh-cw"

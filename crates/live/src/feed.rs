@@ -384,6 +384,7 @@ impl Feed {
                     Arc::clone(shared),
                     sessions.clone(),
                     inputs.docs,
+                    inputs.status,
                     stopped.clone(),
                 )
                 .run(),

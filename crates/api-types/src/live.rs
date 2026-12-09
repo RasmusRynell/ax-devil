@@ -163,6 +163,8 @@ pub struct LiveOpenedWire {
 pub enum LiveWarning {
     /// The stream subscribes to object snapshots, but `/config/rest/object-snapshot/v1` reports them disabled.
     ObjectSnapshotDisabled,
+    /// A secondary DataHub overlay stream failed and stopped reconnecting; Retry reopens it.
+    ExtraOverlayFailed,
 }
 
 /// Where the feeds stand. Sent when any of it changes.
