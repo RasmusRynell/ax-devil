@@ -145,4 +145,28 @@ describe("Object pages", () => {
     fireEvent.click(button("Next in list"));
     expect(title()).toBe("n41");
   });
+
+  it("lets viewer playback shortcuts pass through from lists and pages, while keeping text input and control activation local", () => {
+    const { outside } = mount();
+    const list = screen.getByRole("listbox");
+    fireEvent.keyDown(list, { key: "." });
+    fireEvent.keyDown(list, { key: "," });
+    fireEvent.keyDown(list, { key: " " });
+    expect(outside).toHaveBeenCalledTimes(3);
+
+    // Arrow keys and Enter stay with the listbox; resize keys stay with dividers; Space on a button or radio stays local.
+    outside.mockClear();
+    fireEvent.keyDown(list, { key: "ArrowDown" });
+    fireEvent.keyDown(screen.getByRole("separator", { name: "Resize media tools" }), {
+      key: "ArrowLeft",
+    });
+    fireEvent.keyDown(screen.getByRole("radio", { name: "File" }), { key: " " });
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Search objects" }), { key: "." });
+    expect(outside).not.toHaveBeenCalled();
+
+    // Stepping from an open object page also reaches the viewer.
+    fireEvent.click(screen.getAllByRole("option")[0]);
+    fireEvent.keyDown(page(), { key: "." });
+    expect(outside).toHaveBeenCalledOnce();
+  });
 });

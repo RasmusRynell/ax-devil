@@ -10,6 +10,7 @@ import {
 } from "../present";
 import type { FilterOptionInfo } from "../generated/api";
 import { Button } from "../kit/Button";
+import { SearchField } from "../kit/Fields";
 import { Form, FormCheck, FormRow } from "../kit/Form";
 import { FIELD } from "../kit/look";
 import { Refusal } from "../kit/Refusal";
@@ -55,6 +56,9 @@ function withClass(
   return on === option.default_enabled ? rest : { ...rest, [option.id]: on };
 }
 
+/** Minimum class count before a search box is shown above the class checkboxes. */
+const SEARCHABLE_CLASSES = 7;
+
 /** The classes the lane's file calls for, with the buttons that switch them all on or all off. */
 function Classes({
   options,
@@ -65,10 +69,19 @@ function Classes({
   filter: LaneSettings["filter"];
   onChange: Change;
 }) {
+  const [query, setQuery] = useState("");
   if (!options.length) return null;
   const isOn = (option: FilterOptionInfo) => filter[option.id] ?? option.default_enabled;
   const setAll = (on: boolean) =>
     onChange({ filter: options.reduce((next, option) => withClass(next, option, on), filter) });
+  const needle = query.trim().toLowerCase();
+  const visible =
+    options.length >= SEARCHABLE_CLASSES && needle
+      ? options.filter(
+          (option) =>
+            option.label.toLowerCase().includes(needle) || option.id.toLowerCase().includes(needle),
+        )
+      : options;
   return (
     <Group label="Classes">
       <div className="col-span-full flex items-center justify-between gap-xl">
@@ -82,14 +95,25 @@ function Classes({
           </Button>
         </div>
       </div>
-      {options.map((option) => (
-        <FormCheck
-          key={option.id}
-          label={option.label}
-          checked={isOn(option)}
-          onChange={(on) => onChange({ filter: withClass(filter, option, on) })}
+      {options.length >= SEARCHABLE_CLASSES && (
+        <SearchField
+          placeholder="Filter classes"
+          query={{ value: query, onChange: setQuery }}
+          className="col-span-full"
         />
-      ))}
+      )}
+      {visible.length === 0 ? (
+        <p className="col-span-full text-small text-muted">No matching classes.</p>
+      ) : (
+        visible.map((option) => (
+          <FormCheck
+            key={option.id}
+            label={option.label}
+            checked={isOn(option)}
+            onChange={(on) => onChange({ filter: withClass(filter, option, on) })}
+          />
+        ))
+      )}
     </Group>
   );
 }
@@ -265,7 +289,6 @@ export function LaneMenuFilter({ lane, onChange }: { lane: LaneState; onChange: 
   const { values } = useSettings();
   return (
     <Form>
-      <Classes options={classOptions(lane)} filter={filter} onChange={onChange} />
       <Ranges key={`ranges${round}`} expression={expression} ranges={ranges} onChange={onChange} />
       <Expression
         key={`expression${round}`}
@@ -273,6 +296,7 @@ export function LaneMenuFilter({ lane, onChange }: { lane: LaneState; onChange: 
         ranges={ranges}
         onChange={onChange}
       />
+      <Classes options={classOptions(lane)} filter={filter} onChange={onChange} />
       <div className="col-span-full mt-s flex items-start justify-between gap-s">
         <MakeDefault
           setting={DEFAULT_OBJECT_FILTER}

@@ -114,7 +114,7 @@ export function LaneMenuLook({
                 help={SECTION_HELP.details}
                 title={supported ? FEATURE_TEXT[feature].description : UNSUPPORTED}
                 disabled={!supported}
-                checked={(settings.hidden & (1 << bit)) === 0}
+                checked={supported && (settings.hidden & (1 << bit)) === 0}
                 className="min-h-row"
                 onChange={(shown) =>
                   onChange({

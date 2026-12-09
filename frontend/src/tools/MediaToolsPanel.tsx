@@ -49,10 +49,22 @@ const ROOT_OF = Object.fromEntries(
   Object.entries(TAB).map(([root, name]) => [name, root]),
 ) as Record<string, Root>;
 
+const NON_TEXT_INPUTS = new Set(["radio", "checkbox", "button", "submit", "reset", "range"]);
+
 /** Whether keys typed at `target` belong to the text being edited there. */
 const editing = (target: EventTarget): boolean =>
   target instanceof HTMLElement &&
-  (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
+  (target.isContentEditable ||
+    target.tagName === "TEXTAREA" ||
+    target.tagName === "SELECT" ||
+    (target instanceof HTMLInputElement && !NON_TEXT_INPUTS.has(target.type)));
+
+const ACTIVATABLE =
+  'button, a[href], [role="tab"], [role="switch"], input[type="radio"], input[type="checkbox"]';
+
+/** Whether `key` activates a focused interactive control instead of being a viewer playback shortcut. */
+const activatesControl = (target: EventTarget | null, key: string): boolean =>
+  (key === " " || key === "Enter") && target instanceof Element && target.matches(ACTIVATABLE);
 
 /** The name a page is announced by, which changes when another page shows. */
 const nameOf = (key: PageKey | undefined): string =>
@@ -182,7 +194,17 @@ export function MediaToolsPanel({
       event.preventDefault();
       event.stopPropagation();
       goBack();
-    } else if (plain && event.key !== "Escape") event.stopPropagation();
+    } else if (
+      plain &&
+      event.key !== "Escape" &&
+      (event.defaultPrevented || editing(event.target) || activatesControl(event.target, event.key))
+    ) {
+      event.stopPropagation();
+    }
+  };
+  const onKeyUp = (event: KeyboardEvent) => {
+    const plain = !event.ctrlKey && !event.altKey && !event.metaKey;
+    if (plain && activatesControl(event.target, event.key)) event.stopPropagation();
   };
   // The mouse's Back button goes back on press; its release is not the browser's to turn into history.
   const onMouse = (event: MouseEvent) => {
@@ -284,7 +306,7 @@ export function MediaToolsPanel({
       aria-label="Media tools"
       style={panelStyle(live)}
       onKeyDown={onKeyDown}
-      onKeyUp={(event) => event.stopPropagation()}
+      onKeyUp={onKeyUp}
       onMouseDown={onMouse}
       onMouseUp={onMouse}
       onAuxClick={onMouse}

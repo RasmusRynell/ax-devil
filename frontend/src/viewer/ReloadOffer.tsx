@@ -62,7 +62,7 @@ export function ReloadFailed({
   if (!failure || failure.attempt <= dismissed) return null;
   return (
     <Banner role="alert" onDismiss={() => onDismiss(failure.attempt)}>
-      Could not reload: {reasonOf(failure.error)}
+      Could not reload: {reasonOf(failure.error)} — keeping previous view.
     </Banner>
   );
 }

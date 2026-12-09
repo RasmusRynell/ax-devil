@@ -236,7 +236,7 @@ function FrameField({
         else if (event.key === "Escape") setDraft(null);
       }}
       style={{ "--chars": String(last).length } as CSSProperties}
-      className="chars-wide h-row w-0 rounded-control border border-transparent bg-transparent px-xs text-right font-mono text-on-canvas tabular-nums enabled:hover:border-on-canvas-muted focus:border-on-canvas focus:outline-none disabled:text-on-canvas"
+      className="chars-wide h-row w-0 rounded-control border border-transparent bg-transparent px-xs text-right font-mono text-on-canvas tabular-nums enabled:border-canvas-line enabled:hover:border-on-canvas-muted focus:border-on-canvas focus:outline-none disabled:text-on-canvas"
     />
   );
 }
@@ -340,14 +340,16 @@ export function Transport({ controls, view, disabled = false, tools }: Props) {
       }
       right={
         <>
-          <FrameField
-            shown={frame}
-            last={last}
-            playhead={view.playhead}
-            disabled={disabled}
-            onSeek={seekTo}
-          />
-          <span className="font-mono text-on-canvas-muted tabular-nums">/ {last}</span>
+          <span className="inline-flex shrink-0 items-center whitespace-nowrap">
+            <FrameField
+              shown={frame}
+              last={last}
+              playhead={view.playhead}
+              disabled={disabled}
+              onSeek={seekTo}
+            />
+            <span className="font-mono text-on-canvas-muted tabular-nums">/ {last}</span>
+          </span>
           <output
             aria-label="Time"
             style={{ "--chars": timecode(view.durationUs).length } as CSSProperties}

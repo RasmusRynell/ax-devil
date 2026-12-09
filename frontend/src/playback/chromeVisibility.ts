@@ -1,4 +1,4 @@
-import { useEffect, type RefObject } from "react";
+import { useCallback, useEffect, useRef, type RefObject } from "react";
 
 /** How long the pointer may rest over the video before the controls fade. */
 const IDLE_MS = 2000;
@@ -23,6 +23,13 @@ export class ChromeVisibility {
     this.show(true);
     this.#stop();
     if (!held) this.#idle();
+  }
+
+  /** Briefly shows the controls (e.g. after a keyboard step or play/pause) and fades them again unless held. */
+  reveal(): void {
+    this.show(true);
+    this.#stop();
+    if (!this.#held) this.#idle();
   }
 
   /**
@@ -83,7 +90,8 @@ function keepsChrome(event: Event): boolean {
  * video, `data-chrome-idle` for the rest of the video; the rest, such as the side panels, keeps the controls too.
  * A pointer coming in from outside the pane shows them and arms no time; the first move after it starts the idle time.
  */
-export function useChromeVisibility(pane: RefObject<HTMLElement | null>): void {
+export function useChromeVisibility(pane: RefObject<HTMLElement | null>): () => void {
+  const controller = useRef<ChromeVisibility | null>(null);
   useEffect(() => {
     const element = pane.current;
     if (!element) return;
@@ -97,6 +105,7 @@ export function useChromeVisibility(pane: RefObject<HTMLElement | null>): void {
         return () => clearTimeout(timer);
       },
     );
+    controller.current = visibility;
     const pointer = (event: Event) => visibility.pointer(keepsChrome(event));
     // `pointerover` comes before `pointerenter` and names the element entered, which `pointerenter` on the pane does not.
     const over = (event: PointerEvent) => {
@@ -110,6 +119,7 @@ export function useChromeVisibility(pane: RefObject<HTMLElement | null>): void {
     element.addEventListener("pointerdown", pointer);
     element.addEventListener("pointerleave", leave);
     return () => {
+      controller.current = null;
       element.removeEventListener("pointermove", pointer);
       element.removeEventListener("pointerover", over);
       element.removeEventListener("pointerdown", pointer);
@@ -117,4 +127,5 @@ export function useChromeVisibility(pane: RefObject<HTMLElement | null>): void {
       visibility.dispose();
     };
   }, [pane]);
+  return useCallback(() => controller.current?.reveal(), []);
 }
