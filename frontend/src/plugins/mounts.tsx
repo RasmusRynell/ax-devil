@@ -77,11 +77,8 @@ function MountInner({
   }, [render]);
 
   return (
-    <div className="relative h-full w-full min-h-0 min-w-0">
-      <div
-        ref={hostRef}
-        className={error ? "hidden" : (className ?? "h-full w-full min-h-0 min-w-0")}
-      />
+    <div className={className ?? "relative h-full w-full min-h-0 min-w-0"}>
+      <div ref={hostRef} className={error ? "hidden" : "h-full w-full min-h-0 min-w-0"} />
       {error && (
         <div role="alert" className="p-3 text-xs text-danger">
           Plugin mount {name} failed: {error}

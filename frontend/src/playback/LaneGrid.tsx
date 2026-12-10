@@ -189,7 +189,7 @@ export function LaneGrid({
                 name={plugin.fullId}
                 render={plugin.render}
                 viewer={bound}
-                slot={lanes[index].label}
+                slot={lanes[index].slot}
                 pictureRect={pictureRect}
               />
             </div>

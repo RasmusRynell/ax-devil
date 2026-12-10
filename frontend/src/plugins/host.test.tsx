@@ -7,8 +7,8 @@ import { FakeSocket } from "../session/fakeSession";
 import { SessionProvider } from "../session/session";
 import { PluginHost, type PluginLoader } from "./host";
 import { PluginViewsProvider } from "./listing";
-import { PluginMountHost } from "./mounts";
-import { pluginRegistry } from "./registry";
+import { AmbientPluginLayer, PluginMountHost } from "./mounts";
+import { pluginRegistry, setPluginTokens } from "./registry";
 import type { PluginContext } from "./types";
 
 function pluginsWith(frontend: string | undefined): PluginsInfo {
@@ -143,5 +143,51 @@ describe("PluginMountHost", () => {
     rerender(<PluginMountHost name="demo.panel" render={working} />);
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByText("recovered")).toBeTruthy();
+  });
+});
+
+describe("setPluginTokens and AmbientPluginLayer", () => {
+  it("restores overlapping CSS token overrides independently of disposal order", () => {
+    const root = document.documentElement.style;
+    root.setProperty("--accent", "#111111");
+    const disposeA = setPluginTokens({ "--accent": "#aa0000" });
+    const disposeB = setPluginTokens({ "--accent": "#00bb00" });
+    expect(root.getPropertyValue("--accent")).toBe("#00bb00");
+
+    // Disposing A first must keep B's value intact.
+    disposeA();
+    expect(root.getPropertyValue("--accent")).toBe("#00bb00");
+
+    // Disposing B restores the original baseline, not A's defunct value.
+    disposeB();
+    expect(root.getPropertyValue("--accent")).toBe("#111111");
+    root.removeProperty("--accent");
+  });
+
+  it("positions multiple ambient mount wrappers over the same viewport", () => {
+    const removeA = pluginRegistry.addAmbient("demo", {
+      id: "a",
+      render: (el) => {
+        el.textContent = "layer-a";
+      },
+    });
+    const removeB = pluginRegistry.addAmbient("demo", {
+      id: "b",
+      render: (el) => {
+        el.textContent = "layer-b";
+      },
+    });
+    try {
+      render(<AmbientPluginLayer />);
+      const layer = screen.getByTestId("ambient-plugin-layer");
+      expect(layer.children).toHaveLength(2);
+      for (const child of Array.from(layer.children)) {
+        expect(child.className).toContain("absolute");
+        expect(child.className).toContain("inset-0");
+      }
+    } finally {
+      removeA();
+      removeB();
+    }
   });
 });

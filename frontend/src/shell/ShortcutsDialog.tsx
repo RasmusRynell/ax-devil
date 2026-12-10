@@ -11,7 +11,7 @@ import { QUIET } from "../kit/look";
 import { FormSection } from "../kit/Form";
 import { shortcutDisplay, shortcutOf } from "../kit/shortcut";
 import { shortcutsPatch, useSettings } from "../client/settings";
-import { usePluginCommands } from "../plugins/listing";
+import { usePluginListing } from "../plugins/listing";
 import { useRepairIntent } from "./useRepairIntent";
 import { useSaveDialog } from "./useSaveDialog";
 
@@ -45,7 +45,7 @@ const sectionsOf = (rows: readonly Row[]) =>
  */
 export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
   const { shortcuts, recoveredShortcuts } = useSettings();
-  const plugins = usePluginCommands();
+  const { commands: plugins } = usePluginListing();
   const rows: readonly Row[] = useMemo(
     () => [
       ...COMMANDS,

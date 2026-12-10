@@ -241,20 +241,53 @@ export function addPluginStyleSheet(plugin: string, css: string): () => void {
   };
 }
 
-/** Sets CSS custom properties on `:root` and returns a disposer that restores their previous values. */
+const tokenStacks = new Map<
+  string,
+  { baseline: string; entries: Array<{ id: symbol; value: string | null }> }
+>();
+
+function applyToken(prop: string, value: string | null) {
+  const root = document.documentElement.style;
+  if (value === null || value === "") root.removeProperty(prop);
+  else root.setProperty(prop, value);
+}
+
+/**
+ * Sets CSS custom properties on `:root` and returns a disposer.
+ * Multiple plugins may override the same token independently; disposing one reveals the latest
+ * remaining override and restores the original baseline only when none remain.
+ */
 export function setPluginTokens(tokens: Record<string, string | null>): () => void {
   const root = document.documentElement.style;
-  const previous = new Map<string, string>();
+  const id = Symbol("plugin-tokens");
+  const props: string[] = [];
+
   for (const [key, value] of Object.entries(tokens)) {
     const prop = key.startsWith("--") ? key : `--${key}`;
-    previous.set(prop, root.getPropertyValue(prop));
-    if (value === null) root.removeProperty(prop);
-    else root.setProperty(prop, value);
+    props.push(prop);
+    let stack = tokenStacks.get(prop);
+    if (!stack) {
+      stack = { baseline: root.getPropertyValue(prop), entries: [] };
+      tokenStacks.set(prop, stack);
+    }
+    stack.entries.push({ id, value });
+    applyToken(prop, value);
   }
+
+  let disposed = false;
   return () => {
-    for (const [prop, old] of previous) {
-      if (old) root.setProperty(prop, old);
-      else root.removeProperty(prop);
+    if (disposed) return;
+    disposed = true;
+    for (const prop of props) {
+      const stack = tokenStacks.get(prop);
+      if (!stack) continue;
+      stack.entries = stack.entries.filter((entry) => entry.id !== id);
+      if (stack.entries.length > 0) {
+        applyToken(prop, stack.entries[stack.entries.length - 1].value);
+      } else {
+        applyToken(prop, stack.baseline || null);
+        tokenStacks.delete(prop);
+      }
     }
   };
 }
