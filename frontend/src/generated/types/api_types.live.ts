@@ -138,4 +138,13 @@ waiting: boolean,
 /**
  * Available MQTT sources, at most eight with the remainder counted. Only an audience with host details receives it.
  */
-alternatives?: string, };
+alternatives?: string, 
+/**
+ * Advisory notices for this live stream (for example disabled camera features).
+ */
+warnings: Array<LiveWarning>, };
+
+/**
+ * Advisory notices about a live stream that do not stop playback, as stable codes the client words.
+ */
+export type LiveWarning = "ObjectSnapshotDisabled" | "ExtraOverlayFailed";

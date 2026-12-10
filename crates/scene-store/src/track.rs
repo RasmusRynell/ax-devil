@@ -14,7 +14,8 @@ use handler_api::{Form, Header};
 use scene::MatchBasis;
 use scene::matching::SampleKeys;
 use scene::{
-    Coverage, Fields, FilterPolicy, Scene, SceneTime, TimeKind, serial::columns::encode_sample_item,
+    Coverage, Fields, FilterPolicy, Image, Scene, SceneTime, TimeKind,
+    serial::columns::encode_sample_item,
 };
 
 use crate::{
@@ -25,6 +26,7 @@ use crate::{
     live::Samples,
     lru::{ItemCache, SceneCache, footprint},
     read::TrackRead,
+    snapshots::SnapshotCache,
     source::SourceWatch,
 };
 
@@ -337,6 +339,8 @@ pub struct Track {
     damaged: AtomicBool,
     /// Notices an in-place edit of the file; set by the registry that opened the track.
     watch: OnceLock<SourceWatch>,
+    /// Per-entity newest picture cache populated lazily from the artifact.
+    snapshots: SnapshotCache,
 }
 
 impl Track {
@@ -355,6 +359,7 @@ impl Track {
             ingest,
             damaged: AtomicBool::new(false),
             watch: OnceLock::new(),
+            snapshots: SnapshotCache::new(),
         }
     }
 
@@ -449,6 +454,20 @@ impl TrackRead for Track {
         let bytes = item.len();
         generation.items().insert(index, item.clone(), bytes);
         Ok(item)
+    }
+
+    fn entity_snapshot(
+        &self,
+        entity: &str,
+        cancel: &CancelToken,
+    ) -> Result<Option<Image>, foundation::Cancelled> {
+        let Ok(history) = self.history() else {
+            return Ok(None);
+        };
+        let snapshot = self.snapshot();
+        self.snapshots.lookup(&history, entity, cancel, |sample| {
+            self.scene_in(&snapshot, sample).ok()
+        })
     }
 }
 

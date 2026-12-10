@@ -11,6 +11,7 @@ import {
 import {
   BusRefusal,
   type BusSource,
+  type EntitySnapshotResult,
   type Refusal,
   type SceneWatchTarget,
   type SnapshotResult,
@@ -137,10 +138,61 @@ export async function fetchSourceSnapshot(
   return { bytes, mime };
 }
 
+/** Fetches the newest stored picture for `entity` on a resolved workspace media source, or `null` when none exists. */
+export async function fetchEntitySnapshot(
+  items: readonly ItemState[],
+  sessionId: string | null,
+  itemId: string,
+  entry: string | undefined,
+  entity: string,
+  slot: string | undefined,
+  signal: AbortSignal,
+): Promise<EntitySnapshotResult | null> {
+  if (!sessionId) throw new BusRefusal("not_found", "No active session");
+  const found = items.find(({ id }) => id === itemId);
+  if (!found || found.resolution.status !== "Resolved") {
+    throw new BusRefusal("not_found", `No resolved source ${itemId}`);
+  }
+  const { content } = found.resolution;
+  let targetEntry: string | undefined;
+  if (content.kind === "LiveVideo") {
+    if (entry !== undefined && entry !== itemId) {
+      throw new BusRefusal("not_found", `No entry ${entry} in source ${itemId}`);
+    }
+    targetEntry = itemId;
+  } else if (content.kind === "SeekableVideo") {
+    if (entry !== undefined && entry !== content.entry.id) {
+      throw new BusRefusal("not_found", `No entry ${entry} in source ${itemId}`);
+    }
+    targetEntry = content.entry.id;
+  } else {
+    const openEntry = sceneSourceFor(itemId)?.entry;
+    const defaultEntry =
+      (openEntry && content.entries.find(({ id }) => id === openEntry)?.id) ||
+      content.entries[0]?.id;
+    targetEntry = entry ? content.entries.find(({ id }) => id === entry)?.id : defaultEntry;
+  }
+  if (!targetEntry) {
+    throw new BusRefusal("not_found", "No entry available for this source");
+  }
+  const query = new URLSearchParams({ session: sessionId, entry: targetEntry, entity });
+  if (slot !== undefined) query.set("slot", slot);
+  const response = await apiFetch(`/api/entity-snapshot?${query}`, { signal });
+  if (response.status === 404 || response.status === 503) return null;
+  if (!response.ok) {
+    throw refusalFromStatus(response.status, await readErrorReason(response));
+  }
+  const bytes = await response.arrayBuffer();
+  const mime = response.headers.get("content-type")?.split(";")[0]?.trim() || "image/jpeg";
+  const timestampUs = Number(response.headers.get("x-snapshot-timestamp-us") ?? "0") || 0;
+  return { bytes, mime, timestampUs };
+}
+
 /** Subscribes to currently presented entities for a set of `(item, slot)` workspace sources. */
 export function watchSceneSources(
   targets: readonly SceneWatchTarget[],
   onScene: (item: string, slot: string, entities: readonly BusEntity[]) => void,
+  onSnapshots?: (item: string, revision: number) => void,
 ): () => void {
   const slotsByItem = new Map<string, string[]>();
   for (const { item, slot } of targets) {
@@ -164,8 +216,18 @@ export function watchSceneSources(
         attached.delete(item);
       }
       if (current) {
-        const unsub = current.subscribeShown(() => emit(item, current));
-        attached.set(item, { src: current, unsub });
+        const unsubShown = current.subscribeShown(() => emit(item, current));
+        const unsubSnaps =
+          onSnapshots && current.subscribeSnapshots
+            ? current.subscribeSnapshots((revision) => onSnapshots(item, revision))
+            : undefined;
+        attached.set(item, {
+          src: current,
+          unsub: () => {
+            unsubShown();
+            unsubSnaps?.();
+          },
+        });
         emit(item, current);
       } else {
         emit(item, undefined);

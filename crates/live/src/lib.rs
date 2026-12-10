@@ -21,6 +21,7 @@ pub mod glance;
 pub mod network;
 mod overlay;
 mod real;
+mod snapshot_check;
 mod source;
 mod status;
 #[cfg(test)]

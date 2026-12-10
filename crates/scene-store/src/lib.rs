@@ -26,6 +26,7 @@ mod read;
 mod registry;
 mod settle;
 mod settled;
+mod snapshots;
 mod sort;
 mod source;
 mod stat;

@@ -109,6 +109,7 @@ function open(
     snapshotSource: vi.fn<BusHost["snapshotSource"]>(() =>
       Promise.resolve({ bytes: new ArrayBuffer(0), mime: "image/jpeg" }),
     ),
+    entitySnapshot: vi.fn<BusHost["entitySnapshot"]>(() => Promise.resolve(null)),
     watchScenes: vi.fn<BusHost["watchScenes"]>(() => () => {}),
   };
   const bus = createBus(plugin, host);

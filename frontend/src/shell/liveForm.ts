@@ -44,6 +44,7 @@ export interface LiveForm {
   source_key: string;
   topic: string;
   channel: string;
+  extra_overlays: readonly NewLiveOverlayWire[];
 }
 
 export type FieldKey = keyof LiveForm;
@@ -69,13 +70,14 @@ const FIELDS: Record<FieldKey, true> = {
   source_key: true,
   topic: true,
   channel: true,
+  extra_overlays: true,
 };
 
 /** Whether the backend's `location` of a refusal names a field of this form. */
 export const isField = (location: string | undefined): boolean =>
   location !== undefined && Object.hasOwn(FIELDS, location);
 /** The fields that hold any text. */
-export type TextKey = Exclude<FieldKey, "protocol" | "rtsp_route" | "overlay">;
+export type TextKey = Exclude<FieldKey, "protocol" | "rtsp_route" | "overlay" | "extra_overlays">;
 
 /** The settings the form starts from as values, unlike the host and logins, which stay `$NAME` references. */
 const VALUED: readonly SettingKey[] = [
@@ -155,6 +157,7 @@ export function startForm(values: SettingsState["values"]): LiveForm {
     source_key: textOf(values["broker.source_key"]),
     topic: textOf(values["datahub.topic"]),
     channel: textOf(values["datahub.channel"]),
+    extra_overlays: [],
   };
 }
 
@@ -199,6 +202,7 @@ export function formFrom(values: SettingsState["values"], wire: Partial<NewLiveW
       topic: held(datahub.topic, form.topic),
       channel: held(datahub.channel, form.channel),
     }),
+    extra_overlays: wire.extra_overlays ?? [],
   };
 }
 
@@ -324,6 +328,7 @@ export function newLive(form: LiveForm, editing = false): NewLiveWire {
     resolution: read(form.resolution),
     url: read(form.url),
     overlay: overlayOf(form, read),
+    extra_overlays: form.extra_overlays.length > 0 ? [...form.extra_overlays] : undefined,
     kept_mqtt: form.overlay === "mqtt" ? undefined : mqttOf(form, read),
     kept_datahub: form.overlay === "datahub" ? undefined : datahubOf(form, read),
   };

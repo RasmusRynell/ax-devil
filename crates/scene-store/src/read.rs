@@ -2,11 +2,11 @@
 
 use std::sync::{Arc, Weak};
 
-use foundation::{UserError, Warning};
+use foundation::{CancelToken, Cancelled, UserError, Warning};
 use handler_api::Form;
 use scene::MatchBasis;
 use scene::{
-    Coverage, Fields, FilterPolicy, Scene, SceneTime, TimeSlice,
+    Coverage, Fields, FilterPolicy, Image, Scene, SceneTime, TimeSlice,
     serial::columns::encode_sample_item,
 };
 
@@ -77,5 +77,14 @@ pub trait TrackRead: Send + Sync {
     /// The encoded Sample Item of sample `index` of the current snapshot; see [`item_in`](Self::item_in).
     fn item(&self, index: usize) -> Result<Arc<[u8]>, UserError> {
         self.item_in(&self.snapshot(), index)
+    }
+
+    /// The newest stored picture for `entity` on this track, if any, stopping early if `cancel` is triggered.
+    fn entity_snapshot(
+        &self,
+        _entity: &str,
+        _cancel: &CancelToken,
+    ) -> Result<Option<Image>, Cancelled> {
+        Ok(None)
     }
 }

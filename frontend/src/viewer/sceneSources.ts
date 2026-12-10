@@ -19,6 +19,8 @@ export interface SceneSource {
   lanes(): readonly { slot: string; label: string }[];
   shownBySlot(slot: string): LaneFrame | undefined;
   subscribeShown(listener: () => void): () => void;
+  /** Optional subscription to entity snapshot index revisions (live streams). */
+  subscribeSnapshots?(listener: (revision: number) => void): () => void;
 }
 
 /** Reads every entity with a finite bounding box from `frame`'s columnar SampleView. */

@@ -73,4 +73,9 @@ describe("live bar", () => {
     expect(tools.onToggle).toHaveBeenCalledTimes(1);
     expect(controls.retry).not.toHaveBeenCalled();
   });
+
+  it("surfaces advisory live warnings such as disabled object snapshots", () => {
+    setup({ liveWarnings: ["ObjectSnapshotDisabled"] });
+    expect(screen.getByRole("alert").textContent).toContain("Object snapshots are disabled");
+  });
 });

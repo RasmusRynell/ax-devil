@@ -35,6 +35,9 @@ pub(crate) struct LiveItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     url: Option<String>,
     overlay: LiveOverlayDto,
+    /// Additional overlays attached to the same live stream; absent when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    extra_overlays: Vec<LiveOverlayDto>,
     /// What the overlay modes not chosen hold; absent in files from before it was kept.
     #[serde(default, skip_serializing_if = "KeptDto::is_empty")]
     kept: KeptDto,
@@ -254,6 +257,7 @@ impl LiveItem {
             resolution: recipe.resolution.clone(),
             url: recipe.url.as_deref().map(str::to_owned),
             overlay: (&recipe.overlay).into(),
+            extra_overlays: recipe.extra_overlays.iter().map(Into::into).collect(),
             kept: (&recipe.kept).into(),
             lane_matching,
         }
@@ -279,6 +283,7 @@ impl LiveItem {
             resolution: self.resolution,
             url: self.url.map(StreamUrl::from),
             overlay: self.overlay.into(),
+            extra_overlays: self.extra_overlays.into_iter().map(Into::into).collect(),
             kept: self.kept.into(),
         });
         (self.id, self.label, source, self.lane_matching)

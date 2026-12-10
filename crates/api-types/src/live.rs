@@ -158,6 +158,15 @@ pub struct LiveOpenedWire {
     pub catalogs: Vec<CatalogInfoWire>,
 }
 
+/// Advisory notices about a live stream that do not stop playback, as stable codes the client words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub enum LiveWarning {
+    /// The stream subscribes to object snapshots, but `/config/rest/object-snapshot/v1` reports them disabled.
+    ObjectSnapshotDisabled,
+    /// A secondary DataHub overlay stream failed and stopped reconnecting; Retry reopens it.
+    ExtraOverlayFailed,
+}
+
 /// Where the feeds stand. Sent when any of it changes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct LiveStatusWire {
@@ -174,6 +183,9 @@ pub struct LiveStatusWire {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub alternatives: Option<String>,
+    /// Advisory notices for this live stream (for example disabled camera features).
+    #[serde(default)]
+    pub warnings: Vec<LiveWarning>,
 }
 
 /// One change to object identity, as a line of the Events list.

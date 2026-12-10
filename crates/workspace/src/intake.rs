@@ -13,10 +13,12 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 mod live_defaults;
+mod live_overlay;
 mod live_stream;
 
 pub use live_defaults::{DataHubDefaults, LiveDefaults, LiveMode, MqttDefaults};
-pub use live_stream::{LoginUse, NewDataHub, NewLive, NewLiveOverlay, NewMqtt, live};
+pub use live_overlay::{NewDataHub, NewLiveOverlay, NewMqtt};
+pub use live_stream::{LoginUse, NewLive, live};
 
 /// An overlay file the user chose to add to a video.
 #[derive(Clone, Debug, PartialEq, Eq)]

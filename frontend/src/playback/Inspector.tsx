@@ -14,6 +14,7 @@ import type { InspectionView, Summary } from "../lanes/contract";
 import type { InspectorMemory } from "../inspect/fields";
 import { InspectorLines } from "../inspect/InspectorLines";
 import type { FieldWire } from "../stream/protocol";
+import { useEntitySnapshot, type SnapshotSource } from "./entitySnapshot";
 import type { PlaybackView } from "./view";
 import { useAppearance, type AppearanceSource } from "../inspect/useAppearance";
 
@@ -88,6 +89,7 @@ export function Inspector({
   onMemory,
   reach,
   onEvent,
+  snapshots,
 }: {
   inspection: Exclude<InspectionView, { state: "none" }>;
   /** What the viewer keeps of the inspector: pinned fields and folded groups. */
@@ -96,9 +98,12 @@ export function Inspector({
   reach: Reach;
   /** Opens the page of one of the object's events. */
   onEvent: (event: EventRowWire, revision: number) => void;
+  /** Optional source for entity snapshot previews. */
+  snapshots?: SnapshotSource;
 }) {
   const { selection } = inspection;
   const scope = `${selection.lane}:${selection.source}:${selection.entity}`;
+  const snapshot = useEntitySnapshot(snapshots, selection.entity, selection.lane);
   const loading = inspection.state === "loading";
   const settled = useHeldWhileLoading(
     inspection.state === "ready" ? inspection : null,
@@ -143,6 +148,15 @@ export function Inspector({
               Truncated
             </Chip>
           )}
+        </div>
+      )}
+      {snapshot && (
+        <div className="flex shrink-0 justify-center border-b border-line bg-surface-subtle p-s">
+          <img
+            src={snapshot}
+            alt={`Snapshot of ${className ?? selection.entity}`}
+            className="max-h-40 max-w-full rounded-sm object-contain"
+          />
         </div>
       )}
       {appearance && (

@@ -16,6 +16,7 @@ fn editing_keeps_a_cleared_user_and_what_the_other_overlay_modes_hold() {
         resolution: None,
         url: None,
         overlay: LiveOverlay::None,
+        extra_overlays: Vec::new(),
         kept: crate::KeptTransports {
             mqtt: Some(crate::MqttSettings {
                 broker_host: "b.local".into(),
@@ -261,6 +262,7 @@ fn a_stream_url_sent_back_without_its_password_keeps_the_saved_one_but_a_changed
         resolution: None,
         url: Some("http://root:s3cret@cam.local/axis-media/media.amp".into()),
         overlay: LiveOverlay::None,
+        extra_overlays: Vec::new(),
         kept: Default::default(),
     };
     let copy = |url: &str| {

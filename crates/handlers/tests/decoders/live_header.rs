@@ -41,5 +41,8 @@ fn adf_frames_take_a_live_source_and_consolidated_tracks_do_not() {
         .filter(|decoder| decoder.spec().plugin.starts_with("adf") && decoder.spec().live)
         .map(|decoder| decoder.spec().id.clone())
         .collect();
-    assert_eq!(live, ["ADF_BETA_FRAME", "ADF_V1_FRAME"]);
+    assert_eq!(
+        live,
+        ["ADF_BETA_FRAME", "ADF_V1_FRAME", "ADF_V1_OBJECT_SNAPSHOT"]
+    );
 }

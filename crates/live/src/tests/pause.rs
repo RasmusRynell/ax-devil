@@ -31,7 +31,7 @@ async fn events_go_on_arriving_while_a_viewer_is_paused_and_while_every_viewer_i
                 break;
             }
             Update::Frame(_) => panic!("a paused viewer was shown a picture"),
-            Update::Status(_) | Update::Gap { .. } => {}
+            Update::Status(_) | Update::Gap { .. } | Update::SnapshotRev(_) => {}
         }
     }
 
@@ -57,7 +57,7 @@ async fn events_go_on_arriving_while_a_viewer_is_paused_and_while_every_viewer_i
                 break;
             }
             Update::Frame(_) => panic!("a paused viewer was shown a picture"),
-            Update::Status(_) | Update::Gap { .. } => {}
+            Update::Status(_) | Update::Gap { .. } | Update::SnapshotRev(_) => {}
         }
     }
 

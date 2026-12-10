@@ -196,6 +196,8 @@ pub struct LiveRecipe {
     pub url: Option<StreamUrl>,
     /// The overlay.
     pub overlay: LiveOverlay,
+    /// Additional overlays attached to the same live stream (for example an object snapshot topic).
+    pub extra_overlays: Vec<LiveOverlay>,
     /// What the other overlay modes hold.
     pub kept: KeptTransports,
 }
@@ -245,6 +247,8 @@ pub struct LiveVideoContent {
     pub camera: ResolvedCamera,
     /// The overlay, with the broker's text expanded.
     pub overlay: LiveOverlay,
+    /// Additional overlays attached to the same live stream, with broker text expanded.
+    pub extra_overlays: Vec<LiveOverlay>,
     /// The lane slot of the overlay, [`LIVE_SLOT`].
     pub slot: String,
 }
@@ -337,95 +341,29 @@ impl LiveRecipe {
             ));
         }
         // The fields in the order the form lists them: the handler comes after the transport's own.
-        match &self.overlay {
-            LiveOverlay::Mqtt {
-                broker_host,
-                broker_port,
-                source_key,
-                ..
-            } => {
-                if broker_host.is_empty() {
-                    return Err(invalid(
-                        "broker_host",
-                        "MQTT Host is required for MQTT overlay mode.",
-                    ));
-                }
-                if source_key.is_empty() {
-                    return Err(invalid(
-                        "source_key",
-                        "Data Source is required for MQTT overlay mode.",
-                    ));
-                }
-                if *broker_port < 1 {
-                    return Err(invalid(
-                        "broker_port",
-                        "MQTT Port must be between 1 and 65535.",
-                    ));
-                }
-            }
-            LiveOverlay::DataHub { topic, channel, .. } => {
-                if topic.is_empty() {
-                    return Err(invalid(
-                        "topic",
-                        "Topic is required for WebSocket overlay mode.",
-                    ));
-                }
-                if *channel < 1 {
-                    return Err(invalid("channel", "Channel ID must be a positive integer."));
-                }
-            }
-            LiveOverlay::None | LiveOverlay::Rtsp { .. } => {}
-        }
-        let mode = self.overlay.mode_name();
-        if let Some(handler) = self.overlay.handler() {
-            if handler.is_empty() {
+        check_overlay(&self.overlay, handlers)?;
+        for extra in &self.extra_overlays {
+            if !matches!(extra, LiveOverlay::DataHub { .. }) {
                 return Err(invalid(
-                    "handler",
-                    format!("Select a handler type for {mode} overlays."),
+                    "extra_overlays",
+                    "Extra live overlays currently support DataHub streams only.",
                 ));
             }
-            let Some(decoder) = handlers.decoder(handler) else {
-                return Err(UserError::new(
-                    ErrorCode::UnknownHandler,
-                    "Unknown live overlay handler type. List them with: ax-devil list-handlers",
-                )
-                .at(Location::field("handler")));
-            };
-            if !decoder.spec().live {
-                return Err(invalid(
-                    "handler",
-                    "This handler cannot decode a live overlay; select another handler type.",
-                ));
-            }
+            check_overlay(extra, handlers)?;
         }
         Ok(())
     }
 
     /// The recipe with its references expanded.
-    fn expand(&self, env: &Environment) -> (Expanded, LiveOverlay) {
+    fn expand(&self, env: &Environment) -> (Expanded, LiveOverlay, Vec<LiveOverlay>) {
         let camera = Expanded::of(env, &self.host, &self.username, &self.password);
-        let overlay = match &self.overlay {
-            LiveOverlay::Mqtt {
-                handler,
-                broker_host,
-                broker_port,
-                broker_user,
-                broker_pass,
-                source_key,
-            } => {
-                let broker = Expanded::of(env, broker_host, broker_user, broker_pass);
-                LiveOverlay::Mqtt {
-                    handler: handler.clone(),
-                    broker_host: broker.host,
-                    broker_port: *broker_port,
-                    broker_user: broker.user,
-                    broker_pass: broker.password,
-                    source_key: source_key.clone(),
-                }
-            }
-            other => other.clone(),
-        };
-        (camera, overlay)
+        let overlay = expand_overlay(&self.overlay, env);
+        let extra_overlays = self
+            .extra_overlays
+            .iter()
+            .map(|extra| expand_overlay(extra, env))
+            .collect();
+        (camera, overlay, extra_overlays)
     }
 
     /// The Content of the item `item`, labelled `label`, or by the expanded host when the item has none (empty).
@@ -442,17 +380,19 @@ impl LiveRecipe {
             ..error
         };
         self.check(handlers).map_err(at_item)?;
-        let (camera, overlay) = self.expand(env);
+        let (camera, overlay, extra_overlays) = self.expand(env);
         if camera.host.is_empty() {
             return Err(at_item(invalid("host", "Enter the device host.")));
         }
-        if let LiveOverlay::Mqtt { broker_host, .. } = &overlay
-            && broker_host.is_empty()
-        {
-            return Err(at_item(invalid(
-                "broker_host",
-                "MQTT Host is required for MQTT overlay mode.",
-            )));
+        for checked in std::iter::once(&overlay).chain(extra_overlays.iter()) {
+            if let LiveOverlay::Mqtt { broker_host, .. } = checked
+                && broker_host.is_empty()
+            {
+                return Err(at_item(invalid(
+                    "broker_host",
+                    "MQTT Host is required for MQTT overlay mode.",
+                )));
+            }
         }
         let login = (!camera.user.is_empty() || !camera.password.is_empty()).then_some(Login {
             user: camera.user,
@@ -481,8 +421,98 @@ impl LiveRecipe {
                 host: camera.host,
             },
             overlay,
+            extra_overlays,
             slot: LIVE_SLOT.to_owned(),
         })))
+    }
+}
+
+fn check_overlay(overlay: &LiveOverlay, handlers: &Handlers) -> Result<(), UserError> {
+    match overlay {
+        LiveOverlay::Mqtt {
+            broker_host,
+            broker_port,
+            source_key,
+            ..
+        } => {
+            if broker_host.is_empty() {
+                return Err(invalid(
+                    "broker_host",
+                    "MQTT Host is required for MQTT overlay mode.",
+                ));
+            }
+            if source_key.is_empty() {
+                return Err(invalid(
+                    "source_key",
+                    "Data Source is required for MQTT overlay mode.",
+                ));
+            }
+            if *broker_port < 1 {
+                return Err(invalid(
+                    "broker_port",
+                    "MQTT Port must be between 1 and 65535.",
+                ));
+            }
+        }
+        LiveOverlay::DataHub { topic, channel, .. } => {
+            if topic.is_empty() {
+                return Err(invalid(
+                    "topic",
+                    "Topic is required for WebSocket overlay mode.",
+                ));
+            }
+            if *channel < 1 {
+                return Err(invalid("channel", "Channel ID must be a positive integer."));
+            }
+        }
+        LiveOverlay::None | LiveOverlay::Rtsp { .. } => {}
+    }
+    let mode = overlay.mode_name();
+    if let Some(handler) = overlay.handler() {
+        if handler.is_empty() {
+            return Err(invalid(
+                "handler",
+                format!("Select a handler type for {mode} overlays."),
+            ));
+        }
+        let Some(decoder) = handlers.decoder(handler) else {
+            return Err(UserError::new(
+                ErrorCode::UnknownHandler,
+                "Unknown live overlay handler type. List them with: ax-devil list-handlers",
+            )
+            .at(Location::field("handler")));
+        };
+        if !decoder.spec().live {
+            return Err(invalid(
+                "handler",
+                "This handler cannot decode a live overlay; select another handler type.",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn expand_overlay(overlay: &LiveOverlay, env: &Environment) -> LiveOverlay {
+    match overlay {
+        LiveOverlay::Mqtt {
+            handler,
+            broker_host,
+            broker_port,
+            broker_user,
+            broker_pass,
+            source_key,
+        } => {
+            let broker = Expanded::of(env, broker_host, broker_user, broker_pass);
+            LiveOverlay::Mqtt {
+                handler: handler.clone(),
+                broker_host: broker.host,
+                broker_port: *broker_port,
+                broker_user: broker.user,
+                broker_pass: broker.password,
+                source_key: source_key.clone(),
+            }
+        }
+        other => other.clone(),
     }
 }
 

@@ -148,6 +148,11 @@ export function usePanes(): number {
   return useSelect((state) => Object.keys(state.view.viewers).length);
 }
 
+/** The active session's ID, or `null` before the session is seated. */
+export function useSessionId(): string | null {
+  return useSelect((state) => state.session);
+}
+
 /** Whether the window shows the presenter's view and nothing of its own. */
 export function useFollowing(): boolean {
   return useSelect((state) => state.following);

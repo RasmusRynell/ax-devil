@@ -1,6 +1,7 @@
 //! Intake of a Live Stream Item: what the user entered, with the configured defaults for what they left empty.
 
 use super::live_defaults::{DataHubDefaults, LiveDefaults, LiveMode, MqttDefaults};
+use super::live_overlay::{NewDataHub, NewLiveOverlay, NewMqtt};
 use crate::{
     credentials::{Secret, reference},
     item::{Recipe, Source, WorkspaceItem},
@@ -11,50 +12,6 @@ use crate::{
 };
 use foundation::{ErrorCode, ItemId, Location, UserError};
 use handlers::Handlers;
-
-/// The MQTT overlay the user chose; empty parts take the defaults.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct NewMqtt {
-    /// The decoder id.
-    pub handler: Option<String>,
-    /// The broker host.
-    pub broker_host: Option<String>,
-    /// The broker port, checked against 1 to 65535.
-    pub broker_port: Option<i64>,
-    /// The broker user.
-    pub broker_user: Option<String>,
-    /// The broker password.
-    pub broker_pass: Option<Secret>,
-    /// The camera's analytics data source.
-    pub source_key: Option<String>,
-}
-
-/// The DataHub overlay the user chose; empty parts take the defaults.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct NewDataHub {
-    /// The decoder id.
-    pub handler: Option<String>,
-    /// The topic.
-    pub topic: Option<String>,
-    /// The topic's instance, from 1.
-    pub channel: Option<i64>,
-}
-
-/// The overlay the user chose for a new stream.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum NewLiveOverlay {
-    /// Video only.
-    None,
-    /// Metadata inside the RTSP stream, read by this decoder id; `None` is the default.
-    Rtsp {
-        /// The decoder id.
-        handler: Option<String>,
-    },
-    /// An MQTT broker.
-    Mqtt(NewMqtt),
-    /// A DataHub topic.
-    DataHub(NewDataHub),
-}
 
 /// What the user entered to add a live stream. Text that is `None` or blank takes its default; numbers are checked
 /// against their range here, so the message names the field.
@@ -84,6 +41,8 @@ pub struct NewLive {
     pub url: Option<StreamUrl>,
     /// The overlay; `None` is the configured one.
     pub overlay: Option<NewLiveOverlay>,
+    /// Additional overlays attached to the same live stream (for example an object snapshot topic).
+    pub extra_overlays: Option<Vec<NewLiveOverlay>>,
     /// What the form holds for MQTT while another mode is chosen; its handler is not used. Absent parts, and all of it
     /// when absent, take the defaults.
     pub kept_mqtt: Option<NewMqtt>,
@@ -207,6 +166,13 @@ impl NewLive {
         };
         if let Some(NewLiveOverlay::Mqtt(mqtt)) = &mut self.overlay {
             fill(mqtt);
+        }
+        if let Some(extras) = &mut self.extra_overlays {
+            for extra in extras {
+                if let NewLiveOverlay::Mqtt(mqtt) = extra {
+                    fill(mqtt);
+                }
+            }
         }
         if let Some(mqtt) = &mut self.kept_mqtt {
             fill(mqtt);
@@ -364,44 +330,54 @@ pub fn live(
         "rtsp_port",
         "RTSP Port must be between 1 and 65535.",
     )?;
-    let overlay = match new.overlay.clone().unwrap_or(match defaults.overlay {
+    let build_overlay = |entered: NewLiveOverlay| -> Result<LiveOverlay, UserError> {
+        Ok(match entered {
+            NewLiveOverlay::None => LiveOverlay::None,
+            NewLiveOverlay::Rtsp { handler: entered } => LiveOverlay::Rtsp {
+                handler: text(&entered, &defaults.rtsp_handler),
+            },
+            NewLiveOverlay::Mqtt(mqtt) => {
+                let broker = mqtt_settings(&mqtt, &defaults.mqtt);
+                LiveOverlay::Mqtt {
+                    handler: text(&mqtt.handler, &defaults.mqtt.handler),
+                    broker_host: broker.broker_host,
+                    broker_port: narrow(
+                        broker.broker_port,
+                        "broker_port",
+                        "MQTT Port must be between 1 and 65535.",
+                    )?,
+                    broker_user: broker.broker_user,
+                    broker_pass: broker.broker_pass,
+                    source_key: broker.source_key,
+                }
+            }
+            NewLiveOverlay::DataHub(hub) => {
+                let datahub = datahub_settings(&hub, &defaults.datahub);
+                LiveOverlay::DataHub {
+                    handler: text(&hub.handler, &defaults.datahub.handler),
+                    topic: datahub.topic,
+                    channel: narrow(
+                        datahub.channel,
+                        "channel",
+                        "Channel ID must be at most 4294967295.",
+                    )?,
+                }
+            }
+        })
+    };
+    let overlay = build_overlay(new.overlay.clone().unwrap_or(match defaults.overlay {
         LiveMode::None => NewLiveOverlay::None,
         LiveMode::Rtsp => NewLiveOverlay::Rtsp { handler: None },
         LiveMode::Mqtt => NewLiveOverlay::Mqtt(NewMqtt::default()),
         LiveMode::DataHub => NewLiveOverlay::DataHub(NewDataHub::default()),
-    }) {
-        NewLiveOverlay::None => LiveOverlay::None,
-        NewLiveOverlay::Rtsp { handler: entered } => LiveOverlay::Rtsp {
-            handler: text(&entered, &defaults.rtsp_handler),
-        },
-        NewLiveOverlay::Mqtt(mqtt) => {
-            let broker = mqtt_settings(&mqtt, &defaults.mqtt);
-            LiveOverlay::Mqtt {
-                handler: text(&mqtt.handler, &defaults.mqtt.handler),
-                broker_host: broker.broker_host,
-                broker_port: narrow(
-                    broker.broker_port,
-                    "broker_port",
-                    "MQTT Port must be between 1 and 65535.",
-                )?,
-                broker_user: broker.broker_user,
-                broker_pass: broker.broker_pass,
-                source_key: broker.source_key,
-            }
+    }))?;
+    let mut extra_overlays = Vec::new();
+    for extra in new.extra_overlays.unwrap_or_default() {
+        let built = build_overlay(extra)?;
+        if !matches!(built, LiveOverlay::None) {
+            extra_overlays.push(built);
         }
-        NewLiveOverlay::DataHub(hub) => {
-            let datahub = datahub_settings(&hub, &defaults.datahub);
-            LiveOverlay::DataHub {
-                handler: text(&hub.handler, &defaults.datahub.handler),
-                topic: datahub.topic,
-                channel: narrow(
-                    datahub.channel,
-                    "channel",
-                    "Channel ID must be at most 4294967295.",
-                )?,
-            }
-        }
-    };
+    }
     // The modes not chosen keep what was entered for them, or else the defaults as written, except the default
     // broker password: it is never copied into a stream that does not use the broker.
     let no_secret = MqttDefaults {
@@ -441,6 +417,7 @@ pub fn live(
             .filter(|url| !url.is_empty())
             .map(StreamUrl::from),
         overlay,
+        extra_overlays,
         kept,
     };
     recipe.check(handlers)?;

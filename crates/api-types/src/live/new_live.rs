@@ -112,6 +112,9 @@ pub struct NewLiveWire {
     pub url: Option<StreamUrl>,
     /// The overlay; absent is the configured one for a new stream and the saved one for an edit.
     pub overlay: Option<NewLiveOverlayWire>,
+    /// Additional overlays attached to the same live stream (for example an object snapshot topic).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extra_overlays: Option<Vec<NewLiveOverlayWire>>,
     /// What the form holds for MQTT while another overlay mode is chosen, kept with the stream.
     pub kept_mqtt: Option<KeptMqttWire>,
     /// What the form holds for DataHub while another overlay mode is chosen, kept with the stream.
@@ -222,6 +225,7 @@ impl From<&LiveRecipe> for NewLiveWire {
             resolution,
             url,
             overlay,
+            extra_overlays,
             kept,
         } = recipe;
         Self {
@@ -237,6 +241,8 @@ impl From<&LiveRecipe> for NewLiveWire {
             resolution: resolution.clone(),
             url: url.as_ref().map(StreamUrl::without_password),
             overlay: Some(overlay.into()),
+            extra_overlays: (!extra_overlays.is_empty())
+                .then(|| extra_overlays.iter().map(Into::into).collect()),
             kept_mqtt: kept.mqtt.as_ref().map(Into::into),
             kept_datahub: kept.datahub.as_ref().map(Into::into),
             found: None,
@@ -260,6 +266,9 @@ impl From<NewLiveWire> for intake::NewLive {
             resolution: new.resolution,
             url: new.url,
             overlay: new.overlay.map(Into::into),
+            extra_overlays: new
+                .extra_overlays
+                .map(|extras| extras.into_iter().map(Into::into).collect()),
             kept_mqtt: new.kept_mqtt.map(Into::into),
             kept_datahub: new.kept_datahub.map(Into::into),
         }
@@ -292,6 +301,7 @@ mod tests {
             resolution: None,
             url: Some(url.into()),
             overlay: LiveOverlay::None,
+            extra_overlays: Vec::new(),
             kept: Default::default(),
         }
     }

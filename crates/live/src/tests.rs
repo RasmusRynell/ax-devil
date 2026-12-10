@@ -196,7 +196,7 @@ async fn a_decoder_that_falls_behind_costs_a_gap_but_never_the_video() {
         match update(&mut viewer).await {
             Update::Status(status) => caught_up |= !status.behind,
             Update::Gap { time_us } => gap = Some(time_us),
-            Update::Frame(_) | Update::Events(_) => {}
+            Update::Frame(_) | Update::Events(_) | Update::SnapshotRev(_) => {}
         }
     }
     // The loss began while the video was at its newest frame.
@@ -358,7 +358,7 @@ async fn a_camera_whose_mqtt_client_is_taken_shows_its_overlay_as_failed_busy_an
                     });
             }
             Update::Frame(frame) => shown |= luma(&frame) == 7,
-            Update::Gap { .. } | Update::Events(_) => {}
+            Update::Gap { .. } | Update::Events(_) | Update::SnapshotRev(_) => {}
         }
     }
 }
@@ -402,7 +402,7 @@ async fn a_second_closer_waits_until_the_first_has_given_the_camera_back() {
     let rig = rig();
     let spec = Spec::of(&content("cam", mqtt("scene")));
     let decoder = rig.handlers.decoder(TestDecoder::ID).cloned();
-    let feed = Feed::start(spec, Arc::new(rig.fake.clone()), decoder).expect("starts");
+    let feed = Feed::start(spec, Arc::new(rig.fake.clone()), decoder, Vec::new()).expect("starts");
     let messages = rig.fake.messages()[0].clone();
 
     // The last window's retirement is under way when the quit asks for the close.
@@ -423,7 +423,13 @@ async fn a_quit_waits_for_a_feed_whose_last_window_has_just_left() {
     let rig = rig();
     let spec = Spec::of(&content("cam", mqtt("scene")));
     let decoder = rig.handlers.decoder(TestDecoder::ID).cloned();
-    let feed = Feed::start(spec.clone(), Arc::new(rig.fake.clone()), decoder).expect("starts");
+    let feed = Feed::start(
+        spec.clone(),
+        Arc::new(rig.fake.clone()),
+        decoder,
+        Vec::new(),
+    )
+    .expect("starts");
     let messages = rig.fake.messages()[0].clone();
 
     // The feed is `Closing` and its camera is still held; the quit starts here, however the close was started.
@@ -497,4 +503,51 @@ async fn the_overlay_choice_decides_what_is_requested_and_an_unknown_handler_is_
         "no feed starts on a decoder that is not installed"
     );
     assert_eq!(rig.fake.videos().len(), 2);
+}
+
+#[tokio::test]
+async fn secondary_snapshot_overlay_indexes_pictures_without_stalling_video() {
+    let rig = rig();
+    let mut stream = content("cam", LiveOverlay::None);
+    stream.extra_overlays.push(LiveOverlay::DataHub {
+        handler: "ADF_V1_OBJECT_SNAPSHOT".into(),
+        topic: "com.axis.scene.object_snapshot.v1".into(),
+        channel: 1,
+    });
+    let mut viewer = rig.open(&stream).await;
+    let video = rig.fake.videos()[0].clone();
+    let messages = rig.fake.messages()[0].clone();
+    video.status.send(Status::Live { epoch: 1 }).unwrap();
+
+    // Even when the secondary snapshot topic is completely quiet, video frames release immediately.
+    video.units.send(unit(1, Some(1_000), 42)).await.unwrap();
+    let shown = frame(&mut viewer).await;
+    assert_eq!(luma(&shown), 42);
+    assert!(rig.sources.entity_snapshot(&stream, "track-9").is_none());
+
+    // When a snapshot arrives on the secondary topic, it is indexed and viewers get SnapshotRev.
+    let payload = r#"{"object_track_id":"track-9","timestamp":"2026-01-01T00:00:01Z","crop_box":{"left":0.1,"top":0.2,"right":0.5,"bottom":0.8},"data":"aGVsbG8="}"#;
+    messages
+        .messages
+        .send(camera::Feed::Item(camera::Message {
+            epoch: 1,
+            topic: "com.axis.scene.object_snapshot.v1".into(),
+            payload: payload.as_bytes().to_vec().into(),
+            stamp: None,
+            received: std::time::SystemTime::UNIX_EPOCH,
+        }))
+        .await
+        .unwrap();
+
+    loop {
+        if let Update::SnapshotRev(rev) = update(&mut viewer).await {
+            assert!(rev >= 1);
+            break;
+        }
+    }
+    let image = rig
+        .sources
+        .entity_snapshot(&stream, "track-9")
+        .expect("snapshot indexed");
+    assert_eq!(image.data.as_ref(), b"hello");
 }

@@ -164,6 +164,18 @@ export class LiveSession implements LaneDisplay {
     return this.#data.subscribeShown(listener);
   }
 
+  readonly #snapshotListeners = new Set<(revision: number) => void>();
+  #snapshotRevision = 0;
+
+  /** Latest entity snapshot index revision seen on this live stream. */
+  snapshotRevision = (): number => this.#snapshotRevision;
+
+  /** Subscribes to entity snapshot index updates on this live stream. */
+  subscribeSnapshots(listener: (revision: number) => void): () => void {
+    this.#snapshotListeners.add(listener);
+    return () => this.#snapshotListeners.delete(listener);
+  }
+
   matched(lane: number): LaneMatch | null {
     return this.#data.matched(lane);
   }
@@ -283,11 +295,21 @@ export class LiveSession implements LaneDisplay {
     } else if (message.type === "LiveStatus") {
       this.#parts.alternatives = message.alternatives;
       const { video, overlay, behind, waiting } = message;
-      Object.assign(this.#parts, { video, overlay, behind, waiting });
+      Object.assign(this.#parts, {
+        video,
+        overlay,
+        behind,
+        waiting,
+        liveWarnings: message.warnings ?? [],
+      });
     } else if (message.type === "LiveEvents") {
       return this.events.addEvents(message);
     } else if (message.type === "LiveGap") {
       return this.events.addGap(message.time_us);
+    } else if (message.type === "EntitySnapshotsUpdated") {
+      this.#snapshotRevision = message.revision;
+      this.#snapshotListeners.forEach((listener) => listener(message.revision));
+      return;
     } else if (message.type === "LaneStatus") {
       if (this.#lanes.setStatus(message.lane, message.status)) {
         this.#data.refresh();

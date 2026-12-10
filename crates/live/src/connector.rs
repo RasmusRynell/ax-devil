@@ -111,6 +111,14 @@ pub trait Connector: Send + Sync + 'static {
     /// The DataHub `topic` on `channel` of `camera`.
     fn datahub(&self, camera: &ResolvedCamera, topic: &str, channel: u32) -> Transport;
 
+    /// Checks whether object snapshots are enabled on `camera`; `None` when unknown or unsupported.
+    fn object_snapshot_enabled(
+        &self,
+        _camera: &ResolvedCamera,
+    ) -> Pin<Box<dyn Future<Output = Option<bool>> + Send>> {
+        Box::pin(async { None })
+    }
+
     /// A codec for `codec`, primed with `parameter_sets` (Annex B).
     fn decoder(
         &self,

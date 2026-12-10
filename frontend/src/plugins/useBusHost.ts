@@ -11,6 +11,7 @@ import type { BoundViewer } from "../viewer/bound";
 import { useViewers } from "../viewer/useViewers";
 import { BusRefusal, type BusHost, type Refusal } from "./busProtocol";
 import {
+  fetchEntitySnapshot,
   fetchSourceSnapshot,
   listWorkspaceSources,
   readErrorReason,
@@ -204,6 +205,16 @@ export function useBusHost(
           used.current.sessionId,
           itemId,
           entry,
+          signal,
+        ),
+      entitySnapshot: (itemId, entry, entity, slot, signal) =>
+        fetchEntitySnapshot(
+          used.current.doc?.workspace.items ?? [],
+          used.current.sessionId,
+          itemId,
+          entry,
+          entity,
+          slot,
           signal,
         ),
       watchScenes: watchSceneSources,

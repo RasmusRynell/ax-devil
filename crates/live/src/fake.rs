@@ -469,6 +469,7 @@ pub fn content(host: &str, overlay: LiveOverlay) -> LiveVideoContent {
             }),
         },
         overlay,
+        extra_overlays: Vec::new(),
         slot: "live".into(),
     }
 }

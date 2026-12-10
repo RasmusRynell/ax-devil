@@ -33,6 +33,8 @@ pub enum Update {
         /// When the loss began.
         time_us: i64,
     },
+    /// At least one new entity picture was indexed on this feed.
+    SnapshotRev(u64),
 }
 
 /// A released frame as one viewer's lane sees it.
@@ -52,6 +54,7 @@ pub struct LiveViewer {
     frames: watch::Receiver<Option<Arc<Released>>>,
     status: watch::Receiver<LiveStatusWire>,
     gaps: watch::Receiver<GapLog>,
+    snapshot_rev: watch::Receiver<u64>,
     gaps_seen: u64,
     gaps_waiting: VecDeque<i64>,
     lane: Option<LiveLane>,
@@ -70,6 +73,10 @@ impl LiveViewer {
         shared.watching.fetch_add(1, Ordering::AcqRel);
         let gaps = shared.gaps.subscribe();
         let gaps_seen = gaps.borrow().count();
+        let mut snapshot_rev = shared.snapshot_rev.subscribe();
+        if *snapshot_rev.borrow() > 0 {
+            snapshot_rev.mark_changed();
+        }
         Self {
             frames: shared.frames.subscribe(),
             status: shared.board.subscribe(),
@@ -78,6 +85,7 @@ impl LiveViewer {
                 .as_ref()
                 .map(|track| LiveLane::new(track.clone(), &track.snapshot_with_open(), 0, 0, 0)),
             gaps,
+            snapshot_rev,
             gaps_seen,
             gaps_waiting: VecDeque::new(),
             policy: LanePolicy {
@@ -199,6 +207,10 @@ impl LiveViewer {
                     let log = self.gaps.borrow_and_update();
                     self.gaps_waiting.extend(log.since(self.gaps_seen));
                     self.gaps_seen = log.count();
+                }
+                changed = self.snapshot_rev.changed() => {
+                    changed.ok()?;
+                    return Some(Update::SnapshotRev(*self.snapshot_rev.borrow_and_update()));
                 }
                 changed = self.frames.changed() => {
                     changed.ok()?;

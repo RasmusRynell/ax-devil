@@ -6,7 +6,7 @@
 use std::{sync::Mutex, time::Duration};
 
 use crate::gate::Mono;
-use api_types::live::{LiveFeedStatus, LiveReason, LiveStatusWire};
+use api_types::live::{LiveFeedStatus, LiveReason, LiveStatusWire, LiveWarning};
 use camera::Status;
 use tokio::sync::watch;
 
@@ -129,6 +129,7 @@ struct Inner {
     overlay: Option<FeedState>,
     embedded: bool,
     behind: bool,
+    warnings: Vec<LiveWarning>,
 }
 
 impl Inner {
@@ -139,6 +140,7 @@ impl Inner {
             overlay: self.overlay.as_ref().map(|overlay| overlay.wire(now)),
             behind: self.behind,
             waiting: self.overlay.as_ref().is_some_and(FeedState::waits),
+            warnings: self.warnings.clone(),
         }
     }
 }
@@ -160,6 +162,7 @@ impl Board {
             },
             embedded: overlay == OverlayLink::Embedded,
             behind: false,
+            warnings: Vec::new(),
         };
         let (tx, _) = watch::channel(inner.wire(now));
         Self {
@@ -211,6 +214,22 @@ impl Board {
             if let Some(overlay) = &mut inner.overlay {
                 overlay.set(link, now);
             }
+        });
+    }
+
+    /// Adds an advisory warning to the live status if not already present.
+    pub fn warn(&self, warning: LiveWarning, now: Mono) {
+        self.update(now, |inner| {
+            if !inner.warnings.contains(&warning) {
+                inner.warnings.push(warning);
+            }
+        });
+    }
+
+    /// Clears advisory warnings (for example before reconnecting on Retry).
+    pub fn clear_warnings(&self, now: Mono) {
+        self.update(now, |inner| {
+            inner.warnings.clear();
         });
     }
 
@@ -282,6 +301,7 @@ impl Board {
                 overlay.set(&Status::Connecting, now);
             }
             inner.behind = false;
+            inner.warnings.clear();
         });
     }
 
@@ -297,6 +317,7 @@ impl Board {
         failed(&wire.video)
             || matches!(wire.video, LiveFeedStatus::Stalled { .. })
             || wire.overlay.as_ref().is_some_and(failed)
+            || wire.warnings.contains(&LiveWarning::ExtraOverlayFailed)
     }
 }
 
@@ -399,5 +420,22 @@ mod tests {
         board.overlay_data(3, at(4));
         board.video_link(&Status::Live { epoch: 3 }, at(4));
         waiting(false);
+    }
+
+    #[test]
+    fn extra_overlay_failure_enables_retry_and_restart_clears_warnings() {
+        let board = Board::new(OverlayLink::Separate, at(0));
+        board.video_link(&Status::Live { epoch: 1 }, at(0));
+        board.video_data(at(0));
+        board.overlay_link(&Status::Live { epoch: 1 }, at(0));
+        assert!(!board.needs_retry(at(1)));
+
+        board.warn(LiveWarning::ExtraOverlayFailed, at(2));
+        assert_eq!(board.current().overlay, Some(LiveFeedStatus::Live));
+        assert!(board.needs_retry(at(2)));
+
+        board.restart(at(3));
+        assert!(board.current().warnings.is_empty());
+        assert!(!board.needs_retry(at(3)));
     }
 }

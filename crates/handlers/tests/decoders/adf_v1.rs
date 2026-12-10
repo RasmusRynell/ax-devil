@@ -369,3 +369,46 @@ fn a_v1_track_takes_any_version_a_zero_id_and_no_duration_and_of_one_id_the_last
         "bike"
     );
 }
+
+#[test]
+fn an_object_snapshot_gives_its_entity_image_crop_box_and_optional_class() {
+    let bare = json!({
+        "object_track_id": "track-42",
+        "timestamp": "2024-07-01T12:00:00Z",
+        "data": "aW1n",
+        "crop_box": {"left": 0.1, "top": 0.2, "right": 0.5, "bottom": 0.8},
+        "class": {"type": "Human", "score": 0.91}
+    });
+    let wrapped = json!({
+        "object_snapshot": {
+            "object_track_id": "track-7",
+            "timestamp": "2024-07-01T12:00:01Z",
+            "data": "aW1nMg==",
+            "crop_box": {"left": 0.2, "top": 0.3, "right": 0.6, "bottom": 0.7}
+        }
+    });
+    let bad = json!({"object_track_id": "track-9", "timestamp": "2024-07-01T12:00:02Z"});
+    let lines = [
+        format!("2024-07-01T12:00:00Z\t{bare}"),
+        wrapped.to_string(),
+        bad.to_string(),
+    ];
+    let (scenes, skipped) = decode("ADF_V1_OBJECT_SNAPSHOT", &lines);
+
+    assert_eq!(scenes.len(), 2);
+    assert_eq!(skipped.len(), 1);
+    assert_eq!(skipped[0].0, 3);
+    assert_eq!(scenes[0].time().start(), time(0));
+    let entity = scenes[0].entity("track-42").expect("track-42");
+    assert_eq!(entity.images.len(), 1);
+    assert_eq!(entity.images[0].data.as_ref(), b"img");
+    assert_eq!(entity.images[0].bounding_box.left(), 0.1);
+    assert_eq!(
+        entity.observations()[0].classifications[0].class_type,
+        "human"
+    );
+    let second = scenes[1].entity("track-7").expect("track-7");
+    assert_eq!(second.images[0].data.as_ref(), b"img2");
+    assert!(second.observations()[0].classifications.is_empty());
+    assert!(common::decoder("ADF_V1_OBJECT_SNAPSHOT").spec().live);
+}

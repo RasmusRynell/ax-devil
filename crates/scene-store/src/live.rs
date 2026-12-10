@@ -16,13 +16,14 @@ use handler_api::{
 };
 use scene::MatchBasis;
 use scene::matching::{KeyChunks, SampleKeys};
-use scene::{Coverage, Fields, FilterPolicy, Scene, serial::columns::encode_sample_item};
+use scene::{Coverage, Fields, FilterPolicy, Image, Scene, serial::columns::encode_sample_item};
 
 use crate::{
     History, HistoryUnavailable, TrackRead,
     group::Group,
     ingest::GROUP_BYTES,
     lru::ItemCache,
+    snapshots::{EntitySnapshots, SNAPSHOT_CACHE_BYTES},
     track::{Decided, Growth, ITEM_CACHE_BYTES, Ingest, Meta, Numbering, TrackSnapshot},
     warnings::Warnings,
 };
@@ -111,6 +112,8 @@ pub struct LiveTrack {
     heard: Arc<Heard>,
     /// The sample the sink holds open, which [`LiveTrack::snapshot_with_open`] reads.
     open: Arc<Mutex<Option<Open>>>,
+    /// Newest picture per entity id seen on this live stream.
+    snapshots: Arc<Mutex<EntitySnapshots>>,
     cancel: CancelToken,
 }
 
@@ -153,6 +156,7 @@ impl LiveTrack {
             default: Meta::of(None),
         });
         let samples = Arc::new(Samples::new(Vec::new()));
+        let snapshots = Arc::new(Mutex::new(EntitySnapshots::new(SNAPSHOT_CACHE_BYTES)));
         let mut sink = Sink {
             growth: Arc::new(Growth::new(
                 snapshot(KeyChunks::new(), None, 0, &samples, Vec::new()),
@@ -164,6 +168,7 @@ impl LiveTrack {
             samples,
             keys: KeyChunks::new(),
             open: Arc::default(),
+            snapshots: snapshots.clone(),
             closed: None,
             generation: 0,
             late: 0,
@@ -176,6 +181,7 @@ impl LiveTrack {
             growth: sink.growth.clone(),
             heard,
             open: sink.open.clone(),
+            snapshots,
             cancel: cancel.clone(),
         });
         thread::Builder::new()
@@ -295,6 +301,28 @@ impl TrackRead for LiveTrack {
         }
         Ok(item)
     }
+
+    fn entity_snapshot(
+        &self,
+        entity: &str,
+        _cancel: &foundation::CancelToken,
+    ) -> Result<Option<Image>, foundation::Cancelled> {
+        Ok(self
+            .snapshots
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(entity))
+    }
+}
+
+impl LiveTrack {
+    /// Monotonic revision bumped whenever a newer entity picture is indexed on this live track.
+    pub fn entity_snapshot_rev(&self) -> u64 {
+        self.snapshots
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .rev()
+    }
 }
 
 /// The snapshot of a live track: `keys` published, `frontier` the key of the newest sample, if any: frames below it
@@ -365,6 +393,8 @@ struct Sink {
     keys: KeyChunks<MediaTime>,
     /// The newest sample. Held while a transition changes it together with the snapshot, so a reader sees both agree.
     open: Arc<Mutex<Option<Open>>>,
+    /// Per-entity newest picture index shared with [`LiveTrack`].
+    snapshots: Arc<Mutex<EntitySnapshots>>,
     /// The key of the newest published sample, which a later Scene must be above.
     closed: Option<MediaTime>,
     generation: u32,
@@ -382,7 +412,7 @@ impl SceneSink for Sink {
         let _ = self.heard.given.set(Meta::of(Some(&header)));
     }
 
-    fn sample(&mut self, scene: Scene, on_equal_key: OnEqualKey) -> ControlFlow<()> {
+    fn sample(&mut self, mut scene: Scene, on_equal_key: OnEqualKey) -> ControlFlow<()> {
         if self.cancel.is_cancelled() {
             return ControlFlow::Break(());
         }
@@ -390,11 +420,19 @@ impl SceneSink for Sink {
             self.skipped.add("a live sample needs a timestamp");
             return ControlFlow::Continue(());
         };
+        let recorded = self
+            .snapshots
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .record_scene(&scene);
+        // The bounded `EntitySnapshots` index owns live image payloads; strip them from the playback ring buffer so
+        // retained scenes cannot bypass the byte cap.
+        scene.clear_images();
         let slot = Arc::clone(&self.open);
         let mut open = slot.lock().unwrap_or_else(PoisonError::into_inner);
         let published = self.admit(&mut open, time, scene, on_equal_key);
         drop(open);
-        if published {
+        if published || recorded {
             self.growth.notify();
         }
         ControlFlow::Continue(())

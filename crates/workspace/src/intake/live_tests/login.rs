@@ -16,6 +16,7 @@ fn another_stream_copies_the_saved_login_only_for_the_same_camera() {
         resolution: None,
         url: None,
         overlay: LiveOverlay::None,
+        extra_overlays: Vec::new(),
         kept: Default::default(),
     };
     let copy = |change: fn(&mut NewLive)| {
@@ -66,6 +67,7 @@ fn a_saved_login_for_an_environment_reference_is_not_copied_to_another_variable_
         resolution: None,
         url: None,
         overlay: LiveOverlay::None,
+        extra_overlays: Vec::new(),
         kept: Default::default(),
     };
     let copied = |host_text: &str| {
@@ -92,6 +94,7 @@ fn an_rtsp_endpoint_elsewhere_gets_no_saved_login() {
         resolution: None,
         url: None,
         overlay: LiveOverlay::None,
+        extra_overlays: Vec::new(),
         kept: Default::default(),
     };
     let other_rtsp = || LiveRecipe {
@@ -167,6 +170,7 @@ fn through_the_web_api_the_login_goes_to_the_web_port_so_changing_route_asks_aga
         resolution: None,
         url: None,
         overlay: LiveOverlay::None,
+        extra_overlays: Vec::new(),
         kept: Default::default(),
     };
     let copy = |saved: &LiveRecipe, route, port| {
@@ -220,6 +224,7 @@ fn a_saved_login_is_copied_only_where_the_connection_would_send_it() {
         resolution: None,
         url: None,
         overlay: LiveOverlay::None,
+        extra_overlays: Vec::new(),
         kept: Default::default(),
     };
     let copy = |url: &str| {
@@ -291,6 +296,7 @@ fn a_url_with_its_own_login_does_not_make_its_host_a_destination_for_the_camera_
         resolution: None,
         url: Some(url.into()),
         overlay: LiveOverlay::None,
+        extra_overlays: Vec::new(),
         kept: Default::default(),
     };
     let edit = |saved: &LiveRecipe, url: &str| {
@@ -352,6 +358,7 @@ fn an_anonymous_stream_may_change_route_or_address_and_one_with_a_login_may_not(
         resolution: None,
         url: None,
         overlay: LiveOverlay::None,
+        extra_overlays: Vec::new(),
         kept: Default::default(),
     };
     let moved = |saved: &LiveRecipe| {
@@ -387,6 +394,7 @@ fn an_ipv6_camera_is_the_same_endpoint_however_it_is_spelled() {
         resolution: None,
         url: Some("rtsp://[2001:db8::1]/s".into()),
         overlay: LiveOverlay::None,
+        extra_overlays: Vec::new(),
         kept: Default::default(),
     };
     // The saved URL brackets the address and the new stream's host does not.
@@ -422,6 +430,7 @@ fn a_blank_broker_password_is_copied_only_for_the_same_broker_and_user() {
             broker_pass: Secret::new("broker-secret"),
             source_key: "key".into(),
         },
+        extra_overlays: Vec::new(),
         kept: Default::default(),
     };
     let copy = |change: fn(&mut NewMqtt)| {

@@ -14,7 +14,7 @@ import { ContextMenu } from "../kit/ContextMenu";
 import { Icon } from "../kit/Icon";
 import { NoticeList } from "../kit/NoticeList";
 import { Popover } from "../kit/Popover";
-import { useAllowed, useOverlays, useOwnerSeat } from "../session/session";
+import { useAllowed, useOverlays, useOwnerSeat, useSessionId } from "../session/session";
 import { isPluginCommand } from "../client/commands";
 import { useSettings } from "../client/settings";
 import { MediaToolsPanel } from "../tools/MediaToolsPanel";
@@ -31,6 +31,7 @@ import { useViewerFocus } from "../viewer/paneFocus";
 import { useChromeVisibility } from "./chromeVisibility";
 import type { Viewport } from "../lanes/contract";
 import type { InspectorMemory } from "../inspect/fields";
+import type { SnapshotSource } from "./entitySnapshot";
 import { allHidden, shownLanes } from "./laneCells";
 import { LaneGrid } from "./LaneGrid";
 import { HIDE_LANE, laneContextEntries, OFFLINE_LANE_COMMANDS } from "../lanes/laneContextMenu";
@@ -41,6 +42,9 @@ import type { Geometry } from "./renderer";
 import type { PlaybackStream } from "./stream";
 import { Transport } from "./Transport";
 import { FIT, ZOOM_STEP } from "./viewport";
+
+// Monotonic revision shared by offline panes so remounts, overlay reloads, and ingest completion invalidate cached entries.
+let nextOfflineRevision = 0;
 
 /** One entry's pane once its stream exists: the lanes, transport and tools while it is ready, else why not. */
 export function Playback({
@@ -191,6 +195,54 @@ export function Playback({
     [viewer, item, entry, stream],
   );
   useEffect(() => (ready ? registerSceneSource(sceneSource) : undefined), [ready, sceneSource]);
+  const sessionId = useSessionId();
+  const snapshots = useMemo<SnapshotSource | undefined>(() => {
+    if (!sessionId) return undefined;
+    let rev = ++nextOfflineRevision;
+    const laneSignature = () =>
+      stream
+        .getSnapshot()
+        .lanes.map((lane) => {
+          if (lane.status === "plain") return `${lane.slot}:p`;
+          if (lane.status.status === "Ready") {
+            return `${lane.slot}:r:${lane.status.data_revision}:${lane.status.ingest.state}`;
+          }
+          return `${lane.slot}:${lane.status.status}`;
+        })
+        .join("|");
+    let signature = laneSignature();
+    const listeners = new Set<(revision: number) => void>();
+    let unsubscribeStream: (() => void) | null = null;
+    const ensureSubscribed = () => {
+      if (unsubscribeStream !== null) return;
+      unsubscribeStream = stream.subscribe(() => {
+        const next = laneSignature();
+        if (next === signature) return;
+        signature = next;
+        rev = ++nextOfflineRevision;
+        for (const listener of listeners) {
+          listener(rev);
+        }
+      });
+    };
+    return {
+      sessionId,
+      entry,
+      slotForLane: (lane) => stream.getSnapshot().lanes[lane]?.slot,
+      revision: () => rev,
+      subscribe: (listener) => {
+        listeners.add(listener);
+        ensureSubscribed();
+        return () => {
+          listeners.delete(listener);
+          if (listeners.size === 0 && unsubscribeStream !== null) {
+            unsubscribeStream();
+            unsubscribeStream = null;
+          }
+        };
+      },
+    };
+  }, [sessionId, entry, stream]);
   const addBookmark = useAddBookmark(stream, item, entry);
   useSeekRequest(stream, view.status, entry);
   // Opening the tools shows the lane the shortcuts act on.
@@ -326,6 +378,7 @@ export function Playback({
               selection={outlined ? view.selection : null}
               objectDetails={objectDetails}
               handle={objects}
+              snapshots={snapshots}
             />
             {view.warnings.length > 0 && (
               <div data-keeps-chrome="warnings" className="absolute top-0 right-0 p-s">
@@ -365,6 +418,7 @@ export function Playback({
               inspectable={inspectable}
               memory={inspector}
               onMemory={onInspector}
+              snapshots={snapshots}
               onClose={() => setTools(false)}
             />
           )}

@@ -417,6 +417,7 @@ fn content_info(
                 // recipe passed in is the stored text, which an audience with host details may.
                 camera: _,
                 overlay,
+                extra_overlays: _,
                 slot,
             } = &**live;
             ContentInfo::LiveVideo {
