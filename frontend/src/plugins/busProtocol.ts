@@ -157,6 +157,10 @@ export interface BusHost {
   readGrant(plugin: string, options: FileReadOptions, signal: AbortSignal): Promise<FileReadResult>;
   /** Lists resolved workspace media sources (live cameras and videos) without paths or credentials. */
   listSources(): readonly BusSource[];
+  /** Opens a workspace media source in a viewer (starting a live stream if closed, or focusing it if open). */
+  startSource(item: string): Promise<void>;
+  /** Opens the host's Add Live Stream dialog so the user can add a camera to the workspace. */
+  addLiveSource(): void;
   /** Fetches a JPEG snapshot for a workspace media source (`item`, optional `entry`). */
   snapshotSource(
     item: string,

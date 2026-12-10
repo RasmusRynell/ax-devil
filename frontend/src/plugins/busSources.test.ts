@@ -29,7 +29,15 @@ afterEach(() => buses.splice(0).forEach((bus) => bus.close()));
 
 function openBus(
   overrides: Partial<
-    Pick<BusHost, "listSources" | "snapshotSource" | "entitySnapshot" | "watchScenes">
+    Pick<
+      BusHost,
+      | "listSources"
+      | "startSource"
+      | "addLiveSource"
+      | "snapshotSource"
+      | "entitySnapshot"
+      | "watchScenes"
+    >
   > = {},
 ) {
   const host: BusHost = {
@@ -49,6 +57,8 @@ function openBus(
       Promise.resolve({ bytes: new ArrayBuffer(0), totalSize: 0 }),
     ),
     listSources: vi.fn<BusHost["listSources"]>(() => []),
+    startSource: vi.fn<BusHost["startSource"]>(() => Promise.resolve()),
+    addLiveSource: vi.fn<BusHost["addLiveSource"]>(),
     snapshotSource: vi.fn<BusHost["snapshotSource"]>(() =>
       Promise.resolve({ bytes: new ArrayBuffer(0), mime: "image/jpeg" }),
     ),
@@ -243,5 +253,29 @@ describe("bus media sources and live scene watch", () => {
     } finally {
       fetchSpy.mockRestore();
     }
+  });
+
+  it("forwards sources.start and sources.addLive to the host and refuses them in read-only sessions", async () => {
+    const startSource = vi.fn<BusHost["startSource"]>(() => Promise.resolve());
+    const addLiveSource = vi.fn<BusHost["addLiveSource"]>();
+    const { bus, call } = openBus({ startSource, addLiveSource });
+
+    const started = await call("sources.start", { item: "live-1" });
+    expect(started.ok).toBe(true);
+    expect(startSource).toHaveBeenCalledWith("live-1");
+
+    const added = await call("sources.addLive", {});
+    expect(added.ok).toBe(true);
+    expect(addLiveSource).toHaveBeenCalledTimes(1);
+
+    bus.rebind({ ...binding, readonly: true });
+    expect(await call("sources.start", { item: "live-1" })).toMatchObject({
+      ok: false,
+      error: "refused",
+    });
+    expect(await call("sources.addLive", {})).toMatchObject({
+      ok: false,
+      error: "refused",
+    });
   });
 });

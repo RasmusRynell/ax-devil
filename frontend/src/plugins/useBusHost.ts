@@ -8,7 +8,7 @@ import { useSettings } from "../client/settings";
 import type { ErrorWire, PluginsInfo } from "../generated/api";
 import { useCommand, useDoc, useSession } from "../session/session";
 import type { BoundViewer } from "../viewer/bound";
-import { useViewers } from "../viewer/useViewers";
+import { useShow, useViewers } from "../viewer/useViewers";
 import { BusRefusal, type BusHost, type Refusal } from "./busProtocol";
 import {
   fetchEntitySnapshot,
@@ -52,6 +52,7 @@ export function useBusHost(
   const { shortcuts } = useSettings();
   const run = useContext(RunCommandContext);
   const { active } = useViewers();
+  const show = useShow();
   const listing = usePluginListing();
   const pickPath = usePickPath();
   const latest = useRef({ target, capturing, onCapture });
@@ -62,11 +63,22 @@ export function useBusHost(
     sessionId,
     shortcuts,
     run,
+    show,
     front: active?.id,
     listing,
     pickPath,
   });
-  used.current = { command, doc, sessionId, shortcuts, run, front: active?.id, listing, pickPath };
+  used.current = {
+    command,
+    doc,
+    sessionId,
+    shortcuts,
+    run,
+    show,
+    front: active?.id,
+    listing,
+    pickPath,
+  };
   return useMemo<BusHost>(
     () => ({
       viewerSet(binding, set) {
@@ -199,6 +211,21 @@ export function useBusHost(
         return { bytes, totalSize };
       },
       listSources: () => listWorkspaceSources(used.current.doc?.workspace.items ?? []),
+      async startSource(itemId) {
+        const items = used.current.doc?.workspace.items ?? [];
+        if (!items.some((candidate) => candidate.id === itemId)) {
+          throw new BusRefusal("not_found", `Unknown source ${itemId}`);
+        }
+        try {
+          await used.current.show(itemId, undefined, { reuse: true, side: true });
+        } catch (err) {
+          if (err instanceof BusRefusal) throw err;
+          throw new BusRefusal("refused", err instanceof Error ? err.message : String(err));
+        }
+      },
+      addLiveSource() {
+        used.current.run("add-live-stream");
+      },
       snapshotSource: (itemId, entry, signal) =>
         fetchSourceSnapshot(
           used.current.doc?.workspace.items ?? [],

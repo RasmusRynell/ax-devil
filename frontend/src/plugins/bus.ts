@@ -38,6 +38,8 @@ const READONLY_REFUSED = new Set([
   "settings.set",
   "files.pick",
   "scenes.read",
+  "sources.start",
+  "sources.addLive",
 ]);
 
 const whenAborted = (signal: AbortSignal): Promise<never> =>
@@ -308,6 +310,8 @@ export function createBus(plugin: PluginView, host: BusHost): Bus {
     "files.read": (args, _id, signal) =>
       host.readGrant(plugin.plugin, parseReadOptions(args), signal),
     "sources.list": () => [...host.listSources()],
+    "sources.start": (args) => host.startSource(text(args.item, "item")),
+    "sources.addLive": () => host.addLiveSource(),
     "source.snapshot": (args, _id, signal) => {
       const item = text(args.item, "item");
       const entry = args.entry === undefined ? undefined : text(args.entry, "entry");

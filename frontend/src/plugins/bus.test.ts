@@ -106,6 +106,8 @@ function open(
       overrides.readGrant ?? (() => Promise.resolve({ bytes: new ArrayBuffer(0), totalSize: 0 })),
     ),
     listSources: vi.fn<BusHost["listSources"]>(() => []),
+    startSource: vi.fn<BusHost["startSource"]>(() => Promise.resolve()),
+    addLiveSource: vi.fn<BusHost["addLiveSource"]>(),
     snapshotSource: vi.fn<BusHost["snapshotSource"]>(() =>
       Promise.resolve({ bytes: new ArrayBuffer(0), mime: "image/jpeg" }),
     ),
