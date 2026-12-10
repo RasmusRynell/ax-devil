@@ -75,16 +75,6 @@ pub(super) fn audience(principal: Principal) -> Audience {
     }
 }
 
-/// What `caller` may read of a failure: a Guest never learns host details.
-pub(super) fn audience_of(caller: crate::access::Caller) -> Audience {
-    match caller {
-        crate::access::Caller::Owner(principal) => audience(principal),
-        crate::access::Caller::Guest(_) => Audience {
-            host_details: false,
-        },
-    }
-}
-
 /// The 404 for something a request names that the workspace does not have.
 pub(super) fn not_found(what: &str) -> (StatusCode, UserError) {
     (
@@ -235,22 +225,22 @@ pub(crate) const ROUTES: &[Route] = &[
     Route {
         method: filter(endpoints::ListPluginGrants::METHOD),
         path: endpoints::ListPluginGrants::PATH,
-        listeners: EVERY,
-        who: Who::PluginViewRead,
+        listeners: MEMBERS,
+        who: Who::Owner,
         handler: |method| on(method, plugin_grants::recent),
     },
     Route {
         method: filter(endpoints::ListPluginGrant::METHOD),
         path: endpoints::ListPluginGrant::PATH,
-        listeners: EVERY,
-        who: Who::PluginViewRead,
+        listeners: MEMBERS,
+        who: Who::Owner,
         handler: |method| on(method, plugin_grants::list),
     },
     Route {
         method: MethodFilter::GET,
         path: "/api/plugins/grants/read",
-        listeners: EVERY,
-        who: Who::PluginViewRead,
+        listeners: MEMBERS,
+        who: Who::Owner,
         handler: |method| on(method, plugin_grants::read),
     },
     Route {
@@ -305,8 +295,8 @@ pub(crate) const ROUTES: &[Route] = &[
     Route {
         method: MethodFilter::GET,
         path: "/api/live/snapshot/{item}",
-        listeners: EVERY,
-        who: Who::PluginViewRead,
+        listeners: MEMBERS,
+        who: Who::Owner,
         handler: |method| on(method, glance::snapshot),
     },
     Route {
@@ -389,15 +379,15 @@ pub(crate) const ROUTES: &[Route] = &[
     Route {
         method: MethodFilter::GET,
         path: "/api/thumbnail",
-        listeners: EVERY,
-        who: Who::PluginViewRead,
+        listeners: MEMBERS,
+        who: Who::Owner,
         handler: |method| on(method, thumbnails::get),
     },
     Route {
         method: MethodFilter::GET,
         path: "/api/entity-snapshot",
-        listeners: EVERY,
-        who: Who::PluginViewRead,
+        listeners: MEMBERS,
+        who: Who::Owner,
         handler: |method| on(method, entity_snapshot::get),
     },
     Route {
@@ -416,8 +406,8 @@ pub(crate) const ROUTES: &[Route] = &[
     },
     Route {
         method: MethodFilter::GET,
-        path: "/views/{token}/{*path}",
-        listeners: EVERY,
+        path: "/plugins/{token}/{*path}",
+        listeners: MEMBERS,
         who: Who::Public,
         handler: |method| on(method, views::get),
     },

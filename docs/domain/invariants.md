@@ -155,12 +155,6 @@ Rules for Workspace content, viewers, the sidebar, UI lifecycle, plugin loading 
 ## Plugins
 
 - Nothing handed to a plugin is expanded: a request, option or setting holding `$HOME` or `$NAME` arrives as that text.
-- A view's bus call, `cancel` apart, and its `key` message carry the epoch of the context they were made under; the page
-  answers a call of any other epoch `stale` before doing anything and drops such a key. The epoch changes with the viewer, item or entry the view is bound to, and an
-  effect names that item and entry, so none lands on a later binding.
-- A view's bus reaches only its own plugin's decoders and tasks, sets only lanes named `<plugin id>.<name>`, takes
-  input lanes only from the bound viewer's or from a derived lane that view set earlier under the same binding
-  (`unknown_slot` otherwise), and passes no option the handler's form declares as `file` or `folder`.
 - A task and a `derived_lane` handler get exactly the lane inputs and video they declare, whoever asks: the plugins crate
   checks this, never a route or a page. The track registry looks up file sources in decoders and derived sources in
   derivers.

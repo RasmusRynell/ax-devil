@@ -1,7 +1,7 @@
 //! Wire types for the decoders and playlist resolvers the app knows.
 
 use crate::ErrorWire;
-use handler_api::{Field, On, Place};
+use handler_api::{Field, On};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use ts_rs::TS;
@@ -123,8 +123,10 @@ pub enum PluginStatus {
         /// The settings the plugin runs with: the stored values with the defaults filled in.
         #[ts(type = "Record<string, unknown>")]
         values: serde_json::Map<String, serde_json::Value>,
-        /// The pages it shows.
-        views: Vec<ViewInfo>,
+        /// Entry ES module URL (`/plugins/<token>/<entry>`) when the plugin provides a frontend extension.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        frontend: Option<String>,
         /// The menu entries and shortcuts it adds.
         commands: Vec<CommandInfo>,
         /// The lane decoders and tasks it provides, which read lanes.
@@ -140,36 +142,19 @@ pub enum PluginStatus {
 /// One thing a plugin lists: a handler, or one it lists that this build cannot use.
 #[derive(Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct ContributionRow {
-    /// The manifest `kind`: `decoder`, `playlist_resolver`, `task`, `view` or `command`; for a skipped row whatever
+    /// The manifest `kind`: `decoder`, `playlist_resolver`, `task`, `frontend` or `command`; for a skipped row whatever
     /// the manifest says.
     pub kind: String,
     /// The handler id; empty for a skipped row that has none.
     pub id: String,
     /// What the user reads.
     pub name: String,
-    /// What else tells it apart: a decoder's file extensions, a view's place, a command's target. May be empty.
+    /// What else tells it apart: a decoder's file extensions, a command's target, or a frontend entry path. May be empty.
     pub detail: String,
     /// Why it is not used; absent for a handler that runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub skipped: Option<String>,
-}
-
-/// A page a plugin shows.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
-pub struct ViewInfo {
-    /// The view id, unique within its plugin.
-    pub id: String,
-    /// What the user reads.
-    pub title: String,
-    /// The name of an icon.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub icon: Option<String>,
-    /// Where it is shown.
-    pub place: Place,
-    /// Where the page is served, `/views/<token>/<document>`. The token lasts until the plugins reload.
-    pub url: String,
 }
 
 /// A menu entry and shortcut a plugin adds.
@@ -185,7 +170,7 @@ pub struct CommandInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub key: Option<String>,
-    /// The id of the plugin's own decoder, task or view it runs.
+    /// The id of the plugin's own decoder or task it runs.
     pub runs: String,
 }
 

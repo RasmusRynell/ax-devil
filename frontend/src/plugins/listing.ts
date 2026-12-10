@@ -2,22 +2,22 @@ import { createContext, createElement, useContext, useMemo } from "react";
 import type { ReactNode } from "react";
 import { useAccess } from "../client/access";
 import { useResource, type Resource } from "../client/resource";
-import type { CommandInfo, Field, LaneReaderInfo, PluginsInfo, ViewInfo } from "../generated/api";
-import { useDoc } from "../session/session";
+import type { CommandInfo, Field, LaneReaderInfo, PluginsInfo } from "../generated/api";
+import { usePluginRegistry, type RegisteredRuntimeCommand } from "./registry";
 
-const VIEW_SETTING_KINDS = new Set<Field["kind"]["kind"]>(["Text", "Choice", "Integer"]);
+const SETTING_KINDS = new Set<Field["kind"]["kind"]>(["Text", "Choice", "Integer"]);
 
-/** Whether a plugin setting field may be shown to and edited by a sandboxed plugin view. */
-export const isViewSetting = (field: Field): boolean => VIEW_SETTING_KINDS.has(field.kind.kind);
+/** Whether a plugin setting field is a scalar value exposed to frontend plugins. */
+export const isVisibleSetting = (field: Field): boolean => SETTING_KINDS.has(field.kind.kind);
 
-/** Effective non-path settings for a plugin view: declared scalar fields with manifest defaults filled in. */
+/** Effective non-path settings for a plugin: declared scalar fields with manifest defaults filled in. */
 export function visibleSettings(
   fields: readonly Field[],
   values: Record<string, unknown>,
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const field of fields) {
-    if (!isViewSetting(field)) continue;
+    if (!isVisibleSetting(field)) continue;
     const value = values[field.key];
     if (value !== undefined) out[field.key] = value;
     else if (field.default !== undefined) out[field.key] = field.default;
@@ -25,56 +25,54 @@ export function visibleSettings(
   return out;
 }
 
-/** A plugin view with what its bus may reach: the plugin's own lane readers, commands, and non-path settings. */
-export interface PluginView {
-  plugin: string;
-  view: ViewInfo;
+/** A loaded plugin that ships an in-process `"frontend"` ES module. */
+export interface PluginFrontend {
+  id: string;
+  url: string;
   readers: readonly LaneReaderInfo[];
   commands: readonly CommandInfo[];
   settingFields: readonly Field[];
   settings: Record<string, unknown>;
 }
 
-/** What a plugin view is called across the app: `<plugin id>.<view id>`, which is also its `SidebarView::Plugin` id. */
-export const viewName = ({ plugin, view }: { plugin: string; view: { id: string } }): string =>
-  `${plugin}.${view.id}`;
-
-/** A plugin command with the plugin it belongs to and what it runs: a lane reader, or a view. */
+/** A plugin command: either a manifest command running a lane reader/task, or a runtime command registered by a frontend plugin. */
 export type PluginCommand = CommandInfo & {
   plugin: string;
   reader?: LaneReaderInfo;
-  view?: ViewInfo;
+  runtime?: RegisteredRuntimeCommand;
 };
 
 interface Listed {
-  views: readonly PluginView[];
+  frontends: readonly PluginFrontend[];
   commands: readonly PluginCommand[];
   /** How many plugins failed to load. */
   failed: number;
 }
 
-/** The views and commands of the plugins that loaded, and how many did not; an answer that is no listing has none. */
+/** The frontends and manifest commands of the plugins that loaded, and how many did not. */
 const listedOf = (info: PluginsInfo | undefined): Listed => {
   const plugins = Array.isArray(info?.plugins) ? info.plugins : [];
   const loaded = plugins.flatMap(({ status }) => (status.state === "loaded" ? [status] : []));
   return {
-    views: loaded.flatMap((status) => {
-      const settings = visibleSettings(status.settings, status.values);
-      return status.views.map((view) => ({
-        plugin: status.id,
-        view,
-        readers: status.readers,
-        commands: status.commands,
-        settingFields: status.settings,
-        settings,
-      }));
-    }),
+    frontends: loaded.flatMap((status) =>
+      status.frontend
+        ? [
+            {
+              id: status.id,
+              url: status.frontend,
+              readers: status.readers,
+              commands: status.commands,
+              settingFields: status.settings,
+              settings: visibleSettings(status.settings, status.values),
+            },
+          ]
+        : [],
+    ),
     commands: loaded.flatMap((status) =>
       status.commands.map((command) => ({
         ...command,
         plugin: status.id,
         reader: status.readers.find(({ id }) => id === command.runs),
-        view: status.views.find(({ id }) => id === command.runs),
       })),
     ),
     failed: plugins.length - loaded.length,
@@ -93,7 +91,7 @@ const NOTHING: Listing = {
 };
 const ListingContext = createContext<Listing>(NOTHING);
 
-function OwnerPluginViews({ children }: { children: ReactNode }) {
+function OwnerPluginListing({ children }: { children: ReactNode }) {
   const { value, error, apply, reload } = useResource("plugins", "GET /api/plugins");
   const listing = useMemo(
     () => ({ value, error, apply, reload, ...listedOf(value) }),
@@ -102,49 +100,33 @@ function OwnerPluginViews({ children }: { children: ReactNode }) {
   return createElement(ListingContext, { value: listing }, children);
 }
 
-function GuestPluginViews({ children }: { children: ReactNode }) {
-  const doc = useDoc();
-  const guestViews = doc?.pluginViews;
-  const listing = useMemo<Listing>(
-    () => ({
-      value: undefined,
-      error: undefined,
-      apply: () => {},
-      reload: () => {},
-      views: (guestViews ?? []).map(({ plugin, view, settings }) => ({
-        plugin,
-        view,
-        readers: [],
-        commands: [],
-        settingFields: [],
-        settings,
-      })),
-      commands: [],
-      failed: 0,
-    }),
-    [guestViews],
-  );
-  return createElement(ListingContext, { value: listing }, children);
-}
-
 /**
- * Reads the plugin listing for what is below it: an Owner reads `/api/plugins`, while a Guest projects the read-only
- * `pluginViews` carried in its Session Doc; a page without this provider has none.
+ * Reads `/api/plugins` for Owner seats; Guests see no plugins because in-process frontend plugins run only for Owners.
  */
 export function PluginViewsProvider({ children }: { children: ReactNode }) {
   const { owner } = useAccess();
-  return createElement(owner ? OwnerPluginViews : GuestPluginViews, null, children);
+  if (!owner) return createElement(ListingContext, { value: NOTHING }, children);
+  return createElement(OwnerPluginListing, null, children);
 }
 
+/** Returns the current plugin listing resource. */
 export function usePluginListing(): Listing {
   return useContext(ListingContext);
 }
 
-export function usePluginViews(place: ViewInfo["place"]): readonly PluginView[] {
-  const { views } = usePluginListing();
-  return useMemo(() => views.filter(({ view }) => view.place === place), [views, place]);
-}
-
+/** Returns all plugin commands: manifest commands plus runtime commands registered by active frontend plugins. */
 export function usePluginCommands(): readonly PluginCommand[] {
-  return usePluginListing().commands;
+  const { commands: manifestCommands } = usePluginListing();
+  const { commands: runtimeCommands } = usePluginRegistry();
+  return useMemo(() => {
+    const runtime: PluginCommand[] = runtimeCommands.map((cmd) => ({
+      id: cmd.fullId,
+      title: cmd.title,
+      runs: cmd.id,
+      on: cmd.on ?? "app",
+      plugin: cmd.plugin,
+      runtime: cmd,
+    }));
+    return [...manifestCommands, ...runtime];
+  }, [manifestCommands, runtimeCommands]);
 }

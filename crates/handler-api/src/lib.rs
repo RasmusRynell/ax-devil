@@ -21,7 +21,7 @@ pub use decoder::{
 };
 pub use deriver::{Deriver, DeriverSpec};
 pub use form::{Cli, Field, FieldKind, Form, ScanCount, Selection, Values, invalid_field};
-pub use placement::{On, Place};
+pub use placement::On;
 pub use refs::{ImageSequence, LaneSource, OverlayRef, VideoRef};
 pub use resolver::{
     Choice, PlaylistResolver, ResolvedEntry, ResolvedPlaylist, ResolvedPlaylists, ResolverSpec,

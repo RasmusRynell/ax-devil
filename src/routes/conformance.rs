@@ -4,7 +4,7 @@
 use super::{Listener, ROUTES};
 use crate::{
     AppState,
-    access::{Policy, Principal, VIEW_PREFIX, Who},
+    access::{Policy, Principal, Who},
     app, lan_app,
     plugins::Plugins,
 };
@@ -111,16 +111,20 @@ async fn status(router: &Router, method: &Method, path: &str, caller: &Caller) -
     router.clone().oneshot(request).await.unwrap().status()
 }
 
-/// The rows a view's page may fulfil or load: none may need Full access, or a plugin's view could use what the
-/// Owner without it may not.
+/// The rows a plugin frontend may call or load: none may need Full access, or a plugin could use what the Owner
+/// without it may not.
 #[tokio::test]
-async fn the_view_routes_are_rows_and_none_of_them_needs_full_access() {
-    let bus = ["/api/tasks/{id}/run", "/api/lanes/scenes"];
-    for path in bus.iter().chain(&["/views/{token}/{*path}"]) {
-        assert!(ROUTES.iter().any(|route| route.path == *path), "{path}");
+async fn the_plugin_routes_are_rows_and_none_of_them_needs_full_access() {
+    let plugin_routes = [
+        "/api/tasks/{id}/run",
+        "/api/lanes/scenes",
+        "/plugins/{token}/{*path}",
+    ];
+    for path in plugin_routes {
+        assert!(ROUTES.iter().any(|route| route.path == path), "{path}");
     }
     for route in ROUTES {
-        if route.path.starts_with(VIEW_PREFIX) || bus.contains(&route.path) {
+        if plugin_routes.contains(&route.path) {
             assert_ne!(route.who, Who::FullAccess, "{}", route.path);
         }
     }

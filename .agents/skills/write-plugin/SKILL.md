@@ -42,8 +42,7 @@ A `derived_lane` handler computes a lane from other lanes of the entry, and a `t
 where its own options say; both are lane readers and get exactly the lanes and video they declare (`fixtures/plugins/derived-demo`; [reference](reference.md#lanes)). `check` reads one file, so
 run these by hand: pipe a request with lane files to the program, such as
 `echo '{"protocol":3,"op":"derive","handler":"ID","input":{"lanes":{"KEY":"a.jsonl"}},"options":{},"settings":{}}' | ./main.py`,
-then add the lane from the app. A page shown in the app, or a menu entry that runs a handler, is a view or command:
-[views.md](views.md) holds the bus contract and a helper to copy.
+then add the lane from the app. An in-process frontend module (UI panels, overlays, themes, ambient layers, or runtime commands), or a manifest command entry that runs a handler, is covered in [views.md](views.md).
 
 A resolver has no `check`: `ax-devil playlist ID --help` shows its settings, and `ax-devil playlist ID ARGS` opens the
 playlist; a wrong path or name fails with the line it came from.

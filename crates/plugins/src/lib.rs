@@ -41,7 +41,7 @@ use handler_api::{Decoder, Deriver, PlaylistResolver, Settings, Values};
 pub use decoder::PluginDecoder;
 pub use deriver::PluginDeriver;
 pub use fields::RESERVED_SETTING_KEYS;
-pub use kinds::{CommandHandler, LaneInputs, TaskHandler, ViewHandler};
+pub use kinds::{CommandHandler, LaneInputs, TaskHandler};
 pub use manifest::{
     DecoderHandler, DerivedLaneHandler, Handler, MANIFEST_FILE, Manifest, ManifestError,
     ResolverHandler, SkippedHandler,
@@ -106,7 +106,7 @@ impl LoadedPlugin {
                 Handler::Task(task) => {
                     tasks.push(Arc::new(PluginTask::new(Arc::clone(&program), task)));
                 }
-                Handler::View(_) | Handler::Command(_) => {}
+                Handler::Command(_) => {}
             }
         }
         Ok(Self {

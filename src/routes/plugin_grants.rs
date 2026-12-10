@@ -1,20 +1,14 @@
-//! Scoped file and folder grant routes for plugin views.
+//! Scoped file and folder grant routes for plugins.
 //!
-//! Creating a grant requires the Owner role (`Who::Owner`): it is created only after the Owner picks a path through
-//! the host UI (`usePickPath`). Listing and reading grants (`Who::PluginViewRead`) also admit a Guest whose session
-//! allows plugin views, which never sees host details. List and read calls enforce both plugin ownership and canonical
-//! containment beneath the granted root.
+//! All grant routes require the Owner role (`Who::Owner`). List and read calls enforce both plugin ownership and
+//! canonical containment beneath the granted root.
 
-use crate::{
-    AppState, Failure,
-    access::{Caller, Principal},
-    plugins::grants::GrantError,
-};
+use crate::{AppState, Failure, access::Principal, plugins::grants::GrantError};
 use api_types::{
     Audience,
     handlers::{
         CreateGrantRequest, GrantInfo, GrantListing, ListGrantRequest, ListGrantsRequest,
-        PluginGrants, PluginStatus,
+        PluginGrants,
     },
     project,
 };
@@ -27,9 +21,7 @@ use axum::{
 };
 use foundation::{ErrorCode, UserError};
 use serde::Deserialize;
-use serde_json::Value;
-use sessions::SessionId;
-use std::{collections::HashSet, path::PathBuf};
+use std::path::PathBuf;
 
 /// Query parameters for `GET /api/plugins/grants/read`.
 #[derive(Deserialize)]
@@ -42,66 +34,6 @@ pub(super) struct ReadGrantQuery {
     offset: Option<u64>,
     #[serde(default)]
     length: Option<u64>,
-}
-
-fn collect_strings(value: &Value, out: &mut HashSet<String>) {
-    match value {
-        Value::String(text) => {
-            out.insert(text.clone());
-        }
-        Value::Array(items) => {
-            for item in items {
-                collect_strings(item, out);
-            }
-        }
-        Value::Object(map) => {
-            for item in map.values() {
-                collect_strings(item, out);
-            }
-        }
-        _ => {}
-    }
-}
-
-/// The grant tokens a Guest of `session` may read for `plugin`: only when `plugin` exposes a view and only tokens
-/// referenced in that session's workspace view state for `plugin`.
-fn guest_allowed_grants(state: &AppState, session: SessionId, plugin: &str) -> HashSet<String> {
-    let has_view = state.plugins.info().plugins.iter().any(|entry| {
-        matches!(
-            &entry.status,
-            PluginStatus::Loaded { id, views, .. } if id == plugin && !views.is_empty()
-        )
-    });
-    if !has_view {
-        return HashSet::new();
-    }
-    let Some(watcher) = state.sessions.subscribe(session) else {
-        return HashSet::new();
-    };
-    let mut allowed = HashSet::new();
-    if let Some(view_state) = watcher
-        .borrow()
-        .doc
-        .workspace
-        .workspace
-        .view_state
-        .get(plugin)
-    {
-        for value in view_state.values() {
-            collect_strings(value, &mut allowed);
-        }
-    }
-    allowed
-}
-
-fn deny_missing(audience: Audience) -> Failure {
-    fail(
-        audience,
-        GrantError::NotFound(UserError::new(
-            ErrorCode::ContentNotFound,
-            "Grant not found",
-        )),
-    )
 }
 
 fn fail(audience: Audience, error: GrantError) -> Failure {
@@ -149,23 +81,14 @@ pub(super) async fn create(
 }
 
 /// `GET /api/plugins/grants/recent`: returns existing grants owned by `plugin`, most recently used first.
-/// For a Guest, restricted to plugins that expose a view and grants referenced in that Guest's session view state.
 pub(super) async fn recent(
-    caller: Caller,
+    principal: Principal,
     State(state): State<AppState>,
     Query(query): Query<ListGrantsRequest>,
 ) -> Result<Json<PluginGrants>, Failure> {
-    let audience = super::audience_of(caller);
-    let allowed = match caller {
-        Caller::Owner(_) => None,
-        Caller::Guest(session) => Some(guest_allowed_grants(&state, session, &query.plugin)),
-    };
+    let audience = super::audience(principal);
     let grants = run_blocking(audience, move || {
-        let mut grants = state.plugins.list_grants(&query.plugin);
-        if let Some(allowed) = allowed {
-            grants.retain(|grant| allowed.contains(&grant.grant));
-        }
-        Ok(grants)
+        Ok(state.plugins.list_grants(&query.plugin))
     })
     .await?;
     Ok(Json(PluginGrants { grants }))
@@ -173,16 +96,11 @@ pub(super) async fn recent(
 
 /// `GET /api/plugins/grants/list`: lists files and folders inside a granted folder.
 pub(super) async fn list(
-    caller: Caller,
+    principal: Principal,
     State(state): State<AppState>,
     Query(query): Query<ListGrantRequest>,
 ) -> Result<Json<GrantListing>, Failure> {
-    let audience = super::audience_of(caller);
-    if let Caller::Guest(session) = caller
-        && !guest_allowed_grants(&state, session, &query.plugin).contains(&query.grant)
-    {
-        return Err(deny_missing(audience));
-    }
+    let audience = super::audience(principal);
     let listing = run_blocking(audience, move || {
         state.plugins.list_grant(
             &query.plugin,
@@ -197,16 +115,11 @@ pub(super) async fn list(
 
 /// `GET /api/plugins/grants/read`: streams raw bytes (or a byte range) from a granted file.
 pub(super) async fn read(
-    caller: Caller,
+    principal: Principal,
     State(state): State<AppState>,
     Query(query): Query<ReadGrantQuery>,
 ) -> Result<Response, Failure> {
-    let audience = super::audience_of(caller);
-    if let Caller::Guest(session) = caller
-        && !guest_allowed_grants(&state, session, &query.plugin).contains(&query.grant)
-    {
-        return Err(deny_missing(audience));
-    }
+    let audience = super::audience(principal);
     let read = run_blocking(audience, move || {
         state.plugins.read_grant(
             &query.plugin,

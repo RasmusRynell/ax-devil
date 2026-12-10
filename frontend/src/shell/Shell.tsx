@@ -33,7 +33,9 @@ import { RECENT_ID } from "../client/recents";
 import { SettingsDialog } from "./SettingsDialog";
 import { ShortcutsDialog } from "./ShortcutsDialog";
 import { KeptStateProvider } from "../kit/keptState";
-import { PluginViewsProvider, usePluginCommands, viewName } from "../plugins/listing";
+import { PluginHost } from "../plugins/host";
+import { PluginViewsProvider, usePluginCommands } from "../plugins/listing";
+import { AmbientPluginLayer } from "../plugins/mounts";
 import { MainPluginPane } from "./MainPluginPane";
 import { useMainPlugin } from "./useMainPlugin";
 import { RunCommandContext, useRunPlugin, type RunAt } from "../plugins/RunDialog";
@@ -179,10 +181,6 @@ function ShellBody({ version }: { version: string }) {
   };
   const runner = useRunPlugin(plugins, {
     front: active?.id,
-    reveal: (view, place) => {
-      if (place === "main") openMainPlugin(view);
-      else setSidebar({ view: { plugin: { view } }, open: true });
-    },
     notify: setNotice,
   });
   const actions: Record<string, (at?: RunAt) => void> = {
@@ -262,7 +260,7 @@ function ShellBody({ version }: { version: string }) {
   // What each region of this window shows, so a cursor lands by region only where the same thing is shown.
   const scopes: Scopes = {
     sidebar: viewId(sidebar.view),
-    main: main.view ? viewName(main.view) : (active?.item.id ?? "welcome"),
+    main: main.view ? main.view.fullId : (active?.item.id ?? "welcome"),
   };
 
   useEffect(() => {
@@ -322,6 +320,8 @@ function ShellBody({ version }: { version: string }) {
       ))}
       <RevealLive />
       <ShellOffers run={run} setViewerActions={setViewerActions}>
+        <PluginHost />
+        <AmbientPluginLayer />
         <div className="flex min-h-0 flex-1 flex-col">
           <h1 className="sr-only">ax-devil</h1>
           <TitleBar
@@ -376,7 +376,7 @@ function ShellBody({ version }: { version: string }) {
           <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
             <ActivityBar
               active={sidebar.open ? viewId(sidebar.view) : null}
-              activeMain={main.view ? viewName(main.view) : null}
+              activeMain={main.view ? main.view.fullId : null}
               onSelect={activate}
             />
             {sidebar.open && <Sidebar view={sidebar.view} onRun={run} onAddLive={addLive} />}

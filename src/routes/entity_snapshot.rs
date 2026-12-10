@@ -1,11 +1,8 @@
 //! On-demand entity snapshot retrieval: returns the newest stored picture for one tracked entity on either an open
 //! live stream or a resolved recording/playlist entry.
-//!
-//! Admits Owner and seated Guests with plugin views enabled (`Who::PluginViewRead`), scoped to the requested session
-//! and, for Guests, only to open items. Never returns host paths or credentials.
 
 use super::CancelOnDrop;
-use crate::{AppState, Failure, access::Caller};
+use crate::{AppState, Failure, access::Principal};
 use api_types::Audience;
 use axum::{
     extract::{Query, State},
@@ -68,23 +65,18 @@ fn image_response(image: Image) -> Response {
 
 /// Returns the newest picture for `entity` on `entry` in `session`, or 404 when none is available.
 pub(super) async fn get(
-    caller: Caller,
+    principal: Principal,
     State(state): State<AppState>,
     Query(params): Query<Params>,
 ) -> Result<Response, Failure> {
-    let audience = super::audience_of(caller);
+    let audience = super::audience(principal);
     if params.entity.trim().is_empty() {
         return Err(not_found(audience));
     }
-    let guest = matches!(caller, Caller::Guest(_));
     let session = params
         .session
         .parse::<SessionId>()
         .ok()
-        .filter(|id| match caller {
-            Caller::Owner(_) => true,
-            Caller::Guest(session) => *id == session,
-        })
         .and_then(|id| state.sessions.subscribe(id))
         .map(|watcher| watcher.borrow().clone())
         .ok_or_else(|| not_found(audience))?;
@@ -94,7 +86,6 @@ pub(super) async fn get(
     let live = workspace
         .resolutions
         .iter()
-        .filter(|(item, _)| !guest || workspace.open.contains(*item))
         .find_map(|(item, resolution)| match resolution {
             Resolution::Resolved { content, .. } if ContentId::of_item(item) == params.entry => {
                 match content {
@@ -116,7 +107,6 @@ pub(super) async fn get(
     let lanes: Vec<_> = workspace
         .resolutions
         .iter()
-        .filter(|(item, _)| !guest || workspace.open.contains(*item))
         .find_map(|(_, resolution)| match resolution {
             Resolution::Resolved { content, .. } => content.entry(&params.entry),
             _ => None,
@@ -134,11 +124,7 @@ pub(super) async fn get(
     if lanes.is_empty() {
         return Err(not_found(audience));
     }
-    let admission = if guest {
-        Admission::Reuse
-    } else {
-        Admission::Compute
-    };
+    let admission = Admission::Compute;
     let cancel = CancelToken::new();
     let _cancel_when_dropped = CancelOnDrop(cancel.clone());
     let entity = params.entity;

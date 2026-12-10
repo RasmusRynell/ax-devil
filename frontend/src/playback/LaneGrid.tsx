@@ -5,9 +5,9 @@ import type { Hidden } from "../viewer/hidden";
 import type { LaneDisplay, Picked, Selection, Viewport } from "../lanes/contract";
 import { InfoHud } from "./InfoHud";
 import { LaneChip } from "../lanes/LaneChip";
-import { VideoLayer } from "../plugins/PluginFrame";
 import { LaneViewsContext } from "../lanes/LaneMenu";
-import { usePluginViews, viewName } from "../plugins/listing";
+import { VideoPluginMountHost } from "../plugins/mounts";
+import { usePluginRegistry } from "../plugins/registry";
 import type { BoundViewer } from "../viewer/bound";
 import { allHidden, LANE_GAP, laneAt, layoutLanes, shownLanes } from "./laneCells";
 import type { CellRect } from "../overlay/painter";
@@ -109,8 +109,8 @@ export function LaneGrid({
 }) {
   const [box, size] = useSize();
   const { lanes } = view;
-  // The plugin views on over each lane, by `<lane label>|<view name>`.
-  const videoViews = usePluginViews("video");
+  // The plugin video overlays on over each lane, by `<lane label>|<mount fullId>`.
+  const { video: videoViews } = usePluginRegistry();
   const [layers, setLayers] = useState<ReadonlySet<string>>(new Set());
   const toggleLayer = (key: string) =>
     setLayers((now) => {
@@ -119,7 +119,7 @@ export function LaneGrid({
       return next;
     });
   const viewsOn = (label: string) =>
-    videoViews.filter((plugin) => layers.has(`${label}|${viewName(plugin)}`));
+    videoViews.filter((plugin) => layers.has(`${label}|${plugin.fullId}`));
   const { owner } = useAccess();
   const shown = useMemo(() => shownLanes(lanes, hidden, entry), [lanes, hidden, entry]);
   const cells = useMemo(
@@ -166,17 +166,35 @@ export function LaneGrid({
         onDrawn={onDrawn}
       />
       {bound &&
-        cells.flatMap(({ lane: index, rect: cell }) =>
-          viewsOn(lanes[index].label).map((plugin) => (
-            <VideoLayer
-              key={`${lanes[index].label}|${viewName(plugin)}`}
-              view={plugin}
-              target={bound}
-              cell={cell}
-              picture={pictureIn(cell, view, viewport ?? FIT)}
-            />
-          )),
-        )}
+        cells.flatMap(({ lane: index, rect: cell }) => {
+          const pic = pictureIn(cell, view, viewport ?? FIT);
+          const pictureRect = {
+            x: pic.x - cell.x,
+            y: pic.y - cell.y,
+            width: pic.width,
+            height: pic.height,
+          };
+          return viewsOn(lanes[index].label).map((plugin) => (
+            <div
+              key={`${lanes[index].label}|${plugin.fullId}`}
+              className="pointer-events-none absolute overflow-hidden"
+              style={{
+                left: cell.x,
+                top: cell.y,
+                width: cell.width,
+                height: cell.height,
+              }}
+            >
+              <VideoPluginMountHost
+                name={plugin.fullId}
+                render={plugin.render}
+                viewer={bound}
+                slot={lanes[index].label}
+                pictureRect={pictureRect}
+              />
+            </div>
+          ));
+        })}
       {cells.map(({ lane: index, rect: cell }) => {
         // The tag starts at the corner of the visible picture, not of the cell around it, and may run over the bars.
         const rect = pictureIn(cell, view, viewport ?? FIT);
@@ -197,7 +215,7 @@ export function LaneGrid({
                   bound && videoViews.length > 0
                     ? {
                         views: videoViews,
-                        shown: new Set(viewsOn(lanes[index].label).map(viewName)),
+                        shown: new Set(viewsOn(lanes[index].label).map((plugin) => plugin.fullId)),
                         toggle: (name) => toggleLayer(`${lanes[index].label}|${name}`),
                       }
                     : null

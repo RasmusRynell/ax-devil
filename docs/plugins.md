@@ -2,7 +2,8 @@
 
 ax-devil reads other overlay formats through **plugins**: programs in any language that you install and ax-devil
 runs on an overlay file or a camera's live metadata to get its Scenes, or on a folder to get playlists. A plugin lists the **handlers** it
-provides in its manifest: decoders, playlist resolvers, tasks, views and commands, all run from its one `program`. Writing one, with an agent or by hand, is in the
+provides in its manifest: decoders, playlist resolvers, tasks, and commands (run from its `program`), plus an optional
+in-process `frontend` ES module. Writing one, with an agent or by hand, is in the
 [write-plugin skill](../.agents/skills/write-plugin/SKILL.md); the contract is its
 [reference](../.agents/skills/write-plugin/reference.md). The decoders and playlist resolvers that ship with ax-devil
 are built in and not plugins you install.
@@ -25,7 +26,7 @@ expanded), a short
 allowlist of environment variables (none of ax-devil's credentials) and an empty private working folder, and kills it
 and, except on Windows, everything it started when the lane no longer needs it. A workspace from someone else can
 make ax-devil run an installed decoder on a file it names, or an installed resolver with settings it chooses, and
-ax-devil then opens the paths the resolver returns. A view is a page of the plugin in a frame that cannot reach
-ax-devil's own data, but it gets the whole bus and can leak what it is given: the lanes and playhead it reads can be
-handed to a task of its plugin, whose program can send them anywhere. An Owner without Full access can run any
-installed task with options they choose. Install only plugins you trust.
+ax-devil then opens the paths the resolver returns. A plugin's `frontend` module runs in-process inside Owner pages with
+full DOM, CSS, and `PluginContext` access — installing a frontend plugin grants it full Owner control of ax-devil (Guests
+never load plugin frontends). An Owner without Full access can run any installed task with options they choose. Install
+only plugins you trust.

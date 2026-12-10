@@ -57,7 +57,7 @@ it("sends a GET's request as its query and any other method's as JSON, with path
   expect(scan[1]).toMatchObject({ method: "POST", body: '{"field":"f","settings":{}}' });
 });
 
-it("sends X-Join-Link for a sendable join credential and Authorization for a password", async () => {
+it("sends Authorization for a sendable password and omits join credentials", async () => {
   const sent = vi.fn(async () => ({ ok: true, status: 200 }));
   vi.stubGlobal("fetch", sent);
 
@@ -65,24 +65,8 @@ it("sends X-Join-Link for a sendable join credential and Authorization for a pas
     "ax-devil.credential",
     JSON.stringify({ kind: "join", session: "room-1", secret: "s3cret" }),
   );
-  window.sessionStorage.setItem(
-    "ax-devil.seat",
-    JSON.stringify({ session: "room-1", token: "seat-tok-1", own: false }),
-  );
-  await apiFetch("/api/plugins/grants/recent");
-  const joinHeaders = new Headers(
-    (sent.mock.calls[0] as unknown as [string, RequestInit])[1].headers,
-  );
-  expect(joinHeaders.get("X-Join-Link")).toBe("room-1.s3cret");
-  expect(joinHeaders.get("X-Seat-Token")).toBe("seat-tok-1");
-  expect(joinHeaders.get("Authorization")).toBeNull();
-
-  window.sessionStorage.setItem(
-    "ax-devil.credential",
-    JSON.stringify({ kind: "join", session: "room 1", secret: "bad" }),
-  );
-  await apiFetch("/api/plugins/grants/recent");
-  expect((sent.mock.calls[1] as unknown as [string, RequestInit])[1].headers).toBeUndefined();
+  await apiFetch("/api/plugins");
+  expect((sent.mock.calls[0] as unknown as [string, RequestInit])[1].headers).toBeUndefined();
 
   window.sessionStorage.setItem(
     "ax-devil.credential",
@@ -90,8 +74,7 @@ it("sends X-Join-Link for a sendable join credential and Authorization for a pas
   );
   await apiFetch("/api/plugins");
   const pwHeaders = new Headers(
-    (sent.mock.calls[2] as unknown as [string, RequestInit])[1].headers,
+    (sent.mock.calls[1] as unknown as [string, RequestInit])[1].headers,
   );
   expect(pwHeaders.get("Authorization")).toBe("Bearer pw!");
-  expect(pwHeaders.get("X-Join-Link")).toBeNull();
 });

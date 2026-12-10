@@ -86,14 +86,8 @@ impl Recording {
     /// Records `session` as the state `name`, projected for the owner and for a Guest. A state recorded twice must
     /// be the same Doc: a step may lead to a state the scenario built directly.
     fn state(&mut self, name: &str, session: &SessionState) {
-        let audience = |host_details| {
-            project_in(
-                &session.doc,
-                Audience { host_details },
-                &self.environment,
-                None,
-            )
-        };
+        let audience =
+            |host_details| project_in(&session.doc, Audience { host_details }, &self.environment);
         let both = Audiences {
             owner: audience(true),
             guest: audience(false),

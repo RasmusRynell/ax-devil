@@ -7,15 +7,12 @@ mod problems;
 mod seen;
 
 use crate::shortcut_commands::settle_default_keys;
-use api_types::{
-    GuestPluginView,
-    handlers::{CommandInfo, PluginSource, PluginStatus, PluginsInfo},
-};
+use api_types::handlers::{CommandInfo, PluginSource, PluginStatus, PluginsInfo};
 use foundation::{ErrorCode, UserError};
 use grants::GrantStore;
 use handler_api::Settings;
 use handlers::{HandlerSet, Handlers};
-use info::{Installed, built_in_info, guest_views, installed_info};
+use info::{Installed, built_in_info, installed_info};
 use plugins::{Manifest, PluginTask, Registry, Reserved};
 use problems::log_new_problems;
 use seen::{Seen, Stamp};
@@ -173,11 +170,6 @@ impl Plugins {
         Arc::clone(&self.current().info)
     }
 
-    /// The views of the plugins that loaded, as a Guest may show them while sharing allows plugin views.
-    pub fn guest_views(&self) -> Vec<GuestPluginView> {
-        guest_views(&self.info())
-    }
-
     /// The task with this handler id, of an installed plugin that loaded.
     pub fn task(&self, id: &str) -> Option<Arc<PluginTask>> {
         self.current()
@@ -187,8 +179,9 @@ impl Plugins {
             .cloned()
     }
 
-    /// The folder whose files the views under `token` are served from. A token lasts until the plugins reload.
-    pub fn view_root(&self, token: &str) -> Option<PathBuf> {
+    /// The folder whose files the frontend extension under `token` is served from. A token lasts until the plugins
+    /// reload.
+    pub fn frontend_root(&self, token: &str) -> Option<PathBuf> {
         self.current().roots.get(token).cloned()
     }
 
@@ -223,7 +216,7 @@ impl Plugins {
             }
         }
         let wait = seen.wait;
-        let (handlers, current) = self.read(registry, &mut seen);
+        let (handlers, current) = self.read(registry, &mut seen, None);
         // The listing leaves out what a manifest edit may change, so it only tells a retry apart from a reload when
         // the files were the same before and when `read` stamped them.
         if unchanged && seen.stamp == stamp && current.info == self.info() {
@@ -282,14 +275,14 @@ impl Plugins {
         target: &str,
         path_of: impl FnOnce(&Path) -> PathBuf,
     ) -> Result<Arc<PluginsInfo>, UserError> {
-        self.change(target, |installed, reserved| {
+        self.change_inner(target, |installed, reserved| {
             let Some(index) = installed.find(target).map_err(ambiguous)? else {
-                return Ok(false);
+                return Ok(None);
             };
             let path = path_of(&installed.manifests()[index]);
             installed
                 .update(index, &path, reserved)
-                .map(|_| true)
+                .map(|manifest| Some(Some(manifest.folder().to_path_buf())))
                 .map_err(|error| invalid(&path, &error))
         })
     }
@@ -358,6 +351,16 @@ impl Plugins {
         target: &str,
         edit: impl FnOnce(&mut Registry, &Reserved) -> Result<bool, UserError>,
     ) -> Result<Arc<PluginsInfo>, UserError> {
+        self.change_inner(target, |installed, reserved| {
+            Ok(edit(installed, reserved)?.then_some(None))
+        })
+    }
+
+    fn change_inner(
+        &self,
+        target: &str,
+        edit: impl FnOnce(&mut Registry, &Reserved) -> Result<Option<Option<PathBuf>>, UserError>,
+    ) -> Result<Arc<PluginsInfo>, UserError> {
         let registry = self.registry.as_ref().map_err(|reason| {
             UserError::new(
                 ErrorCode::PluginInvalid,
@@ -369,30 +372,36 @@ impl Plugins {
             .map_err(|error| UserError::new(ErrorCode::PluginInvalid, error.to_string()))?;
         let mut installed = Registry::read(registry)
             .map_err(|error| UserError::new(ErrorCode::PluginInvalid, error.to_string()))?;
-        if !edit(&mut installed, &reserved(&self.built_in))? {
+        let Some(rotated) = edit(&mut installed, &reserved(&self.built_in))? else {
             return Err(UserError::new(
                 ErrorCode::UnknownHandler,
                 format!("No installed plugin matches '{target}'"),
             ));
-        }
+        };
         installed.save().map_err(|error| {
             UserError::new(
                 ErrorCode::Internal,
                 format!("Cannot save {}: {error}", registry.display()),
             )
         })?;
-        self.load(registry, &mut seen);
+        self.load(registry, &mut seen, rotated.as_deref());
         Ok(self.info())
     }
 
     /// Reads the registry and swaps in what it lists.
-    fn load(&self, registry: &Path, seen: &mut Seen) {
-        let (handlers, current) = self.read(registry, seen);
+    fn load(&self, registry: &Path, seen: &mut Seen, rotate_folder: Option<&Path>) {
+        let (handlers, current) = self.read(registry, seen, rotate_folder);
         self.swap(handlers, current);
     }
 
-    /// The handlers and listing the registry lists now. A plugin keeps its view token while it stays in its folder.
-    fn read(&self, registry: &Path, seen: &mut Seen) -> (Handlers, Current) {
+    /// The handlers and listing the registry lists now. A plugin keeps its frontend token while it stays in its folder
+    /// unless `rotate_folder` names it (on explicit update/reread).
+    fn read(
+        &self,
+        registry: &Path,
+        seen: &mut Seen,
+        rotate_folder: Option<&Path>,
+    ) -> (Handlers, Current) {
         // Before the files are read, so a change made meanwhile is seen by the next refresh.
         *seen = Seen {
             stamp: Stamp::of(registry),
@@ -403,7 +412,7 @@ impl Plugins {
             plugins: installed,
             tasks,
             roots,
-        } = installed_info(&loaded, &self.current().roots);
+        } = installed_info(&loaded, &self.current().roots, rotate_folder);
         let mut plugins = built_in_info(&self.built_in);
         plugins.extend(installed);
         settle_default_keys(

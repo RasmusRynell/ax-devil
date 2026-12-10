@@ -2,7 +2,7 @@ import { apiFetch, failWith } from "../client/api";
 import { reasonOf } from "../client/errors";
 import { linesOf } from "../client/lines";
 import type { TaskLine, TaskProgressInfo } from "../generated/api";
-import type { TaskRun } from "./busProtocol";
+import type { TaskRun } from "./types";
 
 /** Runs a task through the backend until it is done, failed or aborted, telling `onProgress` as it goes. */
 export async function streamTask(

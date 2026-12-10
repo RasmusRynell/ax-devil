@@ -1,19 +1,13 @@
-//! Reading the task, view and command handlers and the lane inputs of a task or a `lanes` decoder, and checking what
+//! Reading the task and command handlers and the lane inputs of a task or a `lanes` decoder, and checking what
 //! they refer to.
 
-use std::{
-    collections::HashSet,
-    path::{Path, PathBuf},
-};
+use std::collections::HashSet;
 
-use handler_api::{On, Place};
+use handler_api::On;
 use serde_json::Value;
 
 use super::Fields;
-use crate::{
-    CommandHandler, Handler, LaneInputs, ManifestError, SkippedHandler, TaskHandler, ViewHandler,
-    manifest::is_inside,
-};
+use crate::{CommandHandler, Handler, LaneInputs, ManifestError, SkippedHandler, TaskHandler};
 
 impl Fields<'_> {
     /// The `lanes` list and optional `video` flag.
@@ -58,26 +52,6 @@ impl Fields<'_> {
         })
     }
 
-    pub(super) fn view(&mut self) -> Result<ViewHandler, ManifestError> {
-        let id = self.id("id")?;
-        let title = self.non_empty("title")?;
-        let icon = self.optional_non_empty("icon")?;
-        let place = self.string("place")?;
-        let place: Place = serde_json::from_value(place.clone().into())
-            .map_err(|_| self.error("place", format!("'{place}' is not sidebar, main or video")))?;
-        let document = PathBuf::from(self.non_empty("document")?);
-        if !is_inside(&document) {
-            return Err(self.error("document", "must be a path inside the plugin's folder"));
-        }
-        Ok(ViewHandler {
-            id,
-            title,
-            icon,
-            place,
-            document,
-        })
-    }
-
     pub(super) fn command(&mut self) -> Result<CommandHandler, ManifestError> {
         let id = self.id("id")?;
         let title = self.non_empty("title")?;
@@ -94,56 +68,27 @@ impl Fields<'_> {
     }
 }
 
-/// Sets aside the handlers that refer to something that is not there: a view whose document is not a file of the
-/// plugin, and a command that runs nothing it may run (another plugin's handler, a resolver, a decoder, or a
-/// view set aside). The rest keep their order.
-pub(super) fn resolve(
-    handlers: Vec<Handler>,
-    folder: &Path,
-) -> (Vec<Handler>, Vec<SkippedHandler>) {
+/// Sets aside commands that refer to something that is not a derived_lane or task of this plugin.
+pub(super) fn resolve(handlers: Vec<Handler>) -> (Vec<Handler>, Vec<SkippedHandler>) {
     let mut skipped = Vec::new();
-    let mut set_aside = |handler: &Handler, reason: String| {
-        skipped.push(SkippedHandler {
-            kind: handler.kind().to_owned(),
-            id: Some(handler.id().to_owned()),
-            reason,
-        });
-    };
-    let mut kept = Vec::with_capacity(handlers.len());
-    for handler in handlers {
-        match &handler {
-            Handler::View(view) if !folder.join(&view.document).is_file() => {
-                let reason = format!(
-                    "document '{}' is not a file in the plugin's folder",
-                    view.document.display()
-                );
-                set_aside(&handler, reason);
-            }
-            _ => kept.push(handler),
-        }
-    }
-    let runnable: HashSet<String> = kept
+    let runnable: HashSet<String> = handlers
         .iter()
-        .filter(|handler| {
-            matches!(
-                handler,
-                Handler::DerivedLane(_) | Handler::Task(_) | Handler::View(_)
-            )
-        })
+        .filter(|handler| matches!(handler, Handler::DerivedLane(_) | Handler::Task(_)))
         .map(|handler| handler.id().to_owned())
         .collect();
-    let (handlers, unresolved): (Vec<_>, Vec<_>) = kept.into_iter().partition(|handler| {
+    let (handlers, unresolved): (Vec<_>, Vec<_>) = handlers.into_iter().partition(|handler| {
         !matches!(handler, Handler::Command(command) if !runnable.contains(&command.runs))
     });
     for handler in &unresolved {
         if let Handler::Command(command) = handler {
-            set_aside(
-                handler,
-                format!(
-                    "runs '{}', which is not a derived_lane, task or view of this plugin",
+            skipped.push(SkippedHandler {
+                kind: handler.kind().to_owned(),
+                id: Some(handler.id().to_owned()),
+                reason: format!(
+                    "runs '{}', which is not a derived_lane or task of this plugin",
                     command.runs
                 ),
-            );
+            });
         }
     }
     (handlers, skipped)

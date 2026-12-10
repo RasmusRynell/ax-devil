@@ -10,7 +10,7 @@ mod commands;
 pub use commands::*;
 pub use sessions::{CURSOR_NAME_MAX, CursorElement, CursorPoint};
 
-use crate::{ErrorWire, handlers::ViewInfo, workspace::WorkspaceState};
+use crate::{ErrorWire, workspace::WorkspaceState};
 use serde::{Deserialize, Serialize};
 use sessions::{
     CursorOptions, EndReason, SeatMode, SeatRole,
@@ -141,22 +141,6 @@ pub struct SharingInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub link_problem: Option<String>,
-    /// Whether Guests see the Owner's plugin views, read-only.
-    pub plugin_views: bool,
-}
-
-/// A plugin view a Guest may show, read-only, while sharing allows plugin views: no host path, failure, command or
-/// lane reader of its plugin.
-#[derive(Clone, Debug, PartialEq, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct GuestPluginView {
-    /// The plugin id.
-    pub plugin: String,
-    /// The view, with the address it is served at.
-    pub view: ViewInfo,
-    /// The plugin's text, choice and integer settings, with the defaults filled in; never a path.
-    #[ts(type = "Record<string, unknown>")]
-    pub settings: serde_json::Map<String, serde_json::Value>,
 }
 
 /// The Doc as a Guest or an Owner may see it. Built only by the backend's projection.
@@ -165,10 +149,6 @@ pub struct GuestPluginView {
 pub struct DocWire {
     /// The items, how they resolved, and which have a viewer open.
     pub workspace: WorkspaceState,
-    /// The plugin views a Guest may show while sharing allows them; an Owner reads `GET /api/plugins` instead.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    #[ts(as = "Option<Vec<GuestPluginView>>", optional)]
-    pub plugin_views: Vec<GuestPluginView>,
 }
 
 /// How a command ended.

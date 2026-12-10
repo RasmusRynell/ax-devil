@@ -36,14 +36,15 @@ import {
 import { writeClipboard } from "../tools/table/clipboard";
 import type { Settings } from "../resolvers/scan";
 import { usePluginListing } from "./listing";
+import { usePluginRegistry } from "./registry";
 
 /** What the contributions of each kind are called in a plugin's row; a new kind is a new entry. */
 const KINDS: Record<string, string> = {
+  frontend: "Frontend",
   decoder: "Decoders",
   derived_lane: "Derived lanes",
   playlist_resolver: "Playlists",
   task: "Tasks",
-  view: "Views",
   command: "Commands",
 };
 
@@ -167,11 +168,13 @@ function SettingsForm({
 
 function Row({
   plugin,
+  frontendError,
   busy,
   onChange,
   onSave,
 }: {
   plugin: PluginInfo;
+  frontendError?: string;
   busy: boolean;
   onChange?: (action: "update" | "remove", manifest: string) => void;
   onSave: (manifest: string, values: Settings) => void;
@@ -216,7 +219,10 @@ function Row({
         )}
       </div>
       {status.state === "loaded" ? (
-        <Contributions rows={status.rows} />
+        <>
+          <Contributions rows={status.rows} />
+          {frontendError && <Refusal reason={`Frontend failed: ${frontendError}`} />}
+        </>
       ) : (
         <Refusal reason={status.reason} />
       )}
@@ -251,6 +257,7 @@ function Row({
 export function PluginsView() {
   // `apply` shows a change's answer instead of any read still pending.
   const { value: info, error, apply, reload } = usePluginListing();
+  const { errors: frontendErrors } = usePluginRegistry();
   const failure = error ? reasonOf(error as ErrorWire) : null;
   // Installing and removing run code on the server's machine: only Full access may.
   const { owner, fullAccess: mayChange } = useAccess();
@@ -359,6 +366,11 @@ export function PluginsView() {
                     <Row
                       key={keyOf(plugin)}
                       plugin={plugin}
+                      frontendError={
+                        plugin.status.state === "loaded"
+                          ? frontendErrors.get(plugin.status.id)
+                          : undefined
+                      }
                       busy={busy}
                       onSave={(plugin, values) =>
                         void change("POST /api/plugins/settings", { plugin, values })

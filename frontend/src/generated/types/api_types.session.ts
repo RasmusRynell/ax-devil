@@ -1,7 +1,6 @@
 // Generated from api_types::session by make; do not edit.
 
 import type { ErrorWire } from "./api_types.error";
-import type { ViewInfo } from "./api_types.handlers";
 import type { SessionCommand } from "./api_types.session.commands";
 import type { WorkspaceState } from "./api_types.workspace";
 import type { CursorOptions, EndedReason, SeatMode, SeatRole } from "./sessions";
@@ -31,29 +30,7 @@ export type DocWire = {
 /**
  * The items, how they resolved, and which have a viewer open.
  */
-workspace: WorkspaceState, 
-/**
- * The plugin views a Guest may show while sharing allows them; an Owner reads `GET /api/plugins` instead.
- */
-pluginViews?: Array<GuestPluginView>, };
-
-/**
- * A plugin view a Guest may show, read-only, while sharing allows plugin views: no host path, failure, command or
- * lane reader of its plugin.
- */
-export type GuestPluginView = { 
-/**
- * The plugin id.
- */
-plugin: string, 
-/**
- * The view, with the address it is served at.
- */
-view: ViewInfo, 
-/**
- * The plugin's text, choice and integer settings, with the defaults filled in; never a path.
- */
-settings: Record<string, unknown>, };
+workspace: WorkspaceState, };
 
 /**
  * What this seat is allowed to do, in the rows of the role table.
@@ -305,11 +282,7 @@ link?: string,
 /**
  * Why there is no link, when other machines cannot reach this backend; an Owner seat only.
  */
-linkProblem?: string, 
-/**
- * Whether Guests see the Owner's plugin views, read-only.
- */
-pluginViews: boolean, };
+linkProblem?: string, };
 
 /**
  * What a `Changed` notice names: the answers a client asks for again. Every topic's routes are the Owner's, so only

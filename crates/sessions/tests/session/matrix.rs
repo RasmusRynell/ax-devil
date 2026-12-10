@@ -172,10 +172,6 @@ fn samples(world: &World) -> Vec<(Command, Needs)> {
             }),
             Needs::Control,
         ),
-        (
-            Command::Control(Control::SetPluginViews { enabled: true }),
-            Needs::Control,
-        ),
         (Command::Control(Control::RegenerateLink), Needs::Control),
         (Command::Control(Control::Stop), Needs::Control),
         (

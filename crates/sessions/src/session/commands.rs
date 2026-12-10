@@ -51,11 +51,6 @@ pub enum Control {
         /// What every Guest may do.
         access: Access,
     },
-    /// Change whether Guests see the Owner's plugin views, read-only.
-    SetPluginViews {
-        /// Whether they do.
-        enabled: bool,
-    },
     /// Replace the join link; seats already in stay.
     RegenerateLink,
     /// Stop sharing: every Guest is removed. The Session and its Owner seats continue.
@@ -299,7 +294,6 @@ fn control(next: &mut SessionState, control: Control, fresh: &Fresh) -> Result<(
                     session: next.id,
                     secret: fresh.secret.clone(),
                 },
-                plugin_views: false,
             });
         }
         Control::SetAccess { access } => {
@@ -310,12 +304,6 @@ fn control(next: &mut SessionState, control: Control, fresh: &Fresh) -> Result<(
                     seat.view = None;
                 }
             }
-        }
-        Control::SetPluginViews { enabled } => {
-            next.sharing
-                .as_mut()
-                .ok_or(Refusal::NotSharing)?
-                .plugin_views = enabled;
         }
         Control::RegenerateLink => {
             let sharing = next.sharing.as_mut().ok_or(Refusal::NotSharing)?;

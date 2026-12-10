@@ -89,7 +89,7 @@ async fn send(
     let headers: HeaderMap = response.headers().clone();
     assert_eq!(
         headers["content-security-policy"],
-        "frame-ancestors 'none'; default-src 'self'; img-src 'self' data:",
+        "frame-ancestors 'none'; default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; font-src 'self' data:",
         "{method} {path}"
     );
     assert_eq!(headers["x-frame-options"], "DENY", "{method} {path}");
