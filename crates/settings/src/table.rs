@@ -119,6 +119,28 @@ pub const TABLE: &[Setting] = &[
         ..BASE
     },
     Setting {
+        key: "ui.main_plugin",
+        // `<plugin id>.<view id>` of the open main plugin view; empty when none is open.
+        kind: Kind::Text { default: "" },
+        label: "Open main plugin view",
+        page: None,
+        section: "",
+        env: false,
+        scope: Scope::Personal,
+        ..BASE
+    },
+    Setting {
+        key: "ui.main_plugin_split",
+        // Whether the open main plugin view shares the main area beside video viewers.
+        kind: Kind::Bool { default: true },
+        label: "Split main plugin view",
+        page: None,
+        section: "",
+        env: false,
+        scope: Scope::Personal,
+        ..BASE
+    },
+    Setting {
         key: "overlays.object_details",
         kind: Kind::Bool { default: true },
         label: "Show object details on hover and click",
