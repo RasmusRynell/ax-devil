@@ -12,9 +12,20 @@ import type { ItemState } from "../generated/api";
 import { useCan, useSetView, useView } from "../session/session";
 import { PaneBudget } from "../playback/budget";
 import { Banner } from "../kit/Banner";
+import { PluginMountHost } from "../plugins/mounts";
+import { usePluginRegistry } from "../plugins/registry";
 import { viewerFor } from "../viewers";
-import { extent, prune, rects, resize, seams, type Path, type Size } from "../viewer/layout";
-import { activated, moved, pinned, resized } from "../viewer/placement";
+import {
+  extent,
+  prune,
+  rects,
+  resize,
+  seams,
+  type PaneKey,
+  type Path,
+  type Size,
+} from "../viewer/layout";
+import { activated, closePlugin, moved, pinned, resized } from "../viewer/placement";
 import { Pane } from "../viewer/Pane";
 import { useHeaderFailure } from "./headerFailure";
 import { PaneMenu, type PaneMenuAt } from "./PaneMenu";
@@ -110,7 +121,7 @@ function useSize(): [Size, RefObject<HTMLDivElement | null>] {
         Math.floor(box.width - (element.offsetWidth - element.clientWidth)),
         Math.floor(box.height - (element.offsetHeight - element.clientHeight)),
       ];
-      // Keeping the last non-zero size while hidden prevents panes from unmounting when a full-width plugin view covers them.
+      // Keeping the last non-zero size while hidden (e.g. narrow screen with sidebar open) prevents panes from unmounting.
       if (w === 0 && h === 0) return;
       setSize((now) => (now.w === w && now.h === h ? now : { w, h }));
     };
@@ -126,14 +137,21 @@ function useSize(): [Size, RefObject<HTMLDivElement | null>] {
 }
 
 /**
- * The central area while viewers are open: a pane for each, laid out as the window's view says. The panes are
- * siblings, each placed from the rectangle its place in the layout gives it, never nested like the layout: a pane
- * that moves or is split keeps its place in the document, so its viewer neither remounts nor restarts. A seam
- * shows a share while it is dragged and the view takes it when the drag ends. Panes never get less than their least
- * size: an area too small for them scrolls. The panes share the window's frame memory equally.
+ * The central area while viewers or main plugin mounts are open: a pane for each, laid out as the window's view says.
+ * The panes are siblings, each placed from the rectangle its place in the layout gives it, never nested like the
+ * layout: a pane that moves or is split keeps its place in the document, so its viewer or plugin mount neither
+ * remounts nor restarts. A seam shows a share while it is dragged and the view takes it when the drag ends. Panes
+ * never get less than their least size: an area too small for them scrolls. Video panes share the window's frame
+ * memory equally.
  */
-export function SplitArea({ hidden = false }: { hidden?: boolean } = {}) {
+export function SplitArea({
+  onClosePlugin,
+}: {
+  /** Called when a plugin pane's close button is pressed; defaults to removing it from the layout. */
+  onClosePlugin?: (id: string) => void;
+} = {}) {
   const { viewers, active } = useViewers();
+  const { main: mainMounts } = usePluginRegistry();
   const [layout] = useView("layout");
   const setView = useSetView();
   const closePanes = useClosePanes();
@@ -146,36 +164,36 @@ export function SplitArea({ hidden = false }: { hidden?: boolean } = {}) {
   );
   const [size, area] = useSize();
   const [dragging, setDragging] = useState<{ path: Path; share: number } | null>(null);
-  const dragged = useRef<number | null>(null);
+  const dragged = useRef<PaneKey | null>(null);
   const [menu, setMenu] = useState<PaneMenuAt | null>(null);
   const [shownViews] = useView("viewers");
   const { failure, begin, clear } = useHeaderFailure(viewers, shownViews, useHidden());
 
-  const placed = useMemo(
-    () => prune(layout, (id) => viewers.some((viewer) => viewer.id === id)),
-    [layout, viewers],
+  const keep = useCallback(
+    (key: PaneKey) =>
+      typeof key === "number"
+        ? viewers.some((viewer) => viewer.id === key)
+        : mainMounts.some((mount) => mount.fullId === key),
+    [viewers, mainMounts],
   );
+  const placed = useMemo(() => prune(layout, keep), [layout, keep]);
   const shown = placed && dragging ? resize(placed, dragging.path, dragging.share) : placed;
-  const layoutSize = useMemo(
-    () => (hidden && size.w === 0 && size.h === 0 ? { w: 640, h: 480 } : size),
-    [hidden, size],
-  );
-  const boxes = useMemo(() => rects(shown, layoutSize), [shown, layoutSize]);
-  const bars = useMemo(() => seams(shown, layoutSize), [shown, layoutSize]);
+  const boxes = useMemo(() => rects(shown, size), [shown, size]);
+  const bars = useMemo(() => seams(shown, size), [shown, size]);
+  const viewerCount = viewers.filter((viewer) => boxes.has(viewer.id)).length;
 
   const onResize = (path: Path, share: number, final: boolean) => {
     if (!final) return setDragging({ path, share });
     setDragging(null);
-    setView((now) => resized(now, path, share, (id) => viewers.some((viewer) => viewer.id === id)));
+    setView((now) => resized(now, path, share, keep));
   };
+  const closeMount = (id: string) =>
+    onClosePlugin ? onClosePlugin(id) : setView((now) => closePlugin(now, id));
 
   const room = extent(shown, size);
   return (
-    <div
-      ref={area}
-      className={hidden ? "hidden" : "h-full min-h-0 w-full min-w-0 flex-1 overflow-auto"}
-    >
-      <PaneBudget panes={boxes.size}>
+    <div ref={area} className="h-full min-h-0 w-full min-w-0 flex-1 overflow-auto">
+      <PaneBudget panes={viewerCount}>
         <div className="relative" style={{ width: room.w, height: room.h }}>
           {viewers.map((viewer) => {
             const box = boxes.get(viewer.id);
@@ -183,7 +201,7 @@ export function SplitArea({ hidden = false }: { hidden?: boolean } = {}) {
               box && (
                 <Pane
                   key={viewer.id}
-                  viewer={viewer.id}
+                  paneKey={viewer.id}
                   title={viewer.item.label}
                   pinned={viewer.pinned}
                   active={viewer.id === active?.id}
@@ -216,6 +234,29 @@ export function SplitArea({ hidden = false }: { hidden?: boolean } = {}) {
                   }
                 >
                   <PaneContent viewer={viewer} dismissed={dismissed} onDismiss={dismiss} />
+                </Pane>
+              )
+            );
+          })}
+          {mainMounts.map((mount) => {
+            const box = boxes.get(mount.fullId);
+            return (
+              box && (
+                <Pane
+                  key={mount.fullId}
+                  paneKey={mount.fullId}
+                  title={mount.title}
+                  rect={box}
+                  canClose={mayArrange}
+                  dragged={dragged}
+                  onClose={() => closeMount(mount.fullId)}
+                  onDrop={(source, side) =>
+                    setView((now) => moved(now, source, mount.fullId, side))
+                  }
+                >
+                  <div className="min-h-0 flex-1 bg-panel">
+                    <PluginMountHost key={mount.fullId} name={mount.fullId} render={mount.render} />
+                  </div>
                 </Pane>
               )
             );

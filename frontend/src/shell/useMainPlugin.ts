@@ -1,64 +1,83 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useAccess } from "../client/access";
 import { useSettings } from "../client/settings";
 import { usePluginListing } from "../plugins/listing";
 import { usePluginRegistry, type RegisteredMainMount } from "../plugins/registry";
-import { useAllowed, useView } from "../session/session";
+import { useAllowed, useSetView, useView } from "../session/session";
+import { pluginLeaves } from "../viewer/layout";
+import { closePlugin, openPlugin } from "../viewer/placement";
 
-/** The open main plugin mount and split state, persisted across restarts for the Owner. */
+/** The open main plugin mounts in the layout, with Owner persistence across restarts. */
 export interface MainPluginState {
-  id: string | undefined;
-  view: RegisteredMainMount | null;
-  split: boolean;
+  views: readonly RegisteredMainMount[];
+  activeIds: ReadonlySet<string>;
   open: (id: string) => void;
-  close: () => void;
-  toggleSplit: () => void;
+  close: (id: string) => void;
 }
 
 /**
- * Manages the active `main` plugin mount and its split preference. Persists the Owner's choice in Personal settings so
- * restarts reopen the same mount once its frontend plugin registers it.
+ * Manages `main` plugin mounts inside the window's split layout. Persists the Owner's latest open mount in Personal
+ * settings so restarts reopen it once its frontend plugin registers it.
  */
-export function useMainPlugin(): MainPluginState {
+export function useMainPlugin(onFull?: () => void): MainPluginState {
   const { owner } = useAccess();
   const allowed = useAllowed();
   const { values, set } = useSettings();
   const pluginListing = usePluginListing();
   const { main: mainViews } = usePluginRegistry();
-  const [id, setId] = useView("mainPlugin");
-  const [split, setSplit] = useState(() => !owner || values["ui.main_plugin_split"] !== false);
+  const [layout] = useView("layout");
+  const setView = useSetView();
   const restored = useRef(false);
-  const view = mainViews.find((entry) => entry.fullId === id) ?? null;
+  const onFullRef = useRef(onFull);
+  onFullRef.current = onFull;
+
+  const openIds = useMemo(() => pluginLeaves(layout), [layout]);
+  const views = useMemo(
+    () => mainViews.filter((entry) => openIds.includes(entry.fullId)),
+    [mainViews, openIds],
+  );
+  const activeIds = useMemo(() => new Set(views.map((entry) => entry.fullId)), [views]);
 
   const open = (nextId: string) => {
     restored.current = true;
-    setId(nextId);
+    let refused = false;
+    setView((now) => {
+      const next = openPlugin(now, nextId);
+      if (!next) {
+        refused = true;
+        return now;
+      }
+      return next;
+    });
+    if (refused) {
+      onFullRef.current?.();
+      return;
+    }
     if (owner) void set("ui.main_plugin", nextId);
   };
 
-  const close = () => {
+  const close = (closeId: string) => {
     restored.current = true;
-    setId(undefined);
-    if (owner) void set("ui.main_plugin", "");
-  };
-
-  const toggleSplit = () => {
-    const next = !split;
-    setSplit(next);
-    if (owner) void set("ui.main_plugin_split", next);
+    let remaining = "";
+    setView((now) => {
+      const next = closePlugin(now, closeId);
+      remaining = pluginLeaves(next.layout)[0] ?? "";
+      return next;
+    });
+    if (owner) void set("ui.main_plugin", remaining);
   };
 
   useEffect(() => {
     if (!owner || !allowed.view || pluginListing.value === undefined) return;
     if (restored.current) return;
     const saved = typeof values["ui.main_plugin"] === "string" ? values["ui.main_plugin"] : "";
-    if (!saved || id) {
+    if (!saved || openIds.includes(saved)) {
       restored.current = true;
       return;
     }
     if (mainViews.some((entry) => entry.fullId === saved)) {
       restored.current = true;
-      setId(saved);
+      setView((now) => openPlugin(now, saved) ?? now);
       return;
     }
     const savedPlugin = saved.split(".")[0];
@@ -72,11 +91,11 @@ export function useMainPlugin(): MainPluginState {
     pluginListing.value,
     pluginListing.frontends,
     values,
-    id,
+    openIds,
     mainViews,
-    setId,
+    setView,
     set,
   ]);
 
-  return { id, view, split, open, close, toggleSplit };
+  return { views, activeIds, open, close };
 }

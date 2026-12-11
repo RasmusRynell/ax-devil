@@ -36,7 +36,6 @@ import { KeptStateProvider } from "../kit/keptState";
 import { PluginHost } from "../plugins/host";
 import { PluginViewsProvider, usePluginCommands } from "../plugins/listing";
 import { AmbientPluginLayer } from "../plugins/mounts";
-import { MainPluginPane } from "./MainPluginPane";
 import { useMainPlugin } from "./useMainPlugin";
 import { RunCommandContext, useRunPlugin, type RunAt } from "../plugins/RunDialog";
 import { RevealLive, RevealShown } from "./RevealShown";
@@ -173,7 +172,7 @@ function ShellBody({ version }: { version: string }) {
 
   // Commands with behavior; every other command is a placeholder that does nothing yet. The open viewer adds its own.
   const plugins = usePluginCommands();
-  const main = useMainPlugin();
+  const main = useMainPlugin(() => setNotice(`Cap at ${MAX_PANES} panes`));
   const isNarrow = () => Boolean(window.matchMedia?.("(max-width: 39.999rem)")?.matches);
   const openMainPlugin = (id: string) => {
     main.open(id);
@@ -251,7 +250,7 @@ function ShellBody({ version }: { version: string }) {
   const activate = (item: ActivityItem) => {
     if (item.opens === "command") run(item.id);
     else if (item.opens === "main") {
-      if (main.id === item.id && !(sidebar.open && isNarrow())) main.close();
+      if (main.activeIds.has(item.id) && !(sidebar.open && isNarrow())) main.close(item.id);
       else openMainPlugin(item.id);
     } else if (sidebar.open && viewId(sidebar.view) === item.id)
       setSidebar({ ...sidebar, open: false });
@@ -260,7 +259,7 @@ function ShellBody({ version }: { version: string }) {
   // What each region of this window shows, so a cursor lands by region only where the same thing is shown.
   const scopes: Scopes = {
     sidebar: viewId(sidebar.view),
-    main: main.view ? main.view.fullId : (active?.item.id ?? "welcome"),
+    main: active?.item.id ?? main.views[0]?.fullId ?? "welcome",
   };
 
   useEffect(() => {
@@ -376,7 +375,7 @@ function ShellBody({ version }: { version: string }) {
           <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
             <ActivityBar
               active={sidebar.open ? viewId(sidebar.view) : null}
-              activeMain={main.view ? main.view.fullId : null}
+              activeMain={main.activeIds}
               onSelect={activate}
             />
             {sidebar.open && <Sidebar view={sidebar.view} onRun={run} onAddLive={addLive} />}
@@ -384,19 +383,11 @@ function ShellBody({ version }: { version: string }) {
               data-cursor-region="main"
               className={`flex min-h-0 min-w-0 flex-1 overflow-auto ${sidebar.open ? "max-sm:hidden" : ""}`}
             >
-              {viewers.length > 0 && <SplitArea hidden={Boolean(main.view && !main.split)} />}
-              {main.view ? (
-                <MainPluginPane
-                  view={main.view}
-                  hasViewers={viewers.length > 0}
-                  split={main.split}
-                  canClose={allowed.view}
-                  onToggleSplit={main.toggleSplit}
-                  onClose={main.close}
-                />
-              ) : viewers.length === 0 ? (
+              {viewers.length > 0 || main.views.length > 0 ? (
+                <SplitArea onClosePlugin={main.close} />
+              ) : (
                 <Welcome onRun={run} />
-              ) : null}
+              )}
             </main>
           </div>
           <Presence scopes={scopes} />

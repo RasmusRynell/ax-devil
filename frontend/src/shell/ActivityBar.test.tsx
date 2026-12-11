@@ -62,7 +62,7 @@ it("lists main-area plugin mounts and reflects activeMain on aria-pressed", asyn
             <PluginViewsProvider>
               <ActivityBar
                 active={null}
-                activeMain="room-viewer.map"
+                activeMain={new Set(["room-viewer.map"])}
                 onSelect={(item) => selected.push(`${item.opens}:${item.id}`)}
               />
             </PluginViewsProvider>

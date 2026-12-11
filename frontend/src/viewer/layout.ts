@@ -1,5 +1,8 @@
 import type { Axis, Layout } from "../generated/api";
 
+/** Identifies a leaf pane: a viewer id (`number`) or a plugin main mount id (`string`). */
+export type PaneKey = number | string;
+
 /** Where a dragged pane lands on another: it takes that half of it. */
 export type Side = "left" | "right" | "top" | "bottom";
 
@@ -42,12 +45,33 @@ export const HALF = WHOLE / 2;
 /** [AI] The size areas are compared at when no pane has been measured, such as choosing where an opened item goes. */
 const NOMINAL: Size = { w: 1600, h: 900 };
 
+const leafKey = (layout: Layout): PaneKey | undefined =>
+  layout.type === "pane" ? layout.viewer : layout.type === "plugin" ? layout.view : undefined;
+
+const leafNode = (key: PaneKey): Layout =>
+  typeof key === "number" ? { type: "pane", viewer: key } : { type: "plugin", view: key };
+
 /** The viewers in the panes, in layout order. */
 export function leaves(layout: Layout | undefined): number[] {
   if (!layout) return [];
-  return layout.type === "pane"
-    ? [layout.viewer]
-    : [...leaves(layout.first), ...leaves(layout.second)];
+  if (layout.type === "pane") return [layout.viewer];
+  if (layout.type === "plugin") return [];
+  return [...leaves(layout.first), ...leaves(layout.second)];
+}
+
+/** The plugin main mounts in the panes, in layout order. */
+export function pluginLeaves(layout: Layout | undefined): string[] {
+  if (!layout) return [];
+  if (layout.type === "plugin") return [layout.view];
+  if (layout.type === "pane") return [];
+  return [...pluginLeaves(layout.first), ...pluginLeaves(layout.second)];
+}
+
+/** Every leaf pane (viewers and plugin mounts), in layout order. */
+export function allLeaves(layout: Layout | undefined): PaneKey[] {
+  if (!layout) return [];
+  if (layout.type === "split") return [...allLeaves(layout.first), ...allLeaves(layout.second)];
+  return [layout.type === "pane" ? layout.viewer : layout.view];
 }
 
 /**
@@ -56,68 +80,72 @@ export function leaves(layout: Layout | undefined): number[] {
  */
 export function prune(
   layout: Layout | undefined,
-  keep: (viewer: number) => boolean,
+  keep: (key: PaneKey) => boolean,
 ): Layout | undefined {
   if (!layout) return undefined;
-  if (layout.type === "pane") return keep(layout.viewer) ? layout : undefined;
+  if (layout.type !== "split") {
+    return keep(layout.type === "pane" ? layout.viewer : layout.view) ? layout : undefined;
+  }
   const first = prune(layout.first, keep);
   const second = prune(layout.second, keep);
   if (first === layout.first && second === layout.second) return layout;
   return first && second ? { ...layout, first, second } : (first ?? second);
 }
 
-/** `layout` without the pane of `viewer`. */
-export const remove = (layout: Layout | undefined, viewer: number): Layout | undefined =>
-  prune(layout, (id) => id !== viewer);
+/** `layout` without the pane `key`. */
+export const remove = (layout: Layout | undefined, key: PaneKey): Layout | undefined =>
+  prune(layout, (id) => id !== key);
 
-/** `layout` with the pane of `from` showing `to` instead. */
-export function swap(layout: Layout, from: number, to: number): Layout {
-  if (layout.type === "pane") return layout.viewer === from ? { type: "pane", viewer: to } : layout;
+/** `layout` with the pane `from` showing `to` instead. */
+export function swap(layout: Layout, from: PaneKey, to: PaneKey): Layout {
+  if (layout.type !== "split") {
+    return (layout.type === "pane" ? layout.viewer : layout.view) === from ? leafNode(to) : layout;
+  }
   return { ...layout, first: swap(layout.first, from, to), second: swap(layout.second, from, to) };
 }
 
 /**
- * `layout` with a pane for `viewer` taking the `side` half of the pane `target`. Left and right make a row, top and
+ * `layout` with a pane for `added` taking the `side` half of the pane `target`. Left and right make a row, top and
  * bottom a column; the two start equal. Without `target` in the layout, it is unchanged.
  */
-export function split(layout: Layout, target: number, viewer: number, side: Side): Layout {
+export function split(layout: Layout, target: PaneKey, added: PaneKey, side: Side): Layout {
   if (layout.type === "split")
     return {
       ...layout,
-      first: split(layout.first, target, viewer, side),
-      second: split(layout.second, target, viewer, side),
+      first: split(layout.first, target, added, side),
+      second: split(layout.second, target, added, side),
     };
-  if (layout.viewer !== target) return layout;
-  const added: Layout = { type: "pane", viewer };
+  if (leafKey(layout) !== target) return layout;
+  const node = leafNode(added);
   const first = side === "left" || side === "top";
   return {
     type: "split",
     axis: side === "left" || side === "right" ? "row" : "column",
     share: HALF,
-    first: first ? added : layout,
-    second: first ? layout : added,
+    first: first ? node : layout,
+    second: first ? layout : node,
   };
 }
 
 /**
- * `layout` with the pane of `viewer` moved onto the `side` half of the pane `target`. The pane it leaves collapses
+ * `layout` with the pane `key` moved onto the `side` half of the pane `target`. The pane it leaves collapses
  * into its sibling. Dropping a pane on itself, or on a pane the layout does not have, changes nothing.
  */
-export function move(layout: Layout, viewer: number, target: number, side: Side): Layout {
-  const rest = remove(layout, viewer);
+export function move(layout: Layout, key: PaneKey, target: PaneKey, side: Side): Layout {
+  const rest = remove(layout, key);
   if (
-    viewer === target ||
+    key === target ||
     !rest ||
-    !leaves(layout).includes(viewer) ||
-    !leaves(rest).includes(target)
+    !allLeaves(layout).includes(key) ||
+    !allLeaves(rest).includes(target)
   )
     return layout;
-  return split(rest, target, viewer, side);
+  return split(rest, target, key, side);
 }
 
 /** `layout` with the split at `path` giving its first child `share`, kept inside 1 to 9999. */
 export function resize(layout: Layout, path: Path, share: number): Layout {
-  if (layout.type === "pane") return layout;
+  if (layout.type !== "split") return layout;
   const [head, ...rest] = path;
   if (head === undefined)
     return { ...layout, share: Math.max(1, Math.min(WHOLE - 1, Math.round(share))) };
@@ -128,7 +156,7 @@ export function resize(layout: Layout, path: Path, share: number): Layout {
 
 /** The least `layout` takes along `axis`: panes in a row add their widths, and a column is as wide as its widest. */
 function leastAlong(layout: Layout, axis: Axis): number {
-  if (layout.type === "pane") return axis === "row" ? LEAST_PANE.w : LEAST_PANE.h;
+  if (layout.type !== "split") return axis === "row" ? LEAST_PANE.w : LEAST_PANE.h;
   const [a, b] = [leastAlong(layout.first, axis), leastAlong(layout.second, axis)];
   return layout.axis === axis ? a + b : Math.max(a, b);
 }
@@ -159,10 +187,10 @@ function lay(
   layout: Layout,
   rect: Rect,
   path: Path,
-  into: { rects: Map<number, Rect>; seams: SeamInfo[] },
+  into: { rects: Map<PaneKey, Rect>; seams: SeamInfo[] },
 ): void {
-  if (layout.type === "pane") {
-    into.rects.set(layout.viewer, rect);
+  if (layout.type !== "split") {
+    into.rects.set(layout.type === "pane" ? layout.viewer : layout.view, rect);
     return;
   }
   const row = layout.axis === "row";
@@ -182,13 +210,13 @@ function lay(
 }
 
 function laid(layout: Layout | undefined, size: Size) {
-  const into = { rects: new Map<number, Rect>(), seams: [] as SeamInfo[] };
+  const into = { rects: new Map<PaneKey, Rect>(), seams: [] as SeamInfo[] };
   if (layout) lay(layout, { x: 0, y: 0, ...extent(layout, size) }, [], into);
   return into;
 }
 
 /** The box of each pane in an area of `size`, with the least sizes applied. */
-export const rects = (layout: Layout | undefined, size: Size): Map<number, Rect> =>
+export const rects = (layout: Layout | undefined, size: Size): Map<PaneKey, Rect> =>
   laid(layout, size).rects;
 
 /** The seam of each split in an area of `size`. */
@@ -200,11 +228,11 @@ export const shareAt = (seam: SeamInfo, offset: number): number =>
   (WHOLE * offset) / (seam.axis === "row" ? seam.rect.w : seam.rect.h);
 
 /** The pane with the greatest area, the first in layout order among equals. */
-export function largest(layout: Layout | undefined, size: Size = NOMINAL): number | undefined {
-  let found: number | undefined;
+export function largest(layout: Layout | undefined, size: Size = NOMINAL): PaneKey | undefined {
+  let found: PaneKey | undefined;
   let best = -1;
-  for (const [viewer, { w, h }] of rects(layout, size)) {
-    if (w * h > best) [found, best] = [viewer, w * h];
+  for (const [key, { w, h }] of rects(layout, size)) {
+    if (w * h > best) [found, best] = [key, w * h];
   }
   return found;
 }

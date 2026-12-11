@@ -4,7 +4,7 @@
 //! what the Doc has open by [`restrict`] after every Doc change.
 
 use super::{
-    layout::{Layout, ViewerId},
+    layout::{Layout, Leaf, ViewerId},
     state::Doc,
 };
 use playback::ClockIntent;
@@ -181,18 +181,15 @@ pub struct View {
     /// ones stored, so a stale copy never reverts another seat's toggle.
     #[serde(default)]
     pub overlays: Overlays,
-    /// The plugin view, `<plugin id>.<view id>`, shown in the main area instead of the viewers; absent shows the
-    /// viewers.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub main_plugin: Option<String>,
 }
 
 impl View {
     /// This view as a Guest is shown it. Guests never run plugins, so a sidebar that shows one shows the Workspace
-    /// and the main area shows the viewers.
+    /// and plugin panes leave the layout.
     pub fn for_guest(mut self) -> Self {
-        self.main_plugin = None;
+        self.layout = self
+            .layout
+            .and_then(|layout| layout.retain(&|leaf| matches!(leaf, Leaf::Viewer(_))));
         if matches!(self.sidebar.view, SidebarView::Plugin { .. }) {
             self.sidebar.view = SidebarView::Workspace;
         }
@@ -212,13 +209,14 @@ pub fn restrict(view: &View, doc: &Doc) -> View {
         viewers,
         layout,
         overlays,
-        main_plugin,
     } = view;
     let Doc { workspace } = doc;
     let open = &workspace.open;
     let layout = layout.clone().and_then(|layout| {
-        layout.retain(&|id| {
-            viewers.get(&id).is_some_and(|viewer| {
+        layout.retain(&|leaf| match leaf {
+            // A plugin pane does not depend on the Doc.
+            Leaf::Plugin(_) => true,
+            Leaf::Viewer(id) => viewers.get(&id).is_some_and(|viewer| {
                 open.contains(&viewer.item)
                     && match (&viewer.entry, workspace.resolutions.get(&viewer.item)) {
                         (Some(entry), Some(Resolution::Resolved { content, .. })) => {
@@ -226,7 +224,7 @@ pub fn restrict(view: &View, doc: &Doc) -> View {
                         }
                         _ => true,
                     }
-            })
+            }),
         })
     });
     let viewers: BTreeMap<_, _> = layout
@@ -267,8 +265,6 @@ pub fn restrict(view: &View, doc: &Doc) -> View {
         viewers,
         layout,
         overlays: *overlays,
-        // A plugin view does not depend on the Doc.
-        main_plugin: main_plugin.clone(),
     }
 }
 

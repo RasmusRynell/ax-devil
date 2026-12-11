@@ -109,10 +109,17 @@ fn a_guest_never_sees_plugin_views() {
     assert_eq!(serde_json::to_value(&sidebar).unwrap(), wire);
     let view = View {
         sidebar,
-        main_plugin: Some("acme.board".into()),
+        layout: Some(Layout::Split {
+            axis: Axis::Row,
+            share: 5000,
+            first: pane(1),
+            second: Box::new(Layout::Plugin {
+                view: "acme.board".into(),
+            }),
+        }),
         ..View::default()
     };
     let hidden = view.for_guest();
     assert_eq!(hidden.sidebar.view, SidebarView::Workspace);
-    assert_eq!(hidden.main_plugin, None);
+    assert_eq!(hidden.layout, Some(*pane(1)));
 }

@@ -11,8 +11,8 @@ import { ACTIVITY, pluginItem, type ActivityItem } from "./views";
 interface Props {
   /** The view shown in the open sidebar, or null while it is hidden. */
   active: string | null;
-  /** The plugin view shown in the main area, or null while none is open. */
-  activeMain?: string | null;
+  /** The plugin views open in the main split area. */
+  activeMain?: ReadonlySet<string>;
   onSelect: (item: ActivityItem) => void;
 }
 
@@ -20,7 +20,7 @@ interface Props {
  * The left-edge icon strip: views at the top, plugins' after them, other windows at the bottom. A view that needs attention carries a
  * warning mark on its icon and says why in its tooltip: Plugins, while any plugin failed to load.
  */
-export function ActivityBar({ active, activeMain = null, onSelect }: Props) {
+export function ActivityBar({ active, activeMain, onSelect }: Props) {
   const allowed = useAllowed();
   const { failed } = usePluginListing();
   const { sidebar, main, errors } = usePluginRegistry();
@@ -38,7 +38,7 @@ export function ActivityBar({ active, activeMain = null, onSelect }: Props) {
       item.opens === "view"
         ? active === item.id
         : item.opens === "main"
-          ? activeMain === item.id
+          ? Boolean(activeMain?.has(item.id))
           : undefined;
     return (
       <span key={item.id} className="relative flex">

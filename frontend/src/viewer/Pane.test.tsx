@@ -21,7 +21,7 @@ function Panes({ active, onActivate }: { active: number; onActivate: (pane: numb
       {[1, 2].map((pane) => (
         <Pane
           key={pane}
-          viewer={pane}
+          paneKey={pane}
           title={`pane ${pane}`}
           pinned={false}
           active={pane === active}
