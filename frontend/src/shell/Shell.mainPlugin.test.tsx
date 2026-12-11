@@ -193,6 +193,32 @@ describe("main plugin pane", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("prunes an open plugin pane from the layout when its plugin is no longer installed", async () => {
+    stubPluginsFetch(Promise.resolve({ plugins: [] }));
+    const save = vi.fn(async () => null);
+    const room = await renderShell({
+      values: { "ui.main_plugin": "removed-plugin.view" },
+      save,
+    });
+    act(() => room.show(videos, "a-open"));
+    await screen.findByText("viewer");
+    act(() =>
+      room.publish({
+        ...room.presenter,
+        layout: {
+          type: "split",
+          axis: "row",
+          share: 5000,
+          first: { type: "pane", viewer: 1 },
+          second: { type: "plugin", view: "removed-plugin.view" },
+        },
+      }),
+    );
+
+    await waitFor(() => expect(room.presenter.layout).toEqual({ type: "pane", viewer: 1 }));
+    expect(save).toHaveBeenCalledWith({ set: { "ui.main_plugin": "" } });
+  });
+
   it("does not restore or overwrite the persisted main plugin in a guest session", async () => {
     stubPluginsFetch(Promise.resolve(MAP_PLUGINS));
     registerMapMount();

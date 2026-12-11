@@ -196,11 +196,32 @@ impl Caller {
             .map(|watcher| watcher.borrow().clone())
     }
 
-    /// The item `id` names, scoped to the Guest's own session when `self` is a Guest.
+    /// The item `id` names, scoped to the Guest's own currently open items when `self` is a Guest.
     pub fn find_item(self, state: &AppState, id: ItemId) -> Option<HeldItem> {
         match self {
             Self::Owner(_) => state.sessions.find_item(id),
-            Self::Guest(session) => state.sessions.find_item_in(session, id),
+            Self::Guest(session) => state
+                .sessions
+                .find_item_in(session, id)
+                .filter(|held| held.open),
+        }
+    }
+
+    /// Whether this caller may read `item` from `workspace`. An Owner may read any resolved item; a Guest may only
+    /// read items currently open in the session.
+    pub fn may_read_item(self, workspace: &workspace::store::WorkspaceState, item: ItemId) -> bool {
+        match self {
+            Self::Owner(_) => true,
+            Self::Guest(_) => workspace.open.contains(&item),
+        }
+    }
+
+    /// How overlay reads for this caller are admitted: an Owner may build uncached plugin overlays; a Guest may only
+    /// reuse already-cached results.
+    pub fn overlay_admission(self) -> scene_store::Admission {
+        match self {
+            Self::Owner(_) => scene_store::Admission::Compute,
+            Self::Guest(_) => scene_store::Admission::Reuse,
         }
     }
 }

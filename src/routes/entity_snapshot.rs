@@ -11,7 +11,7 @@ use axum::{
 };
 use foundation::{CancelToken, ErrorCode, UserError};
 use scene::Image;
-use scene_store::{Admission, Ingest};
+use scene_store::Ingest;
 use serde::Deserialize;
 use workspace::{Content, ContentId, store::Resolution};
 
@@ -81,6 +81,7 @@ pub(super) async fn get(
     let live = workspace
         .resolutions
         .iter()
+        .filter(|(item, _)| caller.may_read_item(workspace, **item))
         .find_map(|(item, resolution)| match resolution {
             Resolution::Resolved { content, .. } if ContentId::of_item(item) == params.entry => {
                 match content {
@@ -102,6 +103,7 @@ pub(super) async fn get(
     let lanes: Vec<_> = workspace
         .resolutions
         .iter()
+        .filter(|(item, _)| caller.may_read_item(workspace, **item))
         .find_map(|(_, resolution)| match resolution {
             Resolution::Resolved { content, .. } => content.entry(&params.entry),
             _ => None,
@@ -119,7 +121,7 @@ pub(super) async fn get(
     if lanes.is_empty() {
         return Err(not_found(audience));
     }
-    let admission = Admission::Compute;
+    let admission = caller.overlay_admission();
     let cancel = CancelToken::new();
     let _cancel_when_dropped = CancelOnDrop(cancel.clone());
     let entity = params.entity;

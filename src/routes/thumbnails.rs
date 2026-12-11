@@ -46,6 +46,7 @@ pub(super) async fn get(
     let live = workspace
         .resolutions
         .iter()
+        .filter(|(item, _)| caller.may_read_item(workspace, **item))
         .find_map(|(item, resolution)| match resolution {
             Resolution::Resolved { content, .. } if ContentId::of_item(item) == params.entry => {
                 match content {
@@ -63,6 +64,7 @@ pub(super) async fn get(
     let video = workspace
         .resolutions
         .iter()
+        .filter(|(item, _)| caller.may_read_item(workspace, **item))
         .find_map(|(_, resolution)| match resolution {
             Resolution::Resolved { content, .. } => content.entry(&params.entry),
             _ => None,

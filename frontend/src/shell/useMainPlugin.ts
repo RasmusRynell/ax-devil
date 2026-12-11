@@ -97,5 +97,19 @@ export function useMainPlugin(onFull?: () => void): MainPluginState {
     set,
   ]);
 
+  useEffect(() => {
+    if (!owner || !allowed.view || pluginListing.value === undefined) return;
+    const loadedPlugins = new Set(pluginListing.frontends.map((fe) => fe.id));
+    const gone = openIds.filter((id) => !loadedPlugins.has(id.split(".")[0]));
+    if (gone.length === 0) return;
+    let remaining = "";
+    setView((now) => {
+      const next = gone.reduce(closePlugin, now);
+      remaining = pluginLeaves(next.layout)[0] ?? "";
+      return next;
+    });
+    void set("ui.main_plugin", remaining);
+  }, [owner, allowed.view, pluginListing.value, pluginListing.frontends, openIds, setView, set]);
+
   return { views, activeIds, open, close };
 }
