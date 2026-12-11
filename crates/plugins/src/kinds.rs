@@ -1,9 +1,7 @@
-//! The handler kinds that are not file decoders or playlist resolvers: tasks, views and commands, and the lane
+//! The handler kinds that are not file decoders or playlist resolvers: tasks and commands, and the lane
 //! inputs a task or a `lanes` decoder takes.
 
-use std::path::PathBuf;
-
-use handler_api::{Bundle, Form, On, Place};
+use handler_api::{Bundle, Form, On};
 
 /// The lanes a `derived_lane` handler or a task reads, by the key the program finds them under in its request.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -51,22 +49,7 @@ pub struct TaskHandler {
     pub options: Form,
 }
 
-/// A page the plugin ships, shown in a sandboxed frame.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ViewHandler {
-    /// The handler id.
-    pub id: String,
-    /// What the user reads.
-    pub title: String,
-    /// The name of an icon, if the manifest gives one.
-    pub icon: Option<String>,
-    /// Where it is shown.
-    pub place: Place,
-    /// The page, a file inside the plugin's folder, relative to it.
-    pub document: PathBuf,
-}
-
-/// A menu entry and shortcut that runs one of the plugin's own decoders, tasks or views.
+/// A menu entry and shortcut that runs one of the plugin's own decoders or tasks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CommandHandler {
     /// The handler id, unique within the plugin.
@@ -77,6 +60,6 @@ pub struct CommandHandler {
     pub on: On,
     /// The default key, such as `Ctrl+Alt+E`.
     pub shortcut: Option<String>,
-    /// The id of the `derived_lane` handler, task or view it runs.
+    /// The id of the `derived_lane` handler or task it runs.
     pub runs: String,
 }

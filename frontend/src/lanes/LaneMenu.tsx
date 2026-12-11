@@ -3,7 +3,7 @@ import type { CatalogInfoWire } from "../generated/api";
 import { Button } from "../kit/Button";
 import { Checkbox } from "../kit/Fields";
 import { Tabs } from "../kit/Tabs";
-import { viewName, type PluginView } from "../plugins/listing";
+import type { RegisteredVideoMount } from "../plugins/registry";
 import { judgedRevision, type LaneSettings, type LaneState } from "./lanes";
 import { EXPORT_TIP, EXPORT_WAITS, HIDE_LANE_TIP } from "./laneContextMenu";
 import { changedControls, LaneMenuFilter } from "./LaneMenuFilter";
@@ -14,9 +14,9 @@ import { SECTION_HELP } from "./sectionHelp";
 
 const TABS = ["Look", "Filter", "Timing"] as const;
 
-/** The video views a lane can show over its picture: which are on for it, and a way to turn one on or off. */
+/** The video overlays a lane can show over its picture: which are on for it, and a way to turn one on or off. */
 export interface LaneViews {
-  views: readonly PluginView[];
+  views: readonly RegisteredVideoMount[];
   shown: ReadonlySet<string>;
   toggle: (view: string) => void;
 }
@@ -91,10 +91,10 @@ export function LaneMenu({
         >
           {plugins.views.map((plugin) => (
             <Checkbox
-              key={viewName(plugin)}
-              label={plugin.view.title}
-              checked={plugins.shown.has(viewName(plugin))}
-              onChange={() => plugins.toggle(viewName(plugin))}
+              key={plugin.fullId}
+              label={plugin.title}
+              checked={plugins.shown.has(plugin.fullId)}
+              onChange={() => plugins.toggle(plugin.fullId)}
             />
           ))}
         </div>

@@ -1,7 +1,7 @@
 //! Typed reads of a manifest's JSON objects. Each read takes the field out, so what is left is unknown, and every
 //! error names the field by its path from the top, such as `handlers[1].options[0].kind`.
 
-use std::{collections::HashSet, path::Path};
+use std::collections::HashSet;
 
 use handler_api::{InputMode, ScanCount};
 use scene::{MatchBasis, SCENE_VERSION, SceneVersion};
@@ -70,7 +70,10 @@ impl<'a> Fields<'a> {
         Ok(text)
     }
 
-    fn optional_non_empty(&mut self, key: &str) -> Result<Option<String>, ManifestError> {
+    pub(crate) fn optional_non_empty(
+        &mut self,
+        key: &str,
+    ) -> Result<Option<String>, ManifestError> {
         if self.map.contains_key(key) {
             self.non_empty(key).map(Some)
         } else {
@@ -191,18 +194,29 @@ impl<'a> Fields<'a> {
         Ok(extensions)
     }
 
-    /// The `handlers` list: at least one, with ids that differ. A handler of a kind this build does not know is set
-    /// aside unread, since its fields are not ours to judge, and so is one that refers to something missing (see
-    /// `kinds::resolve`); the plugin fails only if none is left.
+    /// The `handlers` list: at least one unless the plugin has a `frontend` entry, with ids that differ. A handler of a
+    /// kind this build does not know is set aside unread, since its fields are not ours to judge, and so is one that
+    /// refers to something missing (see `kinds::resolve`); the plugin fails only if nothing usable is left.
     pub(crate) fn handlers(
         &mut self,
-        folder: &Path,
+        has_frontend: bool,
     ) -> Result<(Vec<Handler>, Vec<SkippedHandler>), ManifestError> {
-        let Value::Array(items) = self.take("handlers")? else {
+        let Some(value) = self.map.remove("handlers") else {
+            return if has_frontend {
+                Ok((Vec::new(), Vec::new()))
+            } else {
+                Err(self.error("handlers", "is required"))
+            };
+        };
+        let Value::Array(items) = value else {
             return Err(self.error("handlers", "must be a list"));
         };
         if items.is_empty() {
-            return Err(self.error("handlers", "must list at least one handler"));
+            return if has_frontend {
+                Ok((Vec::new(), Vec::new()))
+            } else {
+                Err(self.error("handlers", "must list at least one handler"))
+            };
         }
         let mut seen = HashSet::new();
         let mut handlers = Vec::with_capacity(items.len());
@@ -218,8 +232,20 @@ impl<'a> Fields<'a> {
                 "derived_lane" => Handler::DerivedLane(read.derived_lane()?),
                 "playlist_resolver" => Handler::PlaylistResolver(read.resolver()?),
                 "task" => Handler::Task(read.task()?),
-                "view" => Handler::View(read.view()?),
                 "command" => Handler::Command(read.command()?),
+                "view" => {
+                    skipped.push(SkippedHandler {
+                        kind: "view".to_owned(),
+                        id: read
+                            .map
+                            .get("id")
+                            .and_then(Value::as_str)
+                            .map(str::to_owned),
+                        reason: "views were replaced by a top-level 'frontend' entry; see docs/plugins.md"
+                            .to_owned(),
+                    });
+                    continue;
+                }
                 other => {
                     skipped.push(SkippedHandler {
                         kind: other.to_owned(),
@@ -242,9 +268,9 @@ impl<'a> Fields<'a> {
             }
             handlers.push(handler);
         }
-        let (handlers, unresolved) = kinds::resolve(handlers, folder);
+        let (handlers, unresolved) = kinds::resolve(handlers);
         skipped.extend(unresolved);
-        if handlers.is_empty() {
+        if handlers.is_empty() && !has_frontend {
             let reason = skipped.first().map_or(NEWER, |first| first.reason.as_str());
             return Err(self.error("handlers", reason));
         }

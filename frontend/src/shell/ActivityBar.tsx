@@ -2,7 +2,8 @@ import { scopeOf } from "../client/commands";
 import type { CommandId } from "../generated/settings";
 import { Icon } from "../kit/Icon";
 import { IconButton } from "../kit/IconButton";
-import { usePluginListing, usePluginViews } from "../plugins/listing";
+import { usePluginListing } from "../plugins/listing";
+import { usePluginRegistry } from "../plugins/registry";
 import { useAllowed } from "../session/session";
 import { useSettings } from "../client/settings";
 import { ACTIVITY, pluginItem, type ActivityItem } from "./views";
@@ -22,10 +23,15 @@ interface Props {
 export function ActivityBar({ active, activeMain = null, onSelect }: Props) {
   const allowed = useAllowed();
   const { failed } = usePluginListing();
-  const plugins = [...usePluginViews("sidebar"), ...usePluginViews("main")].map(pluginItem);
+  const { sidebar, main, errors } = usePluginRegistry();
+  const plugins = [
+    ...sidebar.map((mount) => pluginItem(mount, "view")),
+    ...main.map((mount) => pluginItem(mount, "main")),
+  ];
   const { shortcuts } = useSettings();
+  const totalFailed = failed + errors.size;
   const warnings: Record<string, string> =
-    failed > 0 ? { plugins: `${failed} failed to load` } : {};
+    totalFailed > 0 ? { plugins: `${totalFailed} failed to load` } : {};
   const button = (item: ActivityItem) => {
     const warning = warnings[item.id];
     const pressed =

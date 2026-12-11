@@ -9,16 +9,16 @@ import {
   type SceneSource,
 } from "../viewer/sceneSources";
 import {
-  BusRefusal,
-  type BusSource,
+  PluginRefusal,
   type EntitySnapshotResult,
+  type PluginSource,
   type Refusal,
   type SceneWatchTarget,
   type SnapshotResult,
-} from "./busProtocol";
+} from "./types";
 
-/** Maps an HTTP error status from a binary backend endpoint to a bus refusal. */
-export function refusalFromStatus(status: number, reason: string): BusRefusal {
+/** Maps an HTTP error status from a binary backend endpoint to a plugin refusal. */
+export function refusalFromStatus(status: number, reason: string): PluginRefusal {
   const code: Refusal =
     status === 404
       ? "not_found"
@@ -29,7 +29,7 @@ export function refusalFromStatus(status: number, reason: string): BusRefusal {
           : status === 403
             ? "refused"
             : "failed";
-  return new BusRefusal(code, reason);
+  return new PluginRefusal(code, reason);
 }
 
 /** Extracts a user-facing error reason from a failed fetch response (JSON `ErrorWire` or plain text). */
@@ -45,12 +45,12 @@ export async function readErrorReason(response: Response): Promise<string> {
 }
 
 /** Lists resolved workspace media sources (live cameras and videos) without paths or credentials. */
-export function listWorkspaceSources(items: readonly ItemState[]): BusSource[] {
+export function listWorkspaceSources(items: readonly ItemState[]): PluginSource[] {
   const openByItem = new Map<string, SceneSource>();
   for (const src of allSceneSources()) {
     if (!openByItem.has(src.item)) openByItem.set(src.item, src);
   }
-  const out: BusSource[] = [];
+  const out: PluginSource[] = [];
   for (const item of items) {
     if (item.resolution.status !== "Resolved") continue;
     const { content } = item.resolution;
@@ -101,20 +101,20 @@ export async function fetchSourceSnapshot(
 ): Promise<SnapshotResult> {
   const found = items.find(({ id }) => id === itemId);
   if (!found || found.resolution.status !== "Resolved") {
-    throw new BusRefusal("not_found", `No resolved source ${itemId}`);
+    throw new PluginRefusal("not_found", `No resolved source ${itemId}`);
   }
   const { content } = found.resolution;
   let url: string;
   if (content.kind === "LiveVideo") {
     if (entry !== undefined && entry !== itemId) {
-      throw new BusRefusal("not_found", `No entry ${entry} in source ${itemId}`);
+      throw new PluginRefusal("not_found", `No entry ${entry} in source ${itemId}`);
     }
     url = `/api/live/snapshot/${encodeURIComponent(itemId)}`;
   } else {
     let targetEntry: string | undefined;
     if (content.kind === "SeekableVideo") {
       if (entry !== undefined && entry !== content.entry.id) {
-        throw new BusRefusal("not_found", `No entry ${entry} in source ${itemId}`);
+        throw new PluginRefusal("not_found", `No entry ${entry} in source ${itemId}`);
       }
       targetEntry = content.entry.id;
     } else {
@@ -125,7 +125,7 @@ export async function fetchSourceSnapshot(
       targetEntry = entry ? content.entries.find(({ id }) => id === entry)?.id : defaultEntry;
     }
     if (!targetEntry || !sessionId) {
-      throw new BusRefusal("not_found", "No snapshot available for this source");
+      throw new PluginRefusal("not_found", "No snapshot available for this source");
     }
     url = `/api/thumbnail?${new URLSearchParams({ session: sessionId, entry: targetEntry })}`;
   }
@@ -148,21 +148,21 @@ export async function fetchEntitySnapshot(
   slot: string | undefined,
   signal: AbortSignal,
 ): Promise<EntitySnapshotResult | null> {
-  if (!sessionId) throw new BusRefusal("not_found", "No active session");
+  if (!sessionId) throw new PluginRefusal("not_found", "No active session");
   const found = items.find(({ id }) => id === itemId);
   if (!found || found.resolution.status !== "Resolved") {
-    throw new BusRefusal("not_found", `No resolved source ${itemId}`);
+    throw new PluginRefusal("not_found", `No resolved source ${itemId}`);
   }
   const { content } = found.resolution;
   let targetEntry: string | undefined;
   if (content.kind === "LiveVideo") {
     if (entry !== undefined && entry !== itemId) {
-      throw new BusRefusal("not_found", `No entry ${entry} in source ${itemId}`);
+      throw new PluginRefusal("not_found", `No entry ${entry} in source ${itemId}`);
     }
     targetEntry = itemId;
   } else if (content.kind === "SeekableVideo") {
     if (entry !== undefined && entry !== content.entry.id) {
-      throw new BusRefusal("not_found", `No entry ${entry} in source ${itemId}`);
+      throw new PluginRefusal("not_found", `No entry ${entry} in source ${itemId}`);
     }
     targetEntry = content.entry.id;
   } else {
@@ -173,7 +173,7 @@ export async function fetchEntitySnapshot(
     targetEntry = entry ? content.entries.find(({ id }) => id === entry)?.id : defaultEntry;
   }
   if (!targetEntry) {
-    throw new BusRefusal("not_found", "No entry available for this source");
+    throw new PluginRefusal("not_found", "No entry available for this source");
   }
   const query = new URLSearchParams({ session: sessionId, entry: targetEntry, entity });
   if (slot !== undefined) query.set("slot", slot);

@@ -11,7 +11,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde_json::Value;
-use sessions::{Secret, SessionId};
+use sessions::Secret;
 use settings::{Settings, State as SettingsState};
 use std::{
     collections::HashMap,
@@ -125,73 +125,19 @@ pub enum Who {
     /// A WebSocket upgrade: the socket limits admit it and the first message authenticates it: `Hello` on the
     /// Session socket, a ticket on the playback socket.
     Upgrade,
-    /// What a plugin view reads: the Owner, or a Guest whose [`JOIN_LINK`] header names a session shared with plugin
-    /// views allowed. The handler takes a [`Caller`] and keeps a Guest to that session.
-    PluginViewRead,
-}
-
-/// The header a Guest's plugin view sends its join link (`<id>.<secret>`) in.
-pub const JOIN_LINK: &str = "x-join-link";
-
-/// The header an already-seated Guest sends its current seat resume token in, so regenerating the join link does not
-/// break plugin HTTP reads for Guests already admitted.
-pub const SEAT_TOKEN: &str = "x-seat-token";
-
-/// Who passed a [`Who::PluginViewRead`] gate.
-#[derive(Clone, Copy, Debug)]
-pub enum Caller {
-    /// The Owner, as [`Principal`] says.
-    Owner(Principal),
-    /// A Guest of this session, which is shared with plugin views allowed.
-    Guest(SessionId),
-}
-
-impl Caller {
-    /// The caller of a request with `headers`, or `None` for one that is neither an Owner nor holds a valid seat token
-    /// or join link of a session shared with plugin views allowed.
-    fn of(state: &AppState, headers: &HeaderMap) -> Option<Self> {
-        let principal = state.policy.principal(headers);
-        if principal.is_owner() {
-            return Some(Self::Owner(principal));
-        }
-        if let Some(token) = headers
-            .get(SEAT_TOKEN)
-            .and_then(|value| value.to_str().ok())
-            && let Some(session) = state.sessions.plugin_view_seat_session(token)
-        {
-            return Some(Self::Guest(session));
-        }
-        let link = headers.get(JOIN_LINK)?.to_str().ok()?;
-        state.sessions.plugin_view_session(link).map(Self::Guest)
-    }
-}
-
-impl FromRequestParts<AppState> for Caller {
-    type Rejection = Response;
-
-    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Response> {
-        Self::of(state, &parts.headers).ok_or_else(|| {
-            refuse(
-                StatusCode::UNAUTHORIZED,
-                "this needs the server password or a join link that allows plugin views",
-                "authorization",
-            )
-        })
-    }
 }
 
 impl Who {
     /// The status that refuses `principal` at this gate, or `None` when it passes: 401 for a caller that is not an
-    /// Owner, 403 for an Owner without the Full access the route needs. A join link can still pass
-    /// [`Self::PluginViewRead`] for a caller this refuses.
+    /// Owner, 403 for an Owner without the Full access the route needs.
     pub fn refusal(self, principal: Principal) -> Option<StatusCode> {
         match self {
             Self::Public | Self::Upgrade => None,
-            Self::Owner | Self::FullAccess | Self::PluginViewRead if !principal.is_owner() => {
+            Self::Owner | Self::FullAccess if !principal.is_owner() => {
                 Some(StatusCode::UNAUTHORIZED)
             }
             Self::FullAccess if !principal.full_access() => Some(StatusCode::FORBIDDEN),
-            Self::Owner | Self::FullAccess | Self::PluginViewRead => None,
+            Self::Owner | Self::FullAccess => None,
         }
     }
 }
@@ -202,13 +148,7 @@ pub async fn require(
     request: Request,
     next: Next,
 ) -> Response {
-    let refusal = match who {
-        Who::PluginViewRead => {
-            Caller::of(&state, request.headers()).map_or(Some(StatusCode::UNAUTHORIZED), |_| None)
-        }
-        _ => who.refusal(state.policy.principal(request.headers())),
-    };
-    match refusal {
+    match who.refusal(state.policy.principal(request.headers())) {
         None => next.run(request).await,
         Some(StatusCode::FORBIDDEN) => refuse(
             StatusCode::FORBIDDEN,
@@ -219,18 +159,12 @@ pub async fn require(
     }
 }
 
-/// Where a plugin's views are served. A view runs in a sandboxed frame whose `Origin` is `null`, so the Local guard
-/// does not compare it here, and its responses carry [`VIEW_CSP`] instead of the app's policy.
-pub(crate) const VIEW_PREFIX: &str = "/views/";
-
 /// Keeps other websites off the Local listener. A page reached through a rebound DNS name has the same `Origin` and
-/// `Host` as the real one, so `Host` must be a loopback name; a page from another site sends a foreign `Origin`, compared in full (scheme, host and port).
-/// Requests without `Origin` (the desktop shell, scripts, plain navigation) pass. Under [`VIEW_PREFIX`] the `Origin`
-/// is not compared (a sandboxed frame sends `null`) and the loopback `Host` still is: what a token admits is the
-/// token's business.
+/// `Host` as the real one, so `Host` must be a loopback name; a page from another site sends a foreign `Origin`,
+/// compared in full (scheme, host and port). Requests without `Origin` (the desktop shell, scripts, plain navigation)
+/// pass.
 pub async fn local_guard(request: Request, next: Next) -> Response {
-    let view = request.uri().path().starts_with(VIEW_PREFIX);
-    if is_local_page(request.headers(), !view) {
+    if is_local_page(request.headers()) {
         next.run(request).await
     } else {
         refuse(
@@ -241,7 +175,7 @@ pub async fn local_guard(request: Request, next: Next) -> Response {
     }
 }
 
-fn is_local_page(headers: &HeaderMap, compare_origin: bool) -> bool {
+fn is_local_page(headers: &HeaderMap) -> bool {
     let Some(host) = headers
         .get(header::HOST)
         .and_then(|value| value.to_str().ok())
@@ -255,90 +189,26 @@ fn is_local_page(headers: &HeaderMap, compare_origin: bool) -> bool {
     );
     // The Local listener speaks plain HTTP, so a page of it has exactly this origin; any other scheme, host or port is
     // another site.
-    let same_origin = !compare_origin
-        || headers.get(header::ORIGIN).is_none_or(|origin| {
-            origin
-                .to_str()
-                .is_ok_and(|origin| origin.eq_ignore_ascii_case(&format!("http://{host}")))
-        });
+    let same_origin = headers.get(header::ORIGIN).is_none_or(|origin| {
+        origin
+            .to_str()
+            .is_ok_and(|origin| origin.eq_ignore_ascii_case(&format!("http://{host}")))
+    });
     loopback && same_origin
 }
 
-/// What the embedded frontend needs and nothing more: its own origin for scripts, styles and its socket, and no
-/// framing by any page. `data:` images are allowed because Vite inlines small icons as `data:` SVGs used as CSS masks.
-const CONTENT_SECURITY_POLICY: &str =
-    "frame-ancestors 'none'; default-src 'self'; img-src 'self' data:";
-
-/// What a view's frame gets instead: a sandbox without `allow-same-origin`, so the page has an opaque origin and no
-/// access to the app's storage or cookies, and the files of its own view address (`own`, see [`view_policy`]) as the
-/// only place anything loads or is fetched from. Inline script and style are allowed because a view is a page its
-/// plugin wrote; `'wasm-unsafe-eval'` and `blob:` workers are for its WebAssembly and threads; only the app may frame
-/// it, and nothing leaves it by form or `<base>`.
-fn view_policy(own: &str) -> HeaderValue {
-    let policy = format!(
-        "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' {own}; \
-         style-src 'unsafe-inline' {own}; img-src data: blob: {own}; font-src data: {own}; media-src blob: {own}; \
-         connect-src {own}; worker-src blob:; frame-ancestors 'self'; form-action 'none'; base-uri 'none'"
-    );
-    HeaderValue::from_str(&policy).unwrap_or_else(|_| HeaderValue::from_static("sandbox"))
-}
-
-/// The CSP source for the one view address a request is under, `host/views/<token>/`, so a view can load nothing but
-/// its own plugin's files: not the app's routes and not another view. A `Host` that is not a plain name with an
-/// optional port (an IPv6 literal, say) falls back to `'self'`, the app's origin.
-fn view_source(request: &Request) -> String {
-    let token = request.uri().path()[VIEW_PREFIX.len()..]
-        .split('/')
-        .next()
-        .unwrap_or_default();
-    let host = request
-        .headers()
-        .get(header::HOST)
-        .and_then(|value| value.to_str().ok())
-        .filter(|host| {
-            host.bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"-.:".contains(&b))
-        });
-    match host {
-        Some(host)
-            if token
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)) =>
-        {
-            format!("{host}{VIEW_PREFIX}{token}/")
-        }
-        _ => "'self'".to_owned(),
-    }
-}
+/// What the embedded frontend and in-process Owner plugins need: same-origin scripts (with `'wasm-unsafe-eval'` for
+/// WebAssembly), inline/shadow styles, `data:`/`blob:` images and media, `blob:` workers, and no framing by any page.
+const CONTENT_SECURITY_POLICY: &str = "frame-ancestors 'none'; default-src 'self'; \
+    script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; \
+    img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; \
+    font-src 'self' data:";
 
 /// Adds the headers that keep any page from framing this backend and any injected script from loading code from
-/// elsewhere. Every response on every listener carries them, refusals included. A response under [`VIEW_PREFIX`]
-/// carries the sandbox of a view, which the app frames, instead of the app's policy and `X-Frame-Options`.
+/// elsewhere. Every response on every listener carries them, refusals included.
 pub async fn security_headers(request: Request, next: Next) -> Response {
-    let view = request
-        .uri()
-        .path()
-        .starts_with(VIEW_PREFIX)
-        .then(|| view_policy(&view_source(&request)));
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
-    if let Some(policy) = view {
-        headers.insert(header::CONTENT_SECURITY_POLICY, policy);
-        headers.insert(
-            header::ACCESS_CONTROL_ALLOW_ORIGIN,
-            HeaderValue::from_static("*"),
-        );
-        headers.insert(
-            header::REFERRER_POLICY,
-            HeaderValue::from_static("no-referrer"),
-        );
-        headers.insert(
-            header::X_CONTENT_TYPE_OPTIONS,
-            HeaderValue::from_static("nosniff"),
-        );
-        headers.remove(HeaderName::from_static("x-frame-options"));
-        return response;
-    }
     headers.insert(
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static(CONTENT_SECURITY_POLICY),
@@ -346,6 +216,10 @@ pub async fn security_headers(request: Request, next: Next) -> Response {
     headers.insert(
         HeaderName::from_static("x-frame-options"),
         HeaderValue::from_static("DENY"),
+    );
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
     );
     response
 }

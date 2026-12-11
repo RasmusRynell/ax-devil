@@ -24,7 +24,7 @@ export default defineConfig(({ mode }) => {
       strictPort: true,
       proxy: {
         "/api": { target: backend, ws: true },
-        "/views": { target: backend },
+        "/plugins": { target: backend },
       },
     },
   };

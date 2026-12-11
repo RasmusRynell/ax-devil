@@ -1,54 +1,13 @@
 //! What [`PluginsInfo`](api_types::handlers::PluginsInfo) lists: one entry per plugin, built-in or installed.
 
-use api_types::{
-    GuestPluginView,
-    handlers::{
-        CommandInfo, ContributionRow, LaneReaderInfo, PluginInfo, PluginSource, PluginStatus,
-        PluginsInfo, ReaderKind, ViewInfo,
-    },
+use api_types::handlers::{
+    CommandInfo, ContributionRow, LaneReaderInfo, PluginInfo, PluginSource, PluginStatus,
+    ReaderKind,
 };
-use handler_api::{Decoder, Deriver, Field, FieldKind, PlaylistResolver};
+use handler_api::{Decoder, Deriver, PlaylistResolver};
 use handlers::Handlers;
 use plugins::{Handler, Loaded, LoadedPlugin, PluginTask};
 use std::{collections::HashMap, fmt::Write as _, path::PathBuf, sync::Arc};
-
-/// The views of the plugins that loaded in `info`, as a Guest may show them: each with its plugin's choice and
-/// integer settings, defaults filled in, and nothing else of the plugin. Text and path settings never leave.
-pub(super) fn guest_views(info: &PluginsInfo) -> Vec<GuestPluginView> {
-    info.plugins
-        .iter()
-        .filter_map(|plugin| match &plugin.status {
-            PluginStatus::Loaded {
-                id,
-                settings,
-                values,
-                views,
-                ..
-            } => Some((id, settings, values, views)),
-            PluginStatus::Failed { .. } => None,
-        })
-        .flat_map(|(id, fields, values, views)| {
-            let settings: serde_json::Map<_, _> = fields
-                .iter()
-                .filter_map(
-                    |Field {
-                         key, kind, default, ..
-                     }| {
-                        let safe =
-                            matches!(kind, FieldKind::Choice { .. } | FieldKind::Integer { .. });
-                        let value = values.get(key).or(default.as_ref()).filter(|_| safe)?;
-                        Some((key.clone(), value.clone()))
-                    },
-                )
-                .collect();
-            views.iter().map(move |view| GuestPluginView {
-                plugin: id.clone(),
-                view: view.clone(),
-                settings: settings.clone(),
-            })
-        })
-        .collect()
-}
 
 fn row(kind: &str, id: &str, name: &str, detail: String) -> ContributionRow {
     ContributionRow {
@@ -86,7 +45,7 @@ fn built_in(id: String, rows: Vec<ContributionRow>) -> PluginInfo {
             rows,
             settings: Vec::new(),
             values: serde_json::Map::new(),
-            views: Vec::new(),
+            frontend: None,
             commands: Vec::new(),
             readers: Vec::new(),
         },
@@ -139,13 +98,22 @@ fn url_path(path: &std::path::Path) -> String {
     encoded
 }
 
-/// The listing of one plugin that loaded, with the token its views are served under.
+/// The listing of one plugin that loaded, with the token its frontend files are served under.
 fn loaded_status(plugin: &LoadedPlugin, token: &str) -> PluginStatus {
     let manifest = &plugin.manifest;
     let mut rows = Vec::new();
-    let mut views = Vec::new();
     let mut commands = Vec::new();
     let mut readers = Vec::new();
+    let frontend = manifest.frontend.as_ref().map(|entry| {
+        rows.push(row(
+            "frontend",
+            "frontend",
+            "Frontend",
+            entry.display().to_string(),
+        ));
+        let entry_name = entry.file_name().map(std::path::Path::new).unwrap_or(entry);
+        format!("/plugins/{token}/{}", url_path(entry_name))
+    });
     for handler in &manifest.handlers {
         let (name, detail) = match handler {
             Handler::Decoder(decoder) => (&decoder.name, decoder.extensions.join(" ")),
@@ -174,16 +142,6 @@ fn loaded_status(plugin: &LoadedPlugin, token: &str) -> PluginStatus {
                     options: task.options.fields.clone(),
                 });
                 (&task.name, task.description.clone().unwrap_or_default())
-            }
-            Handler::View(view) => {
-                views.push(ViewInfo {
-                    id: view.id.clone(),
-                    title: view.title.clone(),
-                    icon: view.icon.clone(),
-                    place: view.place,
-                    url: format!("/views/{token}/{}", url_path(&view.document)),
-                });
-                (&view.title, view.place.to_string())
             }
             Handler::Command(command) => {
                 commands.push(CommandInfo {
@@ -215,15 +173,20 @@ fn loaded_status(plugin: &LoadedPlugin, token: &str) -> PluginStatus {
         rows,
         settings: manifest.settings.fields.clone(),
         values: plugin.settings.declared(),
-        views,
+        frontend,
         commands,
         readers,
     }
 }
 
-/// One entry per registry entry. A plugin that has views keeps the token it had in `before` while it stays in the same
-/// folder, so a reload does not move its views; any other gets a new one.
-pub(super) fn installed_info(loaded: &Loaded, before: &HashMap<String, PathBuf>) -> Installed {
+/// One entry per registry entry. A plugin that has a frontend keeps the token it had in `before` while it stays in the
+/// same frontend directory, unless `rotate_folder` matches its plugin folder (on explicit update or reread, so the
+/// browser imports fresh ES modules).
+pub(super) fn installed_info(
+    loaded: &Loaded,
+    before: &HashMap<String, PathBuf>,
+    rotate_folder: Option<&std::path::Path>,
+) -> Installed {
     let mut installed = Installed {
         plugins: Vec::new(),
         tasks: Vec::new(),
@@ -242,13 +205,31 @@ pub(super) fn installed_info(loaded: &Loaded, before: &HashMap<String, PathBuf>)
         let status = match &entry.plugin {
             Ok(plugin) => {
                 let folder = plugin.manifest.folder();
-                let token = before
-                    .iter()
-                    .find_map(|(token, root)| (root == folder).then(|| token.clone()))
-                    .unwrap_or_else(foundation::random_token);
+                let frontend_dir =
+                    plugin
+                        .manifest
+                        .frontend
+                        .as_ref()
+                        .map(|entry| match entry.parent() {
+                            Some(parent) if !parent.as_os_str().is_empty() => folder.join(parent),
+                            _ => folder.to_path_buf(),
+                        });
+                let rotate = rotate_folder.is_some_and(|target| target == folder);
+                let token = if rotate {
+                    foundation::random_token()
+                } else {
+                    frontend_dir
+                        .as_ref()
+                        .and_then(|dir| {
+                            before
+                                .iter()
+                                .find_map(|(token, root)| (root == dir).then(|| token.clone()))
+                        })
+                        .unwrap_or_else(foundation::random_token)
+                };
                 let status = loaded_status(plugin, &token);
-                if matches!(&status, PluginStatus::Loaded { views, .. } if !views.is_empty()) {
-                    installed.roots.insert(token, folder.to_path_buf());
+                if let Some(dir) = frontend_dir {
+                    installed.roots.insert(token, dir);
                 }
                 installed.tasks.extend(plugin.tasks.iter().cloned());
                 status
@@ -260,38 +241,4 @@ pub(super) fn installed_info(loaded: &Loaded, before: &HashMap<String, PathBuf>)
         installed.plugins.push(PluginInfo { source, status });
     }
     installed
-}
-
-#[cfg(test)]
-mod tests {
-    use super::guest_views;
-    use serde_json::json;
-
-    /// A Guest's view gets the plugin's choice and integer settings, a default for one not stored, and never a text
-    /// setting, a path, a reader or a failed plugin's reason.
-    #[test]
-    fn a_guest_view_carries_only_the_choice_and_integer_settings_of_a_loaded_plugin() {
-        let field = |name: &str, kind: serde_json::Value| json!({ "key": name, "label": name, "kind": kind, "required": false, "default": "D" });
-        let info = serde_json::from_value(json!({ "plugins": [
-            { "source": { "kind": "built_in" }, "status": { "state": "loaded",
-                "id": "acme", "name": "Acme", "version": "1", "rows": [],
-                "settings": [
-                    field("title", json!({ "kind": "Text" })),
-                    field("mode", json!({ "kind": "Choice", "choices": ["D", "E"] })),
-                    field("depth", json!({ "kind": "Integer", "min": 0 })),
-                    field("root", json!({ "kind": "Folder" })),
-                    field("model", json!({ "kind": "File", "extensions": [".onnx"] })),
-                ],
-                "values": { "title": "SECRET_TOKEN", "depth": 3, "root": "/home/SECRET", "model": "/home/SECRET.onnx" },
-                "views": [{ "id": "board", "title": "Board", "place": "sidebar", "url": "/views/t/index.html" }],
-                "commands": [], "readers": [] } },
-            { "source": { "kind": "built_in" }, "status": { "state": "failed", "reason": "SECRET" } },
-        ] }))
-        .unwrap();
-        let views = guest_views(&info);
-        assert_eq!(views.len(), 1);
-        assert_eq!(views[0].view.url, "/views/t/index.html");
-        let settings = serde_json::Value::Object(views[0].settings.clone());
-        assert_eq!(settings, json!({ "mode": "D", "depth": 3 }));
-    }
 }

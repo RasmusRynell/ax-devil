@@ -99,7 +99,7 @@ async fn a_hostless_or_opaque_url_is_never_shown_with_its_password() {
         assert!(is_ok(&answer(&state, &owner, seq, add).await), "{url}");
     }
     let doc = owner.state().doc.clone();
-    let projected: DocWire = crate::session::project::project(&doc, Audience::HOST, false, None);
+    let projected: DocWire = crate::session::project::project(&doc, Audience::HOST, false);
     let wire = serde_json::to_string(&projected).unwrap();
     assert!(
         !wire.contains("SECRET") && wire.contains("(unusable URL)"),
@@ -210,7 +210,7 @@ async fn scenario(saved_url: &str, shown: &str, spellings: &[&str]) {
     };
     assert_eq!(stored(), saved_url);
     let projected: DocWire =
-        crate::session::project::project(&owner.state().doc, Audience::HOST, false, None);
+        crate::session::project::project(&owner.state().doc, Audience::HOST, false);
     let wire = serde_json::to_string(&projected).unwrap();
     assert!(!wire.contains(PASSWORD), "{wire}");
     assert!(wire.contains(shown), "{wire}");
@@ -255,7 +255,7 @@ async fn an_unusable_saved_url_survives_a_rename_and_is_replaced_by_a_good_one_w
         _ => panic!("a live stream"),
     };
     let projected: DocWire =
-        crate::session::project::project(&owner.state().doc, Audience::HOST, false, None);
+        crate::session::project::project(&owner.state().doc, Audience::HOST, false);
     let wire = serde_json::to_string(&projected).unwrap();
     assert!(
         wire.contains("(unusable URL)") && !wire.contains(PASSWORD),

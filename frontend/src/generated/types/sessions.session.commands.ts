@@ -13,8 +13,4 @@ access: Access, } | { "type": "setAccess",
 /**
  * What every Guest may do.
  */
-access: Access, } | { "type": "setPluginViews", 
-/**
- * Whether they do.
- */
-enabled: boolean, } | { "type": "regenerateLink" } | { "type": "stop" };
+access: Access, } | { "type": "regenerateLink" } | { "type": "stop" };

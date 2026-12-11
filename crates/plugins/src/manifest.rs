@@ -13,7 +13,7 @@ use scene::{MatchBasis, SceneVersion};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::{CommandHandler, LaneInputs, PROTOCOL, TaskHandler, ViewHandler, code, fields::Fields};
+use crate::{CommandHandler, LaneInputs, PROTOCOL, TaskHandler, code, fields::Fields};
 
 /// The file name a plugin's folder holds.
 pub const MANIFEST_FILE: &str = "ax-devil-plugin.json";
@@ -87,8 +87,10 @@ pub struct Manifest {
     /// Free text, informational.
     pub version: String,
     /// Program and arguments to run. Items naming a file or folder of the plugin are absolute, so the private
-    /// working folder does not matter. Empty for a plugin of only views and commands, which has no program.
+    /// working folder does not matter. Empty for a frontend-only plugin, which has no program.
     pub program: Vec<OsString>,
+    /// Optional ES module entry file inside the plugin's folder, loaded directly into the app frontend for the Owner.
+    pub frontend: Option<PathBuf>,
     /// What the user may set for the whole plugin; the values are sent in every request the program gets.
     pub settings: Form,
     /// Environment variables passed through from the app besides the standard few.
@@ -130,8 +132,6 @@ pub enum Handler {
     PlaylistResolver(ResolverHandler),
     /// Reads lanes and does something with them, such as an export.
     Task(TaskHandler),
-    /// A page shown in a sandboxed frame.
-    View(ViewHandler),
     /// A menu entry and shortcut that runs a handler of the plugin.
     Command(CommandHandler),
 }
@@ -144,7 +144,6 @@ impl Handler {
             Self::DerivedLane(deriver) => &deriver.id,
             Self::PlaylistResolver(resolver) => &resolver.id,
             Self::Task(task) => &task.id,
-            Self::View(view) => &view.id,
             Self::Command(command) => &command.id,
         }
     }
@@ -156,15 +155,14 @@ impl Handler {
             Self::DerivedLane(_) => "derived_lane",
             Self::PlaylistResolver(_) => "playlist_resolver",
             Self::Task(_) => "task",
-            Self::View(_) => "view",
             Self::Command(_) => "command",
         }
     }
 
-    /// Whether the app selects the handler by its id alone, so no other plugin or built-in may use it. A view or a
-    /// command is named with its plugin's id in front, so its id only has to differ within the plugin.
+    /// Whether the app selects the handler by its id alone, so no other plugin or built-in may use it. A command is
+    /// named with its plugin's id in front, so its id only has to differ within the plugin.
     pub(crate) fn claims_id(&self) -> bool {
-        !matches!(self, Self::View(_) | Self::Command(_))
+        !matches!(self, Self::Command(_))
     }
 
     /// Whether the handler runs the plugin's program, which the manifest must then give a `program` for.
@@ -365,9 +363,28 @@ impl Manifest {
                 ));
             }
         });
+        let frontend = match read.optional_non_empty("frontend")? {
+            Some(entry) => {
+                let entry_path = PathBuf::from(&entry);
+                if !is_inside(&entry_path) {
+                    return Err(ManifestError::new(
+                        "frontend",
+                        "must be a path inside the plugin's folder",
+                    ));
+                }
+                if !folder.join(&entry_path).is_file() {
+                    return Err(ManifestError::new(
+                        "frontend",
+                        format!("'{entry}' is not a file in the plugin's folder"),
+                    ));
+                }
+                Some(entry_path)
+            }
+            None => None,
+        };
         let settings = read.form("settings", false)?;
-        let (handlers, skipped) = read.handlers(folder)?;
-        // Only a plugin with something to run needs a program: one of views and commands has none.
+        let (handlers, skipped) = read.handlers(frontend.is_some())?;
+        // Only a plugin with something to run needs a program: a frontend-only plugin has none.
         let program = match program {
             Some(items) => resolve_program(&items, folder)?,
             None if handlers.iter().any(Handler::runs_program) => {
@@ -380,6 +397,7 @@ impl Manifest {
             name,
             version,
             program,
+            frontend,
             settings,
             env,
             code,

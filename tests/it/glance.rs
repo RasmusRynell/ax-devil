@@ -1,7 +1,7 @@
 //! The sidebar's questions about a stream's camera against an in-process camera: its own login goes only to a host the
 //! user started, only as a Digest answer, and a hover or a poll asks the camera once per cooldown.
 
-use ax_devil::{AppState, access::Policy, app, lan_app, plugins::Plugins, session::live::defaults};
+use ax_devil::{AppState, access::Policy, app, plugins::Plugins, session::live::defaults};
 use axum::{
     Router,
     body::{Body, Bytes, to_bytes},
@@ -11,10 +11,7 @@ use axum::{
 };
 use handlers::Handlers;
 use serde_json::{Value, json};
-use sessions::{
-    CursorOptions,
-    session::{Access, Command, Control, Handle},
-};
+use sessions::{CursorOptions, session::Command};
 use std::{
     sync::{Arc, Mutex},
     time::Duration,
@@ -191,20 +188,6 @@ impl World {
         )
     }
 
-    /// Shares `handle`'s session for watching unless it is shared, with plugin views allowed or not, and returns its join link.
-    fn share(handle: &Handle, plugin_views: bool) -> String {
-        if handle.state().sharing.is_none() {
-            let share = Control::Share {
-                access: Access::Watch,
-            };
-            handle.command(Command::Control(share)).unwrap();
-        }
-        let enabled = plugin_views;
-        let allow = Control::SetPluginViews { enabled };
-        handle.command(Command::Control(allow)).unwrap();
-        handle.state().sharing.as_ref().unwrap().link.to_string()
-    }
-
     async fn snapshot(&self, item: ItemId) -> (StatusCode, Vec<u8>) {
         let request = Request::get(format!("/api/live/snapshot/{item}")).body(Body::empty());
         self.call(request.unwrap()).await
@@ -264,224 +247,4 @@ async fn a_stream_the_user_has_not_started_is_sent_nothing_and_a_started_one_is_
     assert_eq!(row["identity"]["model"], "Q1656");
     assert_eq!(row["sign_in"]["state"], "SignedIn");
     assert!(!String::from_utf8_lossy(&serde_json::to_vec(&row).unwrap()).contains("pw"));
-}
-
-/// On the listener for other machines a plugin view reads a camera's picture with its session's join link, only while
-/// that session allows plugin views, and only of that session.
-#[tokio::test]
-async fn a_guest_plugin_view_reads_pictures_only_of_its_own_session_while_it_allows_plugin_views() {
-    let port = camera(Seen::default()).await;
-    let home = tempfile::tempdir().unwrap();
-    let registry = crate::plugins::install(home.path(), "derived-demo");
-    let world = World::with_plugins(Plugins::new(Ok(registry), Handlers::built_in())).await;
-    let item = world.add_stream(port).await;
-    world.start(item).await;
-    let lan = lan_app(world.state.shared_with(Policy::Shared {
-        password: None,
-        settings: Arc::clone(&world.state.settings),
-    }));
-    let session = world.handle.session();
-    let get = |path: String, link: Option<&str>| {
-        let mut request = Request::get(path).header(header::HOST, "192.168.1.20:7340");
-        if let Some(link) = link {
-            request = request.header("x-join-link", link);
-        }
-        let lan = lan.clone();
-        async move {
-            lan.oneshot(request.body(Body::empty()).unwrap())
-                .await
-                .unwrap()
-                .status()
-        }
-    };
-    let snapshot = format!("/api/live/snapshot/{item}");
-    let thumbnail =
-        |session: &dyn std::fmt::Display| format!("/api/thumbnail?session={session}&entry={item}");
-    let grants = "/api/plugins/grants/recent?plugin=acme".to_owned();
-
-    let refused = World::share(&world.handle, false);
-    for link in [None, Some("garbage"), Some(refused.as_str())] {
-        for path in [&snapshot, &thumbnail(&session), &grants] {
-            assert_eq!(
-                get(path.clone(), link).await,
-                StatusCode::UNAUTHORIZED,
-                "{path} {link:?}"
-            );
-        }
-    }
-
-    let own = World::share(&world.handle, true);
-    for path in [&snapshot, &thumbnail(&session), &grants] {
-        assert_eq!(
-            get(path.clone(), Some(&own)).await,
-            StatusCode::OK,
-            "{path}"
-        );
-    }
-
-    // Another session's link does not reach this session's stream.
-    let other = world
-        .state
-        .sessions
-        .create(true, CursorOptions::default(), Default::default())
-        .unwrap();
-    let other_link = World::share(&other, true);
-    for path in [&snapshot, &thumbnail(&session)] {
-        assert_eq!(
-            get(path.clone(), Some(&other_link)).await,
-            StatusCode::NOT_FOUND,
-            "{path}"
-        );
-    }
-    assert_eq!(
-        get(thumbnail(&other.session()), Some(&own)).await,
-        StatusCode::NOT_FOUND
-    );
-
-    // Grants not referenced in this session's view state stay hidden from Guests; referenced ones are readable.
-    let create_grant = |dir: &std::path::Path| {
-        let request = Request::post("/api/plugins/grants")
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(
-                json!({
-                    "plugin": "derived-demo",
-                    "path": dir,
-                    "kind": "folder"
-                })
-                .to_string(),
-            ))
-            .unwrap();
-        async {
-            let (status, body) = world.call(request).await;
-            assert_eq!(status, StatusCode::OK);
-            let value: Value = serde_json::from_slice(&body).unwrap();
-            value["grant"].as_str().unwrap().to_owned()
-        }
-    };
-    let secret_folder = tempfile::tempdir().unwrap();
-    std::fs::write(secret_folder.path().join("note.txt"), b"secret").unwrap();
-    let private_token = create_grant(secret_folder.path()).await;
-
-    let shared_folder = tempfile::tempdir().unwrap();
-    std::fs::write(shared_folder.path().join("pub.txt"), b"shared").unwrap();
-    let shared_token = create_grant(shared_folder.path()).await;
-
-    let mut values = std::collections::BTreeMap::new();
-    values.insert("grant".into(), Some(json!(shared_token)));
-    world
-        .handle
-        .command(Command::Content(DocCommand::SetViewState {
-            plugin: "derived-demo".into(),
-            values,
-            epoch: world.handle.state().doc.workspace.epoch,
-        }))
-        .unwrap();
-
-    for path in [
-        format!("/api/plugins/grants/list?plugin=derived-demo&grant={private_token}"),
-        format!("/api/plugins/grants/read?plugin=derived-demo&grant={private_token}&path=note.txt"),
-    ] {
-        assert_eq!(
-            get(path.clone(), Some(&own)).await,
-            StatusCode::NOT_FOUND,
-            "{path}"
-        );
-    }
-    for path in [
-        format!("/api/plugins/grants/list?plugin=derived-demo&grant={shared_token}"),
-        format!("/api/plugins/grants/read?plugin=derived-demo&grant={shared_token}&path=pub.txt"),
-    ] {
-        assert_eq!(
-            get(path.clone(), Some(&own)).await,
-            StatusCode::OK,
-            "{path}"
-        );
-    }
-
-    // Regenerating the join link invalidates the old link while keeping an already-seated Guest's X-Seat-Token working.
-    let guest_seat = world
-        .state
-        .sessions
-        .join(&own.parse().unwrap(), CursorOptions::default())
-        .unwrap();
-    let seat_token = guest_seat.resume_token().to_string();
-    world
-        .handle
-        .command(Command::Control(Control::RegenerateLink))
-        .unwrap();
-    let get_with_seat = |path: String, token: &str| {
-        let request = Request::get(path)
-            .header(header::HOST, "192.168.1.20:7340")
-            .header("x-join-link", &own)
-            .header("x-seat-token", token);
-        let lan = lan.clone();
-        async move {
-            lan.oneshot(request.body(Body::empty()).unwrap())
-                .await
-                .unwrap()
-                .status()
-        }
-    };
-    assert_eq!(
-        get(snapshot.clone(), Some(&own)).await,
-        StatusCode::UNAUTHORIZED
-    );
-    for path in [
-        snapshot.clone(),
-        thumbnail(&session),
-        format!("/api/plugins/grants/read?plugin=derived-demo&grant={shared_token}&path=pub.txt"),
-    ] {
-        assert_eq!(
-            get_with_seat(path.clone(), &seat_token).await,
-            StatusCode::OK,
-            "{path}"
-        );
-    }
-    guest_seat.leave();
-    assert_eq!(
-        get_with_seat(snapshot.clone(), &seat_token).await,
-        StatusCode::UNAUTHORIZED
-    );
-    let own = world
-        .handle
-        .state()
-        .sharing
-        .as_ref()
-        .unwrap()
-        .link
-        .to_string();
-
-    // Closing the viewer revokes Guest access to its picture and thumbnail.
-    world
-        .handle
-        .command(Command::Content(DocCommand::CloseViewer(item)))
-        .unwrap();
-    for path in [&snapshot, &thumbnail(&session)] {
-        assert_eq!(
-            get(path.clone(), Some(&own)).await,
-            StatusCode::NOT_FOUND,
-            "{path}"
-        );
-    }
-
-    // What only an Owner does stays off this listener.
-    assert_eq!(
-        get("/api/plugins".into(), Some(&own)).await,
-        StatusCode::NOT_FOUND
-    );
-    let create = Request::post("/api/plugins/grants")
-        .header(header::HOST, "192.168.1.20:7340")
-        .header("x-join-link", &own)
-        .header(header::CONTENT_TYPE, "application/json")
-        .body(Body::from("{}"))
-        .unwrap();
-    // Unmounted: release builds answer from the assets, which take GET only.
-    let status = lan.clone().oneshot(create).await.unwrap().status();
-    assert!(
-        matches!(
-            status,
-            StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED
-        ),
-        "{status}"
-    );
 }

@@ -64,8 +64,6 @@ export class Room {
   presenterBy: number | undefined;
   /** What Guests may do while sharing is on; null while it is off. */
   access: Access | null = null;
-  /** Whether Guests see the Owner's plugin views while sharing is on. */
-  pluginViews = false;
   secret = "s3cret";
   readonly seats: Seat[] = [];
   constructor(readonly id: string) {}
@@ -265,9 +263,7 @@ export class FakeSocket {
       access,
       can: seatAccess()[access],
       mode: seat.view ? "exploring" : "following",
-      sharing: room.access
-        ? { access: room.access, link, pluginViews: room.pluginViews }
-        : undefined,
+      sharing: room.access ? { access: room.access, link } : undefined,
       view: seat.view ?? room.presenter,
       viewsDone: seat.viewsDone,
     });
@@ -368,10 +364,8 @@ export class FakeSocket {
       if (!seat.owner) return refuse();
       const control = cmd.control;
       if (control.type === "share" || control.type === "setAccess") room.allow(control.access);
-      else if (control.type === "setPluginViews") room.pluginViews = control.enabled;
       else if (control.type === "stop") {
         room.access = null;
-        room.pluginViews = false;
         const guests = room.seats.filter((other) => !other.owner);
         guests.forEach((other) => other.socket?.endWith(4404, "stopped"));
         guests.forEach((other) => room.seats.splice(room.seats.indexOf(other), 1));

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { AccessContext } from "../client/access";
 import { KeptStateProvider } from "../kit/keptState";
 import type { PluginInfo, PluginsInfo } from "../generated/api";
@@ -267,7 +267,7 @@ describe("plugins view", () => {
     expect(screen.getByText("Acme")).toBeTruthy();
   });
 
-  it("projects read-only guest pluginViews from the session Doc without fetching /api/plugins", async () => {
+  it("exposes no plugins and does not fetch /api/plugins for a guest seat", async () => {
     vi.stubGlobal("WebSocket", FakeSocket);
     const fetched = vi.fn(async () => ({ ok: true, json: async () => ({ plugins: [] }) }));
     vi.stubGlobal("fetch", fetched);
@@ -280,7 +280,7 @@ describe("plugins view", () => {
     function Probe() {
       const listing = usePluginListing();
       latest.current = listing;
-      return <div data-testid="count">{listing.views.length}</div>;
+      return <div data-testid="count">{listing.frontends.length}</div>;
     }
     try {
       render(
@@ -294,37 +294,7 @@ describe("plugins view", () => {
       );
       await screen.findByTestId("count");
       expect(fetched).not.toHaveBeenCalled();
-      expect(latest.current?.views).toEqual([]);
-      expect(latest.current?.commands).toEqual([]);
-      expect(latest.current?.failed).toBe(0);
-
-      act(() =>
-        FakeSocket.latest.emit({
-          type: "doc",
-          docRev: 1,
-          doc: {
-            workspace: room.shown.doc(false).workspace,
-            pluginViews: [
-              {
-                plugin: "acme",
-                view: { id: "map", title: "Map", place: "main", url: "/views/tok/index.html" },
-                settings: { mode: "3d" },
-              },
-            ],
-          },
-        }),
-      );
-      expect(screen.getByTestId("count").textContent).toBe("1");
-      expect(latest.current?.views).toEqual([
-        {
-          plugin: "acme",
-          view: { id: "map", title: "Map", place: "main", url: "/views/tok/index.html" },
-          settings: { mode: "3d" },
-          readers: [],
-          commands: [],
-          settingFields: [],
-        },
-      ]);
+      expect(latest.current?.frontends).toEqual([]);
       expect(latest.current?.commands).toEqual([]);
       expect(latest.current?.failed).toBe(0);
     } finally {

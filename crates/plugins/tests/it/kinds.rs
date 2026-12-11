@@ -1,4 +1,4 @@
-//! The manifest's task, view, command and lanes-decoder kinds: what loads, what is skipped, what is refused.
+//! The manifest's frontend, task, command and lanes-decoder kinds: what loads, what is skipped, what is refused.
 
 use crate::common::{base, install};
 
@@ -20,45 +20,44 @@ fn refused(edit: impl FnOnce(&mut Value)) -> (Option<String>, String) {
     (error.field, error.reason)
 }
 
-/// A manifest of one view and one command over it, with no program.
-fn views_only() -> Value {
+/// A frontend-only manifest with no program and no handlers.
+fn frontend_only() -> Value {
     json!({
-        "manifest": 2, "id": "pages", "name": "Pages", "version": "1", "protocol": 3,
-        "handlers": [
-            { "kind": "view", "id": "page", "title": "Page", "place": "video", "document": "page.html" },
-            { "kind": "view", "id": "canvas", "title": "Canvas", "place": "main", "document": "page.html" },
-            { "kind": "command", "id": "open_page", "title": "Open", "on": "app", "runs": "page" }
-        ]
+        "manifest": 2, "id": "themes", "name": "Themes", "version": "1", "protocol": 3,
+        "frontend": "index.js"
     })
 }
 
 #[test]
-fn a_plugin_of_views_and_commands_has_no_program_but_a_task_needs_one() {
+fn a_frontend_only_plugin_needs_no_program_or_handlers_but_a_task_needs_a_program() {
     let folder = tempfile::tempdir().expect("folder");
-    let path = install(folder.path(), &views_only());
-    fs::write(folder.path().join("page.html"), "<p>hi</p>").expect("page");
-    let plugin = LoadedPlugin::load(&path).expect("loads without a program");
+    let path = install(folder.path(), &frontend_only());
+    fs::write(
+        folder.path().join("index.js"),
+        "export function activate() {}",
+    )
+    .expect("entry");
+    let plugin = LoadedPlugin::load(&path).expect("loads without a program or handlers");
     assert!(plugin.manifest.program.is_empty() && plugin.skipped.is_empty());
     assert!(plugin.decoders.is_empty() && plugin.tasks.is_empty());
+    assert_eq!(
+        plugin.manifest.frontend.as_deref(),
+        Some(std::path::Path::new("index.js"))
+    );
 
-    let mut with_task = views_only();
-    with_task["handlers"]
-        .as_array_mut()
-        .expect("list")
-        .push(json!({ "kind": "task", "id": "work", "name": "Work", "lanes": [{ "key": "a", "label": "A" }] }));
+    let mut with_task = frontend_only();
+    with_task["handlers"] = json!([{ "kind": "task", "id": "work", "name": "Work", "lanes": [{ "key": "a", "label": "A" }] }]);
     let error =
         Manifest::load(&install(folder.path(), &with_task)).expect_err("a task runs the program");
     assert_eq!(error.field.as_deref(), Some("program"));
 }
 
 #[test]
-fn a_handler_whose_document_or_runs_does_not_resolve_is_skipped_with_its_reason() {
+fn a_handler_whose_runs_does_not_resolve_is_skipped_with_its_reason() {
     let folder = tempfile::tempdir().expect("folder");
     let mut manifest = base();
     let handlers = manifest["handlers"].as_array_mut().expect("list");
     handlers.extend([
-        json!({ "kind": "view", "id": "page", "title": "Page", "place": "sidebar", "document": "missing.html" }),
-        json!({ "kind": "command", "id": "open", "title": "Open", "on": "app", "runs": "page" }),
         json!({ "kind": "command", "id": "path_decoder", "title": "Decode", "on": "lane", "runs": "acme" }),
         json!({ "kind": "command", "id": "nothing", "title": "Nothing", "on": "item", "runs": "nope" }),
     ]);
@@ -78,22 +77,12 @@ fn a_handler_whose_document_or_runs_does_not_resolve_is_skipped_with_its_reason(
         .collect();
     assert_eq!(
         skipped,
-        [
-            ("view", "page"),
-            ("command", "open"),
-            ("command", "path_decoder"),
-            ("command", "nothing")
-        ]
+        [("command", "path_decoder"), ("command", "nothing")]
     );
     assert!(
-        plugin.skipped[0].reason.contains("missing.html"),
+        plugin.skipped[1].reason.contains("'nope'"),
         "{}",
-        plugin.skipped[0].reason
-    );
-    assert!(
-        plugin.skipped[3].reason.contains("'nope'"),
-        "{}",
-        plugin.skipped[3].reason
+        plugin.skipped[1].reason
     );
 }
 
@@ -140,19 +129,15 @@ fn the_new_kinds_and_settings_are_refused_naming_the_field() {
             }),
         ),
         (
-            "handlers[0].place",
+            "frontend",
             Box::new(|m| {
-                m["handlers"][0] = json!({
-                    "kind": "view", "id": "v", "title": "V", "place": "window", "document": "v.html"
-                });
+                m["frontend"] = json!("../escape.js");
             }),
         ),
         (
-            "handlers[0].document",
+            "frontend",
             Box::new(|m| {
-                m["handlers"][0] = json!({
-                    "kind": "view", "id": "v", "title": "V", "place": "video", "document": "../v.html"
-                });
+                m["frontend"] = json!("missing.js");
             }),
         ),
         (

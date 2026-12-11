@@ -1,6 +1,6 @@
 import type { SidebarView } from "../generated/api";
 import { ICONS, type IconName } from "../kit/icons";
-import { viewName, type PluginView } from "../plugins/listing";
+import type { RegisteredMainMount, RegisteredSidebarMount } from "../plugins/registry";
 
 /** The views the app itself has, which are listed in the activity bar and have a title. */
 export type BuiltinView = Exclude<SidebarView, { plugin: unknown }>;
@@ -23,12 +23,15 @@ export const viewId = (view: SidebarView): string =>
 export const viewOf = (item: ActivityItem): SidebarView =>
   item.plugin ? { plugin: { view: item.id } } : (item.id as BuiltinView);
 
-/** The activity item of a plugin's sidebar or main-area view. */
-export const pluginItem = (view: PluginView): ActivityItem => ({
-  id: viewName(view),
-  label: view.view.title,
-  icon: view.view.icon && view.view.icon in ICONS ? (view.view.icon as IconName) : "plug",
-  opens: view.view.place === "main" ? "main" : "view",
+/** The activity item of a plugin's sidebar or main-area mount. */
+export const pluginItem = (
+  mount: RegisteredSidebarMount | RegisteredMainMount,
+  opens: "view" | "main",
+): ActivityItem => ({
+  id: mount.fullId,
+  label: mount.title,
+  icon: mount.icon && mount.icon in ICONS ? (mount.icon as IconName) : "plug",
+  opens,
   plugin: true,
 });
 

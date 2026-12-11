@@ -18,8 +18,8 @@ import {
   useView,
 } from "../session/session";
 import { PluginsView } from "../plugins/PluginsView";
-import { SidebarFrame } from "../plugins/PluginFrame";
-import { usePluginViews, viewName } from "../plugins/listing";
+import { PluginMountHost } from "../plugins/mounts";
+import { usePluginRegistry } from "../plugins/registry";
 import { PanelDivider } from "../tools/PanelDivider";
 import { useKept } from "../kit/keptState";
 import { LiveView } from "./LiveView";
@@ -75,9 +75,9 @@ export function Sidebar({
   onRun: (id: string) => void;
   onAddLive: (seed: AddSeed) => void;
 }) {
-  // A plugin view the listing no longer has (its plugin was removed or failed) shows the Plugins view.
-  const plugin = usePluginViews("sidebar").find(
-    (candidate) => typeof asked !== "string" && viewName(candidate) === asked.plugin.view,
+  // A plugin mount the registry no longer has (its plugin was removed or failed) shows the Plugins view.
+  const plugin = usePluginRegistry().sidebar.find(
+    (candidate) => typeof asked !== "string" && candidate.fullId === asked.plugin.view,
   );
   const view: BuiltinView = typeof asked === "string" ? asked : "plugins";
   const listing = LISTINGS[view];
@@ -156,7 +156,7 @@ export function Sidebar({
       />
       <ViewPanel
         key={named?.epoch}
-        title={named ? (named.name ?? UNTITLED) : (plugin?.view.title ?? VIEW_TITLES[view])}
+        title={named ? (named.name ?? UNTITLED) : (plugin?.title ?? VIEW_TITLES[view])}
         tooltip={named ? (named.file ?? undefined) : undefined}
         edit={
           named && canEdit
@@ -167,7 +167,7 @@ export function Sidebar({
         action={headerAction}
       >
         {plugin ? (
-          <SidebarFrame view={plugin} />
+          <PluginMountHost key={plugin.fullId} name={plugin.fullId} render={plugin.render} />
         ) : view === "live" ? (
           <LiveView onAdd={onAddLive} />
         ) : (

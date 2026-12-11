@@ -189,14 +189,12 @@ pub struct View {
 }
 
 impl View {
-    /// This view as a Guest is shown it. Without `plugin_views` a Guest has no plugin views, so a sidebar that shows
-    /// one shows the Workspace and the main area shows the viewers.
-    pub fn for_guest(mut self, plugin_views: bool) -> Self {
-        if !plugin_views {
-            self.main_plugin = None;
-            if matches!(self.sidebar.view, SidebarView::Plugin { .. }) {
-                self.sidebar.view = SidebarView::Workspace;
-            }
+    /// This view as a Guest is shown it. Guests never run plugins, so a sidebar that shows one shows the Workspace
+    /// and the main area shows the viewers.
+    pub fn for_guest(mut self) -> Self {
+        self.main_plugin = None;
+        if matches!(self.sidebar.view, SidebarView::Plugin { .. }) {
+            self.sidebar.view = SidebarView::Workspace;
         }
         self
     }

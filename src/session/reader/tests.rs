@@ -152,7 +152,7 @@ async fn adding_a_found_camera_uses_the_scan_login_and_never_shows_it() {
         }
     );
 
-    let shown: DocWire = crate::session::project::project(&doc, Audience::HOST, false, None);
+    let shown: DocWire = crate::session::project::project(&doc, Audience::HOST, false);
     for text in [
         serde_json::to_string(&ack).unwrap(),
         serde_json::to_string(&shown).unwrap(),
@@ -264,7 +264,7 @@ async fn another_stream_of_a_camera_copies_its_saved_login() {
             ("other.local".into(), "root".into(), false),
         ]
     );
-    let shown: DocWire = crate::session::project::project(&doc, Audience::HOST, false, None);
+    let shown: DocWire = crate::session::project::project(&doc, Audience::HOST, false);
     for text in [
         serde_json::to_string(&acks).unwrap(),
         serde_json::to_string(&shown).unwrap(),
@@ -351,7 +351,7 @@ async fn editing_a_stream_keeps_its_id_and_saved_login_on_the_same_camera_only()
     assert_eq!(login(), (id, String::new(), false));
 
     let shown: DocWire =
-        crate::session::project::project(&owner.state().doc, Audience::HOST, false, None);
+        crate::session::project::project(&owner.state().doc, Audience::HOST, false);
     for text in [
         serde_json::to_string(&acks).unwrap(),
         serde_json::to_string(&shown).unwrap(),

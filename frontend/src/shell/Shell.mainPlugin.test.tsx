@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { PluginsInfo } from "../generated/api";
 import { installFakeFullscreen } from "../client/fakeFullscreen";
+import { pluginRegistry } from "../plugins/registry";
 import { scenario } from "../session/fakeScenario";
 import { FakeSocket } from "../session/fakeSession";
 import { renderShell } from "./shellHarness";
@@ -12,10 +13,8 @@ vi.mock("../playback/VideoViewer", () => ({
   VideoViewer: () => <div>viewer</div>,
 }));
 
-vi.mock("../plugins/PluginFrame", () => ({
-  SidebarFrame: ({ view }: { view: { view: { title: string } } }) => (
-    <div data-testid="plugin-frame">{view.view.title}</div>
-  ),
+vi.mock("../plugins/host", () => ({
+  PluginHost: () => null,
 }));
 
 const videos = scenario("two-videos");
@@ -32,21 +31,25 @@ const MAP_PLUGINS: PluginsInfo = {
         rows: [],
         readers: [],
         commands: [],
-        views: [
-          {
-            id: "map",
-            title: "Room 3D Map",
-            icon: "map",
-            place: "main",
-            url: "/api/plugins/room-viewer/views/map/index.html",
-          },
-        ],
+        frontend: "/plugins/tok/frontend/index.js",
         settings: [],
         values: {},
       },
     },
   ],
 };
+
+function registerMapMount() {
+  return pluginRegistry.addMain("room-viewer", {
+    id: "map",
+    title: "Room 3D Map",
+    icon: "map",
+    render(el) {
+      el.dataset.testid = "plugin-frame";
+      el.textContent = "Room 3D Map";
+    },
+  });
+}
 
 function stubPluginsFetch(response: Promise<PluginsInfo>) {
   vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
@@ -66,6 +69,7 @@ beforeEach(() => vi.stubGlobal("WebSocket", FakeSocket));
 
 afterEach(() => {
   cleanup();
+  pluginRegistry.reset();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
   window.sessionStorage.clear();
@@ -73,8 +77,9 @@ afterEach(() => {
 });
 
 describe("main plugin persistence", () => {
-  it("persists opening, split toggling, and closing a main plugin view", async () => {
+  it("persists opening, split toggling, and closing a main plugin mount", async () => {
     stubPluginsFetch(Promise.resolve(MAP_PLUGINS));
+    registerMapMount();
     const save = vi.fn(async () => null);
     const room = await renderShell({ save });
     act(() => room.show(videos, "a-open"));
@@ -113,6 +118,7 @@ describe("main plugin persistence", () => {
 
     await act(async () => {
       resolvePlugins(MAP_PLUGINS);
+      registerMapMount();
     });
 
     await screen.findByTestId("plugin-frame");
@@ -121,7 +127,7 @@ describe("main plugin persistence", () => {
     expect(save).not.toHaveBeenCalled();
   });
 
-  it("clears a saved main plugin view gracefully when it is no longer installed", async () => {
+  it("clears a saved main plugin mount gracefully when it is no longer installed", async () => {
     stubPluginsFetch(Promise.resolve({ plugins: [] }));
     const save = vi.fn(async () => null);
     await renderShell({
@@ -136,6 +142,7 @@ describe("main plugin persistence", () => {
 
   it("does not restore or overwrite the persisted main plugin in a guest session", async () => {
     stubPluginsFetch(Promise.resolve(MAP_PLUGINS));
+    registerMapMount();
     const save = vi.fn(async () => null);
     await renderShell({
       access: { owner: false, fullAccess: false },

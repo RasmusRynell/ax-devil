@@ -38,21 +38,14 @@ Every access or settings decision reads exactly one of these. Never derive one f
 
 ## Routes
 
-Each route row names who may call it: **Public**, **Owner**, **Full access**, **Plugin view read**, or **Local**
+Each route row names who may call it: **Public**, **Owner**, **Full access**, or **Local**
 (meaningful only on the server's own machine: the launch hand-off). A session socket is seated by its first message.
 No handler checks an address, a listener or a list of grants itself.
 
-**Plugin view read** rows (reading grants, a stream's picture, a thumbnail) admit an Owner, or a Guest whose
-`X-Seat-Token` header holds an admitted seat's current resume token (preserving seated Guests when the join link is
-regenerated) or whose `X-Join-Link` header holds the current join link of a Session that allows plugin views. They are
-served on every listener, and the handler takes the `Caller`: a Guest sees no host detail and reaches only open items
-and view-state-referenced grants of plugins with views in its own Session. Creating a grant, the plugin listing, tasks
-and lane scenes stay Owner rows.
-
-A plugin view's files (`/views/{token}/...`) are Public rows on every listener, admitted by the random token in the
-address alone: a sandboxed frame has no usable `Origin`, so the Local listener checks `Host` there and not `Origin`. Every response
-under that prefix, errors included, carries the view's own sandbox policy and never the app's CSP, so a view loads
-nothing but its own plugin's files.
+A plugin's frontend files (`/plugins/{token}/...`) are served from the frontend entry's parent directory as
+token-gated **Public** rows on member listeners (`Local` and `Server`, never `Lan`), with `X-Content-Type-Options:
+nosniff` and the app's CSP. Only authenticated Owners receive the random token via `GET /api/plugins`, and the token
+rotates on plugin reload. Modules load in-process in Owner seats only; Guests never load plugin frontends.
 
 ## Sessions And Seats
 
@@ -63,18 +56,16 @@ nothing but its own plugin's files.
 - A Guest's playback lease permits inspection only while its current view shows object details: the Presenter View
   while following, its own while exploring. Inspection admission and delivery both read that current permission;
   Owner inspection is independent of the toggle.
-- Sharing options are what the Owner allows every Guest of a Session (Watch or Explore, and whether it sees plugin
-  views). They are Session state, never settings.
+- Sharing options are what the Owner allows every Guest of a Session (Watch or Explore). They are Session state, never
+  settings.
 - An Owner who opens a server attaches to one of its Sessions as an Owner seat, or starts a new one; the one
   exception is a Session that reads the server's environment, which an Owner without Full access attaches to as a
   Guest.
 - A Session lives while an Owner seat is attached. When the last one disconnects the grace period runs; when the
   last one leaves, the Session ends. A Guest never keeps a Session alive.
 - A Guest's demand never runs plugin code: an open from a Guest seat reuses a stored result, else the lane fails
-  as Not Built. Owner seats compute. The listing of plugins and the task and lane-scene routes are Owner's, so a Guest
-  has no commands. Only while sharing allows plugin views does a Guest's Doc carry the plugin views (address and
-  choice/integer settings) and the workspace view state, read-only, and its view keep a plugin page; otherwise it has
-  neither.
+  as Not Built. Owner seats compute. The listing of plugins, plugin frontends, and the task and lane-scene routes are
+  Owner's, so a Guest never loads plugin modules or runs commands.
 - A Guest receives a projection of the Session: never a server/personal setting, a text or path plugin setting, a
   credential, a reference, a host path or the detail of a failure.
 - A viewer's viewport is part of the Presenter View, as a rectangle in video coordinates, so a follower on a
@@ -127,9 +118,9 @@ to browse the server through `GET /api/files/folder`.
 
 | Adding | Decide |
 |--------|--------|
-| A route | Public, Owner, Full access, Plugin view read or Local, by the Full access test |
+| A route | Public, Owner, Full access, or Local, by the Full access test |
 | A setting | One table row: scope by the four questions, `secret`, `full_access` |
-| A bus call (a plugin view's request, fulfilled by the Owner page) | It is one of the closed table in `frontend/src/plugins/bus.ts`, fulfilled by an Owner route or command; it reaches only its own plugin's handlers, non-path settings, workspace view state, Owner-picked scoped file grants and `<plugin id>.<name>` lanes, passes no `file` or `folder` option, and reaches no Full access route |
+| A frontend plugin capability | Exposed via `PluginContext` in `frontend/src/plugins/types.ts` and `host.tsx`; Owner-only, in-process ES module |
 | A Session field | Whether a Guest receives it; if so, it passes the projection rule |
 | A native feature | The shell bridge offers it; what a remote Owner uses instead |
 | Something to choose from | The list lives with the server; the choice is a setting |

@@ -2,7 +2,7 @@
 
 import type { ErrorWire } from "./api_types.error";
 import type { Field } from "./handler_api.form";
-import type { On, Place } from "./handler_api.placement";
+import type { On } from "./handler_api.placement";
 
 /**
  * A menu entry and shortcut a plugin adds.
@@ -25,7 +25,7 @@ on: On,
  */
 key?: string, 
 /**
- * The id of the plugin's own decoder, task or view it runs.
+ * The id of the plugin's own decoder or task it runs.
  */
 runs: string, };
 
@@ -34,7 +34,7 @@ runs: string, };
  */
 export type ContributionRow = { 
 /**
- * The manifest `kind`: `decoder`, `playlist_resolver`, `task`, `view` or `command`; for a skipped row whatever
+ * The manifest `kind`: `decoder`, `playlist_resolver`, `task`, `frontend` or `command`; for a skipped row whatever
  * the manifest says.
  */
 kind: string, 
@@ -47,7 +47,7 @@ id: string,
  */
 name: string, 
 /**
- * What else tells it apart: a decoder's file extensions, a view's place, a command's target. May be empty.
+ * What else tells it apart: a decoder's file extensions, a command's target, or a frontend entry path. May be empty.
  */
 detail: string, 
 /**
@@ -328,9 +328,9 @@ settings: Array<Field>,
  */
 values: Record<string, unknown>, 
 /**
- * The pages it shows.
+ * Entry ES module URL (`/plugins/<token>/<entry>`) when the plugin provides a frontend extension.
  */
-views: Array<ViewInfo>, 
+frontend?: string, 
 /**
  * The menu entries and shortcuts it adds.
  */
@@ -509,28 +509,3 @@ export type UpdateRequest = {
  * The id of an installed plugin, or the absolute path of its manifest or folder.
  */
 target: string, };
-
-/**
- * A page a plugin shows.
- */
-export type ViewInfo = { 
-/**
- * The view id, unique within its plugin.
- */
-id: string, 
-/**
- * What the user reads.
- */
-title: string, 
-/**
- * The name of an icon.
- */
-icon?: string, 
-/**
- * Where it is shown.
- */
-place: Place, 
-/**
- * Where the page is served, `/views/<token>/<document>`. The token lasts until the plugins reload.
- */
-url: string, };

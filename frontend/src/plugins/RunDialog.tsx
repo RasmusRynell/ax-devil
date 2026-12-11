@@ -20,16 +20,11 @@ import {
 } from "../resolvers/fields";
 import { useCommand } from "../session/session";
 import { boundViewers, type BoundViewer } from "../viewer/bound";
-import { deliverCommand, deliverWhenOpen } from "./bus";
-import { viewName, type PluginCommand } from "./listing";
+import type { PluginCommand } from "./listing";
 import { streamTask } from "./tasks";
+import type { RunAt } from "./types";
 
-/** What a command was run on: the item and entry of a row or lane menu, and the slot of the lane that was clicked. */
-export interface RunAt {
-  item?: string;
-  entry?: string;
-  slot?: string;
-}
+export type { RunAt };
 
 /** Runs a command by id as the shell does; the shell offers it so a view's key reaches the commands it may. */
 export const RunCommandContext = createContext<(id: string, at?: RunAt) => void>(() => {});
@@ -158,20 +153,19 @@ export function RunDialog({
   );
 }
 
-/** What the shell lends the runner: the viewer in front, a way to show a sidebar or main view, and where to say why nothing ran. */
+/** What the shell lends the runner: the viewer in front, and where to say why nothing ran. */
 interface Shell {
   front: number | undefined;
-  reveal: (view: string, place: "sidebar" | "main") => void;
   notify: (message: string) => void;
 }
 
 /**
- * Runs a plugin command by id: a decoder or task opens its dialog over the viewer `at` names (else the one in front),
- * a view is revealed and told the command. `dialog` is the open dialog, to render; `running` is whether one is open.
+ * Runs a plugin command by id: a runtime command runs directly, and a manifest decoder or task opens its dialog over
+ * the viewer `at` names (else the one in front). `dialog` is the open dialog, to render; `running` is whether one is open.
  */
 export function useRunPlugin(
   commands: readonly PluginCommand[],
-  { front, reveal, notify }: Shell,
+  { front, notify }: Shell,
 ): { run: (id: string, at?: RunAt) => void; running: boolean; dialog: ReactNode } {
   const [open, setOpen] = useState<{
     command: PluginCommand;
@@ -182,14 +176,14 @@ export function useRunPlugin(
   const run = (id: string, at: RunAt = {}) => {
     const command = commands.find((found) => found.id === id);
     if (!command) return;
-    const { reader, view } = command;
-    if (view) {
-      const name = viewName({ plugin: command.plugin, view });
-      if (view.place === "sidebar" || view.place === "main") {
-        reveal(name, view.place);
-        deliverWhenOpen(name, id);
-      } else if (!deliverCommand(name, id)) notify(`Turn on ${view.title} in a lane menu`);
-    } else if (reader) {
+    if (command.runtime) {
+      void Promise.resolve(command.runtime.run(at)).catch((err: unknown) => {
+        notify(err instanceof Error ? err.message : String(err));
+      });
+      return;
+    }
+    const { reader } = command;
+    if (reader) {
       const target = boundViewers(front).find(
         (viewer) =>
           (at.item === undefined || viewer.item === at.item) &&

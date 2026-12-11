@@ -206,19 +206,19 @@ mod tests {
             .iter()
             .map(|row| row["kind"].as_str().unwrap())
             .collect();
-        assert_eq!(kinds, ["derived_lane", "task", "view", "command"]);
+        assert_eq!(kinds, ["frontend", "derived_lane", "task", "command"]);
         assert_eq!(listed["values"], json!({ "label": "demo" }));
         assert_eq!(
             listed["commands"][0]["id"],
             "derived-demo.derived-count-run"
         );
         assert_eq!(listed["readers"].as_array().unwrap().len(), 2);
-        let url = listed["views"][0]["url"].as_str().unwrap();
+        let url = listed["frontend"].as_str().unwrap();
         let token = url
-            .strip_prefix("/views/")
-            .and_then(|rest| rest.strip_suffix("/views/review/index.html"))
-            .expect("a view address carries the plugin's token");
-        assert!(test.state.plugins.view_root(token).is_some());
+            .strip_prefix("/plugins/")
+            .and_then(|rest| rest.strip_suffix("/index.js"))
+            .expect("a frontend address carries the plugin's token");
+        assert!(test.state.plugins.frontend_root(token).is_some());
         assert!(test.state.plugins.task("derived-count").is_some());
 
         let code_hash = || {
@@ -246,7 +246,7 @@ mod tests {
         );
         assert_ne!(code_hash(), before, "another setting is another program");
         assert!(
-            test.state.plugins.view_root(token).is_some(),
+            test.state.plugins.frontend_root(token).is_some(),
             "a reload keeps the token of a plugin that stays in its folder"
         );
 

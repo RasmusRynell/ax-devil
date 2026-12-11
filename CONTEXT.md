@@ -67,10 +67,7 @@ Shared language for ax-devil's inspection workspace. Code, docs and UI use these
 | Task | A Lane Reader that produces no Scenes; it writes where its own options say. One streaming request: progress is the response, cancel is dropping it. | Job, export |
 | Admission | Whether a demand may run plugin code: Compute for an Owner seat, Reuse for a Guest seat, decided where the playback lease is redeemed. | Permission, role check |
 | Not Built | The error a Guest's open gets for a lane of plugin code with no stored result: Reuse never computes. | Pending, missing |
-| Plugin Command | A menu entry and rebindable key of a Plugin that runs one of its own Lane Readers or views, on the app, an item or a lane. | Action, operation |
-| Place | Where a Plugin View is shown: the sidebar, or a video layer over one lane's viewer whose on/off state belongs to its window. | Slot, zone |
-| Plugin View | A page a Plugin ships, shown in a sandboxed frame in a Place and served under a view address (`/views/<random>/...`); it reaches the app only through the Bus. | Plugin UI, extension, view token |
-| Bus | The one channel of messages between a Plugin View and the Owner's page. A Binding is the viewer, item and entry it is bound to; the epoch counts Bindings, and a call made under another epoch is answered `stale`. | Plugin API, RPC |
+| Plugin Command | A menu entry and rebindable key of a Plugin that runs one of its own Lane Readers or frontend commands, on the app, an item or a lane. | Action, operation |
 | Ingest Watermark | While a file is still being read, the sample key below which every frame is decided. Frame Map cells exist only below it, and the first out-of-order key stops it until the read ends. | Progress, loaded up to |
 | Marks | The boxes, lines, circles, points, paths and labels a catalog produces from a Sample Item in a lane, laid out and painted by the frontend. | Drawing Instruction, Prepared Drawing |
 

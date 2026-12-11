@@ -147,7 +147,7 @@ mod tests {
                 rows: Vec::new(),
                 settings: Vec::new(),
                 values: Default::default(),
-                views: Vec::new(),
+                frontend: None,
                 commands: Vec::new(),
                 readers: Vec::new(),
             },

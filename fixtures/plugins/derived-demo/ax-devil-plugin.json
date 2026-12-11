@@ -6,6 +6,7 @@
   "protocol": 3,
   "program": ["python3", "main.py"],
   "code": ["main.py"],
+  "frontend": "frontend/index.js",
   "idle_timeout_s": 30,
   "settings": [
     { "key": "label", "label": "Label", "kind": "text", "default": "demo" }
@@ -30,13 +31,6 @@
       "description": "Reports how many samples a lane holds",
       "lanes": [{ "key": "lane", "label": "Lane" }],
       "options": [{ "key": "out", "label": "Save to", "kind": "folder" }]
-    },
-    {
-      "kind": "view",
-      "id": "derived-view",
-      "title": "Derived demo",
-      "place": "sidebar",
-      "document": "views/review/index.html"
     },
     {
       "kind": "command",

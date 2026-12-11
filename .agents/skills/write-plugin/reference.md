@@ -4,9 +4,10 @@ The one specification of the plugin contract (protocol 3). Code that enforces it
 is `fixtures/plugins/python-tracks`; a second, in POSIX shell and awk, is `fixtures/plugins/shell-times`. The model
 resolver is `fixtures/plugins/python-runs`.
 
-A plugin is a program and a manifest that lists the **handlers** it provides, of kind `decoder` (an overlay file in,
-Scenes out) or `playlist_resolver` (settings in, playlists out), or `task` (lanes in, a side effect out). A `view`
-or `command` needs no program: [views.md](views.md). One handler call is one run of the program.
+A plugin is a program and/or an in-process `"frontend"` ES module with a manifest that lists the **handlers** it
+provides: `decoder` (an overlay file in, Scenes out), `playlist_resolver` (settings in, playlists out), `task`
+(lanes in, a side effect out), or `command` (a menu/shortcut entry). Frontend modules and commands are documented in
+[views.md](views.md). One handler call is one run of the program.
 
 ## Manifest `ax-devil-plugin.json`
 
