@@ -2,7 +2,7 @@
 //! picture as [`glance`](super::glance) decides it.
 
 use super::glance::jpeg;
-use crate::{AppState, Failure, access::Principal, thumbnails::Answer, video_sources::input_of};
+use crate::{AppState, Failure, access::Caller, thumbnails::Answer, video_sources::input_of};
 use api_types::Audience;
 use axum::{
     extract::{Query, State},
@@ -11,7 +11,6 @@ use axum::{
 };
 use foundation::{ErrorCode, UserError};
 use serde::Deserialize;
-use sessions::SessionId;
 use workspace::store::Resolution;
 use workspace::{Content, ContentId};
 
@@ -33,18 +32,14 @@ fn not_found(audience: Audience) -> Failure {
 /// Answers with the first picture of the entry, tagged so that a client that holds it is told it is current. A
 /// request the client aborts stops the decode when no other request waits for it.
 pub(super) async fn get(
-    principal: Principal,
+    caller: Caller,
     State(state): State<AppState>,
     Query(params): Query<Params>,
     headers: HeaderMap,
 ) -> Result<Response, Failure> {
-    let audience = super::audience(principal);
-    let session = params
-        .session
-        .parse::<SessionId>()
-        .ok()
-        .and_then(|id| state.sessions.subscribe(id))
-        .map(|watcher| watcher.borrow().clone())
+    let audience = caller.audience();
+    let session = caller
+        .session(&state, &params.session)
         .ok_or_else(|| not_found(audience))?;
     let workspace = &session.doc.workspace;
     // A live stream has no entry; its row is asked for by the item's own content id and shows the stream's picture.

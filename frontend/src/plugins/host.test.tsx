@@ -106,6 +106,50 @@ describe("PluginHost", () => {
     expect(pluginRegistry.getSnapshot().sidebar).toEqual([]);
   });
 
+  it("activates read-only for a Guest seat when pluginViews is enabled and refuses mutations", async () => {
+    const room = FakeSocket.host("watch");
+    room.pluginViews = true;
+    const origDoc = room.shown.doc.bind(room.shown);
+    room.shown.doc = (ownerSeat: boolean) => ({
+      ...origDoc(ownerSeat),
+      pluginFrontends: ownerSeat
+        ? []
+        : [{ id: "demo", url: "/plugins/tok1/entry.js", settings: { mode: "a" } }],
+    });
+    window.sessionStorage.setItem(
+      "ax-devil.credential",
+      JSON.stringify({ kind: "join", session: room.id, secret: room.secret }),
+    );
+    stubBackend(pluginsWith("/plugins/tok1/entry.js"));
+    let captured: PluginContext | null = null;
+    const loader: PluginLoader = vi.fn(async () => ({
+      activate(ctx: PluginContext) {
+        captured = ctx;
+        ctx.ui.mount("sidebar", { id: "panel", title: "Panel", render: () => {} });
+        ctx.commands.register({ id: "cmd", title: "Cmd", run: () => {} });
+      },
+    }));
+
+    renderHost(loader, false);
+    await waitFor(() => {
+      expect(pluginRegistry.getSnapshot().sidebar.map((m) => m.fullId)).toEqual(["demo.panel"]);
+    });
+    expect(pluginRegistry.getSnapshot().commands).toEqual([]);
+    expect(captured!.readOnly).toBe(true);
+    expect(captured!.settings.get()).toEqual({ mode: "a" });
+    await expect(captured!.settings.set({ mode: "b" })).rejects.toThrow("shared guest session");
+    await expect(captured!.state.set({ k: 1 })).rejects.toThrow("shared guest session");
+    await expect(captured!.files.pick({ mode: "file" })).rejects.toThrow("shared guest session");
+
+    act(() => {
+      room.pluginViews = false;
+      room.share();
+    });
+    await waitFor(() => {
+      expect(pluginRegistry.getSnapshot().sidebar).toEqual([]);
+    });
+  });
+
   it("rolls back partial contributions and records the error when activate rejects", async () => {
     stubBackend(pluginsWith("/plugins/tok1/entry.js"));
     const disposed = vi.fn();

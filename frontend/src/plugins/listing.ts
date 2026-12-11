@@ -2,7 +2,14 @@ import { createContext, createElement, useContext, useMemo } from "react";
 import type { ReactNode } from "react";
 import { useAccess } from "../client/access";
 import { useResource, type Resource } from "../client/resource";
-import type { CommandInfo, Field, LaneReaderInfo, PluginsInfo } from "../generated/api";
+import type {
+  CommandInfo,
+  Field,
+  GuestPluginFrontend,
+  LaneReaderInfo,
+  PluginsInfo,
+} from "../generated/api";
+import { useDoc, useOwnerSeat, useSession } from "../session/session";
 import { usePluginRegistry, type RegisteredRuntimeCommand } from "./registry";
 
 const SETTING_KINDS = new Set<Field["kind"]["kind"]>(["Text", "Choice", "Integer"]);
@@ -91,6 +98,18 @@ const NOTHING: Listing = {
 };
 const ListingContext = createContext<Listing>(NOTHING);
 
+const guestFrontendsOf = (
+  frontends: readonly GuestPluginFrontend[] | undefined,
+): readonly PluginFrontend[] =>
+  (frontends ?? []).map((fe) => ({
+    id: fe.id,
+    url: fe.url,
+    readers: [],
+    commands: [],
+    settingFields: [],
+    settings: fe.settings as Record<string, unknown>,
+  }));
+
 function OwnerPluginListing({ children }: { children: ReactNode }) {
   const { value, error, apply, reload } = useResource("plugins", "GET /api/plugins");
   const listing = useMemo(
@@ -100,13 +119,38 @@ function OwnerPluginListing({ children }: { children: ReactNode }) {
   return createElement(ListingContext, { value: listing }, children);
 }
 
+function GuestPluginListing({ children }: { children: ReactNode }) {
+  const doc = useDoc();
+  const { pluginViews } = useSession();
+  const frontends = useMemo(
+    () => (pluginViews ? guestFrontendsOf(doc?.pluginFrontends) : []),
+    [pluginViews, doc?.pluginFrontends],
+  );
+  const listing = useMemo<Listing>(() => ({ ...NOTHING, frontends }), [frontends]);
+  return createElement(ListingContext, { value: listing }, children);
+}
+
+/** How frontend plugins run for the current seat: full Owner access, read-only Guest access, or disabled. */
+export type PluginMode = "owner" | "guest" | "off";
+
+/** Resolves the effective plugin mode from HTTP access, seat role, and the session's `pluginViews` flag. */
+export function usePluginMode(): PluginMode {
+  const { owner } = useAccess();
+  const isOwnerSeat = useOwnerSeat();
+  const { pluginViews } = useSession();
+  if (owner && isOwnerSeat) return "owner";
+  if (!isOwnerSeat && pluginViews) return "guest";
+  return "off";
+}
+
 /**
- * Reads `/api/plugins` for Owner seats; Guests see no plugins because in-process frontend plugins run only for Owners.
+ * Reads `/api/plugins` for Owner seats; for Guest seats, derives read-only frontends from `doc.pluginFrontends` when
+ * the shared session allows plugin views.
  */
 export function PluginViewsProvider({ children }: { children: ReactNode }) {
   const { owner } = useAccess();
-  if (!owner) return createElement(ListingContext, { value: NOTHING }, children);
-  return createElement(OwnerPluginListing, null, children);
+  if (owner) return createElement(OwnerPluginListing, null, children);
+  return createElement(GuestPluginListing, null, children);
 }
 
 /** Returns the current plugin listing resource. */

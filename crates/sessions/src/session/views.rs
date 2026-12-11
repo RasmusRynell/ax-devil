@@ -184,14 +184,16 @@ pub struct View {
 }
 
 impl View {
-    /// This view as a Guest is shown it. Guests never run plugins, so a sidebar that shows one shows the Workspace
-    /// and plugin panes leave the layout.
-    pub fn for_guest(mut self) -> Self {
-        self.layout = self
-            .layout
-            .and_then(|layout| layout.retain(&|leaf| matches!(leaf, Leaf::Viewer(_))));
-        if matches!(self.sidebar.view, SidebarView::Plugin { .. }) {
-            self.sidebar.view = SidebarView::Workspace;
+    /// This view as a Guest is shown it. Without `plugin_views`, a sidebar that shows a plugin shows the Workspace
+    /// and plugin panes leave the layout; with `plugin_views`, both stay.
+    pub fn for_guest(mut self, plugin_views: bool) -> Self {
+        if !plugin_views {
+            self.layout = self
+                .layout
+                .and_then(|layout| layout.retain(&|leaf| matches!(leaf, Leaf::Viewer(_))));
+            if matches!(self.sidebar.view, SidebarView::Plugin { .. }) {
+                self.sidebar.view = SidebarView::Workspace;
+            }
         }
         self
     }

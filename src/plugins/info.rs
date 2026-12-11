@@ -1,13 +1,55 @@
 //! What [`PluginsInfo`](api_types::handlers::PluginsInfo) lists: one entry per plugin, built-in or installed.
 
-use api_types::handlers::{
-    CommandInfo, ContributionRow, LaneReaderInfo, PluginInfo, PluginSource, PluginStatus,
-    ReaderKind,
+use api_types::{
+    GuestPluginFrontend,
+    handlers::{
+        CommandInfo, ContributionRow, LaneReaderInfo, PluginInfo, PluginSource, PluginStatus,
+        PluginsInfo, ReaderKind,
+    },
 };
-use handler_api::{Decoder, Deriver, PlaylistResolver};
+use handler_api::{Decoder, Deriver, Field, FieldKind, PlaylistResolver};
 use handlers::Handlers;
 use plugins::{Handler, Loaded, LoadedPlugin, PluginTask};
 use std::{collections::HashMap, fmt::Write as _, path::PathBuf, sync::Arc};
+
+/// The frontends of the plugins that loaded in `info`, as a Guest may load them: each with its plugin's choice and
+/// integer settings, defaults filled in, and nothing else of the plugin. Text and path settings never leave.
+pub(super) fn guest_frontends(info: &PluginsInfo) -> Vec<GuestPluginFrontend> {
+    info.plugins
+        .iter()
+        .filter_map(|plugin| match &plugin.status {
+            PluginStatus::Loaded {
+                id,
+                settings,
+                values,
+                frontend: Some(url),
+                ..
+            } => {
+                let projected: serde_json::Map<_, _> = settings
+                    .iter()
+                    .filter_map(
+                        |Field {
+                             key, kind, default, ..
+                         }| {
+                            let safe = matches!(
+                                kind,
+                                FieldKind::Choice { .. } | FieldKind::Integer { .. }
+                            );
+                            let value = values.get(key).or(default.as_ref()).filter(|_| safe)?;
+                            Some((key.clone(), value.clone()))
+                        },
+                    )
+                    .collect();
+                Some(GuestPluginFrontend {
+                    id: id.clone(),
+                    url: url.clone(),
+                    settings: projected,
+                })
+            }
+            PluginStatus::Loaded { frontend: None, .. } | PluginStatus::Failed { .. } => None,
+        })
+        .collect()
+}
 
 fn row(kind: &str, id: &str, name: &str, detail: String) -> ContributionRow {
     ContributionRow {
@@ -241,4 +283,39 @@ pub(super) fn installed_info(
         installed.plugins.push(PluginInfo { source, status });
     }
     installed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::guest_frontends;
+    use serde_json::json;
+
+    /// A Guest's frontend gets the plugin's choice and integer settings, a default for one not stored, and never a text
+    /// setting, a path, a reader or a failed plugin's reason.
+    #[test]
+    fn a_guest_frontend_carries_only_the_choice_and_integer_settings_of_a_loaded_plugin() {
+        let field = |name: &str, kind: serde_json::Value| json!({ "key": name, "label": name, "kind": kind, "required": false, "default": "D" });
+        let info = serde_json::from_value(json!({ "plugins": [
+            { "source": { "kind": "built_in" }, "status": { "state": "loaded",
+                "id": "acme", "name": "Acme", "version": "1", "rows": [],
+                "settings": [
+                    field("title", json!({ "kind": "Text" })),
+                    field("mode", json!({ "kind": "Choice", "choices": ["D", "E"] })),
+                    field("depth", json!({ "kind": "Integer", "min": 0 })),
+                    field("root", json!({ "kind": "Folder" })),
+                    field("model", json!({ "kind": "File", "extensions": [".onnx"] })),
+                ],
+                "values": { "title": "SECRET_TOKEN", "depth": 3, "root": "/home/SECRET", "model": "/home/SECRET.onnx" },
+                "frontend": "/plugins/t/entry.js",
+                "commands": [], "readers": [] } },
+            { "source": { "kind": "built_in" }, "status": { "state": "failed", "reason": "SECRET" } },
+        ] }))
+        .unwrap();
+        let frontends = guest_frontends(&info);
+        assert_eq!(frontends.len(), 1);
+        assert_eq!(frontends[0].id, "acme");
+        assert_eq!(frontends[0].url, "/plugins/t/entry.js");
+        let settings = serde_json::Value::Object(frontends[0].settings.clone());
+        assert_eq!(settings, json!({ "mode": "D", "depth": 3 }));
+    }
 }

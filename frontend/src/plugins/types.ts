@@ -165,6 +165,8 @@ export interface RuntimeCommandDef {
 /** The API passed to a frontend plugin's `activate(ctx)` entry point. */
 export interface PluginContext {
   readonly pluginId: string;
+  /** True when running in a shared Guest seat: mutating and Owner-only operations are refused. */
+  readonly readOnly: boolean;
   readonly signal: AbortSignal;
   assetUrl: (relativePath: string) => string;
   onDispose: (fn: () => void) => void;

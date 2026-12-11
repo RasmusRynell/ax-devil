@@ -57,7 +57,7 @@ it("sends a GET's request as its query and any other method's as JSON, with path
   expect(scan[1]).toMatchObject({ method: "POST", body: '{"field":"f","settings":{}}' });
 });
 
-it("sends Authorization for a sendable password and omits join credentials", async () => {
+it("sends Authorization for a sendable password and X-Join-Link / X-Seat-Token for join credentials", async () => {
   const sent = vi.fn(async () => ({ ok: true, status: 200 }));
   vi.stubGlobal("fetch", sent);
 
@@ -65,8 +65,16 @@ it("sends Authorization for a sendable password and omits join credentials", asy
     "ax-devil.credential",
     JSON.stringify({ kind: "join", session: "room-1", secret: "s3cret" }),
   );
-  await apiFetch("/api/plugins");
-  expect((sent.mock.calls[0] as unknown as [string, RequestInit])[1].headers).toBeUndefined();
+  window.sessionStorage.setItem(
+    "ax-devil.seat",
+    JSON.stringify({ session: "room-1", token: "seat-tok", own: false }),
+  );
+  await apiFetch("/api/plugins/grants/recent");
+  const joinHeaders = new Headers(
+    (sent.mock.calls[0] as unknown as [string, RequestInit])[1].headers,
+  );
+  expect(joinHeaders.get("X-Join-Link")).toBe("room-1.s3cret");
+  expect(joinHeaders.get("X-Seat-Token")).toBe("seat-tok");
 
   window.sessionStorage.setItem(
     "ax-devil.credential",

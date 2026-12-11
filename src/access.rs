@@ -2,6 +2,7 @@
 //! listener, the headers every response carries, and the limits on open sockets.
 
 use crate::{AppState, failure};
+use api_types::Audience;
 use axum::{
     extract::{FromRef, FromRequestParts, Request, State},
     http::{
@@ -11,7 +12,10 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde_json::Value;
-use sessions::Secret;
+use sessions::{
+    Secret, SessionId,
+    session::{HeldItem, SessionState},
+};
 use settings::{Settings, State as SettingsState};
 use std::{
     collections::HashMap,
@@ -20,6 +24,7 @@ use std::{
     net::IpAddr,
     sync::{Arc, Mutex, PoisonError},
 };
+use workspace::ItemId;
 
 /// How a listener decides who is asking.
 pub enum Policy {
@@ -125,19 +130,107 @@ pub enum Who {
     /// A WebSocket upgrade: the socket limits admit it and the first message authenticates it: `Hello` on the
     /// Session socket, a ticket on the playback socket.
     Upgrade,
+    /// What a shared plugin reads: the Owner, or a Guest whose [`SEAT_TOKEN`] or [`JOIN_LINK`] header names a session
+    /// shared with plugin views allowed. The handler takes a [`Caller`] and keeps a Guest to that session.
+    PluginViewRead,
+}
+
+/// The header a Guest's plugin sends its join link (`<id>.<secret>`) in.
+pub const JOIN_LINK: &str = "x-join-link";
+
+/// The header an already-seated Guest sends its current seat resume token in, so regenerating the join link does not
+/// break plugin HTTP reads for Guests already admitted.
+pub const SEAT_TOKEN: &str = "x-seat-token";
+
+/// Who passed a [`Who::PluginViewRead`] gate.
+#[derive(Clone, Copy, Debug)]
+pub enum Caller {
+    /// The Owner, as [`Principal`] says.
+    Owner(Principal),
+    /// A Guest of this session, which is shared with plugin views allowed.
+    Guest(SessionId),
+}
+
+impl Caller {
+    /// The caller of a request with `headers`, or `None` for one that is neither an Owner nor holds a valid seat token
+    /// or join link of a session shared with plugin views allowed.
+    fn of(state: &AppState, headers: &HeaderMap) -> Option<Self> {
+        let principal = state.policy.principal(headers);
+        if principal.is_owner() {
+            return Some(Self::Owner(principal));
+        }
+        if let Some(token) = headers
+            .get(SEAT_TOKEN)
+            .and_then(|value| value.to_str().ok())
+            && let Some(session) = state.sessions.plugin_view_seat_session(token)
+        {
+            return Some(Self::Guest(session));
+        }
+        let link = headers.get(JOIN_LINK)?.to_str().ok()?;
+        state.sessions.plugin_view_session(link).map(Self::Guest)
+    }
+
+    /// What this caller may read of a failure: a Guest never learns host details.
+    pub fn audience(self) -> Audience {
+        match self {
+            Self::Owner(principal) => Audience {
+                host_details: principal.full_access(),
+            },
+            Self::Guest(_) => Audience {
+                host_details: false,
+            },
+        }
+    }
+
+    /// The snapshot of the session `raw_id` names, or `None` if it does not exist or a Guest names another session.
+    pub fn session(self, state: &AppState, raw_id: &str) -> Option<Arc<SessionState>> {
+        let id = raw_id.parse::<SessionId>().ok()?;
+        if let Self::Guest(guest_session) = self
+            && id != guest_session
+        {
+            return None;
+        }
+        state
+            .sessions
+            .subscribe(id)
+            .map(|watcher| watcher.borrow().clone())
+    }
+
+    /// The item `id` names, scoped to the Guest's own session when `self` is a Guest.
+    pub fn find_item(self, state: &AppState, id: ItemId) -> Option<HeldItem> {
+        match self {
+            Self::Owner(_) => state.sessions.find_item(id),
+            Self::Guest(session) => state.sessions.find_item_in(session, id),
+        }
+    }
+}
+
+impl FromRequestParts<AppState> for Caller {
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Response> {
+        Self::of(state, &parts.headers).ok_or_else(|| {
+            refuse(
+                StatusCode::UNAUTHORIZED,
+                "this needs the server password or a join link that allows plugin views",
+                "authorization",
+            )
+        })
+    }
 }
 
 impl Who {
     /// The status that refuses `principal` at this gate, or `None` when it passes: 401 for a caller that is not an
-    /// Owner, 403 for an Owner without the Full access the route needs.
+    /// Owner, 403 for an Owner without the Full access the route needs. A join link or seat token can still pass
+    /// [`Self::PluginViewRead`] for a caller this refuses.
     pub fn refusal(self, principal: Principal) -> Option<StatusCode> {
         match self {
             Self::Public | Self::Upgrade => None,
-            Self::Owner | Self::FullAccess if !principal.is_owner() => {
+            Self::Owner | Self::FullAccess | Self::PluginViewRead if !principal.is_owner() => {
                 Some(StatusCode::UNAUTHORIZED)
             }
             Self::FullAccess if !principal.full_access() => Some(StatusCode::FORBIDDEN),
-            Self::Owner | Self::FullAccess => None,
+            Self::Owner | Self::FullAccess | Self::PluginViewRead => None,
         }
     }
 }
@@ -148,7 +241,13 @@ pub async fn require(
     request: Request,
     next: Next,
 ) -> Response {
-    match who.refusal(state.policy.principal(request.headers())) {
+    let refusal = match who {
+        Who::PluginViewRead => {
+            Caller::of(&state, request.headers()).map_or(Some(StatusCode::UNAUTHORIZED), |_| None)
+        }
+        _ => who.refusal(state.policy.principal(request.headers())),
+    };
+    match refusal {
         None => next.run(request).await,
         Some(StatusCode::FORBIDDEN) => refuse(
             StatusCode::FORBIDDEN,

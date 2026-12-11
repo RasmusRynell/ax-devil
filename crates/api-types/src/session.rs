@@ -141,6 +141,22 @@ pub struct SharingInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub link_problem: Option<String>,
+    /// Whether Guests see the Owner's plugins, read-only.
+    pub plugin_views: bool,
+}
+
+/// A plugin frontend a Guest may load, read-only, while sharing allows plugins: no host path, failure, command or
+/// lane reader of its plugin.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct GuestPluginFrontend {
+    /// The plugin id.
+    pub id: String,
+    /// The address the plugin's frontend ES module is served at.
+    pub url: String,
+    /// The plugin's choice and integer settings, with the defaults filled in; never a text or path setting.
+    #[ts(type = "Record<string, unknown>")]
+    pub settings: serde_json::Map<String, serde_json::Value>,
 }
 
 /// The Doc as a Guest or an Owner may see it. Built only by the backend's projection.
@@ -149,6 +165,10 @@ pub struct SharingInfo {
 pub struct DocWire {
     /// The items, how they resolved, and which have a viewer open.
     pub workspace: WorkspaceState,
+    /// The plugin frontends a Guest may load while sharing allows them; an Owner reads `GET /api/plugins` instead.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<GuestPluginFrontend>>", optional)]
+    pub plugin_frontends: Vec<GuestPluginFrontend>,
 }
 
 /// How a command ended.

@@ -56,8 +56,11 @@ async fn all_accepted_metadata_remains_readable() {
         let state = seat.state();
         serde_json::to_value(project(
             &state.doc,
-            audience_of(&state, seat.seat(), seat.lease()),
-            true,
+            ax_devil::session::project::ProjectOptions {
+                audience: audience_of(&state, seat.seat(), seat.lease()),
+                expands: true,
+                plugin_frontends: None,
+            },
         ))
         .unwrap()
     };
