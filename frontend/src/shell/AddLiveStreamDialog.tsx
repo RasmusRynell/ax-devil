@@ -46,22 +46,24 @@ interface Refused {
 }
 
 /**
- * What the camera lists for `kind` under `connection`: asked for once `askedFor` is the connection as it stands, and
- * kept while it is, whichever mode the form is on. `kept` is a choice saved with an edited stream, which the list offers
- * whether the camera lists it or not.
+ * What the camera lists for `kind` under `connection`: asked for while `kind` is the active mode, and kept while the
+ * connection stands even after switching to another mode. `kept` is a choice saved with an edited stream, which the
+ * list offers whether the camera lists it or not.
  */
 function useListing(
   kind: Listed,
   connection: LiveConnection,
   key: string,
+  active: boolean,
   askedFor: string | null,
   hostKnown: boolean,
   kept: string,
 ): Listing {
-  const fresh = askedFor === key;
+  const fresh = active || askedFor === key;
   const asked = useDiscovery(
     fresh && hostKnown ? (signal) => askSources(connection, kind, signal) : null,
     key,
+    DEBOUNCE_MS,
     0,
   );
   const { state } = asked;
@@ -113,8 +115,8 @@ export function AddLiveStreamDialog({
   const [refused, setRefused] = useState<Refused | null>(null);
   // Add was pressed with something missing: the empty required fields say so.
   const [attempted, setAttempted] = useState(false);
-  // The connection the camera was last asked about for each mode's list, which is read on choosing the mode and on Refresh.
-  // A changed connection forgets both, so coming back to an earlier one lists nothing until a mode choice or Refresh.
+  // The connection each mode was last asked about before switching away, so returning to it under the same connection
+  // keeps its list without asking again. A changed connection forgets the inactive mode and re-asks the active one.
   const [asked, setAsked] = useState<Record<Listed, string | null>>({ mqtt: null, datahub: null });
   // Mode and decoder choices are independent: changing the mode still retains the initial shared decoder.
   const edited = useRef({ mode: false, handler: false });
@@ -141,11 +143,20 @@ export function AddLiveStreamDialog({
   }, [connectionKey]);
   const mode = form.overlay;
   const lists = {
-    mqtt: useListing("mqtt", connection, connectionKey, asked.mqtt, hostKnown, saved?.mqtt ?? ""),
+    mqtt: useListing(
+      "mqtt",
+      connection,
+      connectionKey,
+      mode === "mqtt",
+      asked.mqtt,
+      hostKnown,
+      saved?.mqtt ?? "",
+    ),
     datahub: useListing(
       "datahub",
       connection,
       connectionKey,
+      mode === "datahub",
       asked.datahub,
       hostKnown,
       saved?.datahub ?? "",
@@ -178,28 +189,21 @@ export function AddLiveStreamDialog({
       overlay: edited.current.mode ? now.overlay : configured.overlay,
       handler: edited.current.handler ? now.handler : configured.handler,
     }));
-    if (
-      !edited.current.mode &&
-      (configured.overlay === "mqtt" || configured.overlay === "datahub")
-    ) {
-      const { overlay } = configured;
-      setAsked((now) => ({ ...now, [overlay]: current.current }));
-    }
   }, [handlers, values, start]);
 
   const onMode = (next: OverlayMode) => {
     edited.current.mode = true;
+    const prev = form.overlay;
     setForm((now) => ({ ...now, overlay: next }));
+    if (prev === "mqtt" || prev === "datahub") {
+      setAsked((now) => ({ ...now, [prev]: connectionKey }));
+    }
     if (next !== "mqtt" && next !== "datahub") return;
-    // A mode's list is read when the mode is chosen unless it has been, as long as the connection stands.
     const { asked: list, fresh } = lists[next];
-    if (!fresh) setAsked((now) => ({ ...now, [next]: connectionKey }));
-    else if (list.state.phase === "failed" || list.state.phase === "invalid") list.reload();
+    if (fresh && (list.state.phase === "failed" || list.state.phase === "invalid")) list.reload();
   };
   const onRefresh = (kind: Listed) => {
-    const { asked: list, fresh } = lists[kind];
-    if (fresh) list.reload();
-    else setAsked((now) => ({ ...now, [kind]: connectionKey }));
+    lists[kind].asked.reload();
   };
 
   // What is added: the chosen mode's data source or topic is one the camera lists; the other mode's is kept as it was.

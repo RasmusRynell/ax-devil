@@ -146,7 +146,7 @@
   --spacing-spinner: calc(
     var(--spacing-icon) * 1.8
   ); /* the loading indicator's arc, stroke included */
-  --spacing-sidebar: 34ch; /* the sidebar before the user drags it */
+  --spacing-sidebar: 44ch; /* the sidebar before the user drags it; wide enough for an IPv4 address, camera model and action without ellipsis */
   --spacing-sidebar-least: 24ch; /* the least a drag leaves it; dragged below half of this, it closes */
   --spacing-list-least: calc(
     4 * var(--spacing-row)
@@ -246,9 +246,10 @@
 }
 
 /* A column as wide as --chars characters, so texts of different lengths start in one line; it gives way first when
-   its row runs short of room. */
+   its row runs short of room. The large shrink weight keeps the sibling label's share below one layout unit so it
+   never elides while this column still has width to yield. */
 @utility chars-column {
-  flex: 0 1000 calc(var(--chars) * 1ch);
+  flex: 0 1000000 calc(var(--chars) * 1ch);
   min-width: 0;
 }
 

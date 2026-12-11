@@ -77,33 +77,37 @@ export interface Asked<T> {
 }
 
 /**
- * Asks `question` whenever `key` changes, `delayMs` after the last change; `question` of `null` is nothing to ask. A
- * change drops the question in flight and its answer, so an answer is never shown for a form that has moved on. The
- * state is `loading` from the change on.
+ * Asks `question` whenever `key` changes, `delayMs` after the last change, or `initialDelayMs` when asking begins
+ * without `key` changing; `question` of `null` is nothing to ask. A change drops the question in flight and its
+ * answer, so an answer is never shown for a form that has moved on. The state is `loading` from the change on.
  */
 export function useDiscovery<T>(
   question: ((signal: AbortSignal) => Promise<Answer<T>>) | null,
   key: string,
   delayMs: number,
+  initialDelayMs = delayMs,
 ): Asked<T> {
   const [state, setState] = useState<Discovery<T>>(IDLE);
   const [round, setRound] = useState(0);
   const latest = useRef(question);
   // A question the user asked for (Refresh) waits for nothing.
   const asked = useRef(false);
+  const lastKey = useRef(key);
   useEffect(() => {
     latest.current = question;
   });
   const asking = question !== null;
 
   useEffect(() => {
+    const keyChanged = lastKey.current !== key;
+    lastKey.current = key;
     const run = latest.current;
     if (!asking || !run) {
       setState(IDLE);
       return;
     }
     setState({ phase: "loading" });
-    const wait = asked.current ? 0 : delayMs;
+    const wait = asked.current ? 0 : keyChanged ? delayMs : initialDelayMs;
     asked.current = false;
     const request = new AbortController();
     const timer = setTimeout(() => {
@@ -118,7 +122,7 @@ export function useDiscovery<T>(
       clearTimeout(timer);
       request.abort();
     };
-  }, [asking, key, round, delayMs]);
+  }, [asking, key, round, delayMs, initialDelayMs]);
 
   const reload = useCallback(() => {
     asked.current = true;
