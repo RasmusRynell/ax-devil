@@ -25,7 +25,7 @@ use std::{
 
 /// On-disk schema version for `plugin-grants.json`.
 const VERSION: u32 = 1;
-/// Maximum persisted grants per plugin; oldest grants are evicted when exceeded.
+/// Maximum persisted grants per plugin and kind (file vs folder); oldest grants are evicted when exceeded.
 const MOST_GRANTS_PER_PLUGIN: usize = 64;
 /// Maximum bytes returned by a single file read (64 MiB); larger files must be read in chunks.
 pub(crate) const MOST_READ_BYTES: u64 = 64 << 20;
@@ -151,7 +151,7 @@ impl GrantStore {
             kind,
             path: canonical,
         });
-        enforce_plugin_cap(&mut next, plugin);
+        enforce_plugin_cap(&mut next, plugin, kind);
         self.save(&next)?;
         *grants = next;
         Ok(GrantInfo {
@@ -287,6 +287,7 @@ impl GrantStore {
         entries.sort_by_cached_key(|entry| {
             (entry.kind != GrantKind::Folder, entry.path.to_lowercase())
         });
+        self.touch(plugin, grant_id);
         Ok(GrantListing { entries, truncated })
     }
 
@@ -410,6 +411,34 @@ impl GrantStore {
         canonical_root(&grant.path, expected)
     }
 
+    fn touch(&self, plugin: &str, grant_id: &str) {
+        let mut grants = self.lock();
+        let already_newest = grants
+            .iter()
+            .position(|entry| entry.id == grant_id && entry.plugin == plugin)
+            .is_none_or(|pos| {
+                let kind = grants[pos].kind;
+                grants[pos + 1..]
+                    .iter()
+                    .all(|entry| entry.plugin != plugin || entry.kind != kind)
+            });
+        if already_newest {
+            return;
+        }
+        self.sync_from_disk(&mut grants);
+        let Some(pos) = grants
+            .iter()
+            .position(|entry| entry.id == grant_id && entry.plugin == plugin)
+        else {
+            return;
+        };
+        let entry = grants.remove(pos);
+        grants.push(entry);
+        if let Err(error) = self.save(&grants) {
+            tracing::warn!("Could not persist plugin grant recency: {error:?}");
+        }
+    }
+
     fn lookup(&self, plugin: &str, grant_id: &str) -> Result<StoredGrant, GrantError> {
         self.lock()
             .iter()
@@ -464,14 +493,17 @@ fn load_grants(path: &Path) -> io::Result<Option<Vec<StoredGrant>>> {
     }
 }
 
-fn enforce_plugin_cap(grants: &mut Vec<StoredGrant>, plugin: &str) {
-    let count = grants.iter().filter(|entry| entry.plugin == plugin).count();
+fn enforce_plugin_cap(grants: &mut Vec<StoredGrant>, plugin: &str, kind: GrantKind) {
+    let count = grants
+        .iter()
+        .filter(|entry| entry.plugin == plugin && entry.kind == kind)
+        .count();
     let mut excess = count.saturating_sub(MOST_GRANTS_PER_PLUGIN);
     if excess == 0 {
         return;
     }
     grants.retain(|entry| {
-        if entry.plugin == plugin && excess > 0 {
+        if entry.plugin == plugin && entry.kind == kind && excess > 0 {
             excess -= 1;
             false
         } else {

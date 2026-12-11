@@ -304,3 +304,35 @@ fn list_for_plugin_orders_recent_first_isolates_and_skips_missing() {
     assert_eq!(ids, [a.grant.as_str(), b.grant.as_str()]);
     assert_eq!(store.list_for_plugin("p2").len(), 1);
 }
+
+#[test]
+fn file_grants_do_not_evict_folder_grants_and_listing_bumps_recency() {
+    let dir = tempfile::tempdir().unwrap();
+    let grants_file = dir.path().join("plugin-grants.json");
+    let store = GrantStore::new(Some(grants_file.clone()));
+
+    let folder_a = dir.path().join("folder_a");
+    let folder_b = dir.path().join("folder_b");
+    fs::create_dir(&folder_a).unwrap();
+    fs::create_dir(&folder_b).unwrap();
+    let ga = store.create("p", &folder_a, GrantKind::Folder).unwrap();
+    let gb = store.create("p", &folder_b, GrantKind::Folder).unwrap();
+
+    // Creating more than MOST_GRANTS_PER_PLUGIN file grants must not evict folder grants.
+    for i in 0..=MOST_GRANTS_PER_PLUGIN {
+        let file = dir.path().join(format!("photo_{i}.jpg"));
+        fs::write(&file, [i as u8]).unwrap();
+        store.create("p", &file, GrantKind::File).unwrap();
+    }
+    assert!(store.list("p", &ga.grant, None, false).is_ok());
+
+    // Listing `ga` promotes it ahead of `gb` and persists that order.
+    let reloaded = GrantStore::new(Some(grants_file));
+    let folder_ids: Vec<_> = reloaded
+        .list_for_plugin("p")
+        .into_iter()
+        .filter(|g| g.kind == GrantKind::Folder)
+        .map(|g| g.grant)
+        .collect();
+    assert_eq!(folder_ids, [ga.grant, gb.grant]);
+}
