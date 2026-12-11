@@ -81,7 +81,10 @@ export function useMainPlugin(onFull?: () => void): MainPluginState {
       return;
     }
     const savedPlugin = saved.split(".")[0];
-    if (!pluginListing.frontends.some((fe) => fe.id === savedPlugin)) {
+    if (
+      pluginListing.failed === 0 &&
+      !pluginListing.frontends.some((fe) => fe.id === savedPlugin)
+    ) {
       restored.current = true;
       void set("ui.main_plugin", "");
     }
@@ -89,6 +92,7 @@ export function useMainPlugin(onFull?: () => void): MainPluginState {
     owner,
     allowed.view,
     pluginListing.value,
+    pluginListing.failed,
     pluginListing.frontends,
     values,
     openIds,
@@ -98,7 +102,8 @@ export function useMainPlugin(onFull?: () => void): MainPluginState {
   ]);
 
   useEffect(() => {
-    if (!owner || !allowed.view || pluginListing.value === undefined) return;
+    if (!owner || !allowed.view || pluginListing.value === undefined || pluginListing.failed > 0)
+      return;
     const loadedPlugins = new Set(pluginListing.frontends.map((fe) => fe.id));
     const gone = openIds.filter((id) => !loadedPlugins.has(id.split(".")[0]));
     if (gone.length === 0) return;
@@ -109,7 +114,16 @@ export function useMainPlugin(onFull?: () => void): MainPluginState {
       return next;
     });
     void set("ui.main_plugin", remaining);
-  }, [owner, allowed.view, pluginListing.value, pluginListing.frontends, openIds, setView, set]);
+  }, [
+    owner,
+    allowed.view,
+    pluginListing.value,
+    pluginListing.failed,
+    pluginListing.frontends,
+    openIds,
+    setView,
+    set,
+  ]);
 
   return { views, activeIds, open, close };
 }

@@ -219,6 +219,38 @@ describe("main plugin pane", () => {
     expect(save).toHaveBeenCalledWith({ set: { "ui.main_plugin": "" } });
   });
 
+  it("preserves an open plugin pane when an installed plugin temporarily fails to load", async () => {
+    stubPluginsFetch(
+      Promise.resolve({
+        plugins: [
+          {
+            source: { kind: "installed", manifest: "/p/ax-devil-plugin.json", folder: "/p" },
+            status: { state: "failed", reason: "unexpected EOF" },
+          },
+        ],
+      }),
+    );
+    const save = vi.fn(async () => null);
+    const room = await renderShell({
+      values: { "ui.main_plugin": "room-viewer.map" },
+      save,
+    });
+    act(() => room.show(videos, "a-open"));
+    await screen.findByText("viewer");
+    const splitLayout = {
+      type: "split" as const,
+      axis: "row" as const,
+      share: 5000,
+      first: { type: "pane" as const, viewer: 1 },
+      second: { type: "plugin" as const, view: "room-viewer.map" },
+    };
+    act(() => room.publish({ ...room.presenter, layout: splitLayout }));
+
+    await act(async () => {});
+    expect(room.presenter.layout).toEqual(splitLayout);
+    expect(save).not.toHaveBeenCalled();
+  });
+
   it("does not restore or overwrite the persisted main plugin in a guest session", async () => {
     stubPluginsFetch(Promise.resolve(MAP_PLUGINS));
     registerMapMount();
