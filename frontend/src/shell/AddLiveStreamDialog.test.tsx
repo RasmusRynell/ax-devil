@@ -138,9 +138,8 @@ describe("add live stream dialog", () => {
     expect((screen.getByLabelText("Host") as HTMLInputElement).placeholder).toBe("Required");
     expect(screen.queryByRole("alert")).toBeNull();
     type("Host", "10.0.0.7");
-    // A changed host is a new camera: its topics are read on Refresh.
-    refresh("DataHub topic");
-    await listed();
+    // A changed host automatically reloads the active mode's topics after the debounce.
+    await waitFor(() => expect(waits(ok())).toBe(false), { timeout: 2000 });
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -299,6 +298,7 @@ describe("add live stream dialog", () => {
     );
     const topic = () => screen.getByLabelText("DataHub topic") as HTMLInputElement;
     await waitFor(() => expect(topic().value).toBe("saved.topic"));
+    await waitFor(() => expect(optionLabels(topic())).toContain("com.axis.scene.frame.v1"));
     expect(screen.getByRole("dialog", { name: "Edit Live Stream" })).toBeTruthy();
     const name = screen.getByLabelText("Name") as HTMLInputElement;
     expect(name.value).toBe("Gate");
@@ -347,7 +347,8 @@ describe("add live stream dialog", () => {
     pick("Overlay mode", "DataHub WebSocket");
 
     type("Host", "10.0.0.8");
-    await waitFor(() => expect(topic().value).toBe("Refresh to load DataHub topics"));
+    await waitFor(() => expect(topic().value).toBe("Loading DataHub topics…"));
+    await waitFor(() => expect(topic().value).toBe("Select DataHub topics"), { timeout: 2000 });
     expect(optionLabels(topic())).not.toContain("saved.topic");
   });
 
@@ -378,19 +379,16 @@ describe("add live stream dialog", () => {
     expect((screen.getByLabelText("DataHub topic") as HTMLInputElement).value).toBe(
       "com.axis.scene.frame.v1",
     );
-    // A changed camera has not listed anything: the old topic is no longer offered or added.
+    // A changed camera drops the old topic immediately while loading the new one.
     type("Host", "10.0.0.8");
     await waitFor(() => expect(waits(ok())).toBe(true));
     expect((screen.getByLabelText("DataHub topic") as HTMLInputElement).value).toBe(
-      "Refresh to load DataHub topics",
-    );
-    expect(optionLabels(screen.getByLabelText("DataHub topic"))).not.toContain(
-      "com.axis.scene.frame.v1",
+      "Loading DataHub topics…",
     );
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("forgets the camera's lists when the connection changes, even back to an earlier one, and ignores a late answer", async () => {
+  it("drops the old list when the connection changes, ignores a late answer, and reloads after debounce", async () => {
     let release = () => {};
     gate = new Promise((resolve) => (release = resolve));
     const read = new Promise<void>((resolve) => (onRead = resolve));
@@ -403,15 +401,14 @@ describe("add live stream dialog", () => {
       release();
       await read;
     });
-    // The first answer was for a connection the form has left, and coming back does not ask again by itself.
-    expect(optionLabels(screen.getByLabelText("DataHub topic"))).toContain(
-      "Refresh to load DataHub topics",
+    // The first answer was for a connection the form has left, and the new one is still debouncing.
+    expect((screen.getByLabelText("DataHub topic") as HTMLInputElement).value).toBe(
+      "Loading DataHub topics…",
     );
     expect(listings).toEqual(["datahub"]);
     expect(waits(ok())).toBe(true);
 
-    refresh("DataHub topic");
-    await listed();
+    await waitFor(() => expect(waits(ok())).toBe(false), { timeout: 2000 });
     // Refreshing under the same connection keeps the topic.
     refresh("DataHub topic");
     await waitFor(() =>
@@ -446,13 +443,12 @@ describe("add live stream dialog", () => {
     await act(async () => {});
     expect(screen.queryByRole("alert")).toBeNull();
     type("Host", "$UNSET_HOST");
-    // A changed connection is read again on choosing a mode, or on Refresh.
-    pick("Overlay mode", "None");
-    pick("Overlay mode", "DataHub WebSocket");
-    await waitFor(() =>
-      expect(optionLabels(screen.getByLabelText("DataHub topic"))).toContain(
-        "Enter a device host to load DataHub topics",
-      ),
+    await waitFor(
+      () =>
+        expect(optionLabels(screen.getByLabelText("DataHub topic"))).toContain(
+          "Enter a device host to load DataHub topics",
+        ),
+      { timeout: 2000 },
     );
     expect(screen.getByRole("alert").textContent).toBe("Enter the device host.");
     expect(screen.queryByText(/Could not load/)).toBeNull();
