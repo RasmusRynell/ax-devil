@@ -92,6 +92,40 @@ export const SETTINGS = [
     "scope": "personal"
   },
   {
+    "key": "ui.main_plugin",
+    "kind": {
+      "type": "text",
+      "default": ""
+    },
+    "label": "Open main plugin view",
+    "description": null,
+    "page": null,
+    "section": "",
+    "live": true,
+    "env": false,
+    "secret": false,
+    "full_access": false,
+    "quick_setup": false,
+    "scope": "personal"
+  },
+  {
+    "key": "ui.main_plugin_split",
+    "kind": {
+      "type": "bool",
+      "default": true
+    },
+    "label": "Split main plugin view",
+    "description": null,
+    "page": null,
+    "section": "",
+    "live": true,
+    "env": false,
+    "secret": false,
+    "full_access": false,
+    "quick_setup": false,
+    "scope": "personal"
+  },
+  {
     "key": "overlays.object_details",
     "kind": {
       "type": "bool",
