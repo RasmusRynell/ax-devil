@@ -196,7 +196,7 @@ fn a_guest_learns_no_path_credential_or_reason_and_sees_only_what_is_open() {
     let public = Audience {
         host_details: false,
     };
-    let projected = project(&doc, public, false);
+    let projected = project(&doc, ProjectOptions::for_audience(public));
     let changed = projected
         .workspace
         .items
@@ -234,7 +234,7 @@ fn a_guest_learns_no_path_credential_or_reason_and_sees_only_what_is_open() {
         assert!(guest.contains(shared), "{shared} missing from {guest}");
     }
 
-    let owner = serde_json::to_string(&project(&doc, Audience::HOST, false)).unwrap();
+    let owner = serde_json::to_string(&project(&doc, ProjectOptions::OWNER)).unwrap();
     for host_only in [
         "SECRET-REASON",
         "SECRET-PATH-B",
@@ -274,7 +274,7 @@ fn a_guest_learns_no_path_credential_or_reason_and_sees_only_what_is_open() {
     );
     assert!(owner.contains("SECRET-URL-USER@SECRET-STREAM"));
     let recipes = |audience| {
-        project(&doc, audience, false)
+        project(&doc, ProjectOptions::for_audience(audience))
             .workspace
             .items
             .into_iter()
@@ -316,7 +316,7 @@ fn rows_follow_the_items_a_guest_sees_and_carry_what_was_hidden() {
         host_details: false,
     };
     let rows = |audience| -> Vec<(String, bool)> {
-        project(&doc, audience, false)
+        project(&doc, ProjectOptions::for_audience(audience))
             .workspace
             .rows
             .into_iter()
@@ -328,7 +328,9 @@ fn rows_follow_the_items_a_guest_sees_and_carry_what_was_hidden() {
     assert!(guest.contains(&("SEQ-02".into(), true)), "{guest:?}");
     assert!(guest.contains(&("SEQ-01".into(), false)), "{guest:?}");
     let live = ids[5];
-    let wire_rows = project(&doc, public, false).workspace.rows;
+    let wire_rows = project(&doc, ProjectOptions::for_audience(public))
+        .workspace
+        .rows;
     let row = wire_rows
         .iter()
         .find(|row| row.label == "Live stream")
@@ -337,7 +339,7 @@ fn rows_follow_the_items_a_guest_sees_and_carry_what_was_hidden() {
     assert!(!guest.iter().any(|(label, _)| label.starts_with("closed")));
     let owner = rows(Audience::HOST);
     assert!(owner.iter().any(|(label, _)| label == "closed playlist"));
-    let located = project(&doc, Audience::HOST, false).workspace.rows;
+    let located = project(&doc, ProjectOptions::OWNER).workspace.rows;
     let video = located.iter().find(|row| row.label == "gate.mp4").unwrap();
     assert_eq!(
         video.location.as_deref(),
@@ -378,7 +380,7 @@ fn referenced_stream(resolved: bool, env: &Environment) -> Doc {
 /// What `audience` is shown of `doc`: its item label, row label, row detail and location, and camera and broker host.
 /// Whatever it is shown, `SECRETPW` is not in any of the wire.
 fn shown_of(doc: &Doc, audience: Audience, env: &Environment) -> Vec<String> {
-    let wire = project_in(doc, audience, env);
+    let wire = project_in(doc, ProjectOptions::for_audience(audience), env);
     let json = serde_json::to_string(&wire).unwrap();
     assert!(!json.contains("SECRETPW"), "a login reached {json}");
     let item = &wire.workspace.items[0];
@@ -478,7 +480,7 @@ fn an_expanded_host_that_is_no_plain_host_is_never_shown_to_anyone() {
 fn a_renamed_video_shows_its_new_name_without_resolving_again() {
     let (mut doc, [shown, ..]) = doc();
     doc.workspace.workspace.items[0].label = "Gate".into();
-    let wire = project(&doc, Audience::HOST, false).workspace;
+    let wire = project(&doc, ProjectOptions::OWNER).workspace;
     let item = wire.items.iter().find(|item| item.id == shown.to_string());
     let Some(ItemState {
         resolution:
@@ -502,14 +504,32 @@ fn a_renamed_video_shows_its_new_name_without_resolving_again() {
 }
 
 #[test]
-fn a_guest_never_gets_plugin_view_state() {
+fn a_guest_gets_plugin_view_state_and_frontends_only_when_sharing_allows_them() {
     let (doc, _) = doc();
     let guest = Audience {
         host_details: false,
     };
-    assert!(project(&doc, guest, false).workspace.view_state.is_empty());
+    let hidden = project(&doc, ProjectOptions::for_audience(guest));
+    assert!(hidden.workspace.view_state.is_empty());
+    assert!(hidden.plugin_frontends.is_empty());
+
+    let frontends = vec![api_types::GuestPluginFrontend {
+        id: "acme".into(),
+        url: "/plugins/tok/index.js".into(),
+        settings: serde_json::Map::new(),
+    }];
+    let shared = project(
+        &doc,
+        ProjectOptions {
+            plugin_frontends: Some(&frontends),
+            ..ProjectOptions::for_audience(guest)
+        },
+    );
+    assert!(shared.workspace.view_state.contains_key("acme"));
+    assert_eq!(shared.plugin_frontends, frontends);
+
     assert!(
-        project(&doc, Audience::HOST, false)
+        project(&doc, ProjectOptions::OWNER)
             .workspace
             .view_state
             .contains_key("acme")

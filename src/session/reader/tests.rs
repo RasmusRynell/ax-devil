@@ -1,7 +1,7 @@
 use super::*;
 use crate::{access::Policy, plugins::Plugins};
 use ::live::network::ScanRequest;
-use api_types::{Audience, DocWire};
+use api_types::DocWire;
 use camera::{Found, Identity, Login, ScanLoad, ScanPorts, Scheme, Secret, SignIn, Targets, Web};
 use serde_json::json;
 use sessions::CursorOptions;
@@ -152,7 +152,8 @@ async fn adding_a_found_camera_uses_the_scan_login_and_never_shows_it() {
         }
     );
 
-    let shown: DocWire = crate::session::project::project(&doc, Audience::HOST, false);
+    let shown: DocWire =
+        crate::session::project::project(&doc, crate::session::project::ProjectOptions::OWNER);
     for text in [
         serde_json::to_string(&ack).unwrap(),
         serde_json::to_string(&shown).unwrap(),
@@ -264,7 +265,8 @@ async fn another_stream_of_a_camera_copies_its_saved_login() {
             ("other.local".into(), "root".into(), false),
         ]
     );
-    let shown: DocWire = crate::session::project::project(&doc, Audience::HOST, false);
+    let shown: DocWire =
+        crate::session::project::project(&doc, crate::session::project::ProjectOptions::OWNER);
     for text in [
         serde_json::to_string(&acks).unwrap(),
         serde_json::to_string(&shown).unwrap(),
@@ -350,8 +352,10 @@ async fn editing_a_stream_keeps_its_id_and_saved_login_on_the_same_camera_only()
     acks.push(answer(&state, &owner, 3, edit(json!({"host": "other.local"}))).await);
     assert_eq!(login(), (id, String::new(), false));
 
-    let shown: DocWire =
-        crate::session::project::project(&owner.state().doc, Audience::HOST, false);
+    let shown: DocWire = crate::session::project::project(
+        &owner.state().doc,
+        crate::session::project::ProjectOptions::OWNER,
+    );
     for text in [
         serde_json::to_string(&acks).unwrap(),
         serde_json::to_string(&shown).unwrap(),

@@ -6,13 +6,17 @@
 export type Axis = "row" | "column";
 
 /**
- * Where each viewer is: a pane, or a split of two layouts.
+ * Where each pane is: a viewer, a plugin's main mount, or a split of two layouts.
  */
 export type Layout = { "type": "pane", 
 /**
  * The viewer.
  */
-viewer: number, } | { "type": "split", 
+viewer: number, } | { "type": "plugin", 
+/**
+ * The mount's qualified id, `<plugin id>.<view id>`.
+ */
+view: string, } | { "type": "split", 
 /**
  * Which way it divides.
  */

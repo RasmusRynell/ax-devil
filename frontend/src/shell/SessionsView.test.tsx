@@ -68,6 +68,16 @@ describe("sessions view", () => {
       ).checked,
     ).toBe(true);
 
+    // Guests see plugin views only when the owner turns them on.
+    const pluginViewsBox = session.getByRole("checkbox", {
+      name: "Let guests view plugins",
+    }) as HTMLInputElement;
+    expect(pluginViewsBox.checked).toBe(false);
+    fireEvent.click(pluginViewsBox);
+    await act(async () => {});
+    expect(FakeSocket.rooms.get("room-1")?.pluginViews).toBe(true);
+    expect(pluginViewsBox.checked).toBe(true);
+
     // The owner sees which guest explores, and none once exploring is off (everyone follows then).
     const room = FakeSocket.rooms.get("room-1")!;
     act(() => {
@@ -103,6 +113,7 @@ describe("sessions view", () => {
         mode: "following",
         sharing: {
           access: "explore",
+          pluginViews: false,
           linkProblem: "cannot listen on 0.0.0.0:7340: in use",
         },
         view: EMPTY_VIEW,

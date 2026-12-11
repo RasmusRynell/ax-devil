@@ -6,7 +6,7 @@
 //! as unknown without a request, so opening a workspace file sends nothing. A found camera's picture uses the scan login the scan
 //! already signed in with. Nothing here returns or logs a login.
 
-use crate::{AppState, session::live::defaults};
+use crate::{AppState, access::Caller, session::live::defaults};
 use api_types::live::{ExpansionsRequest, LiveCheckRequest, LiveExpansions, NetworkSignIn};
 use axum::{
     Json,
@@ -24,9 +24,16 @@ use workspace::{
 };
 
 /// The live stream `id` names and what it resolved to, if it is a resolved live stream.
-fn live_item(state: &AppState, id: &str) -> Option<(HeldItem, LiveVideoContent)> {
+fn live_item(
+    state: &AppState,
+    caller: Option<Caller>,
+    id: &str,
+) -> Option<(HeldItem, LiveVideoContent)> {
     let id = ItemId::parse(id)?;
-    let held = state.sessions.find_item(id)?;
+    let held = match caller {
+        Some(caller) => caller.find_item(state, id)?,
+        None => state.sessions.find_item(id)?,
+    };
     match held.content.clone()? {
         Content::LiveVideo(content) => Some((held, *content)),
         Content::SeekableVideo(_) | Content::Playlist(_) => None,
@@ -54,9 +61,14 @@ pub(super) fn jpeg(picture: Option<Bytes>) -> Response {
     }
 }
 
-/// The picture of the stream `item` names, 404 when it is not a resolved live stream or has none.
-pub(super) async fn snapshot(State(state): State<AppState>, Path(item): Path<String>) -> Response {
-    let Some((held, content)) = live_item(&state, &item) else {
+/// The picture of the stream `item` names, 404 when it is not a resolved live stream or has none. A Guest only sees
+/// streams in its own session.
+pub(super) async fn snapshot(
+    caller: Caller,
+    State(state): State<AppState>,
+    Path(item): Path<String>,
+) -> Response {
+    let Some((held, content)) = live_item(&state, Some(caller), &item) else {
         return jpeg(None);
     };
     jpeg(
@@ -116,7 +128,7 @@ pub(super) async fn check(
     if !signs_in {
         return unknown();
     }
-    let Some((held, content)) = live_item(&state, &request.item) else {
+    let Some((held, content)) = live_item(&state, None, &request.item) else {
         return unknown();
     };
     let resolved = &content.camera;

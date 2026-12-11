@@ -110,7 +110,7 @@ function JoinLink({ link, problem }: { link: string | null; problem: string | nu
 
 /** The sidebar's Sessions view: this window's Session and who is in it, how to connect elsewhere, and the server's other Sessions to continue. */
 export function SessionsView() {
-  const { state, attached, session, sharing, attach, leave } = useSession();
+  const { state, attached, session, sharing, pluginViews, attach, leave } = useSession();
   const command = useCommand();
   const { you, participants } = useParticipants();
   const granted = useAccess().owner;
@@ -177,6 +177,13 @@ export function SessionsView() {
                   void control({ type: "setAccess", access: explore ? "explore" : "watch" })
                 }
                 data-cursor-id="sessions:explore"
+                className="min-h-row px-m"
+              />
+              <Checkbox
+                label="Let guests view plugins"
+                checked={pluginViews}
+                onChange={(enabled) => void control({ type: "setPluginViews", enabled })}
+                data-cursor-id="sessions:plugins"
                 className="min-h-row px-m"
               />
             </>

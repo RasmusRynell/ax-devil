@@ -7,12 +7,15 @@ mod problems;
 mod seen;
 
 use crate::shortcut_commands::settle_default_keys;
-use api_types::handlers::{CommandInfo, PluginSource, PluginStatus, PluginsInfo};
+use api_types::{
+    GuestPluginFrontend,
+    handlers::{CommandInfo, PluginSource, PluginStatus, PluginsInfo},
+};
 use foundation::{ErrorCode, UserError};
 use grants::GrantStore;
 use handler_api::Settings;
 use handlers::{HandlerSet, Handlers};
-use info::{Installed, built_in_info, installed_info};
+use info::{Installed, built_in_info, guest_frontends, installed_info};
 use plugins::{Manifest, PluginTask, Registry, Reserved};
 use problems::log_new_problems;
 use seen::{Seen, Stamp};
@@ -168,6 +171,11 @@ impl Plugins {
     /// What loading the plugins said.
     pub fn info(&self) -> Arc<PluginsInfo> {
         Arc::clone(&self.current().info)
+    }
+
+    /// The frontends of the plugins that loaded, as a Guest may load them while sharing allows plugins.
+    pub fn guest_frontends(&self) -> Vec<GuestPluginFrontend> {
+        guest_frontends(&self.info())
     }
 
     /// The task with this handler id, of an installed plugin that loaded.

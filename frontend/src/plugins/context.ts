@@ -29,6 +29,8 @@ import {
 
 /** Live host state read on demand by an activated plugin's `PluginContext`. */
 export interface HostSnapshot {
+  /** True for Guest seats: mutating and Owner-only operations are refused or no-oped. */
+  readOnly: boolean;
   listing: Listing;
   command: (cmd: SessionCommand) => Promise<void>;
   doc: DocWire | null;
@@ -44,6 +46,7 @@ export interface HostSnapshot {
 /** Per-plugin runtime bookkeeping owned by `PluginHost`. */
 export interface ActivePlugin {
   url: string;
+  readOnly: boolean;
   controller: AbortController;
   disposers: (() => void)[];
   settingsListeners: Set<(values: Record<string, unknown>) => void>;
@@ -123,6 +126,7 @@ export function createPluginContext(
 
   const entry: ActivePlugin = {
     url: fe.url,
+    readOnly: getLatest().readOnly,
     controller,
     disposers,
     settingsListeners: new Set(),
@@ -134,9 +138,19 @@ export function createPluginContext(
     lastState: getLatest().doc?.workspace.view_state?.[pluginId] ?? {},
   };
 
+  const ownerOnly =
+    <Args extends unknown[], R>(what: string, fn: (...args: Args) => Promise<R>) =>
+    async (...args: Args): Promise<R> => {
+      if (getLatest().readOnly) {
+        throw new PluginRefusal("refused", `${what} is not available in a shared guest session`);
+      }
+      return fn(...args);
+    };
+
   const base = assetBaseOf(fe.url);
   const ctx: PluginContext = {
     pluginId,
+    readOnly: entry.readOnly,
     signal: controller.signal,
     assetUrl: (rel) => resolveAsset(base, rel),
     onDispose: (fn) => {
@@ -159,15 +173,20 @@ export function createPluginContext(
     } as PluginContext["ui"],
     commands: {
       register: (def) =>
-        controller.signal.aborted ? () => {} : track(pluginRegistry.addCommand(pluginId, def)),
-      run: (id, at) => getLatest().run(id, at),
+        controller.signal.aborted || getLatest().readOnly
+          ? () => {}
+          : track(pluginRegistry.addCommand(pluginId, def)),
+      run: (id, at) => {
+        if (getLatest().readOnly) return;
+        getLatest().run(id, at);
+      },
     },
     settings: {
       get: () => {
         const found = getLatest().listing.frontends.find((f) => f.id === pluginId);
         return found ? found.settings : {};
       },
-      async set(patch) {
+      set: ownerOnly("Changing plugin settings", async (patch) => {
         const response = await apiFetch("/api/plugins/settings", {
           method: "POST",
           headers: { "content-type": "application/json" },
@@ -183,7 +202,7 @@ export function createPluginContext(
         return next?.status.state === "loaded"
           ? visibleSettings(next.status.settings, next.status.values)
           : {};
-      },
+      }),
       onChange: (fn) => {
         if (controller.signal.aborted) return () => {};
         entry.settingsListeners.add(fn);
@@ -192,7 +211,7 @@ export function createPluginContext(
     },
     state: {
       get: () => getLatest().doc?.workspace.view_state?.[pluginId] ?? {},
-      async set(values) {
+      set: ownerOnly("Changing plugin state", async (values) => {
         const latest = getLatest();
         await latest.command({
           type: "content",
@@ -203,7 +222,7 @@ export function createPluginContext(
             epoch: latest.doc?.workspace.epoch ?? 0,
           },
         });
-      },
+      }),
       onChange: (fn) => {
         if (controller.signal.aborted) return () => {};
         entry.stateListeners.add(fn);
@@ -224,7 +243,7 @@ export function createPluginContext(
         sources: listWorkspaceSources(getLatest().doc?.workspace.items ?? []),
       }),
       listSources: () => listWorkspaceSources(getLatest().doc?.workspace.items ?? []),
-      async startSource(itemId) {
+      startSource: ownerOnly("Starting a source", async (itemId) => {
         const latest = getLatest();
         const items = latest.doc?.workspace.items ?? [];
         if (!items.some((candidate) => candidate.id === itemId)) {
@@ -236,8 +255,11 @@ export function createPluginContext(
           if (err instanceof PluginRefusal) throw err;
           throw new PluginRefusal("refused", err instanceof Error ? err.message : String(err));
         }
+      }),
+      addLiveSource: () => {
+        if (getLatest().readOnly) return;
+        getLatest().run("add-live-stream");
       },
-      addLiveSource: () => getLatest().run("add-live-stream"),
       snapshotSource: (itemId, entryId) => {
         const latest = getLatest();
         return fetchSourceSnapshot(
@@ -282,28 +304,31 @@ export function createPluginContext(
         const viewers = boundViewers(getLatest().frontId);
         return viewers[0];
       },
-      async readScenes({ item, entry: entryId }, slot, from, count) {
-        const query = new URLSearchParams({
-          item,
-          entry: entryId,
-          slot,
-          from: String(from),
-          count: String(count),
-        });
-        const response = await apiFetch(`/api/lanes/scenes?${query}`, {
-          signal: controller.signal,
-        });
-        return response.ok ? response.text() : failWith(response);
-      },
-      async setLane(item, slot, lane) {
+      readScenes: ownerOnly(
+        "Reading lane scenes",
+        async ({ item, entry: entryId }, slot, from, count) => {
+          const query = new URLSearchParams({
+            item,
+            entry: entryId,
+            slot,
+            from: String(from),
+            count: String(count),
+          });
+          const response = await apiFetch(`/api/lanes/scenes?${query}`, {
+            signal: controller.signal,
+          });
+          return response.ok ? response.text() : failWith(response);
+        },
+      ),
+      setLane: ownerOnly("Setting a derived lane", async (item, slot, lane) => {
         await getLatest().command({
           type: "content",
           command: { type: "setDerivedLane", item, slot, lane },
         });
-      },
+      }),
     },
     tasks: {
-      run: (task, options) => {
+      run: ownerOnly("Running tasks", (task, options) => {
         const signal = options?.signal
           ? AbortSignal.any([controller.signal, options.signal])
           : controller.signal;
@@ -313,10 +338,10 @@ export function createPluginContext(
           options?.onProgress ?? (() => {}),
           signal,
         );
-      },
+      }),
     },
     files: {
-      async pick(options) {
+      pick: ownerOnly("File picking", async (options) => {
         const pick = getLatest().pickPath;
         if (!pick) throw new PluginRefusal("refused", "File picking is not available");
         const request =
@@ -331,7 +356,7 @@ export function createPluginContext(
         });
         if (!answer.ok) throw refusalFromWire(answer.error);
         return answer.value;
-      },
+      }),
       async listGrants() {
         const answer = await ask("GET /api/plugins/grants/recent", {
           request: { plugin: pluginId },

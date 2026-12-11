@@ -2,10 +2,20 @@ import { useEffect, useRef, useState, type DragEvent, type ReactNode, type RefOb
 import { IconButton } from "../kit/IconButton";
 import { HeaderDetailsContext, PaneActions } from "./actions";
 import { dropLaneFocus } from "./laneFocus";
-import { dropSide, type Rect, type Side } from "./layout";
+import { dropSide, type PaneKey, type Rect, type Side } from "./layout";
 
-/** What a header drag carries: the id of the pane. Nothing else is accepted by a pane. */
+/** What a header drag carries: the encoded key of the pane. Nothing else is accepted by a pane. */
 export const PANE_MIME = "application/x-ax-devil-pane";
+
+const encodePane = (key: PaneKey) => (typeof key === "number" ? `v:${key}` : `p:${key}`);
+
+function decodePane(raw: string): PaneKey | null {
+  if (raw.startsWith("v:")) {
+    const id = Number(raw.slice(2));
+    return Number.isInteger(id) ? id : null;
+  }
+  return raw.startsWith("p:") ? raw.slice(2) : null;
+}
 
 const PIN = "Pin: keep this pane open when other content is opened";
 const UNPIN = "Unpin: let opened content replace this pane";
@@ -26,19 +36,19 @@ const HALF: Record<Side, string> = {
 };
 
 /**
- * One pane of the split area: a header with the title, the pin and the close button, over the viewer in `children`.
- * It sits at `rect` in the area. A press or the focus anywhere inside makes it the active pane. The header drags the
- * pane (`dragged` holds the id of the pane being dragged, which only this window's panes accept), and the pane
- * takes drops of another pane: while one is over it, the half it would land on is filled, and a drop calls `onDrop`
- * with the pane dropped and the side. Only the active pane offers its viewer's commands to the shell.
+ * One pane of the split area: a header with the title, optional pin button and close button, over the content in
+ * `children`. It sits at `rect` in the area. For a viewer pane, a press or focus anywhere inside makes it the active
+ * pane, and only the active pane offers its viewer's commands to the shell. The header drags the pane (`dragged` holds
+ * the key of the pane being dragged, which only this window's panes accept), and the pane takes drops of another pane:
+ * while one is over it, the half it would land on is filled, and a drop calls `onDrop` with the dropped pane and side.
  */
 export function Pane({
-  viewer,
+  paneKey,
   title,
-  pinned,
-  active,
+  pinned = true,
+  active = false,
   rect,
-  canPin,
+  canPin = false,
   canClose,
   dragged,
   onActivate,
@@ -49,18 +59,18 @@ export function Pane({
   notice,
   children,
 }: {
-  viewer: number;
+  paneKey: PaneKey;
   title: string;
-  pinned: boolean;
-  active: boolean;
+  pinned?: boolean;
+  active?: boolean;
   rect: Rect;
-  canPin: boolean;
+  canPin?: boolean;
   canClose: boolean;
-  dragged: RefObject<number | null>;
-  onActivate: () => void;
-  onPin: (pin: boolean) => void;
+  dragged: RefObject<PaneKey | null>;
+  onActivate?: () => void;
+  onPin?: (pin: boolean) => void;
   onClose: () => void;
-  onDrop: (source: number, side: Side) => void;
+  onDrop: (source: PaneKey, side: Side) => void;
   /** A right click on the header, at the pointer; the lanes below have menus of their own. */
   onMenu?: (x: number, y: number) => void;
   /** What to tell about the pane, above its viewer (a failed header action). */
@@ -79,8 +89,8 @@ export function Pane({
   };
   // A lane asked for the keyboard waits for a pane that is not ready; a pane that stops being active loses the request.
   useEffect(() => {
-    if (!active) dropLaneFocus(viewer);
-  }, [active, viewer]);
+    if (typeof paneKey === "number" && !active) dropLaneFocus(paneKey);
+  }, [active, paneKey]);
   // However the drag ends (a drop elsewhere, Escape), the hint goes.
   useEffect(() => {
     if (hint === null) return;
@@ -94,20 +104,23 @@ export function Pane({
   };
   const takes = (event: DragEvent<HTMLElement>) =>
     dragged.current !== null &&
-    dragged.current !== viewer &&
+    dragged.current !== paneKey &&
     event.dataTransfer.types.includes(PANE_MIME);
+
+  const isViewer = typeof paneKey === "number";
+  const headerTitle = onPin ? `${title}\n${pinned ? STATE.pinned : STATE.preview}` : title;
 
   return (
     <div
       role="group"
       aria-label={title}
       aria-current={active || undefined}
-      data-cursor-id={`pane:${viewer}`}
-      data-cursor-pane={viewer}
+      data-cursor-id={`pane:${paneKey}`}
+      data-cursor-pane={isViewer ? paneKey : undefined}
       style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }}
       className="absolute flex min-h-0 min-w-0 flex-col overflow-hidden bg-surface"
-      onPointerDownCapture={() => !active && onActivate()}
-      onFocusCapture={() => !active && onActivate()}
+      onPointerDownCapture={() => !active && onActivate?.()}
+      onFocusCapture={() => !active && onActivate?.()}
       onDragEnter={(event) => {
         if (!takes(event)) return;
         over.current += 1;
@@ -125,33 +138,34 @@ export function Pane({
         if (over.current <= 0) clear();
       }}
       onDrop={(event) => {
-        const source = Number(event.dataTransfer.getData(PANE_MIME));
+        const source = decodePane(event.dataTransfer.getData(PANE_MIME));
         const side = sideOf(event);
         clear();
-        if (!takes(event) || !Number.isInteger(source) || source === viewer) return;
+        if (!takes(event) || source === null || source === paneKey) return;
         event.preventDefault();
         onDrop(source, side);
       }}
     >
       <div
         draggable
-        title={`${title}\n${pinned ? STATE.pinned : STATE.preview}`}
+        title={headerTitle}
         onPointerDown={(event) => {
           onButton.current = (event.target as Element).closest("button") !== null;
         }}
         onDragStart={(event) => {
           // A press on a header button is a click, not the start of a drag.
           if (onButton.current) return event.preventDefault();
-          event.dataTransfer.setData(PANE_MIME, String(viewer));
+          event.dataTransfer.setData(PANE_MIME, encodePane(paneKey));
           event.dataTransfer.effectAllowed = "move";
-          dragged.current = viewer;
+          dragged.current = paneKey;
         }}
         onDragEnd={() => {
           dragged.current = null;
         }}
         onContextMenu={(event) => {
+          if (!onMenu) return;
           event.preventDefault();
-          onMenu?.(event.clientX, event.clientY);
+          onMenu(event.clientX, event.clientY);
         }}
         className={`flex h-row shrink-0 items-center border-b-edge bg-panel ${
           active ? "border-accent" : "border-line"
@@ -171,27 +185,33 @@ export function Pane({
             </span>
           )}
         </div>
-        <IconButton
-          icon={pinned ? "pin-filled" : "pin"}
-          label={pinned ? UNPIN : PIN}
-          aria-pressed={pinned}
-          data-cursor-id={`pane-pin:${viewer}`}
-          disabled={!canPin}
-          onClick={() => onPin(!pinned)}
-        />
+        {onPin && (
+          <IconButton
+            icon={pinned ? "pin-filled" : "pin"}
+            label={pinned ? UNPIN : PIN}
+            aria-pressed={pinned}
+            data-cursor-id={`pane-pin:${paneKey}`}
+            disabled={!canPin}
+            onClick={() => onPin(!pinned)}
+          />
+        )}
         <IconButton
           icon="x"
           label="Close this pane"
-          data-cursor-id={`pane-close:${viewer}`}
+          data-cursor-id={`pane-close:${paneKey}`}
           disabled={!canClose}
           onClick={onClose}
         />
       </div>
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         {notice}
-        <HeaderDetailsContext.Provider value={setDetails}>
-          <PaneActions active={active}>{children}</PaneActions>
-        </HeaderDetailsContext.Provider>
+        {isViewer ? (
+          <HeaderDetailsContext.Provider value={setDetails}>
+            <PaneActions active={active}>{children}</PaneActions>
+          </HeaderDetailsContext.Provider>
+        ) : (
+          children
+        )}
       </div>
       {hint && (
         <div

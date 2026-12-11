@@ -1,8 +1,7 @@
 import { useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { useAccess } from "../client/access";
 import { usePickPath } from "../client/pickPath";
 import { useSettings } from "../client/settings";
-import { useCommand, useDoc, useOwnerSeat, useSession } from "../session/session";
+import { useCommand, useDoc, useSession } from "../session/session";
 import { useBoundViewer } from "../viewer/bound";
 import { subscribeSceneSources } from "../viewer/sceneSources";
 import { useShow, useViewers } from "../viewer/useViewers";
@@ -12,7 +11,7 @@ import {
   type ActivePlugin,
   type HostSnapshot,
 } from "./context";
-import { usePluginListing, type PluginFrontend } from "./listing";
+import { usePluginListing, usePluginMode, type PluginFrontend } from "./listing";
 import { pluginRegistry } from "./registry";
 import { RunCommandContext } from "./RunDialog";
 import type { PlayheadState, PluginModule } from "./types";
@@ -52,13 +51,14 @@ function useEffectiveTheme(setting: unknown): "dark" | "light" {
 }
 
 /**
- * Loads and manages in-process ES module frontend plugins for Owner seats.
+ * Loads and manages in-process ES module frontend plugins for Owner seats, and read-only for Guest seats when the
+ * shared session allows plugin views.
  * Each plugin's `"frontend"` module is imported on load and torn down cleanly on reload, removal, or unmount.
  */
 export function PluginHost({ loader = defaultLoader }: { loader?: PluginLoader }) {
-  const { owner } = useAccess();
-  const isOwnerSeat = useOwnerSeat();
-  const canActivate = owner && isOwnerSeat;
+  const mode = usePluginMode();
+  const readOnly = mode !== "owner";
+  const canActivate = mode !== "off";
   const listing = usePluginListing();
   const command = useCommand();
   const doc = useDoc();
@@ -84,6 +84,7 @@ export function PluginHost({ loader = defaultLoader }: { loader?: PluginLoader }
 
   const theme = useEffectiveTheme(appSettings["ui.theme"]);
   const latest = useRef<HostSnapshot>({
+    readOnly,
     listing,
     command,
     doc,
@@ -96,6 +97,7 @@ export function PluginHost({ loader = defaultLoader }: { loader?: PluginLoader }
     pickPath,
   });
   latest.current = {
+    readOnly,
     listing,
     command,
     doc,
@@ -124,7 +126,7 @@ export function PluginHost({ loader = defaultLoader }: { loader?: PluginLoader }
 
     for (const [id, entry] of active.entries()) {
       const next = desired.get(id);
-      if (!next || next.url !== entry.url) {
+      if (!next || next.url !== entry.url || entry.readOnly !== readOnly) {
         disposePlugin(id, entry);
         active.delete(id);
       }
@@ -152,7 +154,7 @@ export function PluginHost({ loader = defaultLoader }: { loader?: PluginLoader }
         }
       })();
     }
-  }, [canActivate, listing.frontends, loader]);
+  }, [canActivate, readOnly, listing.frontends, loader]);
 
   // Notify settings listeners when plugin settings change.
   useEffect(() => {

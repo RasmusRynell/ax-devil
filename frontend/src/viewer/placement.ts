@@ -1,13 +1,27 @@
 import type { Layout, View, ViewerView } from "../generated/api";
 import { MAX_PANES } from "../session/views";
-import { largest, leaves, move, prune, resize, split, swap, type Path, type Side } from "./layout";
+import {
+  allLeaves,
+  largest,
+  leaves,
+  move,
+  pluginLeaves,
+  prune,
+  remove,
+  resize,
+  split,
+  swap,
+  type PaneKey,
+  type Path,
+  type Side,
+} from "./layout";
 
 /** The viewer in front, if it is one the layout places. */
 const frontPane = (view: View): number | undefined =>
   view.active !== undefined && leaves(view.layout).includes(view.active) ? view.active : undefined;
 
 /** Where a new viewer goes: in place of a pane, or to the right of one, or (without a layout) alone. */
-type Spot = { replacing: number } | { beside: number } | undefined;
+type Spot = { replacing: number } | { beside: PaneKey } | undefined;
 
 /**
  * `view` with a new viewer at `spot`, in front. A viewer is numbered one above the highest the window has had,
@@ -19,7 +33,7 @@ function put(view: View, spot: Spot, shown: ViewerView): View | undefined {
   let layout: Layout;
   if (!view.layout || !spot) layout = { type: "pane", viewer: id };
   else if ("replacing" in spot) layout = swap(view.layout, spot.replacing, id);
-  else if (leaves(view.layout).length >= MAX_PANES) return undefined;
+  else if (allLeaves(view.layout).length >= MAX_PANES) return undefined;
   else layout = split(view.layout, spot.beside, id, "right");
   const placed = leaves(layout);
   const viewers: View["viewers"] = {};
@@ -79,11 +93,33 @@ export function reuse(view: View, item: string, entry?: string): View | undefine
 }
 
 /**
+ * `view` with a plugin's main mount placed beside the active (or largest) pane, or alone when the layout is empty.
+ * Already open is a no-op; absent when adding it would exceed the pane cap.
+ */
+export function openPlugin(view: View, plugin: string): View | undefined {
+  if (pluginLeaves(view.layout).includes(plugin)) return view;
+  if (!view.layout) return { ...view, layout: { type: "plugin", view: plugin } };
+  if (allLeaves(view.layout).length >= MAX_PANES) return undefined;
+  const target = frontPane(view) ?? largest(view.layout);
+  const layout: Layout =
+    target === undefined
+      ? { type: "plugin", view: plugin }
+      : split(view.layout, target, plugin, "right");
+  return { ...view, layout };
+}
+
+/** `view` without the plugin main mount `plugin`. Surrounding panes keep their shares. */
+export function closePlugin(view: View, plugin: string): View {
+  const layout = remove(view.layout, plugin);
+  return layout === view.layout ? view : { ...view, layout };
+}
+
+/**
  * `view` without the panes `gone` names. The panes around them keep their sizes. If the front pane went, the first
  * one in layout order takes its place.
  */
 export function close(view: View, gone: readonly number[]): View {
-  const layout = prune(view.layout, (id) => !gone.includes(id));
+  const layout = prune(view.layout, (key) => typeof key !== "number" || !gone.includes(key));
   const placed = leaves(layout);
   const viewers: View["viewers"] = {};
   for (const id of placed) viewers[id] = view.viewers[id];
@@ -94,26 +130,31 @@ export function close(view: View, gone: readonly number[]): View {
 
 /**
  * `view` with the split at `path` giving its first child `share`. Panes `keep` rejects (those of items the Doc has
- * closed) leave first, as `close` has them leave, so a view never holds a viewer its layout does not place.
+ * closed, or plugin mounts no longer registered) leave first, so a view never holds a viewer its layout does not place.
  */
 export function resized(
   view: View,
   path: Path,
   share: number,
-  keep: (viewer: number) => boolean,
+  keep: (key: PaneKey) => boolean,
 ): View {
-  const left = close(
-    view,
-    leaves(view.layout).filter((id) => !keep(id)),
-  );
-  return left.layout ? { ...left, layout: resize(left.layout, path, share) } : left;
+  const layout = prune(view.layout, keep);
+  const placed = leaves(layout);
+  const viewers: View["viewers"] = {};
+  for (const id of placed) viewers[id] = view.viewers[id];
+  const active =
+    view.active !== undefined && placed.includes(view.active) ? view.active : placed[0];
+  return layout
+    ? { ...view, active, viewers, layout: resize(layout, path, share) }
+    : { ...view, active, viewers, layout };
 }
 
-/** `view` with the pane `viewer` dropped on the `side` of `target`; it keeps its pin and comes to the front. */
-export function moved(view: View, viewer: number, target: number, side: Side): View {
+/** `view` with the pane `key` dropped on the `side` of `target`; a viewer keeps its pin and comes to the front. */
+export function moved(view: View, key: PaneKey, target: PaneKey, side: Side): View {
   if (!view.layout) return view;
-  const layout = move(view.layout, viewer, target, side);
-  return layout === view.layout ? view : { ...view, active: viewer, layout };
+  const layout = move(view.layout, key, target, side);
+  if (layout === view.layout) return view;
+  return typeof key === "number" ? { ...view, active: key, layout } : { ...view, layout };
 }
 
 /** `view` with the pane `viewer` pinned or unpinned. */

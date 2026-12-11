@@ -2,7 +2,7 @@
 //! live stream or a resolved recording/playlist entry.
 
 use super::CancelOnDrop;
-use crate::{AppState, Failure, access::Principal};
+use crate::{AppState, Failure, access::Caller};
 use api_types::Audience;
 use axum::{
     extract::{Query, State},
@@ -11,9 +11,8 @@ use axum::{
 };
 use foundation::{CancelToken, ErrorCode, UserError};
 use scene::Image;
-use scene_store::{Admission, Ingest};
+use scene_store::Ingest;
 use serde::Deserialize;
-use sessions::SessionId;
 use workspace::{Content, ContentId, store::Resolution};
 
 /// Query parameters for `GET /api/entity-snapshot`.
@@ -65,20 +64,16 @@ fn image_response(image: Image) -> Response {
 
 /// Returns the newest picture for `entity` on `entry` in `session`, or 404 when none is available.
 pub(super) async fn get(
-    principal: Principal,
+    caller: Caller,
     State(state): State<AppState>,
     Query(params): Query<Params>,
 ) -> Result<Response, Failure> {
-    let audience = super::audience(principal);
+    let audience = caller.audience();
     if params.entity.trim().is_empty() {
         return Err(not_found(audience));
     }
-    let session = params
-        .session
-        .parse::<SessionId>()
-        .ok()
-        .and_then(|id| state.sessions.subscribe(id))
-        .map(|watcher| watcher.borrow().clone())
+    let session = caller
+        .session(&state, &params.session)
         .ok_or_else(|| not_found(audience))?;
     let workspace = &session.doc.workspace;
 
@@ -86,6 +81,7 @@ pub(super) async fn get(
     let live = workspace
         .resolutions
         .iter()
+        .filter(|(item, _)| caller.may_read_item(workspace, **item))
         .find_map(|(item, resolution)| match resolution {
             Resolution::Resolved { content, .. } if ContentId::of_item(item) == params.entry => {
                 match content {
@@ -107,6 +103,7 @@ pub(super) async fn get(
     let lanes: Vec<_> = workspace
         .resolutions
         .iter()
+        .filter(|(item, _)| caller.may_read_item(workspace, **item))
         .find_map(|(_, resolution)| match resolution {
             Resolution::Resolved { content, .. } => content.entry(&params.entry),
             _ => None,
@@ -124,7 +121,7 @@ pub(super) async fn get(
     if lanes.is_empty() {
         return Err(not_found(audience));
     }
-    let admission = Admission::Compute;
+    let admission = caller.overlay_admission();
     let cancel = CancelToken::new();
     let _cancel_when_dropped = CancelOnDrop(cancel.clone());
     let entity = params.entity;

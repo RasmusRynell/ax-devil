@@ -30,7 +30,29 @@ export type DocWire = {
 /**
  * The items, how they resolved, and which have a viewer open.
  */
-workspace: WorkspaceState, };
+workspace: WorkspaceState, 
+/**
+ * The plugin frontends a Guest may load while sharing allows them; an Owner reads `GET /api/plugins` instead.
+ */
+pluginFrontends?: Array<GuestPluginFrontend>, };
+
+/**
+ * A plugin frontend a Guest may load, read-only, while sharing allows plugins: no host path, failure, command or
+ * lane reader of its plugin.
+ */
+export type GuestPluginFrontend = { 
+/**
+ * The plugin id.
+ */
+id: string, 
+/**
+ * The address the plugin's frontend ES module is served at.
+ */
+url: string, 
+/**
+ * The plugin's choice and integer settings, with the defaults filled in; never a text or path setting.
+ */
+settings: Record<string, unknown>, };
 
 /**
  * What this seat is allowed to do, in the rows of the role table.
@@ -282,7 +304,11 @@ link?: string,
 /**
  * Why there is no link, when other machines cannot reach this backend; an Owner seat only.
  */
-linkProblem?: string, };
+linkProblem?: string, 
+/**
+ * Whether Guests see the Owner's plugins, read-only.
+ */
+pluginViews: boolean, };
 
 /**
  * What a `Changed` notice names: the answers a client asks for again. Every topic's routes are the Owner's, so only

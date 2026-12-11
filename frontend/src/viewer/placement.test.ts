@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { Layout, View, ViewerView } from "../generated/api";
 import { EMPTY_VIEW } from "../session/views";
-import { leaves } from "./layout";
+import { allLeaves, leaves } from "./layout";
 import {
   autoPlace,
   close,
+  closePlugin,
   leftWithout,
   moved,
   open,
+  openPlugin,
   openToSide,
   resized,
   reuse,
@@ -149,5 +151,27 @@ describe("moving a pane", () => {
     expect(next.viewers).toEqual(view.viewers);
     expect(leaves(next.layout)).toEqual([1, 3, 2]);
     expect(moved(view, 2, 2, "left")).toBe(view);
+  });
+});
+
+describe("plugin panes", () => {
+  it("opens beside viewers, never gets replaced by ordinary Open, moves, resizes, and closes cleanly", () => {
+    const alone = openPlugin(EMPTY_VIEW, "scene-3d.map")!;
+    expect(alone.layout).toEqual({ type: "plugin", view: "scene-3d.map" });
+
+    // Opening a video beside a lone plugin pane splits it instead of replacing it.
+    const withVideo = open(alone, "a")!;
+    expect(allLeaves(withVideo.layout)).toEqual(["scene-3d.map", 1]);
+    expect(withVideo.active).toBe(1);
+
+    // Moving the plugin pane keeps the active video viewer unchanged.
+    const stacked = moved(withVideo, "scene-3d.map", 1, "bottom");
+    expect(stacked.active).toBe(1);
+    expect(stacked.layout).toMatchObject({ type: "split", axis: "column" });
+
+    // Closing the video leaves the plugin pane filling the layout; closing the plugin empties it.
+    const onlyPlugin = close(stacked, [1]);
+    expect(onlyPlugin.layout).toEqual({ type: "plugin", view: "scene-3d.map" });
+    expect(closePlugin(onlyPlugin, "scene-3d.map").layout).toBeUndefined();
   });
 });

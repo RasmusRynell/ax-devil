@@ -44,6 +44,8 @@ struct Mine {
 /// What one socket has sent of the session.
 struct Sent {
     doc_rev: Option<u64>,
+    /// The plugins' revision whose frontends the Doc sent carries; `None` when it carries none.
+    plugin_views: Option<u64>,
     mine: Option<Mine>,
 }
 
@@ -75,6 +77,7 @@ pub(super) async fn run<S: Sink<Message> + Unpin>(
     send(sink, &welcome).await?;
     let mut sent = Sent {
         doc_rev: None,
+        plugin_views: None,
         mine: None,
     };
     // An Owner's connection is told every topic's revision now, for a change made since the page read it, and again
@@ -86,6 +89,8 @@ pub(super) async fn run<S: Sink<Message> + Unpin>(
             send(sink, &SessionServerMessage::Changed { topic, revision }).await?;
         }
     }
+    // Subscribe before the initial Guest projection so a plugin reload in between is not missed.
+    let mut plugins = state.plugins.revisions();
     send_parts(state, sink, handle, &first, audience, &mut sent).await?;
     send_roster(sink, &mut roster).await?;
 
@@ -97,13 +102,21 @@ pub(super) async fn run<S: Sink<Message> + Unpin>(
     let mut heartbeat = ticker(HEARTBEAT_INTERVAL);
     let mut ping = ticker(PING_INTERVAL);
     let mut cursors_open = true;
+    let mut latest = first;
     loop {
         tokio::select! {
             change = feed.next() => match change {
                 Change::State(next) => {
                     send_parts(state, sink, handle, &next, audience, &mut sent).await?;
+                    latest = next;
                 }
                 Change::Ended(reason) => return Err(Exit::Ended(reason)),
+            },
+            // Only a Guest's Doc carries plugin frontends; the plugins outlive every session.
+            changed = plugins.changed(), if !owner => {
+                if changed.is_ok() {
+                    send_parts(state, sink, handle, &latest, audience, &mut sent).await?;
+                }
             },
             changed = roster.changed() => {
                 // The roster's sender lives as long as the session; without it the session ended and the feed says so.
@@ -153,14 +166,28 @@ async fn send_parts<S: Sink<Message> + Unpin>(
         return Err(Exit::Ended(EndReason::Stopped));
     };
     let owner = matches!(seat.kind, SeatKind::Owner);
-    if sent.doc_rev != Some(session.doc_rev) {
-        let doc = super::project::project(&session.doc, audience, session.expands);
+    let plugin_views = session
+        .sharing
+        .as_ref()
+        .is_some_and(|sharing| sharing.plugin_views);
+    let plugins_rev = (plugin_views && !owner).then(|| *state.plugins.revisions().borrow());
+    if sent.doc_rev != Some(session.doc_rev) || sent.plugin_views != plugins_rev {
+        let frontends = plugins_rev.map(|_| state.plugins.guest_frontends());
+        let doc = super::project::project(
+            &session.doc,
+            super::project::ProjectOptions {
+                audience,
+                expands: session.expands,
+                plugin_frontends: frontends.as_deref(),
+            },
+        );
         let message = SessionServerMessage::Doc {
             doc_rev: session.doc_rev,
             doc,
         };
         send(sink, &message).await?;
         sent.doc_rev = Some(session.doc_rev);
+        sent.plugin_views = plugins_rev;
     }
     let mine = Mine {
         doc_rev: session.doc_rev,
@@ -182,10 +209,15 @@ async fn send_parts<S: Sink<Message> + Unpin>(
                 .then(|| state.hosting.join_url(&sharing.link))
                 .flatten(),
             link_problem: owner.then(|| state.hosting.link_problem()).flatten(),
+            plugin_views: sharing.plugin_views,
         }),
         view: {
             let view = (**seat.view.as_ref().unwrap_or(&session.presenter)).clone();
-            if owner { view } else { view.for_guest() }
+            if owner {
+                view
+            } else {
+                view.for_guest(plugin_views)
+            }
         },
         views_done: seat.views_done,
     };

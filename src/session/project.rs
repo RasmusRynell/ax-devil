@@ -7,10 +7,11 @@
 //! workspace name, is shared on purpose. A live stream shows only its label, overlay kind and lane: never the camera's
 //! host, a login or a broker, and an unnamed one is called `Live stream` to an audience without host details. An
 //! audience with host details also gets its recipe as stored, with `$NAME` references as references and no literal
-//! password. A Guest never sees plugin view state.
+//! password. A Guest sees the workspace's plugin view state and the plugin frontends only while sharing allows plugin
+//! views, and then only as [`GuestPluginFrontend`]s.
 
 use api_types::{
-    Audience, DocWire,
+    Audience, DocWire, GuestPluginFrontend,
     bookmarks::{BookmarkGroupInfo, BookmarkInfo, BookmarkStanding},
     content::{ContentInfo, EntryInfo, PlaylistSpanInfo},
     live::{LiveOverlayKind, NewLiveWire},
@@ -44,19 +45,55 @@ pub fn audience_of(
     }
 }
 
-/// `doc` as `audience` may see it. `expands` is the Session's right to read this machine's environment, which
-/// resolving its items has too: without it a live stream's `$NAME` host is named as typed, never by its value.
-pub fn project(doc: &Doc, audience: Audience, expands: bool) -> DocWire {
-    let env = if expands {
+/// Options controlling what [`project`] includes for an audience.
+#[derive(Clone, Copy, Debug)]
+pub struct ProjectOptions<'a> {
+    /// Whether the audience may learn host details (Owner vs Guest).
+    pub audience: Audience,
+    /// Whether the Session may expand `$NAME` references from the host environment.
+    pub expands: bool,
+    /// Guest-visible frontend plugins when sharing allows plugin views; `None` for Owners or when plugin views are off.
+    pub plugin_frontends: Option<&'a [GuestPluginFrontend]>,
+}
+
+impl<'a> ProjectOptions<'a> {
+    /// Projection for an Owner (full host details, literal environment, no guest frontend list).
+    pub const OWNER: Self = Self {
+        audience: Audience::HOST,
+        expands: false,
+        plugin_frontends: None,
+    };
+
+    /// Projection for `audience` with default flags (`expands: false`, `plugin_frontends: None`).
+    pub const fn for_audience(audience: Audience) -> Self {
+        Self {
+            audience,
+            expands: false,
+            plugin_frontends: None,
+        }
+    }
+}
+
+/// `doc` as `options.audience` may see it. `options.expands` is the Session's right to read this machine's environment,
+/// which resolving its items has too: without it a live stream's `$NAME` host is named as typed, never by its value.
+/// `options.plugin_frontends` is `Some` while sharing allows plugin views, with the frontends a Guest may load; an
+/// audience with host details is an Owner, which reads the plugins' own route instead.
+pub fn project(doc: &Doc, options: ProjectOptions<'_>) -> DocWire {
+    let env = if options.expands {
         Environment::of_process()
     } else {
         Environment::literal()
     };
-    project_in(doc, audience, &env)
+    project_in(doc, options, &env)
 }
 
 /// [`project`] with the environment `env` reads references from.
-pub(super) fn project_in(doc: &Doc, audience: Audience, env: &Environment) -> DocWire {
+pub(super) fn project_in(doc: &Doc, options: ProjectOptions<'_>, env: &Environment) -> DocWire {
+    let ProjectOptions {
+        audience,
+        expands: _,
+        plugin_frontends,
+    } = options;
     let Doc { workspace: state } = doc;
     let WorkspaceParts {
         workspace,
@@ -79,6 +116,8 @@ pub(super) fn project_in(doc: &Doc, audience: Audience, env: &Environment) -> Do
         view_state,
     } = workspace;
     let sees_everything = audience.host_details;
+    // What a Guest's plugin frontends read; `None` while it has none.
+    let guest_frontends = plugin_frontends.filter(|_| !sees_everything);
     let listed: Vec<&WorkspaceItem> = items
         .iter()
         .filter(|item| sees_everything || open.contains(&item.id))
@@ -183,12 +222,13 @@ pub(super) fn project_in(doc: &Doc, audience: Audience, env: &Environment) -> Do
             items,
             rows,
             bookmarks,
-            view_state: if sees_everything {
+            view_state: if sees_everything || guest_frontends.is_some() {
                 view_state.clone()
             } else {
                 std::collections::BTreeMap::new()
             },
         },
+        plugin_frontends: guest_frontends.map(<[_]>::to_vec).unwrap_or_default(),
     }
 }
 

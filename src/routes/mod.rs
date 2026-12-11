@@ -225,22 +225,22 @@ pub(crate) const ROUTES: &[Route] = &[
     Route {
         method: filter(endpoints::ListPluginGrants::METHOD),
         path: endpoints::ListPluginGrants::PATH,
-        listeners: MEMBERS,
-        who: Who::Owner,
+        listeners: EVERY,
+        who: Who::PluginViewRead,
         handler: |method| on(method, plugin_grants::recent),
     },
     Route {
         method: filter(endpoints::ListPluginGrant::METHOD),
         path: endpoints::ListPluginGrant::PATH,
-        listeners: MEMBERS,
-        who: Who::Owner,
+        listeners: EVERY,
+        who: Who::PluginViewRead,
         handler: |method| on(method, plugin_grants::list),
     },
     Route {
         method: MethodFilter::GET,
         path: "/api/plugins/grants/read",
-        listeners: MEMBERS,
-        who: Who::Owner,
+        listeners: EVERY,
+        who: Who::PluginViewRead,
         handler: |method| on(method, plugin_grants::read),
     },
     Route {
@@ -295,8 +295,8 @@ pub(crate) const ROUTES: &[Route] = &[
     Route {
         method: MethodFilter::GET,
         path: "/api/live/snapshot/{item}",
-        listeners: MEMBERS,
-        who: Who::Owner,
+        listeners: EVERY,
+        who: Who::PluginViewRead,
         handler: |method| on(method, glance::snapshot),
     },
     Route {
@@ -379,15 +379,15 @@ pub(crate) const ROUTES: &[Route] = &[
     Route {
         method: MethodFilter::GET,
         path: "/api/thumbnail",
-        listeners: MEMBERS,
-        who: Who::Owner,
+        listeners: EVERY,
+        who: Who::PluginViewRead,
         handler: |method| on(method, thumbnails::get),
     },
     Route {
         method: MethodFilter::GET,
         path: "/api/entity-snapshot",
-        listeners: MEMBERS,
-        who: Who::Owner,
+        listeners: EVERY,
+        who: Who::PluginViewRead,
         handler: |method| on(method, entity_snapshot::get),
     },
     Route {
@@ -407,7 +407,7 @@ pub(crate) const ROUTES: &[Route] = &[
     Route {
         method: MethodFilter::GET,
         path: "/plugins/{token}/{*path}",
-        listeners: MEMBERS,
+        listeners: EVERY,
         who: Who::Public,
         handler: |method| on(method, views::get),
     },

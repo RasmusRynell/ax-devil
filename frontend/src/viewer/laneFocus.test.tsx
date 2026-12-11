@@ -51,7 +51,7 @@ describe("lane focus", () => {
     act(() => focusLane(1, "e", "GT"));
     render(
       <Pane
-        viewer={1}
+        paneKey={1}
         title="v"
         pinned={false}
         active={false}

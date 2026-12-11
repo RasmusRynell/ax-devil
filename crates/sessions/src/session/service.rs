@@ -306,6 +306,39 @@ impl Service {
             .and_then(|live| held_item(&live.state, id))
     }
 
+    /// The session `link` (`<id>.<secret>`) admits a Guest to, if it is shared now with plugin views allowed. The
+    /// secret is compared in constant time.
+    pub fn plugin_view_session(&self, link: &str) -> Option<SessionId> {
+        let link: JoinLink = link.parse().ok()?;
+        let sessions = common::locked(&self.inner.sessions);
+        let state = &sessions.get(&link.session)?.state;
+        let sharing = state.sharing.as_ref()?;
+        (state.ended.is_none() && sharing.plugin_views && sharing.link.secret == link.secret)
+            .then_some(link.session)
+    }
+
+    /// The session a seated participant's `token` (its current resume token) belongs to, if the session is still open
+    /// and shared with plugin views allowed. Compares every seat token in constant time so rotating the join link does
+    /// not cut off Guests already seated.
+    pub fn plugin_view_seat_session(&self, token: &str) -> Option<SessionId> {
+        let sessions = common::locked(&self.inner.sessions);
+        let mut found = None;
+        for (id, live) in sessions.iter() {
+            let allowed = live.state.ended.is_none()
+                && live
+                    .state
+                    .sharing
+                    .as_ref()
+                    .is_some_and(|sharing| sharing.plugin_views);
+            for private in live.private.values() {
+                if private.token.matches(token) && allowed {
+                    found = Some(*id);
+                }
+            }
+        }
+        found
+    }
+
     /// The session's state as it changes, or `None` for a session that is gone. The last value stays readable after
     /// the session ends.
     pub fn subscribe(&self, id: SessionId) -> Option<watch::Receiver<Arc<SessionState>>> {
