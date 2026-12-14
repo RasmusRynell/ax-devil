@@ -45,7 +45,7 @@ that Guest scoped to its own session (and for file grants, only tokens reference
   while following, its own while exploring. Inspection admission and delivery both read that current permission;
   Owner inspection is independent of the toggle.
 - Sharing options are what the Owner allows every Guest of a Session (Watch or Explore, and whether plugin views are
-  allowed — off by default). They are Session state, never settings.
+  allowed). Plugin views are off by default. Sharing options are Session state, never settings.
 - An Owner who opens a server attaches to one of its Sessions as an Owner seat, or starts a new one.
 - A Session lives while an Owner seat is attached. When the last one disconnects the grace period runs; when the
   last one leaves, the Session ends. A Guest never keeps a Session alive.

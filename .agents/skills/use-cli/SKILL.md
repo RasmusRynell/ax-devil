@@ -1,6 +1,6 @@
 ---
 name: use-cli
-description: Build, verify, or run ax-devil CLI commands to open local videos with analytics overlays, load dataset or simulator playlists, compare runs, connect to live Axis cameras, open saved workspaces, or manage plugins and render catalogs. Use whenever a user asks how to open or inspect recordings, folders, or camera streams with ax-devil, asks you to generate an ax-devil command for files in a directory, or hits a CLI flag or handler error — even if they do not name a specific subcommand.
+description: Build, verify, or run ax-devil CLI commands to open local videos with analytics overlays, load dataset or simulator playlists, compare runs, connect to live Axis cameras, open saved workspaces, or manage plugins and render catalogs. Use whenever a user asks how to open or inspect recordings, folders, or camera streams with ax-devil, asks you to generate an ax-devil command for files in a directory, or hits a CLI flag or handler error, even if they do not name a specific subcommand.
 ---
 
 # Use the ax-devil CLI
@@ -16,13 +16,13 @@ resolvers: installed plugins extend `list-handlers`, `--handler-type`, and `play
 2. **Inspect the user's data and choose the narrowest subcommand** (in priority order):
    - Saved `.ax-devil.workspace` file → `ax-devil open <FILE>`
    - Folder matching an installed playlist resolver (dataset, simulator output, paired video/overlay folders) →
-     `ax-devil playlist <resolver> ...` — prefer a matching resolver over manually listing files with `local`.
+     `ax-devil playlist <resolver> ...`. Prefer a matching resolver over manually listing files with `local`.
    - Single video with zero or more overlay files → `ax-devil local --video <PATH> ...`
    - Live Axis camera stream (RTSP, MQTT, or DataHub WebSocket overlays) → `ax-devil live --host <HOST> ...`
    - Hosting, connecting to a remote backend, or maintenance → `ax-devil serve`, `ax-devil app`, `ax-devil plugins`,
      `ax-devil catalog`, `ax-devil clear-cache`.
-3. **Read the subcommand's `--help` before writing flags.** Run `ax-devil <subcommand> --help` — and
-   `ax-devil playlist <resolver> --help` for playlist resolvers — to confirm exact flag names, required positional
+3. **Read the subcommand's `--help` before writing flags.** Run `ax-devil <subcommand> --help` (or
+   `ax-devil playlist <resolver> --help` for playlist resolvers) to confirm exact flag names, required positional
    arguments, and valid choice values. Do not guess flags or handler IDs from memory.
 4. **Match overlay files to decoders.** When filenames or extensions are ambiguous, inspect the file header or first
    few lines. For plugin decoders, validate a candidate mapping with `ax-devil plugins check <HANDLER> <FILE>` (exits

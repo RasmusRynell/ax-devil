@@ -11,7 +11,7 @@ Owns credential handling; [08](08-settings-cli.md) links here.
 | Workspace files and recovery copies store credentials as entered; new files private to the user | MUST | `docs/architecture/workspace.md#file-format` |
 | Warn in the item dialog when a literal password will be saved into a workspace file | MUST (ST-06) | new |
 | Literal secrets in config and workspace items may live in the OS keychain, referenced from the file | SHOULD (D8) | new |
-| Logs redact credentials | MUST, owned by [03](03-runtime.md#logging-must) | — |
+| Logs redact credentials | MUST, owned by [03](03-runtime.md#logging-must) | - |
 | Config, cache and log folders user-owned; never load others' caches | MUST | `docs/settings.md#configuration-and-local-data` |
 
 ## Threat model

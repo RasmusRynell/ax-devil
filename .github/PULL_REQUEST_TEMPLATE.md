@@ -5,4 +5,4 @@
 ## Testing
 
 <!-- Commands run and hardware tested against.
-     For tested devices, include only the device model — omit IP addresses, usernames, passwords, and firmware versions. -->
+     For tested devices, include only the device model. Omit IP addresses, usernames, passwords, and firmware versions. -->

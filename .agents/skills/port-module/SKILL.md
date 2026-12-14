@@ -1,6 +1,6 @@
 ---
 name: port-module
-description: Build one module or parity row of the ax-devil rewrite from the Python reference commit — read what it must do, list the behaviors its old tests protect, write tests at the owner, implement, and update its parity line. Use when starting or continuing work on any parity row in docs/parity.md or any module the rebuild playbook names.
+description: Build one module or parity row of the ax-devil rewrite from the Python reference commit. Read what it must do, list the behaviors its old tests protect, write tests at the owner, implement, and update its parity line. Use when starting or continuing work on any parity row in docs/parity.md or any module the rebuild playbook names.
 ---
 
 # Port a module

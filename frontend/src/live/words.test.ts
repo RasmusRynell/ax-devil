@@ -5,12 +5,12 @@ import { headline, needsRetry, placeholderLines, problemLine, utcTime } from "./
 it("words a feed as Python's viewer does and a capture time as the UTC time of day", () => {
   const reconnecting = { status: "Reconnecting", attempt: 2, reason: "Unreachable" } as const;
   expect(headline(reconnecting)).toBe("Reconnecting (2)");
-  expect(problemLine("Video", reconnecting)).toBe("Video: Reconnecting (2) — Unreachable");
+  expect(problemLine("Video", reconnecting)).toBe("Video: Reconnecting (2) - Unreachable");
   expect(problemLine("Overlay", { status: "Failed", reason: "LoginRejected" })).toBe(
-    "Overlay: ✕ Failed — Login rejected",
+    "Overlay: ✕ Failed - Login rejected",
   );
   expect(problemLine("Overlay", { status: "Failed", reason: "SourceUnavailable" })).toBe(
-    "Overlay: ✕ Failed — Data source not available. Choose another in Edit.",
+    "Overlay: ✕ Failed - Data source not available. Choose another in Edit.",
   );
   for (const alternatives of [
     "none",
@@ -20,14 +20,14 @@ it("words a feed as Python's viewer does and a capture time as the UTC time of d
     expect(
       problemLine("Overlay", { status: "Failed", reason: "SourceUnavailable" }, alternatives),
     ).toBe(
-      `Overlay: ✕ Failed — Data source not available. Available sources: ${alternatives}. Choose another in Edit.`,
+      `Overlay: ✕ Failed - Data source not available. Available sources: ${alternatives}. Choose another in Edit.`,
     );
   }
   expect(problemLine("Video", { status: "Stalled", seconds: 5 })).toBe(
-    "Video: Stalled — No frames for 5 s",
+    "Video: Stalled - No frames for 5 s",
   );
   expect(problemLine("Video", { status: "Failed", reason: "NoCaptureTime" })).toBe(
-    "Video: ✕ Failed — No capture timestamps. Include onvifreplayext=1 in custom Axis stream URLs.",
+    "Video: ✕ Failed - No capture timestamps. Include onvifreplayext=1 in custom Axis stream URLs.",
   );
   expect(problemLine("Video", { status: "Connecting" })).toBeNull();
   // The empty pane says the same of the video, whether or not it is a problem.

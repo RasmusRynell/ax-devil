@@ -5,7 +5,7 @@ export const UNTITLED = "Untitled";
 
 /** The window's title: the workspace's name and the app, with a dot in front while it has unsaved changes. */
 export function windowTitle(workspace: { name: string | null; modified: boolean }): string {
-  return `${workspace.modified ? "● " : ""}${workspace.name ?? UNTITLED} — ax-devil`;
+  return `${workspace.modified ? "● " : ""}${workspace.name ?? UNTITLED} - ax-devil`;
 }
 
 /** Keeps the document's title, which the desktop window and a browser tab follow, on the workspace's. */
