@@ -108,6 +108,31 @@ pub struct LiveLens {
     pub focus_moving: bool,
 }
 
+/// A single physical operation, never persisted or replayed on reconnect.
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+pub enum LensAction {
+    /// Absolute optical magnification.
+    Zoom(f64),
+    /// Normalized manual position.
+    Focus(f64),
+    /// Ask the camera to focus once.
+    Autofocus,
+    /// Reset focus only.
+    ResetFocus,
+}
+
+/// Owner request to adjust one physical lens.
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+pub struct LensRequest {
+    /// The connection inspected in the live form.
+    pub connection: LiveConnection,
+    /// Identifier reported by the camera.
+    pub id: String,
+    /// The explicit operation to perform.
+    pub action: LensAction,
+}
+
 /// All lenses on the queried camera.
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
 pub struct LiveOptics {

@@ -134,6 +134,10 @@ module.exports.run = async ({ window }) => {
     await js(`(() => {
       window.realFetch = window.fetch;
       window.fetch = (url, init) => {
+        if (url === "/api/live/optics/adjust") {
+          window.lensRequests.push(JSON.parse(init.body));
+          return Promise.resolve(new Response(null, {status:204}));
+        }
         if (url === "/api/live/events") return Promise.resolve(new Response(new ReadableStream({
           start(controller) {
             window.property = event => controller.enqueue(new TextEncoder().encode(JSON.stringify(event) + "\\n"));
@@ -170,6 +174,21 @@ module.exports.run = async ({ window }) => {
       `Camera optics must fit ${where}`,
     );
     await shoot(`camera-optics-${shown}${suffix}.webp`);
+    await js(`window.lensRequests = []; ${button("Adjust lens")}.click()`);
+    await wait(`!!${button("Autofocus")}`);
+    await frames({ js });
+    assert.deepEqual(
+      await js(`(${fit.dialog.toString()})()`),
+      [],
+      `Lens controls must fit ${where}`,
+    );
+    await shoot(`camera-controls-${shown}${suffix}.webp`);
+    await js(`${button("Autofocus")}.click()`);
+    await wait(`!!${button("Adjust lens")}`);
+    assert.deepEqual(await js("window.lensRequests.map(({id,action}) => [id,action])"), [
+      ["2", { kind: "autofocus" }],
+    ]);
+    await js("delete window.lensRequests");
     await js(`${button("Events")}.click()`);
     await wait(`document.querySelector('dialog')?.textContent.includes('peak 64.5 dBA')`);
     await frames({ js });

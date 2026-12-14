@@ -15,8 +15,8 @@ use crate::{
         ResolveRequest, ResolvedInfo, ScanRequest, SettingsRequest, UpdateRequest,
     },
     live::{
-        ExpansionsRequest, LiveCheckRequest, LiveConnection, LiveExpansions, LiveOptics,
-        LiveResolutions, NetworkRow, ResolutionsRequest, ScanRequestWire, ScanStarted,
+        ExpansionsRequest, LensRequest, LiveCheckRequest, LiveConnection, LiveExpansions,
+        LiveOptics, LiveResolutions, NetworkRow, ResolutionsRequest, ScanRequestWire, ScanStarted,
         SourcesAnswer, SourcesRequest,
     },
     report::PageError,
@@ -143,6 +143,7 @@ endpoints! {
     ResolveResolver: POST "/api/resolvers/{id}/resolve", ResolveRequest => ResolvedInfo;
     ListResolutions: POST "/api/live/resolutions", ResolutionsRequest => LiveResolutions;
     ReadOptics: POST "/api/live/optics", LiveConnection => LiveOptics;
+    AdjustLens: POST "/api/live/optics/adjust", LensRequest => ();
     ListSources: POST "/api/live/sources", SourcesRequest => SourcesAnswer;
     CheckLive: POST "/api/live/check", LiveCheckRequest => Option<NetworkRow>;
     ExpandLive: POST "/api/live/expansions", ExpansionsRequest => LiveExpansions;

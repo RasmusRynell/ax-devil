@@ -120,6 +120,22 @@ pub(super) async fn events(
         .into_response())
 }
 
+pub(super) async fn adjust(
+    State(state): State<AppState>,
+    Json(request): Json<api_types::live::LensRequest>,
+) -> Result<StatusCode, Failure> {
+    let camera = camera(&state, request.connection)?;
+    live::camera_questions::adjust(
+        &camera,
+        live::timeout(&state.settings.state()),
+        &request.id,
+        request.action,
+    )
+    .await
+    .map_err(camera_failed)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub(super) async fn optics(
     State(state): State<AppState>,
     Json(connection): Json<LiveConnection>,

@@ -26,6 +26,27 @@ fn failed(what: &str, error: &camera::CameraError) -> LiveReason {
     reason(error.kind)
 }
 
+/// Request one physical adjustment. Never retry even if the camera times out.
+pub async fn adjust(
+    camera: &ResolvedCamera,
+    timeout: Duration,
+    id: &str,
+    action: api_types::live::LensAction,
+) -> Result<(), LiveReason> {
+    use api_types::live::LensAction;
+    use camera::optics::Action;
+    let command = match action {
+        LensAction::Zoom(value) => Action::Zoom(value),
+        LensAction::Focus(value) => Action::Focus(value),
+        LensAction::Autofocus => Action::Autofocus,
+        LensAction::ResetFocus => Action::ResetFocus,
+    };
+    device(camera, timeout)?
+        .adjust_optics(id, command)
+        .await
+        .map_err(|error| failed("a lens adjustment", &error))
+}
+
 /// Reads every lens without assuming that optics ids match video heads.
 pub async fn optics(camera: &ResolvedCamera, timeout: Duration) -> Result<LiveOptics, LiveReason> {
     let lenses = device(camera, timeout)?

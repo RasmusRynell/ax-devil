@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { CameraEvents } from "./CameraEvents";
 import { ask } from "../client/ask";
 import { reasonOf } from "../client/errors";
-import type { LiveConnection } from "../generated/api";
+import type { LiveConnection, LiveLens } from "../generated/api";
+import { LensControls } from "./LensControls";
 import { Button } from "../kit/Button";
 import { Dialog, DialogBody } from "../kit/Dialog";
 import { useDiscovery } from "../live/discovery";
@@ -40,12 +41,24 @@ function CameraOptics({
     0,
   );
   const lenses = state.phase === "ready" ? state.value.lenses : [];
+  const [selected, setSelected] = useState<LiveLens | null>(null);
   const moving = lenses.some((lens) => lens.zoom_moving || lens.focus_moving);
   useEffect(() => {
     if (!moving) return;
     const timer = setTimeout(reload, 1000);
     return () => clearTimeout(timer);
   }, [moving, reload]);
+  if (selected)
+    return (
+      <LensControls
+        lens={selected}
+        connection={connection}
+        onClose={() => {
+          setSelected(null);
+          reload();
+        }}
+      />
+    );
   return (
     <Dialog
       title="Camera optics"
@@ -66,7 +79,15 @@ function CameraOptics({
           {state.phase === "ready" && !lenses.length && "No optics available"}
           {lenses.map((lens) => (
             <section key={lens.id}>
-              <h3 className="font-semibold">Lens {lens.id}</h3>
+              <div className="flex items-center justify-between gap-s">
+                <h3 className="font-semibold">Lens {lens.id}</h3>
+                {(lens.capabilities.includes("focus") ||
+                  (lens.capabilities.includes("zoom") && lens.max_magnification !== null)) && (
+                  <Button disabled={moving} onClick={() => setSelected(lens)}>
+                    Adjust lens
+                  </Button>
+                )}
+              </div>
               <p>{lens.capabilities.join(", ")}</p>
               <p>
                 Optical zoom: {lens.magnification ?? "Unknown"}

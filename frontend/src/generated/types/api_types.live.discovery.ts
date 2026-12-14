@@ -38,6 +38,28 @@ detected: boolean | null,
 level: number | null, };
 
 /**
+ * A single physical operation, never persisted or replayed on reconnect.
+ */
+export type LensAction = { "kind": "zoom", "value": number } | { "kind": "focus", "value": number } | { "kind": "autofocus" } | { "kind": "reset_focus" };
+
+/**
+ * Owner request to adjust one physical lens.
+ */
+export type LensRequest = { 
+/**
+ * The connection inspected in the live form.
+ */
+connection: LiveConnection, 
+/**
+ * Identifier reported by the camera.
+ */
+id: string, 
+/**
+ * The explicit operation to perform.
+ */
+action: LensAction, };
+
+/**
  * The camera a question is about. Anything left out takes the configured default, and text may be a `$NAME`
  * reference, which expands under the same rule as the references of a stream.
  */

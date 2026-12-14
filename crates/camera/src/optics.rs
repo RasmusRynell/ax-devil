@@ -1,6 +1,7 @@
 //! AXIS Optics Control, addressed by the lens IDs the camera reports.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
 
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -27,6 +28,19 @@ pub struct Optics {
     pub focus_moving: bool,
 }
 
+/// One explicit lens command, never a persistent target.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Action {
+    /// Set optical magnification from one to the lens maximum.
+    Zoom(f64),
+    /// Set an absolute focus position from zero to one.
+    Focus(f64),
+    /// Run autofocus once.
+    Autofocus,
+    /// Reset focus without resetting zoom.
+    ResetFocus,
+}
+
 impl Device {
     /// Read every lens in discovery order. Missing Optics Control is [`ErrorKind::Unsupported`].
     pub async fn optics(&self) -> Result<Vec<Optics>, CameraError> {
@@ -34,7 +48,7 @@ impl Device {
         if lenses.is_empty() {
             return Ok(lenses);
         }
-        let data = self.optics_call("getOptics").await?;
+        let data = self.optics_call("getOptics", None).await?;
         let mut states = BTreeMap::new();
         for row in rows(&data)? {
             if states.insert(id(row)?, row).is_some() {
@@ -54,8 +68,70 @@ impl Device {
         Ok(lenses)
     }
 
+    /// Validate against the camera's current capabilities and issue just this command.
+    /// A timeout does not mean the lens did not move; do not retry automatically.
+    pub async fn adjust_optics(&self, id: &str, action: Action) -> Result<(), CameraError> {
+        let lens = self
+            .lenses()
+            .await?
+            .into_iter()
+            .find(|lens| lens.id == id)
+            .ok_or_else(|| CameraError::new(ErrorKind::Unsupported, "unknown optics ID"))?;
+        let required = match action {
+            Action::Zoom(_) => "zoom",
+            Action::Focus(_) | Action::Autofocus | Action::ResetFocus => "focus",
+        };
+        if !lens.capabilities.iter().any(|cap| cap == required) {
+            return Err(CameraError::new(
+                ErrorKind::Unsupported,
+                format!("lens does not offer {required}"),
+            ));
+        }
+        let mut params = json!({"opticsId": id});
+        let method = match action {
+            Action::Zoom(value) => {
+                if !lens
+                    .max_magnification
+                    .is_some_and(|max| (1.0..=max).contains(&value))
+                {
+                    return Err(CameraError::new(
+                        ErrorKind::Unsupported,
+                        "magnification outside lens limits",
+                    ));
+                }
+                params["magnification"] = json!(value);
+                "setMagnification"
+            }
+            Action::Focus(value) => {
+                if !(0.0..=1.0).contains(&value) {
+                    return Err(CameraError::new(
+                        ErrorKind::Unsupported,
+                        "focus must be between zero and one",
+                    ));
+                }
+                params["position"] = json!(value);
+                "setFocus"
+            }
+            Action::Autofocus => {
+                // Autofocus blocks until the lens settles, often beyond the normal timeout.
+                let mut camera = self.camera.clone();
+                camera.timeout = camera.timeout.max(Duration::from_secs(30));
+                Self::new(&camera)?
+                    .optics_call("performAutofocus", Some(params))
+                    .await?;
+                return Ok(());
+            }
+            Action::ResetFocus => {
+                params["focus"] = json!(true);
+                "reset"
+            }
+        };
+        self.optics_call(method, Some(params)).await?;
+        Ok(())
+    }
+
     async fn lenses(&self) -> Result<Vec<Optics>, CameraError> {
-        let data = self.optics_call("getCapabilities").await?;
+        let data = self.optics_call("getCapabilities", None).await?;
         let mut ids = BTreeSet::new();
         let mut lenses = Vec::new();
         for row in rows(&data)? {
@@ -77,8 +153,11 @@ impl Device {
         Ok(lenses)
     }
 
-    async fn optics_call(&self, method: &str) -> Result<Value, CameraError> {
-        let request = json!({"apiVersion": "1.0", "method": method});
+    async fn optics_call(&self, method: &str, lens: Option<Value>) -> Result<Value, CameraError> {
+        let mut request = json!({"apiVersion": "1.0", "method": method});
+        if let Some(lens) = lens {
+            request["params"] = json!({"optics": [lens]});
+        }
         let bytes = self
             .call(&Call {
                 method: Method::POST,
@@ -203,5 +282,76 @@ mod tests {
             let camera = device(move |_| (status, json!({"error":{"code":1100}}))).await;
             assert_eq!(camera.optics().await.unwrap_err().kind, kind);
         }
+    }
+
+    #[tokio::test]
+    async fn only_explicit_valid_actions_reach_the_selected_lens_once() {
+        let (sent, mut commands) = tokio::sync::mpsc::unbounded_channel();
+        let camera = device(move |request| {
+            if request["method"] == "getCapabilities" {
+                return (StatusCode::OK, capabilities());
+            }
+            let reply = if request["method"] == "performAutofocus" {
+                json!({"error":{"code":1300}})
+            } else {
+                json!({"data":{}})
+            };
+            sent.send(request).unwrap();
+            (StatusCode::OK, reply)
+        })
+        .await;
+        for (id, action) in [
+            ("unknown", Action::Autofocus),
+            ("right", Action::ResetFocus),
+            ("right", Action::Focus(0.5)),
+            ("left", Action::Zoom(1.0)),
+            ("right", Action::Zoom(2.5)),
+            ("right", Action::Zoom(0.9)),
+            ("left", Action::Focus(f64::NAN)),
+            ("left", Action::Focus(1.1)),
+        ] {
+            assert_eq!(
+                camera.adjust_optics(id, action).await.unwrap_err().kind,
+                ErrorKind::Unsupported
+            );
+        }
+        assert!(commands.is_empty());
+        camera
+            .adjust_optics("right", Action::Zoom(2.4))
+            .await
+            .unwrap();
+        camera
+            .adjust_optics("left", Action::Focus(0.63))
+            .await
+            .unwrap();
+        camera
+            .adjust_optics("left", Action::ResetFocus)
+            .await
+            .unwrap();
+        assert_eq!(
+            camera
+                .adjust_optics("left", Action::Autofocus)
+                .await
+                .unwrap_err()
+                .kind,
+            ErrorKind::DeviceFault
+        );
+        for (method, lens) in [
+            (
+                "setMagnification",
+                json!({"opticsId":"right","magnification":2.4}),
+            ),
+            ("setFocus", json!({"opticsId":"left","position":0.63})),
+            ("reset", json!({"opticsId":"left","focus":true})),
+            ("performAutofocus", json!({"opticsId":"left"})),
+        ] {
+            assert_eq!(
+                commands.try_recv().unwrap(),
+                json!({
+                    "apiVersion":"1.0", "method":method, "params":{"optics":[lens]}
+                })
+            );
+        }
+        assert!(commands.is_empty());
     }
 }
