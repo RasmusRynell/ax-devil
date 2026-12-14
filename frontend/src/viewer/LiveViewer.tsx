@@ -100,6 +100,10 @@ function Live({
     [session, tools, objectDetails, inspector.pins],
   );
   const ready = view.status === "ready";
+  const overlayViewer = useMemo(
+    () => ({ viewer, item, entry, stream: session }),
+    [viewer, item, entry, session],
+  );
   const sceneSource = useMemo<SceneSource>(
     () => ({
       viewer,
@@ -189,6 +193,7 @@ function Live({
             >
               <LaneGrid
                 stream={session}
+                bound={overlayViewer}
                 view={view}
                 name={name}
                 anchor={`frame:${item}`}

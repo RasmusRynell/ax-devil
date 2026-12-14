@@ -101,7 +101,7 @@ export interface PlayheadState {
   playing: boolean;
 }
 
-/** Picture bounds inside a video pane cell, in CSS pixels relative to the mount container. */
+/** Full picture bounds relative to the mount in CSS pixels, including offscreen portions when zoomed. */
 export interface PictureRect {
   x: number;
   y: number;
@@ -115,14 +115,21 @@ export interface VideoMountContext {
   item: string;
   entry: string;
   slot: string;
-  viewer: BoundViewer;
+  live: boolean;
+  viewer: OverlayViewer;
   pictureRect: {
     get: () => PictureRect;
     onChange: (fn: (rect: PictureRect) => void) => () => void;
   };
   setCapture: (enabled: boolean) => void;
-  seek: (frame: number) => void;
+  /** Live video has no seekable timeline. */
+  seek?: (frame: number) => void;
 }
+
+/** A live overlay gets only the shared viewer operations, not playback transport controls. */
+export type OverlayViewer = Pick<BoundViewer, "item" | "entry" | "viewer"> & {
+  stream: Pick<BoundViewer["stream"], "getSnapshot" | "shown" | "subscribe" | "seek">;
+};
 
 /** A sidebar panel contributed by a frontend plugin. */
 export interface SidebarMount {
@@ -144,6 +151,10 @@ export interface MainMount {
 export interface VideoMount {
   id: string;
   title: string;
+  /** Opt in only if the overlay can run without playback controls. */
+  live?: boolean;
+  /** Start enabled on each lane. Users can still switch individual lanes off. */
+  defaultOn?: boolean;
   render: (container: HTMLElement, ctx: VideoMountContext) => void | (() => void);
 }
 
