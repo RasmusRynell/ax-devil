@@ -51,12 +51,17 @@ depend on it (`scripts/check-architecture.cjs`). Feature `fake` adds `CameraErro
   the token in the URL. Unlike the Python app it reconnects with backoff, `epoch` growing like the others. A rejected
   login, a redirect and a protocol failure (invalid JSON, a damaged sample, an RPC error) are `Unsupported` or
   `InvalidTarget`, so they end in `Failed`. A quiet topic is not an error (a connection with no sample after 10 s logs one warning and keeps waiting); a dead connection is found by a ping every
-  30 s. Not covered by tests: the `wss://` path.
+  30 s.
 - Scan (`scan`): a TCP probe of the web ports, then `Device::identify` on each open one; a login goes only to a host
   that answered as an Axis camera. A 429, or a 403 after a refusal, is asked again after 1 s, then 2 s. Dropping the receiver stops the scan. `ScanPorts` is injectable so
   tests use ephemeral ports. Not covered by tests: the blank-range default (the local /24) and the HTTPS port.
   `check` signs in to one host with one login the app holds, with the same rules (identify first).
-- Redirects are not followed. HTTPS certificates are not verified (decision D12); handshake signatures are checked.
+- Redirects are not followed. By default, lab cameras may use self-signed certificates: handshake signatures are
+  checked, but server identity is not (D12). Set `AX_DEVIL_CAMERA_TLS=system` before launch to verify the chain
+  and host (DNS or IP subject alternative name) against system trust, or set `AX_DEVIL_CAMERA_TLS=/path/to/ca.pem`
+  to trust only that bundle. Supply one or more PEM certificates, no private keys or other content. Invalid settings
+  fail closed. The process loads this once on first client setup; restart after changes. This covers HTTPS, including
+  RTSP-over-HTTPS, and `wss://`; it does not upgrade plaintext connections.
 - Raw bytes only: no pixel decoding and no XML parsing here.
 - `StreamRequest::url` replaces the generated stream URL and is used as typed: `rtsp://`, `http://` or `https://`. A
   login in it (percent-decoded) wins over the `Camera`'s and is taken out of the URL; any other scheme, or none with a
