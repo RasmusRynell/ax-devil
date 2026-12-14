@@ -68,6 +68,13 @@ impl Service {
         common::locked(&self.inner.sessions).is_empty()
     }
 
+    /// Whether any session is currently shared, including one that has reached `MAX_SEATS`.
+    pub fn has_shared(&self) -> bool {
+        common::locked(&self.inner.sessions)
+            .values()
+            .any(|live| live.state.sharing.is_some())
+    }
+
     /// The sessions an Owner could attach to, by id, each with the seat attaching would give it now.
     pub fn list(&self) -> Vec<Listing> {
         listings(&common::locked(&self.inner.sessions))

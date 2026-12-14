@@ -107,3 +107,132 @@ async fn remote_access_enable_regenerate_and_disable_manage_the_owner_password_a
         "listener closed when no session is shared"
     );
 }
+
+#[tokio::test]
+async fn disabling_or_regenerating_remote_access_revokes_remote_owners_but_keeps_local_and_guests()
+{
+    use ::sessions::CursorOptions;
+    use ::sessions::session::{Access, Command, Control, Overlays};
+
+    let app = TestApp::new();
+    let listener = ShareListener::new("127.0.0.1:0".parse().unwrap(), &app.state);
+    listener.replace_open(Some(Open {
+        base: LinkBase::parse_public("http://share.test").unwrap(),
+        serving: tokio::spawn(async {}),
+    }));
+    listener.enable().await;
+
+    let local = app
+        .state
+        .sessions
+        .create(CursorOptions::default(), Overlays::default())
+        .unwrap();
+    local
+        .command(Command::Control(Control::Share {
+            access: Access::Watch,
+        }))
+        .unwrap();
+    let join_link = local.state().sharing.as_ref().unwrap().link.clone();
+    let guest = app
+        .state
+        .sessions
+        .join(&join_link, CursorOptions::default())
+        .unwrap();
+    let remote = app
+        .state
+        .sessions
+        .attach_remote(local.session(), CursorOptions::default())
+        .unwrap();
+    let remote_token = remote.resume_token().clone();
+
+    listener.regenerate().await;
+    assert!(
+        !remote.state().seats.contains_key(&remote.seat()),
+        "regenerate evicts remote Owner seat"
+    );
+    assert!(
+        app.state.sessions.resume(&remote_token).is_err(),
+        "evicted remote Owner cannot resume"
+    );
+    assert!(
+        local.state().seats.contains_key(&local.seat()),
+        "local Owner seat stays seated"
+    );
+    assert!(
+        guest.state().seats.contains_key(&guest.seat()),
+        "Guest seat stays seated"
+    );
+
+    let remote2 = app
+        .state
+        .sessions
+        .attach_remote(local.session(), CursorOptions::default())
+        .unwrap();
+    let remote2_token = remote2.resume_token().clone();
+
+    listener.disable().await;
+    assert!(
+        !remote2.state().seats.contains_key(&remote2.seat()),
+        "disable evicts remote Owner seat"
+    );
+    assert!(
+        app.state.sessions.resume(&remote2_token).is_err(),
+        "evicted remote Owner cannot resume after disable"
+    );
+    assert!(local.state().seats.contains_key(&local.seat()));
+    assert!(guest.state().seats.contains_key(&guest.seat()));
+    assert!(
+        listener.base().is_some(),
+        "listener stays open while the session is still shared"
+    );
+}
+
+#[test]
+fn configured_password_is_percent_encoded_in_owner_link() {
+    let base = LinkBase::parse_public("http://share.test").unwrap();
+    let secret = Secret::chosen("pw%41#&?+".to_string()).unwrap();
+    let hosting = Hosting::Server {
+        base,
+        password: Arc::new(RwLock::new(Some(secret))),
+    };
+    assert_eq!(
+        hosting.remote_access().link.as_deref(),
+        Some("http://share.test/#password=pw%2541%23%26%3F%2B"),
+    );
+}
+
+#[tokio::test]
+async fn full_shared_session_still_counts_as_shared_for_listener_liveness() {
+    use ::sessions::session::{Access, Command, Control, Overlays};
+    use ::sessions::{CursorOptions, MAX_SEATS};
+
+    let app = TestApp::new();
+    let listener = ShareListener::new("127.0.0.1:0".parse().unwrap(), &app.state);
+    let local = app
+        .state
+        .sessions
+        .create(CursorOptions::default(), Overlays::default())
+        .unwrap();
+    local
+        .command(Command::Control(Control::Share {
+            access: Access::Watch,
+        }))
+        .unwrap();
+    let join_link = local.state().sharing.as_ref().unwrap().link.clone();
+    let _guests: Vec<_> = (1..MAX_SEATS)
+        .map(|_| {
+            app.state
+                .sessions
+                .join(&join_link, CursorOptions::default())
+                .unwrap()
+        })
+        .collect();
+    assert!(
+        app.state.sessions.list().is_empty(),
+        "full session is omitted from attachable list"
+    );
+    assert!(
+        listener.any_session_shared(),
+        "listener liveness still sees the full shared session"
+    );
+}

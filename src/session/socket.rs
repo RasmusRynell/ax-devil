@@ -165,9 +165,13 @@ async fn hello(
     match auth {
         SessionAuth::Own { server_password } => {
             member(state, server_password.as_deref())?;
-            let handle = sessions
-                .create(cursors, starting_overlays(&state.settings.state()))
-                .map_err(|error| refuse(error, ENDED))?;
+            let overlays = starting_overlays(&state.settings.state());
+            let handle = if state.policy.is_local() {
+                sessions.create(cursors, overlays)
+            } else {
+                sessions.create_remote(cursors, overlays)
+            }
+            .map_err(|error| refuse(error, ENDED))?;
             if let Some(rx) = sessions.subscribe(handle.session()) {
                 state.files.attach(handle.session(), rx);
                 // Only the first session of the Local listener starts from what the command line asked for.
@@ -187,8 +191,12 @@ async fn hello(
             let id = session
                 .parse::<SessionId>()
                 .map_err(|error| refuse(error, ENDED))?;
-            sessions
-                .attach(id, cursors)
+            let result = if state.policy.is_local() {
+                sessions.attach(id, cursors)
+            } else {
+                sessions.attach_remote(id, cursors)
+            };
+            result
                 .map(|handle| (handle, owner))
                 .map_err(|error| refuse(error, ENDED))
         }

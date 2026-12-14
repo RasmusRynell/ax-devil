@@ -7,7 +7,7 @@ use ::sessions::{JoinLink, Secret};
 use api_types::{RemoteAccessAction, RemoteAccessRequest, RemoteAccessState};
 use axum::{Json, extract::State, http::Uri};
 use std::{
-    fmt,
+    fmt::{self, Write as _},
     net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket},
     sync::{Arc, Mutex, PoisonError, RwLock},
     time::Duration,
@@ -168,7 +168,7 @@ impl Hosting {
                 RemoteAccessState {
                     enabled: secret.is_some(),
                     controllable: false,
-                    link: secret.map(|secret| base.link(&format!("password={secret}"))),
+                    link: secret.map(|secret| password_link(base, &secret)),
                     problem: None,
                 }
             }
@@ -186,6 +186,21 @@ impl Hosting {
             Self::None | Self::Server { .. } => self.remote_access(),
         }
     }
+}
+
+/// Builds an Owner `#password=` link with the password percent-encoded so `decodeURIComponent` in the frontend
+/// recovers the exact configured password (including `%`, `#`, `&`, and spaces).
+fn password_link(base: &LinkBase, secret: &Secret) -> String {
+    let raw = secret.to_string();
+    let mut encoded = String::with_capacity(raw.len());
+    for byte in raw.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            encoded.push(byte as char);
+        } else {
+            let _ = write!(&mut encoded, "%{byte:02X}");
+        }
+    }
+    base.link(&format!("password={encoded}"))
 }
 
 /// `GET /api/remote-access`.
@@ -256,11 +271,7 @@ impl ShareListener {
     }
 
     fn any_session_shared(&self) -> bool {
-        self.state
-            .sessions
-            .list()
-            .iter()
-            .any(|listing| listing.link.is_some())
+        self.state.sessions.has_shared()
     }
 
     /// Snapshot of the Owner remote-access state for the Sharing panel.
@@ -269,7 +280,7 @@ impl ShareListener {
         let link = secret
             .as_ref()
             .zip(self.base())
-            .map(|(secret, base)| base.link(&format!("password={secret}")));
+            .map(|(secret, base)| password_link(&base, secret));
         let problem = self
             .problem
             .lock()
@@ -312,7 +323,8 @@ impl ShareListener {
         self.remote_access_state()
     }
 
-    /// Disables Owner remote access, clearing the password and closing the listener if no session is shared.
+    /// Disables Owner remote access, clearing the password, revoking remote Owner seats, and closing the listener if
+    /// no session is shared.
     pub async fn disable(&self) -> RemoteAccessState {
         let _changing = self.changing.lock().await;
         *self
@@ -320,6 +332,7 @@ impl ShareListener {
             .write()
             .unwrap_or_else(PoisonError::into_inner) = None;
         *self.problem.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        self.state.sessions.revoke_remote_owners();
         if !self.any_session_shared()
             && let Some(open) = self.replace_open(None)
         {
@@ -331,7 +344,7 @@ impl ShareListener {
         self.remote_access_state()
     }
 
-    /// Replaces the Owner password with a fresh one, invalidating the previous link.
+    /// Replaces the Owner password with a fresh one, invalidating the previous link and revoking remote Owner seats.
     pub async fn regenerate(self: &Arc<Self>) -> RemoteAccessState {
         if !self.is_remote_enabled() {
             return self.enable().await;
@@ -340,6 +353,7 @@ impl ShareListener {
             .password
             .write()
             .unwrap_or_else(PoisonError::into_inner) = Some(Secret::generate());
+        self.state.sessions.revoke_remote_owners();
         self.state.sessions.listing_changed();
         self.remote_access_state()
     }
