@@ -22,6 +22,7 @@ const CHECKED = {
   "shell/CameraInspector.tsx": "smoke-live.cjs",
   "shell/ClearCacheDialog.tsx": "smoke-gallery.cjs",
   "shell/ConnectDialog.tsx": "smoke-shell.cjs",
+  "shell/LensControls.tsx": "smoke-live.cjs",
   "shell/QuickSetupDialog.tsx": "smoke.cjs",
   "shell/SettingsDialog.tsx": "smoke-shell.cjs",
   // The questions it asks are short sentences in the choice dialog the gallery checks.
