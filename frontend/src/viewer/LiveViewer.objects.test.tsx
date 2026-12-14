@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ComponentProps, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { DEFAULT_SETTINGS, FakeSettings } from "../client/fakeSettings";
@@ -12,6 +12,7 @@ import { scenario } from "../session/fakeScenario";
 import { FakeSocket } from "../session/fakeSession";
 import { SessionProvider, useDoc } from "../session/session";
 import { LiveVideoViewer } from "./LiveViewer";
+import { pluginRegistry } from "../plugins/registry";
 import { NO_ACTIONS, ViewerActionsContext, type ViewerActions } from "./actions";
 import { useFrontViewer } from "./useViewers";
 
@@ -72,6 +73,7 @@ beforeEach(() => {
   vi.stubGlobal("WebSocket", FakeSocket);
 });
 afterEach(() => {
+  cleanup();
   vi.unstubAllGlobals();
   FakeSocket.reset();
 });
@@ -87,7 +89,7 @@ const geometry = () =>
   };
 
 describe("live viewer objects", () => {
-  it("outlines an object picked on the live video and shows its page in the media tools, and a hovered object gets its chip", async () => {
+  beforeEach(async () => {
     render(
       <SessionProvider>
         <ViewerActionsContext.Provider value={offer}>
@@ -110,6 +112,62 @@ describe("live viewer objects", () => {
         },
       }),
     );
+  });
+
+  it("shows a default-on overlay registered after opening and respects manual toggles", () => {
+    const remove = pluginRegistry.addVideo("example", {
+      id: "auto",
+      title: "Automatic",
+      live: true,
+      defaultOn: true,
+      render(el) {
+        el.textContent = "Mounted automatically";
+      },
+    });
+    try {
+      fireEvent.click(screen.getByLabelText("Objects: settings"));
+      expect(screen.getByText("Mounted automatically")).toBeTruthy();
+      fireEvent.click(screen.getByText("Automatic"));
+      expect(screen.queryByText("Mounted automatically")).toBeNull();
+      fireEvent.click(screen.getByText("Automatic"));
+      expect(screen.getByText("Mounted automatically")).toBeTruthy();
+    } finally {
+      act(() => remove());
+    }
+  });
+
+  it("lets a live lane show and remove only overlays that support live video", () => {
+    const dispose = vi.fn();
+    const remove = pluginRegistry.addVideo("events", {
+      id: "live",
+      title: "Scene Events",
+      live: true,
+      render(el, ctx) {
+        el.textContent = `Events on ${ctx.slot}`;
+        return dispose;
+      },
+    });
+    const removeOffline = pluginRegistry.addVideo("events", {
+      id: "offline",
+      title: "Seek to event",
+      render: () => {},
+    });
+    try {
+      fireEvent.click(screen.getByLabelText("Objects: settings"));
+      expect(screen.queryByText("Seek to event")).toBeNull();
+      fireEvent.click(screen.getByText("Scene Events"));
+      expect(screen.getByText("Events on overlay")).toBeTruthy();
+      fireEvent.click(screen.getByText("Scene Events"));
+      expect(dispose).toHaveBeenCalledOnce();
+    } finally {
+      act(() => {
+        remove();
+        removeOffline();
+      });
+    }
+  });
+
+  it("outlines an object picked on the live video and shows its page in the media tools, and a hovered object gets its chip", () => {
     const props = () => canvas.props as ComponentProps<typeof VideoCanvas>;
     const shown = geometry();
     act(() => props().onDrawn?.(shown));

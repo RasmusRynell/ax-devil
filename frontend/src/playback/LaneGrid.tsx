@@ -8,7 +8,7 @@ import { LaneChip } from "../lanes/LaneChip";
 import { LaneViewsContext } from "../lanes/LaneMenu";
 import { VideoPluginMountHost } from "../plugins/mounts";
 import { usePluginRegistry } from "../plugins/registry";
-import type { BoundViewer } from "../viewer/bound";
+import type { OverlayViewer } from "../plugins/types";
 import { allHidden, LANE_GAP, laneAt, layoutLanes, shownLanes } from "./laneCells";
 import type { CellRect } from "../overlay/painter";
 import type { Geometry } from "./renderer";
@@ -79,8 +79,8 @@ export function LaneGrid({
   anchor: string;
   /** The entry the lanes belong to, as the workspace names it. */
   entry: string;
-  /** The viewer the plugin views drive; absent where none do (a live viewer). */
-  bound?: BoundViewer;
+  /** Viewer offered to the lane's plugin overlays. */
+  bound?: OverlayViewer;
   hidden: Hidden;
   /** Shows this lane alone, filling the grid, while it is shown at all. */
   only?: number | null;
@@ -109,17 +109,20 @@ export function LaneGrid({
 }) {
   const [box, size] = useSize();
   const { lanes } = view;
-  // The plugin video overlays on over each lane, by `<lane label>|<mount fullId>`.
-  const { video: videoViews } = usePluginRegistry();
-  const [layers, setLayers] = useState<ReadonlySet<string>>(new Set());
+  // Store deviations from mount defaults so late plugin registration works too.
+  const { video } = usePluginRegistry();
+  const videoViews = live ? video.filter((plugin) => plugin.live) : video;
+  const [overrides, setOverrides] = useState<ReadonlySet<string>>(new Set());
   const toggleLayer = (key: string) =>
-    setLayers((now) => {
+    setOverrides((now) => {
       const next = new Set(now);
       if (!next.delete(key)) next.add(key);
       return next;
     });
   const viewsOn = (label: string) =>
-    videoViews.filter((plugin) => layers.has(`${label}|${plugin.fullId}`));
+    videoViews.filter(
+      (plugin) => overrides.has(`${label}|${plugin.fullId}`) !== Boolean(plugin.defaultOn),
+    );
   const { owner } = useAccess();
   const shown = useMemo(() => shownLanes(lanes, hidden, entry), [lanes, hidden, entry]);
   const cells = useMemo(
@@ -167,8 +170,9 @@ export function LaneGrid({
       />
       {bound &&
         cells.flatMap(({ lane: index, rect: cell }) => {
-          const pic = pictureIn(cell, view, viewport ?? FIT);
-          const pictureRect = {
+          const pic =
+            view.width > 0 && view.height > 0 ? pictureRect(cell, view, viewport ?? FIT) : cell;
+          const bounds = {
             x: pic.x - cell.x,
             y: pic.y - cell.y,
             width: pic.width,
@@ -189,8 +193,9 @@ export function LaneGrid({
                 name={plugin.fullId}
                 render={plugin.render}
                 viewer={bound}
+                live={live}
                 slot={lanes[index].slot}
-                pictureRect={pictureRect}
+                pictureRect={bounds}
               />
             </div>
           ));
