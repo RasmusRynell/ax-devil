@@ -73,32 +73,6 @@ fn property(event: &Notification) -> Option<CameraProperty> {
         });
     }
 
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-
-        #[test]
-        fn sound_level_keeps_the_input_and_distinguishes_unknown_from_below_threshold() {
-            let mut event = Notification {
-                epoch: 1,
-                topic: SOUND.to_owned(),
-                timestamp_ms: 1,
-                source: [("AudioSource".to_owned(), "Mic2".into())]
-                    .into_iter()
-                    .collect(),
-                key: Default::default(),
-                data: [("MaxSPL".to_owned(), "64.5".into())].into_iter().collect(),
-            };
-            assert!(matches!(
-                property(&event),
-                Some(CameraProperty::Sound { detected: None, .. })
-            ));
-            event.data.insert("Detected".to_owned(), "0".into());
-            assert!(matches!(property(&event), Some(CameraProperty::Sound {
-                input, detected: Some(false), level: Some(64.5)
-            }) if input == "Mic2"));
-        }
-    }
     let condition = event.topic.strip_prefix(HEALTH)?;
     matches!(
         condition,
@@ -108,4 +82,31 @@ fn property(event: &Notification) -> Option<CameraProperty> {
         condition: condition.to_owned(),
         active: event.flag("active"),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sound_level_keeps_the_input_and_distinguishes_unknown_from_below_threshold() {
+        let mut event = Notification {
+            epoch: 1,
+            topic: SOUND.to_owned(),
+            timestamp_ms: 1,
+            source: [("AudioSource".to_owned(), "Mic2".into())]
+                .into_iter()
+                .collect(),
+            key: Default::default(),
+            data: [("MaxSPL".to_owned(), "64.5".into())].into_iter().collect(),
+        };
+        assert!(matches!(
+            property(&event),
+            Some(CameraProperty::Sound { detected: None, .. })
+        ));
+        event.data.insert("Detected".to_owned(), "0".into());
+        assert!(matches!(property(&event), Some(CameraProperty::Sound {
+                input, detected: Some(false), level: Some(64.5)
+            }) if input == "Mic2"));
+    }
 }
