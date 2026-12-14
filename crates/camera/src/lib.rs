@@ -33,3 +33,6 @@ pub use url::Url;
 pub use vapix::{Identity, ImageSizes, Resolution, SourceKey};
 
 mod websocket;
+
+mod events;
+pub use events::{LiveEvents, Notification, open_events};

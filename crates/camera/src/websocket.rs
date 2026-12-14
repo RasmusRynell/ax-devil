@@ -41,6 +41,17 @@ impl Socket {
         Self::open(device, &token, "/vapix/ws/v1", ("apis", "data-hub")).await
     }
 
+    pub(super) async fn events(device: &Device) -> Result<Self, CameraError> {
+        let token = device.call(&SESSION).await?;
+        Self::open(
+            device,
+            &token,
+            "/vapix/ws-data-stream",
+            ("sources", "events"),
+        )
+        .await
+    }
+
     /// Upgrades on the same host and port as the token request. Neither step follows a redirect.
     async fn open(
         device: &Device,
