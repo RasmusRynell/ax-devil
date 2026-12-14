@@ -31,3 +31,5 @@ pub use scan::{Found, MAX_TARGETS, ScanFailed, ScanLoad, ScanPorts, SignIn, Targ
 pub use target::{Broker, Camera, Head, Host, Login, Scheme, Secret, Web};
 pub use url::Url;
 pub use vapix::{Identity, ImageSizes, Resolution, SourceKey};
+
+mod websocket;
