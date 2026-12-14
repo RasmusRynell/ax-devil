@@ -64,7 +64,7 @@ export function setup(
     ...lane,
   };
   const menu = (shown: LaneState) => (
-    <AccessContext.Provider value={{ owner: true, fullAccess: false }}>
+    <AccessContext.Provider value={{ owner: true }}>
       <FakeSettings
         apply={save}
         state={{

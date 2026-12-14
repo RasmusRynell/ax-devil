@@ -143,10 +143,9 @@ impl Recording {
         let wire_command: SessionCommand = serde_json::from_value(command.clone())
             .unwrap_or_else(|error| panic!("{command} is not a session command: {error}"));
         let state = &self.app.state;
-        let defaults = super::live::defaults(&state.settings.state(), false);
+        let defaults = super::live::defaults(&state.settings.state());
         let saved = Saved::new(
             &session.doc.workspace.workspace,
-            session.expands,
             audience_of(session, scene::owner_of(session), Lease(0)),
         );
         let request = wire::command(
@@ -231,7 +230,7 @@ const GROUPS: &[&[(&str, Build)]] = &[
 
 /// What each kind of seat may do, as `can` decides it in a session shared at that access.
 fn seat_access() -> BTreeMap<String, sessions::session::Can> {
-    let mut owner = SessionState::new(sessions::SessionId::generate(), false);
+    let mut owner = SessionState::new(sessions::SessionId::generate());
     let seat = owner.seat_owner();
     let mut rights = BTreeMap::new();
     let key = |access: SeatAccess| match serde_json::to_value(access) {

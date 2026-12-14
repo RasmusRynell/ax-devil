@@ -54,14 +54,13 @@ export function credential(): Credential | null {
   return stored ? (JSON.parse(stored) as Credential) : null;
 }
 
-/** What this page is on its backend, from `GET /api/info`: the Owner, and whether that Owner has Full access. */
+/** What this page is on its backend, from `GET /api/info`: whether it is an Owner. */
 export interface Access {
   owner: boolean;
-  fullAccess: boolean;
 }
 
 /** Nothing until the backend has answered, and for a page that holds only a join link. */
-export const AccessContext = createContext<Access>({ owner: false, fullAccess: false });
+export const AccessContext = createContext<Access>({ owner: false });
 
 /** What this page is on its backend. */
 export function useAccess(): Access {

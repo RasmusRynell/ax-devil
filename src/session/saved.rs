@@ -9,28 +9,21 @@ use workspace::{Environment, LiveRecipe, Source, Workspace, WorkspaceItem, intak
 #[derive(Clone, Copy)]
 pub(super) struct Saved<'a> {
     workspace: &'a Workspace,
-    /// Whether the session's references read this machine's environment.
-    expands: bool,
     /// What the seat is shown of hosts.
     audience: Audience,
 }
 
 impl<'a> Saved<'a> {
-    pub(super) fn new(workspace: &'a Workspace, expands: bool, audience: Audience) -> Self {
+    pub(super) fn new(workspace: &'a Workspace, audience: Audience) -> Self {
         Self {
             workspace,
-            expands,
             audience,
         }
     }
 
-    /// The environment the session's references read: the process's where it may expand them, else none.
+    /// The environment the session's references read.
     pub(super) fn environment(self) -> Environment {
-        if self.expands {
-            Environment::of_process()
-        } else {
-            Environment::literal()
-        }
+        Environment::of_process()
     }
 
     /// `item` named `label` by this seat: the label is empty when it is empty or the item's current default name as

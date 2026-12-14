@@ -132,7 +132,7 @@ async fn a_reload_validates_entries_shown_meanwhile_before_it_commits() {
                         Ok(())
                     }),
                 }));
-                let owner = service.create(true, CursorOptions::default(), Default::default()).unwrap();
+                let owner = service.create(CursorOptions::default(), Default::default()).unwrap();
                 let mut states = service.subscribe(owner.session()).unwrap();
                 owner.command(Command::Content(DocCommand::AddItems { items: vec![item], open: true })).unwrap();
                 states.wait_for(|state| matches!(state.doc.workspace.resolutions.get(&id), Some(Resolution::Resolved { .. }))).await.unwrap();

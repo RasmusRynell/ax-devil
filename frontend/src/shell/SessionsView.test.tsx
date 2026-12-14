@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { AccessContext } from "../client/access";
 import { ChangesProvider } from "../client/resource";
 import { FakeSocket } from "../session/fakeSession";
@@ -33,7 +33,7 @@ afterEach(() => {
 describe("sessions view", () => {
   it("starts sharing, copies the join link, lets guests explore, and stopping makes the window private again", async () => {
     render(
-      <AccessContext value={{ owner: true, fullAccess: false }}>
+      <AccessContext value={{ owner: true }}>
         <SessionProvider>
           <ShareControl onStartSharing={() => {}} />
           <SessionsView />
@@ -139,7 +139,7 @@ describe("sessions view", () => {
       })),
     );
     render(
-      <AccessContext value={{ owner: true, fullAccess: false }}>
+      <AccessContext value={{ owner: true }}>
         <SessionProvider>
           <SessionsView />
         </SessionProvider>
@@ -166,7 +166,7 @@ describe("sessions view", () => {
       })),
     );
     render(
-      <AccessContext value={{ owner: true, fullAccess: false }}>
+      <AccessContext value={{ owner: true }}>
         <SessionProvider>
           <SessionsView />
         </SessionProvider>
@@ -235,12 +235,35 @@ describe("sessions view", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 
-  it("reads the list again when a setting changes, since Full access follows one and decides which Sessions it shows", async () => {
-    const fetched = vi.fn(async (_url: string) => ({ ok: true, json: async () => [] }));
+  it("toggles remote access, shows the owner link, and regenerates or disables it", async () => {
+    let state = {
+      enabled: false,
+      controllable: true,
+      link: null as string | null,
+      problem: null as string | null,
+    };
+    let generation = 0;
+    const fetched = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/remote-access" && init?.method === "POST") {
+        const { action } = JSON.parse(init.body as string) as { action: string };
+        if (action === "enable" || action === "regenerate") {
+          generation += 1;
+          state = {
+            ...state,
+            enabled: true,
+            link: `http://192.168.1.10:7340/#password=secret-${generation}`,
+          };
+        } else if (action === "disable") {
+          state = { ...state, enabled: false, link: null };
+        }
+        return { ok: true, json: async () => state };
+      }
+      if (url === "/api/remote-access") return { ok: true, json: async () => state };
+      return { ok: true, json: async () => [] };
+    });
     vi.stubGlobal("fetch", fetched);
-    const listed = () => fetched.mock.calls.filter(([url]) => url === "/api/sessions").length;
     render(
-      <AccessContext value={{ owner: true, fullAccess: false }}>
+      <AccessContext value={{ owner: true }}>
         <ChangesProvider>
           <SessionProvider>
             <SessionsView />
@@ -248,11 +271,27 @@ describe("sessions view", () => {
         </ChangesProvider>
       </AccessContext>,
     );
-    await screen.findByRole("button", { name: "Start sharing" });
-    expect(listed()).toBe(1);
-    await act(async () =>
-      FakeSocket.latest.emit({ type: "changed", topic: "settings", revision: 2 }),
+    fireEvent.click(await screen.findByRole("tab", { name: "Remote access" }));
+    const toggle = (await screen.findByRole("switch", {
+      name: "Allow remote access",
+    })) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    expect(screen.queryByLabelText("Remote access link")).toBeNull();
+
+    fireEvent.click(toggle);
+    const link = (await screen.findByLabelText("Remote access link")) as HTMLInputElement;
+    expect(link.value).toBe("http://192.168.1.10:7340/#password=secret-1");
+    expect(toggle.checked).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Regenerate remote access link" }));
+    await waitFor(() =>
+      expect((screen.getByLabelText("Remote access link") as HTMLInputElement).value).toBe(
+        "http://192.168.1.10:7340/#password=secret-2",
+      ),
     );
-    expect(listed()).toBe(2);
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(screen.queryByLabelText("Remote access link")).toBeNull());
+    expect(toggle.checked).toBe(false);
   });
 });

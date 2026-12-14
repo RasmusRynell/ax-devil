@@ -50,7 +50,7 @@ async fn an_open_viewer_keeps_its_stream_when_its_files_change_until_the_item_re
     let rig = Rig::new();
     let owner = rig
         .service
-        .create(true, CursorOptions::default(), Default::default())
+        .create(CursorOptions::default(), Default::default())
         .unwrap();
     let (item, overlay) = with_overlay(rig.dir.path());
     let id = item.id;
@@ -99,7 +99,7 @@ async fn what_a_superseded_job_read_is_never_recorded_for_the_item() {
     let rig = Rig::new();
     let owner = rig
         .service
-        .create(true, CursorOptions::default(), Default::default())
+        .create(CursorOptions::default(), Default::default())
         .unwrap();
     let (item, overlay) = with_overlay(rig.dir.path());
     let id = item.id;
@@ -153,7 +153,7 @@ async fn resolving_records_the_files_and_each_window_with_the_item_is_told() {
     let owners: Vec<Handle> = (0..2)
         .map(|_| {
             let owner = service
-                .create(true, CursorOptions::default(), Default::default())
+                .create(CursorOptions::default(), Default::default())
                 .unwrap();
             owner
                 .command(Command::Content(DocCommand::AddItems {
@@ -196,7 +196,7 @@ async fn a_read_replaces_the_files_an_item_was_recorded_from_even_with_none() {
     let rig = Rig::new();
     let owner = rig
         .service
-        .create(true, CursorOptions::default(), Default::default())
+        .create(CursorOptions::default(), Default::default())
         .unwrap();
     let (dir_a, dir_b) = (rig.dir.path().join("a"), rig.dir.path().join("b"));
     fs::create_dir_all(&dir_a).unwrap();
@@ -247,7 +247,7 @@ async fn a_read_replaces_the_files_an_item_was_recorded_from_even_with_none() {
 /// `PATH` stands for any variable: an item resolves it in the session of the person at this machine, and keeps it as
 /// typed in the session of a remote holder of the server password.
 #[tokio::test]
-async fn a_reference_is_read_for_a_local_owner_and_kept_literal_for_a_remote_one() {
+async fn a_reference_reads_the_environment() {
     let service = Service::new(
         GRACE,
         Arc::new(OnRuntime {
@@ -257,54 +257,49 @@ async fn a_reference_is_read_for_a_local_owner_and_kept_literal_for_a_remote_one
             opens: Arc::new(|_, _| Ok(())),
         }),
     );
-    let host_of = |expands: bool| {
-        let item = WorkspaceItem {
-            id: ItemId::generate(),
-            label: String::new(),
-            recipe: Recipe {
-                source: Source::Live(LiveRecipe {
-                    host: "$PATH".into(),
-                    username: String::new(),
-                    password: Secret::default(),
-                    protocol: Protocol::Https,
-                    port: 0,
-                    head: 1,
-                    rtsp_port: 554,
-                    rtsp_route: workspace::RtspRoute::Direct,
-                    resolution: None,
-                    url: None,
-                    overlay: LiveOverlay::None,
-                    extra_overlays: Vec::new(),
-                    kept: Default::default(),
-                }),
-                lane_matching: Default::default(),
-                derived: Default::default(),
-            },
-        };
-        let id = item.id;
-        let owner = service
-            .create(expands, CursorOptions::default(), Default::default())
-            .unwrap();
-        owner
-            .command(Command::Content(DocCommand::AddItems {
-                items: vec![item],
-                open: false,
-            }))
-            .unwrap();
-        async move {
-            loop {
-                if let Some(Resolution::Resolved { content, .. }) =
-                    owner.state().doc.workspace.resolutions.get(&id)
-                    && let Content::LiveVideo(video) = content
-                {
-                    return video.camera.host.clone();
-                }
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-        }
+    let item = WorkspaceItem {
+        id: ItemId::generate(),
+        label: String::new(),
+        recipe: Recipe {
+            source: Source::Live(LiveRecipe {
+                host: "$PATH".into(),
+                username: String::new(),
+                password: Secret::default(),
+                protocol: Protocol::Https,
+                port: 0,
+                head: 1,
+                rtsp_port: 554,
+                rtsp_route: workspace::RtspRoute::Direct,
+                resolution: None,
+                url: None,
+                overlay: LiveOverlay::None,
+                extra_overlays: Vec::new(),
+                kept: Default::default(),
+            }),
+            lane_matching: Default::default(),
+            derived: Default::default(),
+        },
     };
-    assert_eq!(host_of(true).await, std::env::var("PATH").unwrap());
-    assert_eq!(host_of(false).await, "$PATH");
+    let id = item.id;
+    let owner = service
+        .create(CursorOptions::default(), Default::default())
+        .unwrap();
+    owner
+        .command(Command::Content(DocCommand::AddItems {
+            items: vec![item],
+            open: false,
+        }))
+        .unwrap();
+    let host = loop {
+        if let Some(Resolution::Resolved { content, .. }) =
+            owner.state().doc.workspace.resolutions.get(&id)
+            && let Content::LiveVideo(video) = content
+        {
+            break video.camera.host.clone();
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    };
+    assert_eq!(host, std::env::var("PATH").unwrap());
 }
 
 #[tokio::test(start_paused = true)]
@@ -312,7 +307,7 @@ async fn playlist_changes_name_only_the_entries_whose_considered_overlays_change
     let rig = Rig::new();
     let owner = rig
         .service
-        .create(true, CursorOptions::default(), Default::default())
+        .create(CursorOptions::default(), Default::default())
         .unwrap();
     let item = crate::playlist_in(rig.dir.path(), &["a", "b"]);
     let handlers = Handlers::built_in();

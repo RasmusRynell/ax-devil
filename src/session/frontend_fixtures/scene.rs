@@ -74,7 +74,7 @@ pub(super) struct Scene {
 impl Scene {
     /// An empty session: its owner holds the files grant and reads no environment.
     pub(super) fn new() -> Self {
-        let mut session = SessionState::new(SessionId::generate(), false);
+        let mut session = SessionState::new(SessionId::generate());
         session.seat_owner();
         Self {
             session,

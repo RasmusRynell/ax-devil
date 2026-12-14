@@ -12,7 +12,7 @@ function Opener({ onPicked }: { onPicked: (path: string | null) => void }) {
 
 function show(owner: boolean, onPicked = vi.fn()) {
   render(
-    <AccessContext.Provider value={{ owner, fullAccess: false }}>
+    <AccessContext.Provider value={{ owner }}>
       <PathPickerProvider>
         <Opener onPicked={onPicked} />
       </PathPickerProvider>

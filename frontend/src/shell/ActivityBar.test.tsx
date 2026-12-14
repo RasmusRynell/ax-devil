@@ -27,7 +27,7 @@ it("flags Plugins with how many plugins failed to load", async () => {
     vi.fn(async () => ({ ok: true, status: 200, json: async () => info })),
   );
   render(
-    <AccessContext value={{ owner: true, fullAccess: true }}>
+    <AccessContext value={{ owner: true }}>
       <FakeSettings>
         <SessionProvider>
           <PluginViewsProvider>
@@ -56,7 +56,7 @@ it("lists main-area plugin mounts and reflects activeMain on aria-pressed", asyn
   const selected: string[] = [];
   try {
     render(
-      <AccessContext value={{ owner: true, fullAccess: true }}>
+      <AccessContext value={{ owner: true }}>
         <FakeSettings>
           <SessionProvider>
             <PluginViewsProvider>

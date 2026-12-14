@@ -50,48 +50,37 @@ pub fn audience_of(
 pub struct ProjectOptions<'a> {
     /// Whether the audience may learn host details (Owner vs Guest).
     pub audience: Audience,
-    /// Whether the Session may expand `$NAME` references from the host environment.
-    pub expands: bool,
     /// Guest-visible frontend plugins when sharing allows plugin views; `None` for Owners or when plugin views are off.
     pub plugin_frontends: Option<&'a [GuestPluginFrontend]>,
 }
 
 impl<'a> ProjectOptions<'a> {
-    /// Projection for an Owner (full host details, literal environment, no guest frontend list).
+    /// Projection for an Owner (full host details, no guest frontend list).
     pub const OWNER: Self = Self {
         audience: Audience::HOST,
-        expands: false,
         plugin_frontends: None,
     };
 
-    /// Projection for `audience` with default flags (`expands: false`, `plugin_frontends: None`).
+    /// Projection for `audience` with default flags (`plugin_frontends: None`).
     pub const fn for_audience(audience: Audience) -> Self {
         Self {
             audience,
-            expands: false,
             plugin_frontends: None,
         }
     }
 }
 
-/// `doc` as `options.audience` may see it. `options.expands` is the Session's right to read this machine's environment,
-/// which resolving its items has too: without it a live stream's `$NAME` host is named as typed, never by its value.
-/// `options.plugin_frontends` is `Some` while sharing allows plugin views, with the frontends a Guest may load; an
-/// audience with host details is an Owner, which reads the plugins' own route instead.
+/// `doc` as `options.audience` may see it. `options.plugin_frontends` is `Some` while sharing allows plugin views,
+/// with the frontends a Guest may load; an audience with host details is an Owner, which reads the plugins' own route
+/// instead.
 pub fn project(doc: &Doc, options: ProjectOptions<'_>) -> DocWire {
-    let env = if options.expands {
-        Environment::of_process()
-    } else {
-        Environment::literal()
-    };
-    project_in(doc, options, &env)
+    project_in(doc, options, &Environment::of_process())
 }
 
 /// [`project`] with the environment `env` reads references from.
 pub(super) fn project_in(doc: &Doc, options: ProjectOptions<'_>, env: &Environment) -> DocWire {
     let ProjectOptions {
         audience,
-        expands: _,
         plugin_frontends,
     } = options;
     let Doc { workspace: state } = doc;

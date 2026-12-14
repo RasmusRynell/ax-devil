@@ -64,7 +64,6 @@ mod tests {
                     location: "settings.json".into(),
                     reason: "repair storage.cache_dir".into(),
                     invalid: true,
-                    forbidden: false,
                 }),
                 "settings.json: repair storage.cache_dir",
             ),

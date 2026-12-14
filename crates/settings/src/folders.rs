@@ -10,7 +10,6 @@ impl State {
             location: key.to_owned(),
             reason,
             invalid: true,
-            forbidden: false,
         };
         let Some((setting, raw)) = self
             .rows()

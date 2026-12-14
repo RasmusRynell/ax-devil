@@ -27,7 +27,7 @@ async function show(answer: object) {
     return { ok: true, status: 200, json: async () => ({ decoders: [], resolvers: [] }) };
   });
   render(
-    <AccessContext value={{ owner: true, fullAccess: true }}>
+    <AccessContext value={{ owner: true }}>
       <FakeSettings state={REFERENCES}>
         <SessionProvider>
           <AddLiveStreamDialog onClose={() => {}} />

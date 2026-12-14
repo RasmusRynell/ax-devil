@@ -103,10 +103,10 @@ afterEach(() => {
 async function renderView(
   state?: string,
   onAdd: (seed: AddSeed) => void = () => {},
-  { save, fullAccess = true }: { save?: SettingsApi["apply"]; fullAccess?: boolean } = {},
+  { save }: { save?: SettingsApi["apply"] } = {},
 ) {
   render(
-    <AccessContext value={{ owner: true, fullAccess }}>
+    <AccessContext value={{ owner: true }}>
       <FakeSettings apply={save}>
         <SessionProvider>
           <KeptStateProvider>
@@ -320,16 +320,9 @@ describe("scanning", () => {
     expect(save).not.toHaveBeenCalled();
   });
 
-  it("offers no sign-in to an Owner without Full access, and scans without it", async () => {
-    await renderView(undefined, undefined, { fullAccess: false });
-    fireEvent.click(await screen.findByRole("button", { name: "Rescan" }));
-    expect(screen.queryByRole("checkbox", { name: /sign in to found cameras/ })).toBeNull();
-    expect(JSON.parse(scansStarted()[0][1] as string)).toEqual({ sign_in: false });
-  });
-
   it("returns the sign-in box to the saved setting whenever that changes", async () => {
     const page = (signIn: boolean) => (
-      <AccessContext value={{ owner: true, fullAccess: true }}>
+      <AccessContext value={{ owner: true }}>
         <FakeSettings
           state={{
             ...DEFAULT_SETTINGS,

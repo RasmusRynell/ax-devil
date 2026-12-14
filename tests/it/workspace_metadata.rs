@@ -42,7 +42,7 @@ async fn all_accepted_metadata_remains_readable() {
     let second = backend
         .state
         .sessions
-        .attach(added.owner.session(), true, Default::default())
+        .attach(added.owner.session(), Default::default())
         .unwrap();
     let mut view = (*added.owner.state().presenter).clone();
     view.sidebar.open = false;
@@ -58,7 +58,6 @@ async fn all_accepted_metadata_remains_readable() {
             &state.doc,
             ax_devil::session::project::ProjectOptions {
                 audience: audience_of(&state, seat.seat(), seat.lease()),
-                expands: true,
                 plugin_frontends: None,
             },
         ))

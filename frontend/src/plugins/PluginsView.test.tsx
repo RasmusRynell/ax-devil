@@ -95,7 +95,7 @@ afterEach(() => {
 const view = () =>
   render(
     <KeptStateProvider>
-      <AccessContext value={{ owner: true, fullAccess: true }}>
+      <AccessContext value={{ owner: true }}>
         <PluginViewsProvider>
           <PluginsView />
         </PluginViewsProvider>
@@ -284,7 +284,7 @@ describe("plugins view", () => {
     }
     try {
       render(
-        <AccessContext value={{ owner: false, fullAccess: false }}>
+        <AccessContext value={{ owner: false }}>
           <SessionProvider>
             <PluginViewsProvider>
               <Probe />

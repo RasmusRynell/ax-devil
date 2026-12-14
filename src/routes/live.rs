@@ -6,7 +6,7 @@
 //! that stream's saved login on the backend, for the person at this machine only and under the rule of the intake's
 //! `copy_login`. Nothing here logs or returns a login.
 
-use crate::{AppState, Failure, access::Principal, session::live::defaults};
+use crate::{AppState, Failure, session::live::defaults};
 use api_types::{
     Audience, ErrorParams, ErrorWire,
     live::{
@@ -34,21 +34,12 @@ fn camera_failed(reason: LiveReason) -> Failure {
 }
 
 /// The camera `connection` names, with the settings' defaults for what it leaves out and its references expanded.
-/// For the person at this machine, a blank password is the configured one, and a blank login of a connection `like` a
-/// saved stream is that stream's, when the camera is the same one.
-fn camera(
-    state: &AppState,
-    principal: Principal,
-    connection: LiveConnection,
-) -> Result<ResolvedCamera, Failure> {
+/// A blank password is the configured one, and a blank login of a connection `like` a saved stream is that stream's,
+/// when the camera is the same one.
+fn camera(state: &AppState, connection: LiveConnection) -> Result<ResolvedCamera, Failure> {
     let settings = state.settings.state();
     let handlers = state.plugins.handlers();
-    // The configured passwords are for Full access: another principal names its own.
-    let full_access = principal.full_access();
-    let mut defaults = defaults(&settings, full_access);
-    if !full_access {
-        defaults = defaults.without_secrets();
-    }
+    let mut defaults = defaults(&settings);
     let like = connection.like;
     let mut new = intake::NewLive::from(NewLiveWire {
         host: connection.host,
@@ -66,8 +57,7 @@ fn camera(
             Json(project(error, Audience::HOST)),
         )
     };
-    if full_access
-        && let Some(held) = like.and_then(|item| state.sessions.find_item(item))
+    if let Some(held) = like.and_then(|item| state.sessions.find_item(item))
         && let Source::Live(saved) = &held.item.recipe.source
     {
         new.copy_login(saved, &defaults, intake::LoginUse::Discovery)
@@ -85,13 +75,7 @@ fn camera(
         defaults.password = Secret::new("");
     }
     let item = intake::live(new, &defaults, &handlers).map_err(|error| invalid(&error))?;
-    // A reference reads this machine's environment only with Full access; any other text,
-    // defaults included, stays literal.
-    let env = if full_access {
-        Environment::of_process()
-    } else {
-        Environment::literal()
-    };
+    let env = Environment::of_process();
     match item
         .recipe
         .resolve(&item.id, &item.label, &handlers, &env, &CancelToken::new())
@@ -106,10 +90,9 @@ fn camera(
 /// The stream sizes the head of the connection's camera offers.
 pub(super) async fn resolutions(
     State(state): State<AppState>,
-    principal: Principal,
     Json(request): Json<ResolutionsRequest>,
 ) -> Result<Json<LiveResolutions>, Failure> {
-    let camera = camera(&state, principal, request.connection)?;
+    let camera = camera(&state, request.connection)?;
     let timeout = live::timeout(&state.settings.state());
     live::camera_questions::resolutions(&camera, timeout)
         .await
@@ -120,10 +103,9 @@ pub(super) async fn resolutions(
 /// The analytics data sources or the DataHub topics of the connection's camera.
 pub(super) async fn sources(
     State(state): State<AppState>,
-    principal: Principal,
     Json(request): Json<SourcesRequest>,
 ) -> Result<Json<SourcesAnswer>, Failure> {
-    let camera = camera(&state, principal, request.connection)?;
+    let camera = camera(&state, request.connection)?;
     let timeout = live::timeout(&state.settings.state());
     let answer = match request.overlay {
         SourcesOverlay::Mqtt => live::camera_questions::analytics_sources(&camera, timeout)
@@ -138,7 +120,7 @@ pub(super) async fn sources(
 
 #[cfg(test)]
 mod tests {
-    use super::{AppState, Principal, camera as resolve, defaults};
+    use super::{AppState, camera as resolve, defaults};
     use crate::{
         access::Policy,
         plugins::Plugins,
@@ -275,7 +257,7 @@ mod tests {
             .settings
             .update("camera.password", |_| Some("CONFIGURED-PASSWORD".into()))
             .unwrap();
-        let configured = defaults(&state.settings.state(), true);
+        let configured = defaults(&state.settings.state());
         let saved = intake::live(
             intake::NewLive {
                 host: Some("cam.local".into()),
@@ -302,7 +284,7 @@ mod tests {
         let like_reference = by_reference.id;
         let session = state
             .sessions
-            .create(true, CursorOptions::default(), Default::default())
+            .create(CursorOptions::default(), Default::default())
             .unwrap();
         session
             .command(Command::Content(DocCommand::AddItems {
@@ -311,27 +293,24 @@ mod tests {
             }))
             .unwrap();
 
-        let password = |principal, host: &str, like| {
+        let password = |host: &str, like| {
             let connection = LiveConnection {
                 host: Some(host.into()),
                 like,
                 ..LiveConnection::default()
             };
-            resolve(&state, principal, connection)
+            resolve(&state, connection)
                 .unwrap()
                 .login
                 .map(|login| login.password.expose().to_owned())
         };
-        let default = password(Principal::Owner { full: true }, "cam.local", None);
+        let default = password("cam.local", None);
         assert_eq!(default.as_deref(), Some("CONFIGURED-PASSWORD"));
         assert_eq!(
-            password(Principal::Owner { full: true }, "cam.local", Some(like)).as_deref(),
+            password("cam.local", Some(like)).as_deref(),
             Some("SAVED-PASSWORD")
         );
-        assert_eq!(
-            password(Principal::Owner { full: true }, "other.local", Some(like)),
-            default
-        );
+        assert_eq!(password("other.local", Some(like)), default);
         // An edit sends a cleared password as empty: the saved literal it was never sent comes back, but the
         // configured one never replaces it.
         let cleared = |host: &str, like| {
@@ -341,7 +320,7 @@ mod tests {
                 like,
                 ..LiveConnection::default()
             };
-            resolve(&state, Principal::Owner { full: true }, connection)
+            resolve(&state, connection)
                 .unwrap()
                 .login
                 .map(|login| login.password.expose().to_owned())
@@ -360,7 +339,7 @@ mod tests {
                 like: Some(like_reference),
                 ..LiveConnection::default()
             };
-            resolve(&state, Principal::Owner { full: true }, connection)
+            resolve(&state, connection)
                 .unwrap()
                 .login
                 .map(|login| login.password.expose().to_owned())
@@ -370,15 +349,6 @@ mod tests {
             reference(Some(WireSecret::default())).unwrap_or_default(),
             ""
         );
-        for principal in [Principal::Owner { full: false }, Principal::None] {
-            for like in [None, Some(like)] {
-                // The configured user is a reference, kept literal for them, so there may be a login, never a password.
-                assert_eq!(
-                    password(principal, "cam.local", like).unwrap_or_default(),
-                    ""
-                );
-            }
-        }
     }
 
     #[tokio::test]
@@ -405,28 +375,17 @@ mod tests {
             .unwrap();
     }
 
-    /// `PATH` stands for any variable: a reference with Full access reads it, one without never does.
+    /// `PATH` stands for any variable: a reference reads the environment.
     #[tokio::test]
-    async fn a_reference_reads_the_environment_for_the_local_seat_and_stays_literal_for_a_remote_viewer()
-     {
+    async fn a_reference_reads_the_environment() {
         let test = TestApp::new();
-        let connection = || -> LiveConnection {
-            serde_json::from_value(
-                json!({ "host": "$PATH", "username": "$PATH", "password": "$PATH" }),
-            )
-            .unwrap()
-        };
+        let connection = serde_json::from_value::<LiveConnection>(
+            json!({ "host": "$PATH", "username": "$PATH", "password": "$PATH" }),
+        )
+        .unwrap();
         let path = std::env::var("PATH").unwrap();
-        let local = resolve(&test.state, Principal::Owner { full: true }, connection()).unwrap();
-        assert_eq!(local.host, path);
-        assert_eq!(local.login.unwrap().password.expose(), path);
-
-        let remote = resolve(&test.state, Principal::Owner { full: false }, connection()).unwrap();
-        assert_eq!(remote.host, "$PATH");
-        let login = remote.login.unwrap();
-        assert_eq!(
-            (login.user.as_str(), login.password.expose()),
-            ("$PATH", "$PATH")
-        );
+        let resolved = resolve(&test.state, connection).unwrap();
+        assert_eq!(resolved.host, path);
+        assert_eq!(resolved.login.unwrap().password.expose(), path);
     }
 }

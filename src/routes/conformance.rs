@@ -4,8 +4,8 @@
 use super::{Listener, ROUTES};
 use crate::{
     AppState,
-    access::{Policy, Principal, Who},
-    app, lan_app,
+    access::{Policy, Principal},
+    app,
     plugins::Plugins,
 };
 use axum::{
@@ -31,27 +31,20 @@ struct Caller {
     headers: &'static [(&'static str, &'static str)],
 }
 
-/// The four kinds of caller: an Owner with Full access (the person at this machine), someone with only a join link on
-/// the listener for other machines, an Owner without it (a holder of the server password), and a caller with no
-/// credential on a server.
-fn callers() -> [Caller; 4] {
+/// The three kinds of caller: the person at this machine, a holder of the server password, and a caller with no
+/// credential on a shared listener.
+fn callers() -> [Caller; 3] {
     [
         Caller {
             name: "local",
             listener: Listener::Local,
-            principal: Principal::Owner { full: true },
+            principal: Principal::Owner,
             headers: &[("host", "127.0.0.1")],
-        },
-        Caller {
-            name: "link",
-            listener: Listener::Lan,
-            principal: Principal::None,
-            headers: &[("host", "192.168.1.20:7340")],
         },
         Caller {
             name: "password",
             listener: Listener::Server,
-            principal: Principal::Owner { full: false },
+            principal: Principal::Owner,
             headers: &[("authorization", "Bearer secret")],
         },
         Caller {
@@ -71,14 +64,7 @@ fn router(listener: Listener) -> (Router, tempfile::TempDir, tokio::sync::watch:
     let (stop, stopping) = tokio::sync::watch::channel(false);
     let policy = match listener {
         Listener::Local => Policy::Local,
-        Listener::Lan => Policy::Shared {
-            password: None,
-            settings: Arc::clone(&settings),
-        },
-        Listener::Server => Policy::Shared {
-            password: Some(Secret::chosen(PASSWORD.into()).unwrap()),
-            settings: Arc::clone(&settings),
-        },
+        Listener::Server => Policy::shared(Some(Secret::chosen(PASSWORD.into()).unwrap())),
     };
     let state = AppState::new(
         settings,
@@ -89,11 +75,7 @@ fn router(listener: Listener) -> (Router, tempfile::TempDir, tokio::sync::watch:
         &cache,
     )
     .with_network(crate::test_support::idle_network());
-    let router = match listener {
-        Listener::Lan => lan_app(state),
-        Listener::Local | Listener::Server => app(state),
-    };
-    (router, folder, stop)
+    (app(state), folder, stop)
 }
 
 async fn status(router: &Router, method: &Method, path: &str, caller: &Caller) -> StatusCode {
@@ -111,10 +93,9 @@ async fn status(router: &Router, method: &Method, path: &str, caller: &Caller) -
     router.clone().oneshot(request).await.unwrap().status()
 }
 
-/// The rows a plugin frontend may call or load: none may need Full access, or a plugin could use what the Owner
-/// without it may not.
+/// The rows a plugin frontend may call or load are in the route table and gated for callers without the password.
 #[tokio::test]
-async fn the_plugin_routes_are_rows_and_none_of_them_needs_full_access() {
+async fn the_plugin_routes_are_rows_and_tasks_require_the_password() {
     let plugin_routes = [
         "/api/tasks/{id}/run",
         "/api/lanes/scenes",
@@ -123,13 +104,8 @@ async fn the_plugin_routes_are_rows_and_none_of_them_needs_full_access() {
     for path in plugin_routes {
         assert!(ROUTES.iter().any(|route| route.path == path), "{path}");
     }
-    for route in ROUTES {
-        if plugin_routes.contains(&route.path) {
-            assert_ne!(route.who, Who::FullAccess, "{}", route.path);
-        }
-    }
     // Without the password a task does not run.
-    let nobody = &callers()[3];
+    let nobody = &callers()[2];
     let (router, _folder, _stop) = router(nobody.listener);
     let got = status(&router, &Method::POST, "/api/tasks/any/run", nobody).await;
     assert_eq!(got, StatusCode::UNAUTHORIZED);

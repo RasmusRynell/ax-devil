@@ -9,7 +9,7 @@ use std::fs;
 fn values(theme: &str) -> BTreeMap<String, Value> {
     let mut all: BTreeMap<String, Value> = TABLE
         .iter()
-        .filter(|setting| setting.scope != Scope::Device)
+        .filter(|setting| setting.scope != Scope::User)
         .map(|setting| (setting.key.to_owned(), setting.kind.default_value()))
         .collect();
     all.insert("camera.overlay".into(), json!(theme));
@@ -488,7 +488,6 @@ fn a_patch_is_checked_against_the_stored_state_and_a_refusal_changes_nothing() {
                 location: "camera.overlay".into(),
                 reason: "no".into(),
                 invalid: true,
-                forbidden: false,
             })
         })
         .unwrap_err();

@@ -17,7 +17,7 @@ afterAll(() => vi.restoreAllMocks());
 
 const open = () =>
   render(
-    <AccessContext.Provider value={{ owner: true, fullAccess: false }}>
+    <AccessContext.Provider value={{ owner: true }}>
       <FakeSettings state={DEFAULT_SETTINGS}>
         <SettingsDialog onClose={() => {}} onRestartNeeded={() => {}} />
       </FakeSettings>
@@ -34,7 +34,6 @@ describe("settings dialog, real table", () => {
       "Analytics",
       "Network scan",
       "Storage",
-      "Advanced",
     ]);
     // Each row's tooltip is its setting key, so the keys give the order, and the headings the groups.
     const rows = (page: string) => {
@@ -82,8 +81,6 @@ describe("settings dialog, real table", () => {
       ["Discovery", "Network scan", "Sign-in logins"],
       ["scan.on_startup", "scan.sign_in", "scan.range", "scan.logins"],
     ]);
-    // Full access with password sits in Advanced, under Sharing; its tooltip is a sentence, not the key.
-    expect(rows("Advanced")[0]).toEqual(["Sharing"]);
   });
 
   it("masks a literal password and warns about it, and shows a $VARIABLE reference as it is", () => {
@@ -116,7 +113,7 @@ it("stores edited Manual GiB as MiB and preserves an untouched rounded display",
   function Harness() {
     const [open, setOpen] = useState(true);
     return (
-      <AccessContext.Provider value={{ owner: true, fullAccess: true }}>
+      <AccessContext.Provider value={{ owner: true }}>
         <FakeSettings state={state} apply={apply}>
           <button onClick={() => setOpen(true)}>Open settings</button>
           {open && <SettingsDialog onClose={() => setOpen(false)} onRestartNeeded={() => {}} />}

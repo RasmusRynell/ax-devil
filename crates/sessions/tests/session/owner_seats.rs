@@ -16,8 +16,8 @@ fn step(state: &mut SessionState, input: Input) -> Outcome {
     effects.outcome
 }
 
-fn attach(state: &mut SessionState, full_access: bool) -> SeatId {
-    let Outcome::Seated { seat, .. } = step(state, Input::Attach { full_access }) else {
+fn attach(state: &mut SessionState) -> SeatId {
+    let Outcome::Seated { seat, .. } = step(state, Input::Attach) else {
         panic!("attaching seats the caller");
     };
     seat
@@ -38,9 +38,9 @@ fn a_second_owner_seat_drives_the_presenter_view_the_first_shows() {
     let dir = tempfile::tempdir().unwrap();
     let item = video_in(dir.path(), "a.mp4");
     let id = item.id;
-    let mut state = SessionState::new(SessionId::generate(), true);
+    let mut state = SessionState::new(SessionId::generate());
     let first = state.seat_owner();
-    let second = attach(&mut state, true);
+    let second = attach(&mut state);
     let add = DocCommand::AddItems {
         items: vec![item],
         open: true,
@@ -91,9 +91,9 @@ fn a_second_owner_seat_drives_the_presenter_view_the_first_shows() {
 
 #[test]
 fn the_session_lives_until_its_last_owner_seat_leaves_and_a_guest_does_not_keep_it() {
-    let mut state = SessionState::new(SessionId::generate(), false);
+    let mut state = SessionState::new(SessionId::generate());
     let first = state.seat_owner();
-    let second = attach(&mut state, false);
+    let second = attach(&mut state);
     let share = Input::Command {
         seat: second,
         lease: Lease(0),
@@ -112,36 +112,13 @@ fn the_session_lives_until_its_last_owner_seat_leaves_and_a_guest_does_not_keep_
 }
 
 #[test]
-fn an_owner_without_full_access_is_a_guest_of_a_session_that_reads_the_environment() {
-    let mut state = SessionState::new(SessionId::generate(), true);
-    let owner = state.seat_owner();
-    assert!(
-        transition(&state, Input::Attach { full_access: false }).is_err(),
-        "not shared: there is no Guest seat to give"
-    );
-    let share = Input::Command {
-        seat: owner,
-        lease: Lease(0),
-        command: Command::Control(Control::Share {
-            access: sessions::session::Access::Watch,
-        }),
-        fresh: Fresh::now(),
-    };
-    step(&mut state, share);
-    let guest = attach(&mut state, false);
-    assert!(state.seats[&guest].kind.sharing().is_some());
-    let owner_seat = attach(&mut state, true);
-    assert!(state.seats[&owner_seat].kind.sharing().is_none());
-}
-
-#[test]
 fn set_view_state_refuses_writes_that_exceed_workspace_limits() {
     use serde_json::json;
     use sessions::session::Refusal;
     use std::collections::BTreeMap;
     use workspace::{MOST_VIEW_STATE_BYTES, MOST_VIEW_STATE_PLUGINS};
 
-    let mut state = SessionState::new(SessionId::generate(), true);
+    let mut state = SessionState::new(SessionId::generate());
     let owner = state.seat_owner();
     let set = |state: &SessionState,
                plugin: &str,

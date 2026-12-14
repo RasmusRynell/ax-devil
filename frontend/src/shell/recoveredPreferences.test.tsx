@@ -33,7 +33,7 @@ it.each(["Settings", "Quick Setup"])(
     for (const recovered of [true, false]) {
       const before = stored();
       render(
-        <AccessContext.Provider value={{ owner: true, fullAccess: true }}>
+        <AccessContext.Provider value={{ owner: true }}>
           <SettingsProvider>
             {dialog === "Settings" ? (
               <SettingsDialog onClose={close} onRestartNeeded={() => {}} />

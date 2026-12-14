@@ -9,11 +9,10 @@ import { Shell } from "./shell/Shell";
 
 /** The backend's identity and what this window is to it: shown once the backend answers, with the reason when it does not. */
 function Backend() {
-  // Full access follows `server.password_full_access`, so the info is read again when the settings change.
   const { value: info, error } = useResource("settings", "GET /api/info");
   if (info)
     return (
-      <AccessContext value={{ owner: info.owner, fullAccess: info.fullAccess }}>
+      <AccessContext value={{ owner: info.owner }}>
         <SettingsProvider>
           <PathPickerProvider>
             <SessionProvider>

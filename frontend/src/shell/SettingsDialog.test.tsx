@@ -1,9 +1,8 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
-import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { AccessContext } from "../client/access";
 import { DEFAULT_SETTINGS, FakeSettings } from "../client/fakeSettings";
-import { SettingsContext, type SettingsApi } from "../client/settings";
+import type { SettingsApi } from "../client/settings";
 import { SettingsDialog } from "./SettingsDialog";
 
 const row = vi.hoisted(() => (key: string, kind: object, over: object) => ({
@@ -16,7 +15,7 @@ const row = vi.hoisted(() => (key: string, kind: object, over: object) => ({
   live: true,
   env: false,
   secret: false,
-  scope: "personal",
+  scope: "global",
   ...over,
 }));
 
@@ -27,13 +26,13 @@ vi.mock(import("../generated/settings"), async (original) => ({
     row(
       "t.flag",
       { type: "bool", default: false },
-      { label: "Flag", description: "Flags it.", scope: "device" },
+      { label: "Flag", description: "Flags it.", scope: "user" },
     ),
     row("t.hidden", { type: "bool", default: false }, { page: null }),
     row(
       "t.size",
       { type: "auto_or_whole" },
-      { label: "Size", page: "Network", section: "Memory", live: false, scope: "server" },
+      { label: "Size", page: "Network", section: "Memory", live: false, scope: "global" },
     ),
     row(
       "t.mode",
@@ -46,17 +45,17 @@ vi.mock(import("../generated/settings"), async (original) => ({
         default: "https",
         toggle: true,
       },
-      { label: "Mode", page: "Network", section: "Memory", scope: "server" },
+      { label: "Mode", page: "Network", section: "Memory", scope: "global" },
     ),
     row(
       "t.port",
       { type: "whole" },
-      { label: "Port", page: "Network", section: "Memory", env: true, scope: "server" },
+      { label: "Port", page: "Network", section: "Memory", env: true, scope: "global" },
     ),
     row(
       "t.dir",
       { type: "folder" },
-      { label: "Dir", page: "Network", section: "Folders", live: false, scope: "server" },
+      { label: "Dir", page: "Network", section: "Folders", live: false, scope: "global" },
     ),
     row(
       "scan.logins",
@@ -67,13 +66,13 @@ vi.mock(import("../generated/settings"), async (original) => ({
         section: "Sign-in",
         env: true,
         secret: true,
-        scope: "server",
+        scope: "global",
       },
     ),
     row(
       "t.decoder",
       { type: "decoder", default: "A" },
-      { label: "Decoder", page: "Network", section: "Credentials", scope: "server" },
+      { label: "Decoder", page: "Network", section: "Credentials", scope: "global" },
     ),
     row(
       "t.token",
@@ -84,7 +83,7 @@ vi.mock(import("../generated/settings"), async (original) => ({
         section: "Credentials",
         env: true,
         secret: true,
-        scope: "server",
+        scope: "global",
       },
     ),
   ] as never,
@@ -116,7 +115,7 @@ describe("settings dialog", () => {
     };
     const state = { ...DEFAULT_SETTINGS, values } as never;
     render(
-      <AccessContext.Provider value={{ owner: true, fullAccess: false }}>
+      <AccessContext.Provider value={{ owner: true }}>
         <FakeSettings state={state} apply={save}>
           <SettingsDialog onClose={() => {}} onRestartNeeded={() => {}} />
         </FakeSettings>
@@ -189,7 +188,7 @@ describe("settings dialog", () => {
     }));
     const save = vi.fn(async () => null);
     render(
-      <AccessContext.Provider value={{ owner: true, fullAccess: false }}>
+      <AccessContext.Provider value={{ owner: true }}>
         <FakeSettings
           state={
             {
@@ -240,7 +239,7 @@ describe("settings dialog", () => {
     const save = vi.fn(async () => null);
     const values = { ...DEFAULT_SETTINGS.values, "t.dir": "" };
     render(
-      <AccessContext.Provider value={{ owner: true, fullAccess: false }}>
+      <AccessContext.Provider value={{ owner: true }}>
         <FakeSettings state={{ ...DEFAULT_SETTINGS, values } as never} apply={save}>
           <SettingsDialog onClose={() => {}} onRestartNeeded={() => {}} />
         </FakeSettings>
@@ -260,7 +259,7 @@ describe("settings dialog", () => {
     const open = (save: () => Promise<null>, onClose = () => {}) => {
       const values = { ...DEFAULT_SETTINGS.values, "scan.logins": logins };
       render(
-        <AccessContext.Provider value={{ owner: true, fullAccess: false }}>
+        <AccessContext.Provider value={{ owner: true }}>
           <FakeSettings state={{ ...DEFAULT_SETTINGS, values } as never} apply={save}>
             <SettingsDialog onClose={onClose} onRestartNeeded={() => {}} />
           </FakeSettings>
@@ -298,7 +297,7 @@ describe("settings dialog", () => {
     /** Settings over `apply`, which answers once `until` settles. */
     const open = (apply: SettingsApi["apply"], onClose = vi.fn()) =>
       render(
-        <AccessContext.Provider value={{ owner: true, fullAccess: false }}>
+        <AccessContext.Provider value={{ owner: true }}>
           <FakeSettings apply={apply}>
             <SettingsDialog onClose={onClose} onRestartNeeded={() => {}} />
           </FakeSettings>

@@ -213,7 +213,7 @@ fn cases() -> Vec<(Value, Expect)> {
 #[tokio::test]
 async fn the_wire_scope_is_the_scope_the_converted_command_needs() {
     let app = TestApp::new();
-    let session = SessionState::new(sessions::SessionId::generate(), false);
+    let session = SessionState::new(sessions::SessionId::generate());
     let mut seen = BTreeSet::new();
     for (value, expect) in cases() {
         let wire: SessionCommand = serde_json::from_value(value.clone()).unwrap();
@@ -233,10 +233,9 @@ async fn the_wire_scope_is_the_scope_the_converted_command_needs() {
             }
             Expect::Converted => {
                 let state = &app.state;
-                let defaults = crate::session::live::defaults(&state.settings.state(), false);
+                let defaults = crate::session::live::defaults(&state.settings.state());
                 let saved = Saved::new(
                     &session.doc.workspace.workspace,
-                    false,
                     Audience { host_details: true },
                 );
                 let converted = command(

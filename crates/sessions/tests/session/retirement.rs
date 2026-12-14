@@ -150,7 +150,7 @@ fn a_stale_owner_snapshot_does_not_close_another_owners_new_item() {
     let a = crate::video_in(dir.path(), "A.mp4");
     let b = crate::video_in(dir.path(), "B.mp4");
     let (a_id, b_id) = (a.id, b.id);
-    let mut state = SessionState::new(SessionId::generate(), false);
+    let mut state = SessionState::new(SessionId::generate());
     let first = state.seat_owner();
     let second = state.seat_owner();
     command(
@@ -204,7 +204,7 @@ fn a_close_during_reload_can_be_undone_by_automatic_placement() {
     let dir = tempfile::tempdir().unwrap();
     let playlist = playlist_in(dir.path(), &["A", "B"]);
     let item = playlist.id;
-    let mut state = SessionState::new(SessionId::generate(), false);
+    let mut state = SessionState::new(SessionId::generate());
     let first = state.seat_owner();
     let second = state.seat_owner();
     command(

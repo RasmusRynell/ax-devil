@@ -112,8 +112,7 @@ function createBackend({ port, devUrl, executable, args = [], onUnexpectedExit, 
         info.shell !== shellApi
       )
         throw new Error(`Port ${port} belongs to an incompatible server.`);
-      if (!(info.owner && info.fullAccess))
-        throw new Error(`Port ${port} does not give this app full access.`);
+      if (!info.owner) throw new Error(`Port ${port} does not give this app owner access.`);
       // A development backend serves no frontend; only the development supervisor pairs it with one.
       if (info.development && !devUrl)
         throw new Error(

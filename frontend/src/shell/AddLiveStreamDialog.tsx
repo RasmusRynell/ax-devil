@@ -239,8 +239,7 @@ export function AddLiveStreamDialog({
   for (const field of attempted ? missing : []) errors[field] ??= "Required";
   const blocked = judged.length > 0 || !!refusal?.judged;
 
-  // Only Full access may ask what a reference expands to.
-  const expansions = useExpansions(form.host, form.broker_host, useAccess().fullAccess);
+  const expansions = useExpansions(form.host, form.broker_host, useAccess().owner);
   const props: PanelProps = {
     form,
     set: <K extends FieldKey>(field: K, value: LiveForm[K]) => {

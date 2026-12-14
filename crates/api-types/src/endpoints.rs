@@ -4,7 +4,8 @@
 //! A GET's request is its query string; `()` and `Option<T>` answer a 204 as `null`.
 
 use crate::{
-    AppInfo, CacheCleared, SessionSummary, SettingsPatch, SettingsState,
+    AppInfo, CacheCleared, RemoteAccessRequest, RemoteAccessState, SessionSummary, SettingsPatch,
+    SettingsState,
     catalogs::{
         CopiedCatalog, CopyCatalogRequest, DeleteCatalogRequest, FreshCatalog, ReloadCatalogRequest,
     },
@@ -150,4 +151,6 @@ endpoints! {
     CancelNetwork: POST "/api/network/cancel", () => ();
     RecentWorkspaces: GET "/api/workspaces/recent", () => Vec<RecentWorkspace>;
     ListSessions: GET "/api/sessions", () => Vec<SessionSummary>;
+    GetRemoteAccess: GET "/api/remote-access", () => RemoteAccessState;
+    SetRemoteAccess: POST "/api/remote-access", RemoteAccessRequest => RemoteAccessState;
 }

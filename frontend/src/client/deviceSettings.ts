@@ -29,7 +29,7 @@ interface Backing {
   write(changes: Changes): Promise<DeviceFailure | null>;
 }
 
-const DEVICE_ROWS = SETTINGS.filter((row) => row.scope === "device");
+const DEVICE_ROWS = SETTINGS.filter((row) => row.scope === "user");
 /** Whether *value* is something *row* can hold. */
 function holds(row: (typeof DEVICE_ROWS)[number], value: unknown) {
   const { kind } = row;

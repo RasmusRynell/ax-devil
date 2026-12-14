@@ -164,14 +164,9 @@ async fn hello(
     }
     match auth {
         SessionAuth::Own { server_password } => {
-            let principal = member(state, server_password.as_deref())?;
-            // Only Full access lets what the Owner types read this machine's environment.
+            member(state, server_password.as_deref())?;
             let handle = sessions
-                .create(
-                    principal.full_access(),
-                    cursors,
-                    starting_overlays(&state.settings.state()),
-                )
+                .create(cursors, starting_overlays(&state.settings.state()))
                 .map_err(|error| refuse(error, ENDED))?;
             if let Some(rx) = sessions.subscribe(handle.session()) {
                 state.files.attach(handle.session(), rx);
@@ -188,12 +183,12 @@ async fn hello(
             session,
             server_password,
         } => {
-            let principal = member(state, server_password.as_deref())?;
+            member(state, server_password.as_deref())?;
             let id = session
                 .parse::<SessionId>()
                 .map_err(|error| refuse(error, ENDED))?;
             sessions
-                .attach(id, principal.full_access(), cursors)
+                .attach(id, cursors)
                 .map(|handle| (handle, owner))
                 .map_err(|error| refuse(error, ENDED))
         }

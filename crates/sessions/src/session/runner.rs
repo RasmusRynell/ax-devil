@@ -91,11 +91,7 @@ pub struct OnRuntime {
 impl Runner for OnRuntime {
     fn run(&self, spawn: Spawn, done: Completer) {
         let handlers = self.handlers.current();
-        let env = if spawn.expands {
-            (self.environment)()
-        } else {
-            Environment::literal()
-        };
+        let env = (self.environment)();
         let watcher = done.watcher();
         let opens = Arc::clone(&self.opens);
         self.runtime.spawn(async move {

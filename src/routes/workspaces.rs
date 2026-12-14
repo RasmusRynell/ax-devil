@@ -1,20 +1,17 @@
 //! The recent workspaces, for the Start panel and File > Open Recent.
 
-use crate::{AppState, access::Principal};
+use crate::AppState;
 use api_types::workspace::RecentWorkspace;
 use axum::{Json, extract::State};
 
 /// The workspace files opened or saved lately, newest first. They may no longer exist; opening one that is gone
 /// removes it from the list.
-pub(crate) async fn recent(
-    principal: Principal,
-    State(state): State<AppState>,
-) -> Json<Vec<RecentWorkspace>> {
+pub(crate) async fn recent(State(state): State<AppState>) -> Json<Vec<RecentWorkspace>> {
     let files = std::sync::Arc::clone(&state.files);
     let list = tokio::task::spawn_blocking(move || files.recent())
         .await
         .unwrap_or_default();
-    let home = principal.full_access().then(std::env::home_dir).flatten();
+    let home = std::env::home_dir();
     Json(
         list.into_iter()
             .map(|recent| RecentWorkspace {
@@ -52,13 +49,7 @@ mod tests {
             recents,
             recovery: RecoveryFolder::new(folder.path().join("unsaved")),
         });
-        let Json(local) = recent(Principal::Owner { full: true }, State(state.clone())).await;
-        let Json(remote) = recent(Principal::Owner { full: false }, State(state)).await;
-        assert_eq!(local[0].folder, "~/reviews");
-        assert_eq!(remote[0].folder, home.join("reviews").to_string_lossy());
-        assert_eq!(
-            local[0].path, remote[0].path,
-            "the existing path response is unchanged"
-        );
+        let Json(items) = recent(State(state)).await;
+        assert_eq!(items[0].folder, "~/reviews");
     }
 }

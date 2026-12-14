@@ -250,7 +250,7 @@ describe("logins editor", () => {
       );
     }
     render(
-      <AccessContext.Provider value={{ owner: true, fullAccess: true }}>
+      <AccessContext.Provider value={{ owner: true }}>
         <SettingsProvider>
           <Logins />
         </SettingsProvider>

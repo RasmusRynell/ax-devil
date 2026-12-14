@@ -25,10 +25,10 @@ pub struct Listing {
     pub link: Option<JoinLink>,
 }
 
-/// What `list` answered both kinds of caller at the last publication, and the revision that went with it.
+/// What `list` answered at the last publication, and the revision that went with it.
 pub(super) struct Listed {
     revision: watch::Sender<u64>,
-    last: Mutex<(Vec<Listing>, Vec<Listing>)>,
+    last: Mutex<Vec<Listing>>,
 }
 
 impl Default for Listed {
@@ -40,12 +40,12 @@ impl Default for Listed {
     }
 }
 
-fn listings(sessions: &Sessions, full_access: bool) -> Vec<Listing> {
+fn listings(sessions: &Sessions) -> Vec<Listing> {
     let mut list: Vec<Listing> = sessions
         .iter()
         .filter_map(|(id, live)| {
             let state = &live.state;
-            let seat = match admission(state, full_access).ok()? {
+            let seat = match admission(state).ok()? {
                 SeatKind::Owner => SeatRole::Owner,
                 SeatKind::Guest { .. } => SeatRole::Guest,
             };
@@ -68,9 +68,9 @@ impl Service {
         common::locked(&self.inner.sessions).is_empty()
     }
 
-    /// The sessions a caller could attach to, by id, each with the seat attaching would give it now.
-    pub fn list(&self, full_access: bool) -> Vec<Listing> {
-        listings(&common::locked(&self.inner.sessions), full_access)
+    /// The sessions an Owner could attach to, by id, each with the seat attaching would give it now.
+    pub fn list(&self) -> Vec<Listing> {
+        listings(&common::locked(&self.inner.sessions))
     }
 
     /// A counter that rises, from 0, whenever [`list`](Self::list) may answer a caller differently than before. A
@@ -103,7 +103,7 @@ impl Service {
 
     /// Raises the listing's revision if the list changed; called under the lock after every change of a session.
     pub(super) fn publish_listing(&self, sessions: &Sessions) {
-        let next = (listings(sessions, true), listings(sessions, false));
+        let next = listings(sessions);
         let mut last = common::locked(&self.inner.listed.last);
         if *last != next {
             *last = next;

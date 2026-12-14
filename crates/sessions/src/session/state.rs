@@ -88,9 +88,6 @@ pub struct SessionState {
     pub revision: u64,
     /// Names the session.
     pub id: SessionId,
-    /// The Session was created by an Owner with Full access, so the references in its items read this machine's
-    /// environment; otherwise they stay literal text.
-    pub expands: bool,
     /// What the session is about.
     pub doc: Arc<Doc>,
     /// Counts changes to the Doc.
@@ -120,11 +117,10 @@ pub struct SessionState {
 
 impl SessionState {
     /// A session with no seat yet, an empty Doc and an empty presenter view, not shared.
-    pub fn new(id: SessionId, expands: bool) -> Self {
+    pub fn new(id: SessionId) -> Self {
         Self {
             revision: 0,
             id,
-            expands,
             doc: Arc::default(),
             doc_rev: 0,
             presenter: Arc::default(),

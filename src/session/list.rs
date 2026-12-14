@@ -1,18 +1,15 @@
 //! `GET /api/sessions`: the sessions of this backend the caller can attach to.
 
-use crate::{AppState, Principal};
+use crate::AppState;
 use api_types::SessionSummary;
 use axum::{Json, extract::State};
 
-/// Lists the sessions for a caller with the Sessions grant (the route table checks it).
-pub(crate) async fn list(
-    State(state): State<AppState>,
-    principal: Principal,
-) -> Json<Vec<SessionSummary>> {
+/// Lists the sessions for an Owner (the route table checks it).
+pub(crate) async fn list(State(state): State<AppState>) -> Json<Vec<SessionSummary>> {
     Json(
         state
             .sessions
-            .list(principal.full_access())
+            .list()
             .into_iter()
             .map(|listing| SessionSummary {
                 link: listing.link.and_then(|link| state.hosting.join_url(&link)),

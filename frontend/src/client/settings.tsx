@@ -143,7 +143,7 @@ function defaultOf(row: Row) {
 /** Where a page that holds only a join link once kept its own Personal settings; it keeps none now. */
 const RETIRED_KEY = "ax-devil.preferences";
 const DEVICE_KEYS = new Set<string>(
-  SETTINGS.filter((row) => row.scope === "device").map((row) => row.key),
+  SETTINGS.filter((row) => row.scope === "user").map((row) => row.key),
 );
 export const DEFAULT_VALUES = Object.fromEntries(
   SETTINGS.map((row) => [row.key, defaultOf(row)]),
@@ -194,12 +194,11 @@ function splitPatch(patch: SettingsPatch) {
 }
 
 /**
- * An Owner's Personal and Server settings come from the backend and go to it; a page that holds only a join link
- * gets the defaults of those and cannot change them. Device settings live on this device for everyone, never on the
- * backend. Children render once the settings are read, with the theme and text size applied live to the document
- * root; a failed first read shows its reason instead. The settings are read again when the backend announces
- * another revision of them (see `useResource`); `App` reads `GET /api/info` on the same notices, since Full access
- * follows `server.password_full_access`.
+ * Global settings come from the backend and go to it; a page that holds only a join link gets the defaults of those
+ * and cannot change them. User settings live on this device/browser for everyone, never on the backend. Children
+ * render once the settings are read, with the theme and text size applied live to the document root; a failed first
+ * read shows its reason instead. The settings are read again when the backend announces another revision of them
+ * (see `useResource`).
  */
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const { owner } = useAccess();

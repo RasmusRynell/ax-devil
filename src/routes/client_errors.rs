@@ -38,7 +38,6 @@ impl Budget {
     }
 }
 
-static FULL: Budget = Budget(Mutex::new(None));
 static OWNER: Budget = Budget(Mutex::new(None));
 static ANYONE: Budget = Budget(Mutex::new(None));
 
@@ -69,8 +68,7 @@ pub(crate) async fn post(
     Json(error): Json<PageError>,
 ) -> StatusCode {
     let (caller, budget) = match principal {
-        Principal::Owner { full: true } => ("owner with full access", &FULL),
-        Principal::Owner { full: false } => ("owner", &OWNER),
+        Principal::Owner => ("owner", &OWNER),
         Principal::None => ("no credential", &ANYONE),
     };
     if !budget.admit(Instant::now()) {

@@ -27,9 +27,8 @@ const MIXED: &[Setting] = &[
         live: true,
         env: false,
         secret: false,
-        full_access: false,
         quick_setup: false,
-        scope: Scope::Personal,
+        scope: Scope::Global,
     },
     Setting {
         key: "server.token",
@@ -41,9 +40,8 @@ const MIXED: &[Setting] = &[
         live: true,
         env: true,
         secret: true,
-        full_access: false,
         quick_setup: false,
-        scope: Scope::Server,
+        scope: Scope::Global,
     },
 ];
 
@@ -98,9 +96,8 @@ const LOGINS: &[Setting] = &[Setting {
     live: true,
     env: true,
     secret: true,
-    full_access: false,
     quick_setup: false,
-    scope: Scope::Server,
+    scope: Scope::Global,
 }];
 
 fn logins(path: &Path) -> Value {

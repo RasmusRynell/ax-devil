@@ -177,7 +177,6 @@ async fn send_parts<S: Sink<Message> + Unpin>(
             &session.doc,
             super::project::ProjectOptions {
                 audience,
-                expands: session.expands,
                 plugin_frontends: frontends.as_deref(),
             },
         );

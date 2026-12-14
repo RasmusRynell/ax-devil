@@ -68,10 +68,10 @@ pub(super) fn refuse(audience: Audience, status: StatusCode, error: &UserError) 
     (status, Json(project(error, audience)))
 }
 
-/// What an Owner may read of a failure: the host's paths and reasons only with Full access.
+/// What an Owner may read of a failure: host paths and reasons are always shown to an Owner.
 pub(super) fn audience(principal: Principal) -> Audience {
     Audience {
-        host_details: principal.full_access(),
+        host_details: principal.is_owner(),
     }
 }
 
@@ -106,9 +106,8 @@ pub(super) fn find_entry(
 pub(crate) enum Listener {
     /// Loopback, for the person at this machine.
     Local,
-    /// The listener for other machines that is open while a session is shared; join links only.
-    Lan,
-    /// A `serve` listener, where the server password is the only credential.
+    /// A network listener (the desktop's sharing listener or `ax-devil serve`), where the server password is the only
+    /// Owner credential.
     Server,
 }
 
@@ -130,7 +129,7 @@ const fn filter(method: Method) -> MethodFilter {
     }
 }
 
-const EVERY: &[Listener] = &[Listener::Local, Listener::Lan, Listener::Server];
+const EVERY: &[Listener] = &[Listener::Local, Listener::Server];
 /// Listeners whose callers can be the person at this machine or hold the server password.
 const MEMBERS: &[Listener] = &[Listener::Local, Listener::Server];
 /// The desktop's own commands act on this machine, so no other listener serves them.
@@ -191,21 +190,21 @@ pub(crate) const ROUTES: &[Route] = &[
         method: filter(endpoints::InstallPlugin::METHOD),
         path: endpoints::InstallPlugin::PATH,
         listeners: MEMBERS,
-        who: Who::FullAccess,
+        who: Who::Owner,
         handler: |method| on(method, plugins::install),
     },
     Route {
         method: filter(endpoints::RemovePlugin::METHOD),
         path: endpoints::RemovePlugin::PATH,
         listeners: MEMBERS,
-        who: Who::FullAccess,
+        who: Who::Owner,
         handler: |method| on(method, plugins::remove),
     },
     Route {
         method: filter(endpoints::UpdatePlugin::METHOD),
         path: endpoints::UpdatePlugin::PATH,
         listeners: MEMBERS,
-        who: Who::FullAccess,
+        who: Who::Owner,
         handler: |method| on(method, plugins::update),
     },
     Route {
@@ -317,7 +316,7 @@ pub(crate) const ROUTES: &[Route] = &[
         method: filter(endpoints::ExpandLive::METHOD),
         path: endpoints::ExpandLive::PATH,
         listeners: MEMBERS,
-        who: Who::FullAccess,
+        who: Who::Owner,
         handler: |method| on(method, glance::expansions),
     },
     Route {
@@ -417,6 +416,20 @@ pub(crate) const ROUTES: &[Route] = &[
         listeners: MEMBERS,
         who: Who::Owner,
         handler: |method| on(method, crate::session::list),
+    },
+    Route {
+        method: filter(endpoints::GetRemoteAccess::METHOD),
+        path: endpoints::GetRemoteAccess::PATH,
+        listeners: MEMBERS,
+        who: Who::Owner,
+        handler: |method| on(method, crate::share::get_remote_access),
+    },
+    Route {
+        method: filter(endpoints::SetRemoteAccess::METHOD),
+        path: endpoints::SetRemoteAccess::PATH,
+        listeners: MEMBERS,
+        who: Who::Owner,
+        handler: |method| on(method, crate::share::set_remote_access),
     },
     Route {
         method: MethodFilter::GET,

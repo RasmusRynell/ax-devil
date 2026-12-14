@@ -228,7 +228,7 @@ it("fills the path from the file chooser, keeps it when the chooser is cancelled
     pickVideo: () => Promise.resolve(picks.shift() ?? null),
   } as unknown as WindowBridge;
   render(
-    <AccessContext.Provider value={{ owner: true, fullAccess: true }}>
+    <AccessContext.Provider value={{ owner: true }}>
       <SessionProvider>
         <AddVideoDialog onClose={() => {}} />
       </SessionProvider>
@@ -267,7 +267,7 @@ it("fills an overlay from its file chooser, which offers the decoders' extension
   const pickOverlay = vi.fn(() => Promise.resolve(picks.shift() ?? null));
   window.axDevilWindow = { pickOverlay } as unknown as WindowBridge;
   render(
-    <AccessContext.Provider value={{ owner: true, fullAccess: true }}>
+    <AccessContext.Provider value={{ owner: true }}>
       <SessionProvider>
         <AddVideoDialog onClose={() => {}} />
       </SessionProvider>
@@ -357,7 +357,7 @@ it.each([
     serve([]);
     window.axDevilWindow = { pickVideo: pick } as unknown as WindowBridge;
     render(
-      <AccessContext.Provider value={{ owner: true, fullAccess: true }}>
+      <AccessContext.Provider value={{ owner: true }}>
         <SessionProvider>
           <AddVideoDialog onClose={() => {}} />
         </SessionProvider>

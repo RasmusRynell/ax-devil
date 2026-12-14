@@ -2,13 +2,14 @@
 //! them while a session is shared, and the rule that only a build with the embedded frontend can be reached by a
 //! browser from another machine.
 
-use crate::{AppState, access::Policy, lan_app};
-use ::sessions::JoinLink;
-use axum::http::Uri;
+use crate::{AppState, access::Policy, app};
+use ::sessions::{JoinLink, Secret};
+use api_types::{RemoteAccessAction, RemoteAccessRequest, RemoteAccessState};
+use axum::{Json, extract::State, http::Uri};
 use std::{
     fmt,
     net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket},
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Arc, Mutex, PoisonError, RwLock},
     time::Duration,
 };
 use tokio::{sync::Mutex as AsyncMutex, task::JoinHandle};
@@ -98,10 +99,16 @@ const LISTENER_POLL: Duration = Duration::from_secs(1);
 pub enum Hosting {
     /// Nobody else can reach this backend, so its sessions have no join link.
     None,
-    /// The desktop backend: a listener opened when a session starts sharing and closed once none is shared.
+    /// The desktop backend: a listener opened when a session is shared or remote access is enabled, and closed once
+    /// neither holds.
     Lan(Arc<ShareListener>),
     /// A server other machines already reach at this base.
-    Server(LinkBase),
+    Server {
+        /// The origin other machines use.
+        base: LinkBase,
+        /// The server password, used to build the Owner link.
+        password: Arc<RwLock<Option<Secret>>>,
+    },
 }
 
 impl Hosting {
@@ -129,7 +136,7 @@ impl Hosting {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .clone(),
-            Self::None | Self::Server(_) => None,
+            Self::None | Self::Server { .. } => None,
         }
     }
 
@@ -138,10 +145,60 @@ impl Hosting {
         let base = match self {
             Self::None => return None,
             Self::Lan(listener) => listener.base()?,
-            Self::Server(base) => base.clone(),
+            Self::Server { base, .. } => base.clone(),
         };
         Some(base.link(&format!("join={link}")))
     }
+
+    /// Whether other machines can open this backend as Owner, and the link to give them.
+    pub(crate) fn remote_access(&self) -> RemoteAccessState {
+        match self {
+            Self::None => RemoteAccessState {
+                enabled: false,
+                controllable: false,
+                link: None,
+                problem: None,
+            },
+            Self::Lan(listener) => listener.remote_access_state(),
+            Self::Server { base, password } => {
+                let secret = password
+                    .read()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .clone();
+                RemoteAccessState {
+                    enabled: secret.is_some(),
+                    controllable: false,
+                    link: secret.map(|secret| base.link(&format!("password={secret}"))),
+                    problem: None,
+                }
+            }
+        }
+    }
+
+    /// Applies a remote-access toggle or regeneration when this backend controls its own LAN listener.
+    pub(crate) async fn set_remote_access(&self, action: RemoteAccessAction) -> RemoteAccessState {
+        match self {
+            Self::Lan(listener) => match action {
+                RemoteAccessAction::Enable => listener.enable().await,
+                RemoteAccessAction::Disable => listener.disable().await,
+                RemoteAccessAction::Regenerate => listener.regenerate().await,
+            },
+            Self::None | Self::Server { .. } => self.remote_access(),
+        }
+    }
+}
+
+/// `GET /api/remote-access`.
+pub(crate) async fn get_remote_access(State(state): State<AppState>) -> Json<RemoteAccessState> {
+    Json(state.hosting.remote_access())
+}
+
+/// `POST /api/remote-access`.
+pub(crate) async fn set_remote_access(
+    State(state): State<AppState>,
+    Json(request): Json<RemoteAccessRequest>,
+) -> Json<RemoteAccessState> {
+    Json(state.hosting.set_remote_access(request.action).await)
 }
 
 struct Open {
@@ -149,12 +206,12 @@ struct Open {
     serving: JoinHandle<()>,
 }
 
-/// The listener the desktop opens for other machines when a session starts sharing and closes once none is shared. It
-/// serves the same frontend, `/api/info` and the session and playback sockets, and accepts join links only: never
-/// the server password, settings or the session list.
+/// The listener the desktop opens for other machines while a session is shared or Owner remote access is enabled.
+/// It serves the full app; while remote access is off its password is `None`, so only Guest join links are admitted.
 pub struct ShareListener {
     address: SocketAddr,
     state: AppState,
+    password: Arc<RwLock<Option<Secret>>>,
     open: Mutex<Option<Open>>,
     /// Held while opening or closing, so the two never overlap.
     changing: AsyncMutex<()>,
@@ -163,14 +220,15 @@ pub struct ShareListener {
 }
 
 impl ShareListener {
-    /// A listener for `address` that is closed until a session is shared. It serves the sessions of `local`.
+    /// A listener for `address` that is closed until a session is shared or remote access is enabled.
     pub fn new(address: SocketAddr, local: &AppState) -> Arc<Self> {
+        let password = Arc::new(RwLock::new(None));
         Arc::new(Self {
             address,
             state: local.shared_with(Policy::Shared {
-                password: None,
-                settings: Arc::clone(&local.settings),
+                password: Arc::clone(&password),
             }),
+            password,
             open: Mutex::new(None),
             changing: AsyncMutex::new(()),
             problem: Mutex::new(None),
@@ -183,8 +241,111 @@ impl ShareListener {
         open.as_ref().map(|open| open.base.clone())
     }
 
+    fn current_password(&self) -> Option<Secret> {
+        self.password
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn is_remote_enabled(&self) -> bool {
+        self.password
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_some()
+    }
+
+    fn any_session_shared(&self) -> bool {
+        self.state
+            .sessions
+            .list()
+            .iter()
+            .any(|listing| listing.link.is_some())
+    }
+
+    /// Snapshot of the Owner remote-access state for the Sharing panel.
+    pub fn remote_access_state(&self) -> RemoteAccessState {
+        let secret = self.current_password();
+        let link = secret
+            .as_ref()
+            .zip(self.base())
+            .map(|(secret, base)| base.link(&format!("password={secret}")));
+        let problem = self
+            .problem
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        RemoteAccessState {
+            enabled: secret.is_some() && link.is_some(),
+            controllable: true,
+            link,
+            problem,
+        }
+    }
+
+    /// Enables Owner remote access: opens the listener and generates a fresh Owner password if none is active.
+    pub async fn enable(self: &Arc<Self>) -> RemoteAccessState {
+        match self.ensure_open().await {
+            Ok(_) => {
+                let mut guard = self
+                    .password
+                    .write()
+                    .unwrap_or_else(PoisonError::into_inner);
+                if guard.is_none() {
+                    *guard = Some(Secret::generate());
+                }
+                drop(guard);
+                *self.problem.lock().unwrap_or_else(PoisonError::into_inner) = None;
+                self.state.sessions.listing_changed();
+            }
+            Err(error) => {
+                tracing::warn!("Remote access could not be enabled: {error}");
+                *self
+                    .password
+                    .write()
+                    .unwrap_or_else(PoisonError::into_inner) = None;
+                *self.problem.lock().unwrap_or_else(PoisonError::into_inner) =
+                    Some(error.to_string());
+                self.state.sessions.listing_changed();
+            }
+        }
+        self.remote_access_state()
+    }
+
+    /// Disables Owner remote access, clearing the password and closing the listener if no session is shared.
+    pub async fn disable(&self) -> RemoteAccessState {
+        let _changing = self.changing.lock().await;
+        *self
+            .password
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = None;
+        *self.problem.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        if !self.any_session_shared()
+            && let Some(open) = self.replace_open(None)
+        {
+            open.serving.abort();
+            tracing::info!("Closed the sharing listener: remote access disabled");
+        } else {
+            self.state.sessions.listing_changed();
+        }
+        self.remote_access_state()
+    }
+
+    /// Replaces the Owner password with a fresh one, invalidating the previous link.
+    pub async fn regenerate(self: &Arc<Self>) -> RemoteAccessState {
+        if !self.is_remote_enabled() {
+            return self.enable().await;
+        }
+        *self
+            .password
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = Some(Secret::generate());
+        self.state.sessions.listing_changed();
+        self.remote_access_state()
+    }
+
     /// Opens the listener if it is closed, and returns the base of its links. It closes again once no session is
-    /// shared.
+    /// shared and remote access is disabled.
     pub async fn ensure_open(self: &Arc<Self>) -> Result<LinkBase, ShareError> {
         let _changing = self.changing.lock().await;
         if let Some(base) = self.base() {
@@ -200,11 +361,15 @@ impl ShareListener {
         let base = LinkBase::for_listener(None, bound);
         if !base.is_https() {
             tracing::warn!(
-                "Sharing plain HTTP on {bound} while a session is shared: what is shown crosses the network unencrypted. \
+                "Sharing plain HTTP on {bound}: what is shown crosses the network unencrypted. \
                  Use a trusted network."
             );
         }
-        let app = lan_app(self.state.clone()).into_make_service_with_connect_info::<SocketAddr>();
+        let shared_state = self.state.clone().with_hosting(Hosting::Server {
+            base: base.clone(),
+            password: Arc::clone(&self.password),
+        });
+        let app = app(shared_state).into_make_service_with_connect_info::<SocketAddr>();
         let mut stopping = self.state.stopping.clone();
         let serving = tokio::spawn(async move {
             // Its sockets end when the backend stops (see `session::socket`), so this does not wait them out.
@@ -237,7 +402,7 @@ impl ShareListener {
                 return;
             }
             let _changing = self.changing.lock().await;
-            if self.state.sessions.is_empty() {
+            if !self.is_remote_enabled() && !self.any_session_shared() {
                 if let Some(open) = self.replace_open(None) {
                     open.serving.abort();
                     tracing::info!("Closed the sharing listener: no session is shared");
@@ -260,48 +425,4 @@ impl ShareListener {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::test_support::TestApp;
-
-    #[tokio::test]
-    async fn a_listener_that_cannot_open_says_why_there_is_no_link() {
-        let app = TestApp::new();
-        let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let hosting = Hosting::Lan(ShareListener::new(taken.local_addr().unwrap(), &app.state));
-        assert_eq!(hosting.link_problem(), None);
-        let listed = app.state.sessions.listing_revisions();
-
-        hosting.open().await;
-        assert!(
-            listed.has_changed().unwrap(),
-            "the list says why there is no link"
-        );
-
-        // A development build refuses before it binds, with its own reason.
-        let wanted = if cfg!(feature = "embed-assets") {
-            "cannot listen on"
-        } else {
-            "development build"
-        };
-        let problem = hosting.link_problem().unwrap();
-        assert!(problem.contains(wanted), "{problem}");
-    }
-
-    #[tokio::test]
-    async fn the_session_list_is_told_when_the_listener_opens_and_when_it_closes() {
-        let app = TestApp::new();
-        let listener = ShareListener::new("127.0.0.1:0".parse().unwrap(), &app.state);
-        let mut listed = app.state.sessions.listing_revisions();
-        let open = Open {
-            base: LinkBase::parse_public("http://share.test").unwrap(),
-            serving: tokio::spawn(async {}),
-        };
-
-        listener.replace_open(Some(open));
-        assert!(listed.has_changed().unwrap(), "opened");
-        listed.borrow_and_update();
-        listener.replace_open(None);
-        assert!(listed.has_changed().unwrap(), "closed");
-    }
-}
+mod tests;

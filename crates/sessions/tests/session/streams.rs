@@ -170,7 +170,7 @@ async fn a_result_that_arrives_late_or_for_a_session_that_is_gone_is_dropped() {
     let rig = Rig::new();
     let owner = rig
         .service
-        .create(true, CursorOptions::default(), Default::default())
+        .create(CursorOptions::default(), Default::default())
         .unwrap();
     let item = rig.video("a.mp4");
     let id = item.id;
@@ -250,23 +250,11 @@ async fn a_session_of_one_works_without_sharing() {
     let rig = Rig::new();
     let owner = rig
         .service
-        .create(true, CursorOptions::default(), Default::default())
+        .create(CursorOptions::default(), Default::default())
         .unwrap();
     assert!(owner.state().sharing.is_none());
-    assert!(rig.service.list(true)[0].link.is_none(), "it has no link");
-    assert_eq!(rig.service.list(true)[0].seat, SeatRole::Owner);
-    assert!(
-        rig.service.list(false).is_empty(),
-        "an Owner without Full access has no seat to attach to, so the session is not listed"
-    );
-    assert!(
-        matches!(
-            rig.service
-                .attach(owner.session(), false, CursorOptions::default()),
-            Err(Refusal::NotSharing)
-        ),
-        "an Owner without Full access is a Guest of a session that expands, and there is no room for one"
-    );
+    assert!(rig.service.list()[0].link.is_none(), "it has no link");
+    assert_eq!(rig.service.list()[0].seat, SeatRole::Owner);
 
     let (_, key) = rig.open_video(&owner, "a.mp4");
     let lease = stream(&rig.service, &owner, &key).unwrap();
@@ -355,7 +343,7 @@ async fn editing_an_item_keeps_its_pane_pinned_and_on_the_entry_it_shows() {
     let rig = Rig::new();
     let owner = rig
         .service
-        .create(true, CursorOptions::default(), Default::default())
+        .create(CursorOptions::default(), Default::default())
         .unwrap();
     let (item, before) = rig.open(&owner, playlist_in(rig.dir.path(), &["a", "b"]));
     let second = entry_key(&owner.state(), item, 1).entry;

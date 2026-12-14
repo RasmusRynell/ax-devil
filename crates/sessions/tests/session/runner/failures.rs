@@ -43,7 +43,7 @@ async fn a_resolver_that_panics_fails_its_item_instead_of_leaving_it_resolving()
         }),
     );
     let owner = service
-        .create(true, CursorOptions::default(), Default::default())
+        .create(CursorOptions::default(), Default::default())
         .unwrap();
     owner
         .command(Command::Content(DocCommand::AddItems {
@@ -126,7 +126,7 @@ async fn a_reload_checks_the_shown_entry_and_keeps_its_generation_on_open_failur
         }),
     );
     let owner = service
-        .create(true, CursorOptions::default(), Default::default())
+        .create(CursorOptions::default(), Default::default())
         .unwrap();
     let mut states = service.subscribe(owner.session()).unwrap();
     owner

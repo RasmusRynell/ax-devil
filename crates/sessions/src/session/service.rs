@@ -347,16 +347,11 @@ impl Service {
             .map(|live| live.tx.subscribe())
     }
 
-    /// Starts a session for a new window. Its first Owner seat is the returned handle; nothing is shared. With `expands`
-    /// its items' references read the environment. The Presenter View starts with `overlays`.
+    /// Starts a session for a new window. Its first Owner seat is the returned handle; nothing is shared.
+    /// The Presenter View starts with `overlays`.
     /// Refused with [`Refusal::Full`] at [`MAX_SESSIONS`], counted under the same lock that inserts, so
     /// sessions in their grace period hold a place.
-    pub fn create(
-        &self,
-        expands: bool,
-        cursors: CursorOptions,
-        overlays: Overlays,
-    ) -> Result<Handle, Refusal> {
+    pub fn create(&self, cursors: CursorOptions, overlays: Overlays) -> Result<Handle, Refusal> {
         let mut sessions = common::locked(&self.inner.sessions);
         if sessions.len() >= MAX_SESSIONS {
             return Err(Refusal::Full);
@@ -367,7 +362,7 @@ impl Service {
                 break id;
             }
         };
-        let mut state = SessionState::new(id, expands);
+        let mut state = SessionState::new(id);
         state.presenter = Arc::new(View {
             overlays,
             ..View::default()
@@ -400,14 +395,9 @@ impl Service {
         )
     }
 
-    /// Seats an Owner in session `id`: a Guest instead when it reads the environment and the caller lacks Full access.
-    pub fn attach(
-        &self,
-        id: SessionId,
-        full_access: bool,
-        cursors: CursorOptions,
-    ) -> Result<Handle, Refusal> {
-        self.seat(id, Input::Attach { full_access }, cursors)
+    /// Seats an Owner in session `id`.
+    pub fn attach(&self, id: SessionId, cursors: CursorOptions) -> Result<Handle, Refusal> {
+        self.seat(id, Input::Attach, cursors)
     }
 
     fn seat(&self, id: SessionId, input: Input, cursors: CursorOptions) -> Result<Handle, Refusal> {

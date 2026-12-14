@@ -33,8 +33,7 @@ export function ScanSettings({
   connected: boolean;
 }) {
   const { values, set } = useSettings();
-  // Signing in uses the logins configured on the server, which only Full access may.
-  const { fullAccess } = useAccess();
+  const { owner } = useAccess();
   const range = values["scan.range"];
   const stored = typeof range === "string" ? range : "";
   // The field follows the setting until the user types in it.
@@ -49,7 +48,7 @@ export function ScanSettings({
     setSeen(setting);
     setChosen(null);
   }
-  const signIn = fullAccess && (chosen ?? setting);
+  const signIn = owner && (chosen ?? setting);
   const { scanning, press } = useScanGuard(snapshot, epoch);
   const logins = values["scan.logins"];
 
@@ -108,7 +107,7 @@ export function ScanSettings({
           </Button>
         </div>
         {/* Settings edits the same two, so a window too short for them leaves them out. */}
-        {fullAccess && (
+        {owner && (
           <div className="flex flex-col gap-s [@media(max-height:20rem)]:hidden">
             <Checkbox
               leading
