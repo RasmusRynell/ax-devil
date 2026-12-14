@@ -1,11 +1,11 @@
 // The smoke test's Live scenario: the Live sidebar view and the Add Live Stream dialog in each of its four overlay
 // modes fit the smallest window at normal zoom and at 200%, in both themes. Nothing is connected: the dialog stays
-// unfilled, so the camera is never asked for anything.
+// local, with camera answers supplied by the fixture.
 const { nativeTheme } = require("electron");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const fit = require("./fit.cjs");
-const { chooseDropdown } = require("./smoke-input.cjs");
+const { chooseDropdown, fillInput } = require("./smoke-input.cjs");
 const {
   SCREENSHOTS,
   dialogSize,
@@ -131,10 +131,42 @@ module.exports.run = async ({ window }) => {
       );
       await shoot(`live-add-${mode}-${shown}${suffix}.webp`);
     }
+    await js(`(() => {
+      window.realFetch = window.fetch;
+      window.fetch = (url, init) => {
+        if (url === "/api/live/optics") return Promise.resolve(Response.json({lenses: [{
+          id: "2", capabilities: ["zoom", "focus"], magnification: 1.5, max_magnification: 2.4,
+          focus_position: 0.63, zoom_moving: false, focus_moving: false
+        }]}));
+        if (url === "/api/live/resolutions") return Promise.resolve(Response.json({listed:true, common:[], heads:[]}));
+        if (url === "/api/live/sources") return Promise.resolve(Response.json({overlay:"datahub", topics:[]}));
+        return window.realFetch(url, init);
+      };
+    })()`);
+    await fillInput(
+      window,
+      `[...document.querySelectorAll('dialog label')].find(l => l.textContent === 'Host').control`,
+      "127.0.0.1",
+    );
+    const button = (name) =>
+      `[...document.querySelectorAll('dialog button')].find(b => b.textContent === '${name}')`;
+    await wait(`${button("Inspect")}?.disabled === false`);
+    await js(`${button("Inspect")}.click()`);
+    await wait(`document.querySelector('dialog')?.textContent.includes('Lens 2')`);
+    await frames({ js });
+    assert.deepEqual(
+      await js(`(${fit.dialog.toString()})()`),
+      [],
+      `Camera optics must fit ${where}`,
+    );
+    await shoot(`camera-optics-${shown}${suffix}.webp`);
+    await js(`${button("Back")}.click()`);
+    await wait(`!!${button("Inspect")}`);
     await js(
       "[...document.querySelectorAll('dialog[open] button')].find((b) => b.textContent === 'Cancel').click()",
     );
     await wait("!document.querySelector('dialog')");
+    await js("window.fetch = window.realFetch; delete window.realFetch");
   }
 
   nativeTheme.themeSource = theme;

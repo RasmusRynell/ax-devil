@@ -89,6 +89,32 @@ pub struct LiveResolutions {
     pub heads: Vec<LiveHeadResolutions>,
 }
 
+/// A physical lens, independent of the viewer's digital zoom.
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+pub struct LiveLens {
+    /// Device-assigned optics identifier, not a head number.
+    pub id: String,
+    /// Operations the lens reports.
+    pub capabilities: Vec<String>,
+    /// Upper zoom limit, when motorized.
+    pub max_magnification: Option<f64>,
+    /// Current optical zoom factor.
+    pub magnification: Option<f64>,
+    /// Current normalized focus position.
+    pub focus_position: Option<f64>,
+    /// Whether the zoom motor is running.
+    pub zoom_moving: bool,
+    /// Whether the focus motor is running.
+    pub focus_moving: bool,
+}
+
+/// All lenses on the queried camera.
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+pub struct LiveOptics {
+    /// Lenses in camera order.
+    pub lenses: Vec<LiveLens>,
+}
+
 /// The analytics data sources a camera publishes, the answer of the sources route.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct LiveSources {

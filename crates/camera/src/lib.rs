@@ -9,6 +9,8 @@ mod error;
 mod live;
 mod logtext;
 mod mqtt;
+/// Physical lens capabilities and position.
+pub mod optics;
 mod rtsp;
 mod scan;
 mod target;

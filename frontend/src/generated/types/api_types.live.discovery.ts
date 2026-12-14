@@ -53,6 +53,48 @@ head: number,
 resolutions: Array<LiveResolution>, };
 
 /**
+ * A physical lens, independent of the viewer's digital zoom.
+ */
+export type LiveLens = { 
+/**
+ * Device-assigned optics identifier, not a head number.
+ */
+id: string, 
+/**
+ * Operations the lens reports.
+ */
+capabilities: Array<string>, 
+/**
+ * Upper zoom limit, when motorized.
+ */
+max_magnification: number | null, 
+/**
+ * Current optical zoom factor.
+ */
+magnification: number | null, 
+/**
+ * Current normalized focus position.
+ */
+focus_position: number | null, 
+/**
+ * Whether the zoom motor is running.
+ */
+zoom_moving: boolean, 
+/**
+ * Whether the focus motor is running.
+ */
+focus_moving: boolean, };
+
+/**
+ * All lenses on the queried camera.
+ */
+export type LiveOptics = { 
+/**
+ * Lenses in camera order.
+ */
+lenses: Array<LiveLens>, };
+
+/**
  * A stream size a camera offers.
  */
 export type LiveResolution = { 

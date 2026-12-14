@@ -4,7 +4,8 @@
 use std::time::Duration;
 
 use api_types::live::{
-    LiveHeadResolutions, LiveReason, LiveResolution, LiveResolutions, LiveSources as SourcesWire,
+    LiveHeadResolutions, LiveLens, LiveOptics, LiveReason, LiveResolution, LiveResolutions,
+    LiveSources as SourcesWire,
 };
 use camera::Device;
 use workspace::ResolvedCamera;
@@ -23,6 +24,26 @@ fn device(camera: &ResolvedCamera, timeout: Duration) -> Result<Device, LiveReas
 fn failed(what: &str, error: &camera::CameraError) -> LiveReason {
     tracing::warn!("Asking a camera for {what} failed: {error}");
     reason(error.kind)
+}
+
+/// Reads every lens without assuming that optics ids match video heads.
+pub async fn optics(camera: &ResolvedCamera, timeout: Duration) -> Result<LiveOptics, LiveReason> {
+    let lenses = device(camera, timeout)?
+        .optics()
+        .await
+        .map_err(|error| failed("its optics", &error))?
+        .into_iter()
+        .map(|lens| LiveLens {
+            id: lens.id,
+            capabilities: lens.capabilities,
+            max_magnification: lens.max_magnification,
+            magnification: lens.magnification,
+            focus_position: lens.focus_position,
+            zoom_moving: lens.zoom_moving,
+            focus_moving: lens.focus_moving,
+        })
+        .collect();
+    Ok(LiveOptics { lenses })
 }
 
 /// The stream sizes of every head of `camera`. Contacts the camera, with its login.

@@ -278,6 +278,13 @@ pub(crate) const ROUTES: &[Route] = &[
         handler: |method| on(method, scan::scan),
     },
     Route {
+        method: filter(endpoints::ReadOptics::METHOD),
+        path: endpoints::ReadOptics::PATH,
+        listeners: MEMBERS,
+        who: Who::Owner,
+        handler: |method| on(method, live::optics),
+    },
+    Route {
         method: filter(endpoints::ListResolutions::METHOD),
         path: endpoints::ListResolutions::PATH,
         listeners: MEMBERS,

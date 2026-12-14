@@ -10,8 +10,8 @@ use crate::{AppState, Failure, session::live::defaults};
 use api_types::{
     Audience, ErrorParams, ErrorWire,
     live::{
-        LiveConnection, LiveReason, LiveResolutions, LiveTopics, NewLiveOverlayWire, NewLiveWire,
-        ResolutionsRequest, SourcesAnswer, SourcesOverlay, SourcesRequest,
+        LiveConnection, LiveOptics, LiveReason, LiveResolutions, LiveTopics, NewLiveOverlayWire,
+        NewLiveWire, ResolutionsRequest, SourcesAnswer, SourcesOverlay, SourcesRequest,
     },
     project,
 };
@@ -85,6 +85,17 @@ fn camera(state: &AppState, connection: LiveConnection) -> Result<ResolvedCamera
         Err(Interrupt::Failed(error)) => Err(invalid(&error)),
         Err(Interrupt::Cancelled) => unreachable!("nothing cancels this token"),
     }
+}
+
+pub(super) async fn optics(
+    State(state): State<AppState>,
+    Json(connection): Json<LiveConnection>,
+) -> Result<Json<LiveOptics>, Failure> {
+    let camera = camera(&state, connection)?;
+    live::camera_questions::optics(&camera, live::timeout(&state.settings.state()))
+        .await
+        .map(Json)
+        .map_err(camera_failed)
 }
 
 /// The stream sizes the head of the connection's camera offers.
