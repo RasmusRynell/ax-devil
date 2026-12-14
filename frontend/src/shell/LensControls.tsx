@@ -49,8 +49,7 @@ export function LensControls({
   const focusValid = focus.trim() !== "" && focusTo >= 0 && focusTo <= 1;
   // Enter sets the value of the field it is pressed in instead of closing the dialog.
   const enter = (valid: boolean, action: LensAction) => (pressed: KeyboardEvent) => {
-    const { key } = pressed;
-    if (key !== "Enter") return;
+    if (pressed.key !== "Enter" || !(pressed.target instanceof HTMLInputElement)) return;
     pressed.preventDefault();
     if (valid) void adjust(action);
   };

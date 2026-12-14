@@ -6,6 +6,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const fit = require("./fit.cjs");
 const { chooseDropdown, fillInput } = require("./smoke-input.cjs");
+const { pressShortcut } = require("./shortcut-input.cjs");
 const {
   SCREENSHOTS,
   dialogSize,
@@ -177,7 +178,8 @@ module.exports.run = async ({ window }) => {
     await wait(`!!${button("Autofocus")}`);
     await fits("Lens controls");
     await shoot(`camera-controls-${shown}${suffix}.webp`);
-    await js(`${button("Autofocus")}.click()`);
+    await js(`${button("Autofocus")}.focus()`);
+    pressShortcut(window, "Enter", { character: true });
     await wait("window.lensRequests.length === 1");
     assert.deepEqual(await js("window.lensRequests.map(({id,action}) => [id,action])"), [
       ["2", { kind: "autofocus" }],
