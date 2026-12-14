@@ -87,6 +87,39 @@ fn camera(state: &AppState, connection: LiveConnection) -> Result<ResolvedCamera
     }
 }
 
+pub(super) async fn events(
+    State(state): State<AppState>,
+    Json(connection): Json<LiveConnection>,
+) -> Result<axum::response::Response, Failure> {
+    use axum::{body::Body, http::header, response::IntoResponse};
+    let camera = camera(&state, connection)?;
+    let inspector =
+        live::camera_events::Inspector::open(&camera, live::timeout(&state.settings.state()))
+            .map_err(camera_failed)?;
+    let lines = futures_util::stream::unfold(
+        (inspector, state.stopping.clone()),
+        |(mut events, mut stopping)| async move {
+            let property = tokio::select! {
+                next = events.next_property() => next?,
+                _ = stopping.wait_for(|stop| *stop) => return None,
+            };
+            let line = serde_json::to_vec(&property).map(|mut bytes| {
+                bytes.push(b'\n');
+                bytes
+            });
+            Some((line, (events, stopping)))
+        },
+    );
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/x-ndjson"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        Body::from_stream(lines),
+    )
+        .into_response())
+}
+
 pub(super) async fn optics(
     State(state): State<AppState>,
     Json(connection): Json<LiveConnection>,

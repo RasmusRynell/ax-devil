@@ -134,6 +134,16 @@ module.exports.run = async ({ window }) => {
     await js(`(() => {
       window.realFetch = window.fetch;
       window.fetch = (url, init) => {
+        if (url === "/api/live/events") return Promise.resolve(new Response(new ReadableStream({
+          start(controller) {
+            window.property = event => controller.enqueue(new TextEncoder().encode(JSON.stringify(event) + "\\n"));
+            window.property({kind:"listening"});
+            for (const condition of ["Block","Blur","Redirect","Under-Exposure","Unsuitability"])
+              window.property({kind:"health", condition, active:condition === "Blur"});
+            window.property({kind:"sound", input:"AudioDevice0Input0", detected:false, level:64.535});
+            init.signal.addEventListener("abort", () => {controller.close(); delete window.property;});
+          }
+        })));
         if (url === "/api/live/optics") return Promise.resolve(Response.json({lenses: [{
           id: "2", capabilities: ["zoom", "focus"], magnification: 1.5, max_magnification: 2.4,
           focus_position: 0.63, zoom_moving: false, focus_moving: false
@@ -160,6 +170,18 @@ module.exports.run = async ({ window }) => {
       `Camera optics must fit ${where}`,
     );
     await shoot(`camera-optics-${shown}${suffix}.webp`);
+    await js(`${button("Events")}.click()`);
+    await wait(`document.querySelector('dialog')?.textContent.includes('peak 64.5 dBA')`);
+    await frames({ js });
+    assert.deepEqual(
+      await js(`(${fit.dialog.toString()})()`),
+      [],
+      `Camera events must fit ${where}`,
+    );
+    await shoot(`camera-events-${shown}${suffix}.webp`);
+    await js(`window.property({kind:"interrupted", reason:"Lost"})`);
+    await wait(`document.querySelector('dialog')?.textContent.includes("Interrupted")`);
+    assert.equal(await js(`document.querySelector('dialog').textContent.includes("Blur")`), false);
     await js(`${button("Back")}.click()`);
     await wait(`!!${button("Inspect")}`);
     await js(

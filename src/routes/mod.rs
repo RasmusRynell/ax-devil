@@ -278,6 +278,13 @@ pub(crate) const ROUTES: &[Route] = &[
         handler: |method| on(method, scan::scan),
     },
     Route {
+        method: MethodFilter::POST,
+        path: "/api/live/events",
+        listeners: MEMBERS,
+        who: Who::Owner,
+        handler: |method| on(method, live::events),
+    },
+    Route {
         method: filter(endpoints::ReadOptics::METHOD),
         path: endpoints::ReadOptics::PATH,
         listeners: MEMBERS,

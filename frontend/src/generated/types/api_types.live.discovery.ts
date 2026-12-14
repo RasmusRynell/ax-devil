@@ -1,7 +1,41 @@
 // Generated from api_types::live::discovery by make; do not edit.
 
+import type { LiveReason } from "./api_types.live";
 import type { WireSecret } from "./api_types.live.new_live";
 import type { LiveProtocol } from "./workspace.live";
+
+/**
+ * A line of the owner-only camera inspector stream. Every status invalidates prior properties.
+ */
+export type CameraProperty = { "kind": "listening" } | { "kind": "interrupted", 
+/**
+ * Reason for the interruption.
+ */
+reason: LiveReason, } | { "kind": "failed", 
+/**
+ * Reason for the refusal.
+ */
+reason: LiveReason, } | { "kind": "health", 
+/**
+ * Individual condition, excluding the aggregate topic.
+ */
+condition: string, 
+/**
+ * Unknown when the camera did not report a valid flag.
+ */
+active: boolean | null, } | { "kind": "sound", 
+/**
+ * Camera audio source.
+ */
+input: string, 
+/**
+ * Above the upper threshold, when known.
+ */
+detected: boolean | null, 
+/**
+ * Threshold while active, peak on returning below it.
+ */
+level: number | null, };
 
 /**
  * The camera a question is about. Anything left out takes the configured default, and text may be a `$NAME`

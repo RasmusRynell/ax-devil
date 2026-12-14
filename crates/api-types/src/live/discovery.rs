@@ -1,7 +1,7 @@
 //! What the live form asks a camera and the network scan answers: the connection a question is about, the sizes,
 //! sources and topics a camera offers, and the cameras the scan found.
 
-use super::WireSecret;
+use super::{LiveReason, WireSecret};
 use foundation::ItemId;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -113,6 +113,40 @@ pub struct LiveLens {
 pub struct LiveOptics {
     /// Lenses in camera order.
     pub lenses: Vec<LiveLens>,
+}
+
+/// A line of the owner-only camera inspector stream. Every status invalidates prior properties.
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum CameraProperty {
+    /// Listening for initial values on a fresh subscription.
+    Listening,
+    /// A disconnect or dropped notification invalidated the displayed values.
+    Interrupted {
+        /// Reason for the interruption.
+        reason: LiveReason,
+    },
+    /// No further updates will arrive.
+    Failed {
+        /// Reason for the refusal.
+        reason: LiveReason,
+    },
+    /// One Image Health condition.
+    Health {
+        /// Individual condition, excluding the aggregate topic.
+        condition: String,
+        /// Unknown when the camera did not report a valid flag.
+        active: Option<bool>,
+    },
+    /// An audio input's upper threshold state.
+    Sound {
+        /// Camera audio source.
+        input: String,
+        /// Above the upper threshold, when known.
+        detected: Option<bool>,
+        /// Threshold while active, peak on returning below it.
+        level: Option<f64>,
+    },
 }
 
 /// The analytics data sources a camera publishes, the answer of the sources route.

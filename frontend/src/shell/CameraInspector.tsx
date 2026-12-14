@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { CameraEvents } from "./CameraEvents";
 import { ask } from "../client/ask";
 import { reasonOf } from "../client/errors";
 import type { LiveConnection } from "../generated/api";
@@ -13,6 +14,25 @@ export function CameraInspector({
 }: {
   connection: LiveConnection;
   onClose: () => void;
+}) {
+  const [events, setEvents] = useState(false);
+  if (events)
+    return (
+      <CameraEvents connection={connection} onClose={onClose} onOptics={() => setEvents(false)} />
+    );
+  return (
+    <CameraOptics connection={connection} onClose={onClose} onEvents={() => setEvents(true)} />
+  );
+}
+
+function CameraOptics({
+  connection,
+  onClose,
+  onEvents,
+}: {
+  connection: LiveConnection;
+  onClose: () => void;
+  onEvents: () => void;
 }) {
   const { state, reload } = useDiscovery(
     (signal) => ask("POST /api/live/optics", { request: connection, signal }),
@@ -31,6 +51,7 @@ export function CameraInspector({
       title="Camera optics"
       okLabel="Back"
       onOk={onClose}
+      footer={<Button onClick={onEvents}>Events</Button>}
       footerStart={
         <Button onClick={reload} disabled={state.phase === "loading"}>
           Refresh
