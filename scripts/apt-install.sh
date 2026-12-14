@@ -3,8 +3,10 @@
 # Usage: scripts/apt-install.sh PACKAGE...
 #
 # Runner images list their mirrors in apt-mirrors.txt, and any of them, including the ubuntu.com hosts, can stop
-# resolving from the runners. This probes each listed mirror plus mirrors.kernel.org once, keeps only the reachable
-# ones in the mirror list, points direct sources at the first, sets apt retries and short timeouts, then installs.
+# resolving from the runners. Runner images also ship third-party apt repos (such as packages.microsoft.com) that
+# intermittently fail with 403/5xx even when Ubuntu mirrors are healthy. This probes each listed Ubuntu mirror plus
+# mirrors.kernel.org once, keeps only the reachable ones in the mirror list, points direct sources at the first,
+# scopes apt-get to Ubuntu sources only, sets apt retries and short timeouts, then installs.
 # A third-party mirror is safe: apt verifies package signatures against the distribution keys.
 # Safe to run twice; the probes take at most MAX_CANDIDATES * PROBE_TIMEOUT seconds (30).
 set -euo pipefail
@@ -82,8 +84,38 @@ fi
 printf 'Acquire::Retries "5";\nAcquire::http::Timeout "20";\nAcquire::https::Timeout "20";\n' \
   | $SUDO tee "$APT_CONF_FILE" >/dev/null
 
-if ! $SUDO apt-get update; then
-  echo "error: apt-get update failed; no reachable Ubuntu mirror (tried: ${candidates[*]})" >&2
+# Scope apt-get to Ubuntu sources only so flaky third-party runner repos (e.g. packages.microsoft.com) cannot fail
+# apt-get update. Keep the runner's /etc/apt/sources.list.d intact by pointing sourceparts at a temporary copy.
+tmp_sources_dir="$(mktemp -d)"
+trap 'rm -rf "$tmp_sources_dir"' EXIT
+chmod 755 "$tmp_sources_dir"
+
+has_ubuntu_source=0
+if [ -f "$APT_SOURCES_LIST" ] && grep -qE '^[[:space:]]*deb(-src)?[[:space:]]' "$APT_SOURCES_LIST"; then
+  has_ubuntu_source=1
+fi
+for file in "$APT_SOURCES_DIR"/*.list "$APT_SOURCES_DIR"/*.sources; do
+  [ -f "$file" ] || continue
+  base="$(basename "$file")"
+  if [ "$base" = "ubuntu.sources" ] \
+    || grep -qE '(apt-mirrors\.txt|ubuntu\.com/ubuntu)' "$file" \
+    || { [ "${#reachable[@]}" -gt 0 ] && grep -qF "${reachable[0]}" "$file"; }; then
+    cp "$file" "$tmp_sources_dir/$base"
+    has_ubuntu_source=1
+  fi
+done
+
+apt_source_opts=()
+if [ "$has_ubuntu_source" -eq 1 ]; then
+  apt_source_opts=(-o "Dir::Etc::sourcelist=$APT_SOURCES_LIST" -o "Dir::Etc::sourceparts=$tmp_sources_dir")
+fi
+
+if ! $SUDO apt-get "${apt_source_opts[@]}" update; then
+  if [ "${#reachable[@]}" -eq 0 ]; then
+    echo "error: apt-get update failed; no reachable Ubuntu mirror (tried: ${candidates[*]})" >&2
+  else
+    echo "error: apt-get update failed (reachable Ubuntu mirrors: ${reachable[*]})" >&2
+  fi
   exit 1
 fi
-$SUDO apt-get install -y --no-install-recommends "$@"
+$SUDO apt-get "${apt_source_opts[@]}" install -y --no-install-recommends "$@"
