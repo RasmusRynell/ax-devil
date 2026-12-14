@@ -106,14 +106,14 @@ function because(status: LiveFeedStatus, alternatives?: string): string {
   return reasonText(status.reason);
 }
 
-/** The line a problem gets under the bar, `Video: Failed — Login rejected`; `null` for a feed that is not in trouble. */
+/** The line a problem gets under the bar, `Video: Failed - Login rejected`; `null` for a feed that is not in trouble. */
 export function problemLine(
   feed: string,
   status: LiveFeedStatus,
   alternatives?: string,
 ): string | null {
   return STATES[status.status].problem
-    ? `${feed}: ${headline(status)} — ${because(status, alternatives)}`
+    ? `${feed}: ${headline(status)} - ${because(status, alternatives)}`
     : null;
 }
 

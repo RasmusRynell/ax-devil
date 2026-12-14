@@ -311,15 +311,15 @@ fn field_arg(field: &Field, handlers: &Handlers) -> Arg {
     }
 }
 
-/// A decoder's name, then its description when it has one: `Name — description`.
+/// A decoder's name, then its description when it has one: `Name - description`.
 fn decoder_line(spec: &DecoderSpec) -> String {
     match &spec.description {
-        Some(description) => format!("{} — {description}", spec.name),
+        Some(description) => format!("{} - {description}", spec.name),
         None => spec.name.clone(),
     }
 }
 
-/// The decoder ids a handler argument accepts, each shown with its `Name — description` in `--help`.
+/// The decoder ids a handler argument accepts, each shown with its `Name - description` in `--help`.
 fn handler_parser(handlers: &Handlers) -> PossibleValuesParser {
     PossibleValuesParser::new(handlers.decoders().iter().map(|decoder| {
         let spec = decoder.spec();

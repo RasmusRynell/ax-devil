@@ -94,11 +94,11 @@ module.exports.run = async ({ window }) => {
   await editTitle("Review");
   await wait("document.title.startsWith('● ')");
   press("Escape");
-  await wait(`${title}.textContent === 'Untitled' && document.title === 'Untitled — ax-devil'`);
+  await wait(`${title}.textContent === 'Untitled' && document.title === 'Untitled - ax-devil'`);
   assert.equal(await js("document.querySelector('[aria-label=\"Unsaved changes\"]')"), null);
   await editTitle("Review");
   press("Enter");
-  await wait("document.title === '● Review — ax-devil'");
+  await wait("document.title === '● Review - ax-devil'");
   for (const theme of ["light", "dark"]) {
     nativeTheme.themeSource = theme;
     await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
@@ -106,7 +106,7 @@ module.exports.run = async ({ window }) => {
   }
   await editTitle("Untitled");
   press("Enter");
-  await wait("document.title === 'Untitled — ax-devil'");
+  await wait("document.title === 'Untitled - ax-devil'");
 
   // The title bar has the window controls, and Ctrl+= and Ctrl+0 zoom the page. A window that fills a small screen
   // counts as maximized, and then its second control is Restore.

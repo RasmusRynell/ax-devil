@@ -261,7 +261,7 @@ describe("split area", () => {
     show("initial");
     show("reload-failed-1");
     expect(screen.getByRole("alert").textContent).toBe(
-      "Could not reload: File not found — keeping previous view.",
+      "Could not reload: File not found; keeping previous view.",
     );
     expect(screen.getByText(`playing ${itemA}`)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));

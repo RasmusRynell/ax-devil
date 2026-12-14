@@ -37,7 +37,7 @@ Use the current definitions as design references, not compatibility targets.
 | Render catalogs | above | Every JSON file in the user folder is a catalog; default choice stored beside them |
 | Bookmarks CSV | `workspace/core/bookmark_csv.py` | Header row; one row per bookmark |
 | Export video | `video_viewer/export/encoder.py`, `docs/domain/invariants.md#export` | Source frame timing kept; no audio; quality presets (format and encoder: D6, decided when export is built; default MP4/H.264 through the linked FFmpeg) |
-| Scene serialization | new, below | — |
+| Scene serialization | new, below | - |
 | Caches | `docs/domain/invariants.md#data-pipeline` | Full-identity invalidation; private; rebuildable |
 | Logs | `settings/logging_config.py` | Rotating plain text ([03](03-runtime.md#logging-must)) |
 

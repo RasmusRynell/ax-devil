@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/ax-devil-banner.png" alt="ax-devil — Axis camera viewer with analytics overlays" width="100%" />
+  <img src="assets/ax-devil-banner.png" alt="ax-devil: Axis camera viewer with analytics overlays" width="100%" />
 </p>
 
 **ax-devil** is a desktop app for viewing live Axis camera streams and offline recordings together with analytics
@@ -58,6 +58,9 @@ and plugins.
 
 Start with [AGENTS.md](AGENTS.md), which coding agents and people follow alike, then the
 [architecture overview](docs/architecture/overview.md) and [module map](docs/architecture/module-map.md).
+
+To check staged text before committing, run `ln -s "$PWD/scripts/pre-commit" "$(git rev-parse --git-path hooks)/pre-commit"`
+from the repo root. If you already have a pre-commit hook, call `scripts/pre-commit` from it instead.
 
 ## License
 

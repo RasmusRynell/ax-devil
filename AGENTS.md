@@ -92,7 +92,7 @@ entry points, and keep reusable build and test steps in the Makefile.
 - Prefer simplicity over abstraction and clarity over cleverness.
 - Before adding a special case, step back and ask whether a simpler, general design would handle it, and future cases like it, without branching.
 - Prefer data structures that make the problem trivial over code that manages complexity.
-- The best abstraction is often no abstraction — just the right data in the right collection.
+- Often all you need is the right data in the right collection.
 - If multiple places need the same display or behavior decision, move that decision into the model instead of repeating conditional logic.
 - For closed sets used across the app, prefer typed domain objects (Rust enums, TypeScript string-literal unions) over raw strings when that removes duplicated branching.
 - Treat switching on runtime types (`Any` downcasts, `instanceof`, matching on a type tag to pick behavior) as a code smell. When you find yourself routing by type, ask whether the object can answer the question itself (a trait method), or whether a uniform collection such as a set or map keyed by the object removes the branching entirely.
@@ -134,7 +134,7 @@ make build      # Release build with the frontend embedded
 
 ### Project Rules
 
-- Keep device credentials out of the repo — use `AX_DEVIL_TARGET_*` env vars or config overrides.
+- Keep device credentials out of the repo. Use `AX_DEVIL_TARGET_*` env vars or config overrides.
 - In pull request descriptions, identify tested devices only by device model; omit IP addresses, usernames, passwords, and firmware versions.
 - Tests must never read or write the user's real files. Every suite runs through `scripts/isolated`, which gives it
   its own home and XDG folders and fails if the user's own ax-devil files change; a test that needs files uses its
