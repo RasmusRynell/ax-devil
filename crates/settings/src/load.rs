@@ -15,7 +15,6 @@ impl State {
             location: location.to_owned(),
             reason: reason.to_owned(),
             invalid: true,
-            forbidden: false,
         };
         let object = |name: &str| match rest.get(name) {
             None => Ok(Map::new()),
@@ -27,8 +26,8 @@ impl State {
         let mut numbers = BTreeMap::new();
         let mut settings = Map::new();
         for setting in table {
-            if setting.scope == Scope::Device {
-                // A device keeps its own; an old file's value is dropped with the next write.
+            if setting.scope == Scope::User {
+                // Each device/browser keeps its own; an old file's value is dropped with the next write.
                 stored.remove(setting.key);
                 continue;
             }

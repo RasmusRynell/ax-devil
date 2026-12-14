@@ -10,7 +10,6 @@
 //! subscribers as the new state, replaced whole, with a rising revision; a subscriber that is busy sees only the
 //! newest.
 
-mod access;
 mod env;
 mod expand;
 mod file;
@@ -49,8 +48,6 @@ pub struct Error {
     pub reason: String,
     /// Whether the user's input is at fault (as opposed to the disk).
     pub invalid: bool,
-    /// Whether the caller lacks the Full access the change needs.
-    pub forbidden: bool,
 }
 
 impl fmt::Display for Error {
@@ -135,11 +132,11 @@ impl State {
         found
     }
 
-    /// The settings the server holds: every row but the Device ones.
+    /// The settings the server holds: every Global row.
     fn rows(&self) -> impl Iterator<Item = &'static Setting> {
         self.table
             .iter()
-            .filter(|setting| setting.scope != Scope::Device)
+            .filter(|setting| setting.scope != Scope::User)
     }
 
     /// Every setting by dotted key, such as `camera.host`, with the default when the file has none, as a
@@ -166,7 +163,7 @@ impl State {
     }
 
     /// The key of every one of `commands` once the user's overrides apply; `None` when unbound. Shortcuts belong to
-    /// [`Scope::Personal`].
+    /// [`Scope::Global`].
     pub fn shortcuts(&self, commands: &[Command]) -> BTreeMap<String, Option<String>> {
         shortcuts::effective(commands, &self.overrides_for(commands))
     }
@@ -300,7 +297,6 @@ impl Settings {
             location: location.to_owned(),
             reason: reason.to_owned(),
             invalid: true,
-            forbidden: false,
         };
         if let Some(key) = patch
             .set
@@ -361,7 +357,6 @@ impl Settings {
             location: location.to_owned(),
             reason: reason.to_owned(),
             invalid: true,
-            forbidden: false,
         };
         let Some(stored) = current.values.get(key) else {
             return Err(invalid(key, "unknown setting"));

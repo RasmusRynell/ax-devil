@@ -3,17 +3,14 @@
 use crate::kind::{Kind, NoFilter, StickyValue, SyncValue};
 use serde::Serialize;
 
-/// Who a setting belongs to, which decides who may read and change it on a backend that several people use.
+/// Who a setting belongs to: shared on the server, or stored locally per user/device.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Scope {
-    /// How one person's app behaves, such as the shortcuts and the defaults for new overlays.
-    Personal,
-    /// What the server works with: device and broker defaults, folders, cache.
-    Server,
-    /// What depends on the screen in front of you, such as the theme and the text size. It lives on that device and
-    /// never reaches the server.
-    Device,
+    /// Stored on the server and shared across every Owner window.
+    Global,
+    /// Stored on this device/browser; independent per user and available to Guests.
+    User,
 }
 
 /// One declared setting.
@@ -37,8 +34,6 @@ pub struct Setting {
     pub env: bool,
     /// Whether the value is a credential: write-only, a client learns whether it is set, never the literal.
     pub secret: bool,
-    /// Whether only a caller with Full access may change it: it reaches outside ax-devil.
-    pub full_access: bool,
     /// Whether Quick Setup asks for it.
     pub quick_setup: bool,
     /// Who the setting belongs to.
@@ -54,7 +49,7 @@ pub const LANE_NAMES_DESCRIPTION: &str =
 
 /// What an entry in [`TABLE`] gets for the fields it does not state. Only the common values are here: every entry
 /// states its own `key`, `kind`, `label`, `page`, `section` and `scope`. The placeholders for those are never read;
-/// `scope` is the stricter one, so an entry that forgot it would not open a setting to every person.
+/// `scope` defaults to `Global`, so an entry that forgot it would not open a setting to every person.
 const BASE: Setting = Setting {
     key: "",
     kind: Kind::Bool { default: false },
@@ -65,9 +60,8 @@ const BASE: Setting = Setting {
     live: true,
     env: true,
     secret: false,
-    full_access: false,
     quick_setup: false,
-    scope: Scope::Server,
+    scope: Scope::Global,
 };
 
 /// Every setting the app has.
@@ -84,7 +78,7 @@ pub const TABLE: &[Setting] = &[
         section: "Appearance",
         env: false,
         quick_setup: true,
-        scope: Scope::Device,
+        scope: Scope::User,
         ..BASE
     },
     Setting {
@@ -105,7 +99,7 @@ pub const TABLE: &[Setting] = &[
         section: "Appearance",
         env: false,
         quick_setup: true,
-        scope: Scope::Device,
+        scope: Scope::User,
         ..BASE
     },
     Setting {
@@ -115,7 +109,7 @@ pub const TABLE: &[Setting] = &[
         page: None,
         section: "",
         env: false,
-        scope: Scope::Personal,
+        scope: Scope::Global,
         ..BASE
     },
     Setting {
@@ -126,7 +120,7 @@ pub const TABLE: &[Setting] = &[
         page: None,
         section: "",
         env: false,
-        scope: Scope::Personal,
+        scope: Scope::Global,
         ..BASE
     },
     Setting {
@@ -137,7 +131,7 @@ pub const TABLE: &[Setting] = &[
         page: Some("General"),
         section: "Video overlays",
         env: false,
-        scope: Scope::Personal,
+        scope: Scope::Global,
         ..BASE
     },
     Setting {
@@ -148,7 +142,7 @@ pub const TABLE: &[Setting] = &[
         page: Some("General"),
         section: "Video overlays",
         env: false,
-        scope: Scope::Personal,
+        scope: Scope::Global,
         ..BASE
     },
     Setting {
@@ -159,7 +153,7 @@ pub const TABLE: &[Setting] = &[
         page: None,
         section: "",
         env: false,
-        scope: Scope::Personal,
+        scope: Scope::Global,
         ..BASE
     },
     Setting {
@@ -174,7 +168,7 @@ pub const TABLE: &[Setting] = &[
         page: None,
         section: "",
         env: false,
-        scope: Scope::Personal,
+        scope: Scope::Global,
         ..BASE
     },
     Setting {
@@ -191,7 +185,7 @@ pub const TABLE: &[Setting] = &[
         page: None,
         section: "",
         env: false,
-        scope: Scope::Personal,
+        scope: Scope::Global,
         ..BASE
     },
     Setting {
@@ -202,7 +196,7 @@ pub const TABLE: &[Setting] = &[
         page: None,
         section: "",
         env: false,
-        scope: Scope::Personal,
+        scope: Scope::Global,
         ..BASE
     },
     Setting {
@@ -216,7 +210,7 @@ pub const TABLE: &[Setting] = &[
         page: Some("Playback"),
         section: "",
         env: false,
-        scope: Scope::Server,
+        scope: Scope::Global,
         ..BASE
     },
     Setting {
@@ -227,7 +221,7 @@ pub const TABLE: &[Setting] = &[
         page: Some("Playback"),
         section: "",
         env: false,
-        scope: Scope::Server,
+        scope: Scope::Global,
         ..BASE
     },
     Setting {
@@ -242,7 +236,7 @@ pub const TABLE: &[Setting] = &[
         section: "Device",
         env: false,
         quick_setup: true,
-        scope: Scope::Server,
+        scope: Scope::Global,
         ..BASE
     },
     Setting {
@@ -254,7 +248,7 @@ pub const TABLE: &[Setting] = &[
         label: "Host",
         page: Some("Stream defaults"),
         section: "Device",
-        scope: Scope::Server,
+        scope: Scope::Global,
         ..BASE
     },
     Setting {
@@ -265,7 +259,7 @@ pub const TABLE: &[Setting] = &[
         label: "Username",
         page: Some("Stream defaults"),
         section: "Device",
-        scope: Scope::Server,
+        scope: Scope::Global,
         ..BASE
     },
     Setting {
@@ -277,7 +271,7 @@ pub const TABLE: &[Setting] = &[
         page: Some("Stream defaults"),
         section: "Device",
         secret: true,
-        scope: Scope::Server,
+        scope: Scope::Global,
         ..BASE
     },
     Setting {
@@ -290,7 +284,7 @@ pub const TABLE: &[Setting] = &[
         label: "RTSP port",
         page: Some("Stream defaults"),
         section: "Device",
-        scope: Scope::Server,
+        scope: Scope::Global,
         ..BASE
     },
     Setting {
@@ -304,7 +298,7 @@ pub const TABLE: &[Setting] = &[
         page: Some("Stream defaults"),
         section: "Device",
         env: false,
-        scope: Scope::Server,
+        scope: Scope::Global,
         ..BASE
     },
     Setting {
@@ -318,7 +312,7 @@ pub const TABLE: &[Setting] = &[
         label: "Connection timeout (seconds)",
         page: Some("Stream defaults"),
         section: "Device",
-        scope: Scope::Server,
+        scope: Scope::Global,
         ..BASE
     },
     Setting {
@@ -331,7 +325,7 @@ pub const TABLE: &[Setting] = &[
         label: "Camera head",
         page: Some("Stream defaults"),
         section: "Video and overlay",
-        scope: Scope::Server,
+        scope: Scope::Global,
         ..BASE
     },
     Setting {
@@ -342,7 +336,7 @@ pub const TABLE: &[Setting] = &[
         page: None,
         section: "",
         env: false,
-        scope: Scope::Server,
+        scope: Scope::Global,
         ..BASE
     },
     Setting {
@@ -360,7 +354,7 @@ pub const TABLE: &[Setting] = &[
         label: "Overlay mode",
         page: Some("Stream defaults"),
         section: "Video and overlay",
-        scope: Scope::Server,
+        scope: Scope::Global,
         ..BASE
     },
     Setting {
@@ -371,7 +365,7 @@ pub const TABLE: &[Setting] = &[
         label: "RTSP decoder",
         page: Some("Stream defaults"),
         section: "Video and overlay",
-        scope: Scope::Server,
+        scope: Scope::Global,
         ..BASE
     },
     Setting {
@@ -382,7 +376,7 @@ pub const TABLE: &[Setting] = &[
         label: "Broker host",
         page: Some("Analytics"),
         section: "MQTT analytics",
-        scope: Scope::Server,
+        scope: Scope::Global,
         ..BASE
     },
     Setting {
@@ -395,7 +389,7 @@ pub const TABLE: &[Setting] = &[
         label: "Broker port",
         page: Some("Analytics"),
         section: "MQTT analytics",
-        scope: Scope::Server,
+        scope: Scope::Global,
         ..BASE
     },
     Setting {
@@ -406,7 +400,7 @@ pub const TABLE: &[Setting] = &[
         label: "Broker username",
         page: Some("Analytics"),
         section: "MQTT analytics",
-        scope: Scope::Server,
+        scope: Scope::Global,
         ..BASE
     },
     Setting {
@@ -418,7 +412,7 @@ pub const TABLE: &[Setting] = &[
         page: Some("Analytics"),
         section: "MQTT analytics",
         secret: true,
-        scope: Scope::Server,
+        scope: Scope::Global,
         ..BASE
     },
     Setting {
@@ -429,7 +423,7 @@ pub const TABLE: &[Setting] = &[
         label: "Data source",
         page: Some("Analytics"),
         section: "MQTT analytics",
-        scope: Scope::Server,
+        scope: Scope::Global,
         ..BASE
     },
     Setting {
@@ -440,7 +434,7 @@ pub const TABLE: &[Setting] = &[
         label: "Decoder",
         page: Some("Analytics"),
         section: "MQTT analytics",
-        scope: Scope::Server,
+        scope: Scope::Global,
         ..BASE
     },
     Setting {
@@ -451,7 +445,7 @@ pub const TABLE: &[Setting] = &[
         label: "Topic",
         page: Some("Analytics"),
         section: "DataHub WebSocket analytics",
-        scope: Scope::Server,
+        scope: Scope::Global,
         ..BASE
     },
     Setting {
@@ -464,7 +458,7 @@ pub const TABLE: &[Setting] = &[
         label: "Topic channel",
         page: Some("Analytics"),
         section: "DataHub WebSocket analytics",
-        scope: Scope::Server,
+        scope: Scope::Global,
         ..BASE
     },
     Setting {
@@ -475,7 +469,7 @@ pub const TABLE: &[Setting] = &[
         label: "Decoder",
         page: Some("Analytics"),
         section: "DataHub WebSocket analytics",
-        scope: Scope::Server,
+        scope: Scope::Global,
         ..BASE
     },
     Setting {
@@ -485,7 +479,7 @@ pub const TABLE: &[Setting] = &[
         page: Some("Network scan"),
         section: "Discovery",
         env: false,
-        scope: Scope::Server,
+        scope: Scope::Global,
         ..BASE
     },
     Setting {
@@ -496,7 +490,7 @@ pub const TABLE: &[Setting] = &[
         page: Some("Network scan"),
         section: "Discovery",
         env: false,
-        scope: Scope::Server,
+        scope: Scope::Global,
         ..BASE
     },
     Setting {
@@ -507,7 +501,7 @@ pub const TABLE: &[Setting] = &[
         label: "Default IP range",
         page: Some("Network scan"),
         section: "Network scan",
-        scope: Scope::Server,
+        scope: Scope::Global,
         ..BASE
     },
     Setting {
@@ -521,7 +515,7 @@ pub const TABLE: &[Setting] = &[
         page: Some("Network scan"),
         section: "Sign-in logins",
         secret: true,
-        scope: Scope::Server,
+        scope: Scope::Global,
         ..BASE
     },
     Setting {
@@ -532,8 +526,7 @@ pub const TABLE: &[Setting] = &[
         page: Some("Storage"),
         section: "Folders",
         live: false,
-        full_access: true,
-        scope: Scope::Server,
+        scope: Scope::Global,
         ..BASE
     },
     Setting {
@@ -544,23 +537,7 @@ pub const TABLE: &[Setting] = &[
         page: Some("Storage"),
         section: "Folders",
         live: false,
-        full_access: true,
-        scope: Scope::Server,
-        ..BASE
-    },
-    Setting {
-        key: "server.password_full_access",
-        // Read on every request and socket hello. A Session keeps the Full access it was created with.
-        kind: Kind::Bool { default: false },
-        label: "Full access with password",
-        description: Some(
-            "Anyone with the server password can install plugins and read this machine's environment.",
-        ),
-        page: Some("Advanced"),
-        section: "Sharing",
-        env: false,
-        full_access: true,
-        scope: Scope::Server,
+        scope: Scope::Global,
         ..BASE
     },
 ];

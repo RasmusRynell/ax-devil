@@ -18,7 +18,7 @@ mod thumbnails;
 pub mod video_cache;
 pub mod video_sources;
 
-use access::{ConnectionGate, Limits, Policy, Principal, bearer};
+use access::{ConnectionGate, Limits, Policy, Principal};
 use api_types::{
     AppInfo, Audience, ErrorWire, SHELL_API, SettingsFile, SettingsPatch, SettingsState,
     api_version, project,
@@ -269,12 +269,6 @@ impl FromRef<AppState> for Arc<Policy> {
     }
 }
 
-/// Builds the routes of the listener for other machines that the desktop opens while a session is shared: the
-/// frontend, the build's identity, and the session and playback sockets, which admit join links only.
-pub fn lan_app(state: AppState) -> Router {
-    routes::mount(Listener::Lan, state).layer(from_fn(access::security_headers))
-}
-
 /// Builds the backend's routes. The Local policy answers only pages this backend served.
 pub fn app(state: AppState) -> Router {
     let (listener, local) = match *state.policy {
@@ -289,28 +283,21 @@ pub fn app(state: AppState) -> Router {
     router.layer(from_fn(access::security_headers))
 }
 
-/// What the holder of `credential` reads of `state`: every value and shortcut, what references give only with Full
-/// access as `state` itself grants it. The one place that decides it, for a read and for the reply to a save.
+/// What an Owner reads of `state`: every value, shortcut, and resolved reference.
+/// The one place that decides it, for a read and for the reply to a save.
 fn snapshot(
     settings: &settings::Settings,
     log_file: Option<&Path>,
     state: &settings::State,
-    policy: &Policy,
-    credential: Option<&str>,
     commands: &[settings::shortcuts::Command],
 ) -> SettingsState {
-    let principal = policy.principal_in(credential, state);
     SettingsState {
         revision: state.revision(),
         values: state.values(),
         recovered: Some(state.recovered()).filter(|keys| !keys.is_empty()),
         recovered_shortcuts: Some(state.recovered_shortcuts(commands))
             .filter(|keys| !keys.is_empty()),
-        // What a reference gives is the server's environment: only Full access is told.
-        resolved: principal
-            .full_access()
-            .then(|| state.references())
-            .filter(|resolved| !resolved.is_empty()),
+        resolved: Some(state.references()).filter(|resolved| !resolved.is_empty()),
         file: Some(SettingsFile {
             path: settings.path().display().to_string(),
             version: state.version(),
@@ -321,10 +308,8 @@ fn snapshot(
 }
 
 pub(crate) async fn get_settings(
-    headers: axum::http::HeaderMap,
     State(AppState {
         settings,
-        policy,
         log_file,
         plugins,
         ..
@@ -334,8 +319,6 @@ pub(crate) async fn get_settings(
         &settings,
         log_file.as_deref(),
         &settings.state(),
-        &policy,
-        bearer(&headers),
         &shortcut_commands::of(&plugins),
     ))
 }
@@ -343,10 +326,8 @@ pub(crate) async fn get_settings(
 /// Applies a patch to the keys it names, in the order writes arrive; a rejected or unsaved patch leaves the stored
 /// state as it was.
 pub(crate) async fn patch_settings(
-    headers: axum::http::HeaderMap,
     State(AppState {
         settings,
-        policy,
         catalogs: library,
         log_file,
         plugins,
@@ -371,10 +352,7 @@ pub(crate) async fn patch_settings(
         // catalog deleted meanwhile (which resets the default under the same lock) is not stored again.
         settings
             .patch_if(&patch, &commands, |current| {
-                admit_save(&policy, bearer(&headers), current, &patch)?;
-                // Only after admission, which refuses what a caller without Full access may not read or write.
-                let full_access = policy.principal_in(bearer(&headers), current).full_access();
-                refuse_unscannable_range(&patch, full_access)?;
+                refuse_unscannable_range(&patch)?;
                 let stored = current.resolved(catalogs::DEFAULT_SETTING);
                 match routes::catalogs::default_refusal(
                     &library,
@@ -386,21 +364,11 @@ pub(crate) async fn patch_settings(
                         location: catalogs::DEFAULT_SETTING.to_owned(),
                         reason,
                         invalid: true,
-                        forbidden: false,
                     }),
                     None => Ok(()),
                 }
             })
-            .map(|state| {
-                snapshot(
-                    &settings,
-                    log_file.as_deref(),
-                    &state,
-                    &policy,
-                    bearer(&headers),
-                    &commands,
-                )
-            })
+            .map(|state| snapshot(&settings, log_file.as_deref(), &state, &commands))
     })
     .await
     .map_err(|error| {
@@ -411,9 +379,7 @@ pub(crate) async fn patch_settings(
         )
     })?;
     saved.map(Json).map_err(|error| {
-        let status = if error.forbidden {
-            StatusCode::FORBIDDEN
-        } else if error.invalid {
+        let status = if error.invalid {
             StatusCode::UNPROCESSABLE_ENTITY
         } else {
             tracing::error!("Cannot save settings: {error}");
@@ -423,35 +389,15 @@ pub(crate) async fn patch_settings(
     })
 }
 
-/// Refuses the patch if it needs Full access that this caller does not have in `current`, the stored state under the
-/// write lock.
-fn admit_save(
-    policy: &Policy,
-    credential: Option<&str>,
-    current: &settings::State,
-    patch: &settings::Patch,
-) -> Result<(), settings::Error> {
-    if policy.principal_in(credential, current).full_access() {
-        Ok(())
-    } else {
-        current.refuse_without_full_access(patch)
-    }
-}
-
-/// Refuses a patch whose `scan.range` could not be scanned. Full access is checked as the variable holds the value
-/// now when it is a `$NAME` reference, as the scan will read it; anyone else is checked as written, and a reference is
-/// not expanded for them, so what the environment holds is neither read nor reported. Blank is the local network.
-fn refuse_unscannable_range(
-    patch: &settings::Patch,
-    full_access: bool,
-) -> Result<(), settings::Error> {
+/// Refuses a patch whose `scan.range` could not be scanned. A `$NAME` reference is checked as the variable holds the
+/// value now, as the scan will read it. Blank is the local network.
+fn refuse_unscannable_range(patch: &settings::Patch) -> Result<(), settings::Error> {
     let Some(serde_json::Value::String(range)) = patch.set.get("scan.range") else {
         return Ok(());
     };
     let text = match settings::reference(range) {
         None => range.clone(),
-        Some(name) if full_access => std::env::var(name).unwrap_or_default(),
-        Some(_) => return Ok(()),
+        Some(name) => std::env::var(name).unwrap_or_default(),
     };
     if text.trim().is_empty() {
         return Ok(());
@@ -462,7 +408,6 @@ fn refuse_unscannable_range(
             location: "scan.range".to_owned(),
             reason: error.detail().to_owned(),
             invalid: true,
-            forbidden: false,
         })
 }
 
@@ -506,8 +451,8 @@ pub(crate) async fn info(principal: Principal, State(state): State<AppState>) ->
         pid: std::process::id(),
         shell: SHELL_API,
         owner: principal.is_owner(),
-        full_access: principal.full_access(),
-        config_identity: (principal.is_owner() && principal.full_access())
+        config_identity: principal
+            .is_owner()
             .then(|| state.settings.identity())
             .flatten(),
     })

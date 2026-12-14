@@ -54,12 +54,48 @@ pub struct AppInfo {
     pub shell: u32,
     /// Whether the caller of this request is the Owner.
     pub owner: bool,
-    /// Whether the caller is an Owner with Full access.
-    pub full_access: bool,
-    /// Opaque SHA-256 identity of the settings file saves replace (nearest existing ancestor canonicalized, remaining names unchanged); only an Owner with Full access receives it.
+    /// Opaque SHA-256 identity of the settings file saves replace (nearest existing ancestor canonicalized, remaining names unchanged); only an Owner receives it.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub config_identity: Option<String>,
+}
+
+/// Whether other machines on the network can open this backend with full Owner access.
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteAccessState {
+    /// Whether Owner remote access is currently enabled.
+    pub enabled: bool,
+    /// Whether this backend can toggle remote access (true in the desktop app, false for `ax-devil serve`).
+    pub controllable: bool,
+    /// The Owner link (`http://<host>:<port>/#password=<secret>`) when remote access is enabled and reachable.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub link: Option<String>,
+    /// Why no link can be handed out when enabled (for example, the network listener could not bind).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub problem: Option<String>,
+}
+
+/// Change requested on `POST /api/remote-access`.
+#[derive(Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteAccessRequest {
+    /// What to do with Owner remote access.
+    pub action: RemoteAccessAction,
+}
+
+/// Action on Owner remote access.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "kebab-case")]
+pub enum RemoteAccessAction {
+    /// Open the network listener and generate an Owner link.
+    Enable,
+    /// Clear the Owner password and close the network listener if no session is shared.
+    Disable,
+    /// Replace the Owner password with a fresh one, invalidating the previous link.
+    Regenerate,
 }
 
 /// What Clear Cache removed, as the sentence to show and the files it could not remove.

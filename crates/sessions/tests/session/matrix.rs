@@ -74,7 +74,7 @@ fn world(access: Access) -> World {
         crate::video_in(dir.path(), "b.mp4"),
     );
     let id = item.id;
-    let mut state = SessionState::new(SessionId::generate(), true);
+    let mut state = SessionState::new(SessionId::generate());
     let owner = state.seat_owner();
     let add = DocCommand::AddItems {
         items: vec![item],

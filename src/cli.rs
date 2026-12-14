@@ -301,7 +301,6 @@ fn build_launch(
             &settings::Settings::load(&paths.config_file)
                 .map_err(StartError::Settings)?
                 .state(),
-            true,
         ))
     } else {
         None
@@ -462,13 +461,13 @@ async fn serve(
     } else {
         Limits::default()
     };
+    let password = Arc::new(std::sync::RwLock::new(Some(password)));
     let state = services
         .state(Policy::Shared {
-            password: Some(password),
-            settings: Arc::clone(&services.settings),
+            password: Arc::clone(&password),
         })
         .with_limits(limits)
-        .with_hosting(Hosting::Server(base));
+        .with_hosting(Hosting::Server { base, password });
     services.serve(listener, app(state)).await?;
     Ok(ExitCode::SUCCESS)
 }

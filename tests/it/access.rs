@@ -6,7 +6,7 @@ use crate::session_client;
 use ax_devil::{
     AppState,
     access::{ConnectionGate, Limits, Policy, Refused},
-    app, lan_app,
+    app,
     plugins::Plugins,
     video_cache,
 };
@@ -57,10 +57,7 @@ fn router(policy: impl FnOnce(&Arc<settings::Settings>) -> Policy) -> (Router, K
 
 fn shared(password: &str) -> impl FnOnce(&Arc<settings::Settings>) -> Policy {
     let password = Secret::chosen(password.into()).unwrap();
-    move |settings| Policy::Shared {
-        password: Some(password),
-        settings: Arc::clone(settings),
-    }
+    move |_| Policy::shared(Some(password))
 }
 
 /// Sends a request and checks the one thing every response must carry, whatever its status.
@@ -111,10 +108,7 @@ async fn the_local_listener_answers_only_pages_it_served_and_every_response_forb
         ] {
             let (status, info) = send(&app, "GET", "/api/info", &headers, "").await;
             assert_eq!(status, StatusCode::OK, "{headers:?}");
-            assert_eq!(
-                (&info["owner"], &info["fullAccess"]),
-                (&json!(true), &json!(true))
-            );
+            assert_eq!(info["owner"], json!(true));
         }
     }
     let rebound = [("host", "evil.example")];
@@ -156,32 +150,16 @@ async fn the_local_listener_answers_only_pages_it_served_and_every_response_forb
 #[tokio::test]
 async fn a_server_answers_settings_and_sessions_only_to_the_password() {
     let (state, _folder) = state(shared("secret"));
-    let settings = Arc::clone(&state.settings);
     let app = app(state);
     let none: [(&str, &str); 0] = [];
     let wrong = [("authorization", "Bearer guess")];
     let right = [("authorization", "Bearer secret")];
 
     let (_, info) = send(&app, "GET", "/api/info", &none, "").await;
-    assert_eq!(
-        (&info["owner"], &info["fullAccess"]),
-        (&json!(false), &json!(false))
-    );
+    assert_eq!(info["owner"], json!(false));
     assert_eq!(info["shell"], api_types::SHELL_API);
     let (_, info) = send(&app, "GET", "/api/info", &right, "").await;
-    assert_eq!(
-        (&info["owner"], &info["fullAccess"]),
-        (&json!(true), &json!(false))
-    );
-    // Turning the setting on gives the holder Full access at once, with no restart.
-    settings
-        .update("server.password_full_access", |_| Some(json!(true)))
-        .unwrap();
-    let (_, info) = send(&app, "GET", "/api/info", &right, "").await;
-    assert_eq!(info["fullAccess"], json!(true));
-    settings
-        .update("server.password_full_access", |_| Some(json!(false)))
-        .unwrap();
+    assert_eq!(info["owner"], json!(true));
 
     for headers in [&none[..], &wrong[..]] {
         for (method, path) in [
@@ -200,12 +178,11 @@ async fn a_server_answers_settings_and_sessions_only_to_the_password() {
     for path in ["/api/sessions", "/api/handlers", "/api/plugins"] {
         assert_eq!(send(&app, "GET", path, &right, "").await.0, StatusCode::OK);
     }
-    // The password holder reads and patches every setting and shortcut, Personal ones too.
+    // The password holder is an Owner: reads and patches every setting and shortcut, and sees resolved values.
     let (status, settings) = send(&app, "GET", "/api/settings", &right, "").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(settings["values"]["storage.cache_dir"], "");
-    // The default references are set, but what they give is the machine's environment: only Full access sees it.
-    assert!(settings.get("resolved").is_none());
+    assert!(settings.get("resolved").is_some());
     let body =
         json!({"set": {"overlays.lane_names": false}, "shortcutsSet": {"exit": null}}).to_string();
     let (status, saved) = send(&app, "PATCH", "/api/settings", &right, &body).await;
@@ -215,13 +192,9 @@ async fn a_server_answers_settings_and_sessions_only_to_the_password() {
 }
 
 #[tokio::test]
-async fn the_listener_for_other_machines_serves_the_sockets_but_neither_settings_nor_the_session_list_nor_the_files()
- {
-    let (state, _keep) = state(|settings| Policy::Shared {
-        password: None,
-        settings: Arc::clone(settings),
-    });
-    let lan = lan_app(state);
+async fn a_shared_listener_without_an_owner_password_refuses_owner_routes_and_keeps_sockets_open() {
+    let (state, _keep) = state(|_| Policy::shared(None));
+    let lan = app(state);
     let host = [("host", "192.168.1.20:7340")];
     for path in [
         "/api/settings",
@@ -230,12 +203,13 @@ async fn the_listener_for_other_machines_serves_the_sockets_but_neither_settings
         "/api/plugins",
     ] {
         let (status, _) = send(&lan, "GET", path, &host, "").await;
-        assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}");
     }
     // A plain request is no upgrade, but it reaches the sockets, which the links' holders use.
     for path in ["/api/session", "/api/playback"] {
         let (status, _) = send(&lan, "GET", path, &host, "").await;
         assert_ne!(status, StatusCode::NOT_FOUND, "{path}");
+        assert_ne!(status, StatusCode::UNAUTHORIZED, "{path}");
     }
 }
 

@@ -259,8 +259,8 @@ export function PluginsView() {
   const { value: info, error, apply, reload } = usePluginListing();
   const { errors: frontendErrors } = usePluginRegistry();
   const failure = error ? reasonOf(error as ErrorWire) : null;
-  // Installing and removing run code on the server's machine: only Full access may.
-  const { owner, fullAccess: mayChange } = useAccess();
+  const { owner } = useAccess();
+  const mayChange = owner;
   const [path, setPath] = useState("");
   const [busy, setBusy] = useState(false);
   // Why the last install or remove failed; a list reload never clears it.

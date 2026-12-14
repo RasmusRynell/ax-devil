@@ -38,15 +38,13 @@ export interface Row {
     /** For a choice: whether it is a segmented control. */
     readonly toggle?: boolean;
   };
-  /** Where the setting lives: `device` on the screen in front of you, `personal` one Owner's own, `server` the server's. */
-  readonly scope: "device" | "personal" | "server";
+  /** Where the setting lives: `user` on this device/browser, `global` on the server. */
+  readonly scope: "user" | "global";
   readonly page: string | null;
   readonly section: string;
   readonly live: boolean;
   readonly env: boolean;
   readonly secret: boolean;
-  /** Whether only an Owner with Full access may change it. */
-  readonly full_access: boolean;
   readonly quick_setup: boolean;
 }
 

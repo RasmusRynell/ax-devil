@@ -98,7 +98,7 @@ describe("settings", () => {
       }),
     );
     const menu = (showA: boolean) => (
-      <AccessContext value={{ owner: true, fullAccess: false }}>
+      <AccessContext value={{ owner: true }}>
         <ChangesProvider>
           <SettingsProvider>
             {showA && <DefaultChoice id="user:a.json" validate={() => a} />}
@@ -179,7 +179,7 @@ describe("settings", () => {
         }),
       );
       render(
-        <AccessContext value={{ owner: true, fullAccess: false }}>
+        <AccessContext value={{ owner: true }}>
           <ChangesProvider>
             <SettingsProvider>
               <Notices />
@@ -322,7 +322,7 @@ it.each(["before reply", "after reply"])(
     );
     render(
       <ChangesProvider>
-        <AccessContext.Provider value={{ owner: true, fullAccess: true }}>
+        <AccessContext.Provider value={{ owner: true }}>
           <SettingsProvider>
             <Choices />
           </SettingsProvider>
@@ -396,7 +396,7 @@ it("reads the shortcuts again when the installed plugins change", async () => {
     vi.fn(async () => Response.json(served)),
   );
   render(
-    <AccessContext value={{ owner: true, fullAccess: false }}>
+    <AccessContext value={{ owner: true }}>
       <ChangesProvider>
         <SettingsProvider>
           <Keys />

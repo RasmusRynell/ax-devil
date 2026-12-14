@@ -85,12 +85,8 @@ pub enum Input {
         /// The link's secret.
         secret: Option<Secret>,
     },
-    /// An Owner attaches to the session. It gets an Owner seat, but a session that reads the server's environment
-    /// is driven only with Full access: without it the caller joins as a Guest, as [`Input::Join`] without a secret.
-    Attach {
-        /// Whether the Owner has Full access.
-        full_access: bool,
-    },
+    /// An Owner attaches to the session and gets an Owner seat.
+    Attach,
     /// A newer connection takes the seat over: its lease is bumped and the old connection's authority ends.
     Resume {
         /// The seat.
@@ -236,7 +232,7 @@ fn apply(next: &mut SessionState, fx: &mut Effects, input: Input) -> Result<(), 
             now_us,
         } => set_view(next, fx, seat, lease, view, seq, now_us),
         Input::Join { secret } => join(next, fx, secret.as_ref()),
-        Input::Attach { full_access } => attach(next, fx, full_access),
+        Input::Attach => attach(next, fx),
         Input::Resume { seat } => {
             let seat = next.seats.get_mut(&seat).ok_or(Refusal::SeatGone)?;
             seat.lease = Lease(seat.lease.0 + 1);
@@ -321,8 +317,8 @@ fn join(next: &mut SessionState, fx: &mut Effects, secret: Option<&Secret>) -> R
     Ok(())
 }
 
-fn attach(next: &mut SessionState, fx: &mut Effects, full_access: bool) -> Result<(), Refusal> {
-    let seat = match admission(next, full_access)? {
+fn attach(next: &mut SessionState, fx: &mut Effects) -> Result<(), Refusal> {
+    let seat = match admission(next)? {
         SeatKind::Owner => next.seat_owner(),
         SeatKind::Guest { sharing } => next.seat_guest(sharing),
     };
@@ -333,25 +329,13 @@ fn attach(next: &mut SessionState, fx: &mut Effects, full_access: bool) -> Resul
     Ok(())
 }
 
-/// The seat an Owner attaching to the session would get now, or why none: an Owner seat, except in a session that
-/// reads the server's environment and a caller without Full access, who gets a Guest seat if the session is shared.
+/// The seat an Owner attaching to the session would get now, or why none.
 /// [`Input::Attach`] and the list of sessions both ask this, so they cannot disagree.
-pub(super) fn admission(state: &SessionState, full_access: bool) -> Result<SeatKind, Refusal> {
-    let guest = if state.expands && !full_access {
-        Some(
-            state
-                .sharing
-                .as_ref()
-                .ok_or(Refusal::NotSharing)?
-                .generation,
-        )
-    } else {
-        None
-    };
+pub(super) fn admission(state: &SessionState) -> Result<SeatKind, Refusal> {
     if state.seats.len() >= MAX_SEATS {
         return Err(Refusal::Full);
     }
-    Ok(guest.map_or(SeatKind::Owner, |sharing| SeatKind::Guest { sharing }))
+    Ok(SeatKind::Owner)
 }
 
 /// Settles `seq` and applies the view if the seat may set one, else reports the refusal in the outcome. Only a seat

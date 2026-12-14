@@ -12,7 +12,7 @@ import { Shell } from "./Shell";
 export async function showShell({
   shortcuts = {},
   values = {},
-  access = { owner: true, fullAccess: false },
+  access = { owner: true },
   file,
   save,
 }: {

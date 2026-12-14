@@ -32,11 +32,10 @@ This section describes today's code; [access](access.md) is the model new code f
 
 | Listener | Reached by | Admits |
 |----------|------------|--------|
-| Local: `127.0.0.1`, for the desktop and development | The person at this machine: the Owner, with Full access | Everything; a Host guard and an Origin guard (scheme, host and port in full) keep other websites off |
-| `serve`: another machine's server | Anyone who can reach it | The server password (the Owner without Full access), join links and resume secrets |
-| Desktop LAN: opened when a session starts sharing, closed once none is shared | Anyone who can reach it | Join links, resume secrets and playback tickets only; serves the frontend, `/api/info`, `/api/client-errors` (a page reports an uncaught error to the log), the session socket and the playback socket, nothing else |
+| Local: `127.0.0.1`, for the desktop and development | The person at this machine: the Owner | Everything; a Host guard and an Origin guard (scheme, host and port in full) keep other websites off |
+| `serve` or desktop LAN (opened when a session is shared or Remote access is enabled) | Anyone who can reach it | The server password (Owner, while Remote access or `serve` is active), join links, resume secrets and playback tickets |
 
-Each request resolves to an Owner (with or without Full access) or to no credential; [access](access.md) says who may do
+Each request resolves to an Owner or to no credential; [access](access.md) says who may do
 what. A join link or resume secret admits one seat of one Session and is checked by the Session socket, and a playback
 ticket admits one stream and is checked by the playback socket. A Guest never learns a host path. The table in
 `src/routes/mod.rs` is the only place a route is mounted: method, path, the listeners that serve it and who may call it. A method it does not list answers

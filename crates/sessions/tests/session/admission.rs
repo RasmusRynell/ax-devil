@@ -81,7 +81,7 @@ async fn a_seat_holds_eight_streams_and_a_session_sixty_four() {
     let rig = Rig::new();
     let owner = rig
         .service
-        .create(true, CursorOptions::default(), Default::default())
+        .create(CursorOptions::default(), Default::default())
         .unwrap();
     owner
         .command(Command::Control(Control::Share {
@@ -92,7 +92,7 @@ async fn a_seat_holds_eight_streams_and_a_session_sixty_four() {
     let seats: Vec<_> = (0..8)
         .map(|_| {
             rig.service
-                .attach(owner.session(), true, CursorOptions::default())
+                .attach(owner.session(), CursorOptions::default())
                 .unwrap()
         })
         .collect();

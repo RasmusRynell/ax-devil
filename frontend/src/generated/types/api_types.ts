@@ -35,11 +35,7 @@ shell: number,
  */
 owner: boolean, 
 /**
- * Whether the caller is an Owner with Full access.
- */
-fullAccess: boolean, 
-/**
- * Opaque SHA-256 identity of the settings file saves replace (nearest existing ancestor canonicalized, remaining names unchanged); only an Owner with Full access receives it.
+ * Opaque SHA-256 identity of the settings file saves replace (nearest existing ancestor canonicalized, remaining names unchanged); only an Owner receives it.
  */
 configIdentity?: string, };
 
@@ -91,6 +87,41 @@ user: string,
  * The password.
  */
 password: SecretState, };
+
+/**
+ * Action on Owner remote access.
+ */
+export type RemoteAccessAction = "enable" | "disable" | "regenerate";
+
+/**
+ * Change requested on `POST /api/remote-access`.
+ */
+export type RemoteAccessRequest = { 
+/**
+ * What to do with Owner remote access.
+ */
+action: RemoteAccessAction, };
+
+/**
+ * Whether other machines on the network can open this backend with full Owner access.
+ */
+export type RemoteAccessState = { 
+/**
+ * Whether Owner remote access is currently enabled.
+ */
+enabled: boolean, 
+/**
+ * Whether this backend can toggle remote access (true in the desktop app, false for `ax-devil serve`).
+ */
+controllable: boolean, 
+/**
+ * The Owner link (`http://<host>:<port>/#password=<secret>`) when remote access is enabled and reachable.
+ */
+link?: string, 
+/**
+ * Why no link can be handed out when enabled (for example, the network listener could not bind).
+ */
+problem?: string, };
 
 /**
  * What a client learns of a secret: whether it is set and, for a `$NAME` reference, its name. Never the literal, its

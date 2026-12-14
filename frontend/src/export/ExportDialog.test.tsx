@@ -325,7 +325,7 @@ describe("export dialog", () => {
     const sent: ClientMessage[] = [];
     const jobs = new ExportJobs((message) => sent.push(message));
     render(
-      <AccessContext.Provider value={{ owner: true, fullAccess: true }}>
+      <AccessContext.Provider value={{ owner: true }}>
         <ExportDialog jobs={jobs} view={VIEW} name="clip.mp4" onClose={() => {}} />
       </AccessContext.Provider>,
     );
@@ -352,7 +352,7 @@ describe("export dialog", () => {
       ],
     };
     render(
-      <AccessContext.Provider value={{ owner: true, fullAccess: true }}>
+      <AccessContext.Provider value={{ owner: true }}>
         <ExportDialog
           jobs={new ExportJobs(() => {})}
           view={view}

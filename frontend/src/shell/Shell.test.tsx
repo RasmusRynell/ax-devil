@@ -106,7 +106,7 @@ describe("quick setup", () => {
 
   it("is not offered to a page that is not the Owner", async () => {
     await renderShell({
-      access: { owner: false, fullAccess: false },
+      access: { owner: false },
       values: { "ui.quick_setup_done": false },
     });
     expect(screen.queryByRole("dialog", { name: "Quick Setup" })).toBeNull();

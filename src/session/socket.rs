@@ -164,15 +164,14 @@ async fn hello(
     }
     match auth {
         SessionAuth::Own { server_password } => {
-            let principal = member(state, server_password.as_deref())?;
-            // Only Full access lets what the Owner types read this machine's environment.
-            let handle = sessions
-                .create(
-                    principal.full_access(),
-                    cursors,
-                    starting_overlays(&state.settings.state()),
-                )
-                .map_err(|error| refuse(error, ENDED))?;
+            member(state, server_password.as_deref())?;
+            let overlays = starting_overlays(&state.settings.state());
+            let handle = if state.policy.is_local() {
+                sessions.create(cursors, overlays)
+            } else {
+                sessions.create_remote(cursors, overlays)
+            }
+            .map_err(|error| refuse(error, ENDED))?;
             if let Some(rx) = sessions.subscribe(handle.session()) {
                 state.files.attach(handle.session(), rx);
                 // Only the first session of the Local listener starts from what the command line asked for.
@@ -188,12 +187,16 @@ async fn hello(
             session,
             server_password,
         } => {
-            let principal = member(state, server_password.as_deref())?;
+            member(state, server_password.as_deref())?;
             let id = session
                 .parse::<SessionId>()
                 .map_err(|error| refuse(error, ENDED))?;
-            sessions
-                .attach(id, principal.full_access(), cursors)
+            let result = if state.policy.is_local() {
+                sessions.attach(id, cursors)
+            } else {
+                sessions.attach_remote(id, cursors)
+            };
+            result
                 .map(|handle| (handle, owner))
                 .map_err(|error| refuse(error, ENDED))
         }

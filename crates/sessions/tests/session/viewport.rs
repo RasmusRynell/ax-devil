@@ -31,7 +31,7 @@ async fn a_viewport_never_reverts_another_owner_seats_view_nor_is_reverted_by_it
     let (item, _) = rig.open_video(&first, "a.mp4");
     let second = rig
         .service
-        .attach(first.session(), true, CursorOptions::default())
+        .attach(first.session(), CursorOptions::default())
         .unwrap();
     let other = rig.video("b.mp4");
     let other_id = other.id;
@@ -109,10 +109,7 @@ async fn a_session_starts_with_the_overlays_given_and_a_toggle_changes_the_curre
         object_details: false,
         lane_names: true,
     };
-    let owner = rig
-        .service
-        .create(true, CursorOptions::default(), start)
-        .unwrap();
+    let owner = rig.service.create(CursorOptions::default(), start).unwrap();
     assert_eq!(owner.state().presenter.overlays, start);
     owner
         .command(Command::Control(Control::Share {

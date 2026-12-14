@@ -1,0 +1,238 @@
+use super::*;
+use crate::test_support::TestApp;
+
+#[tokio::test]
+async fn a_listener_that_cannot_open_says_why_there_is_no_link() {
+    let app = TestApp::new();
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let hosting = Hosting::Lan(ShareListener::new(taken.local_addr().unwrap(), &app.state));
+    assert_eq!(hosting.link_problem(), None);
+    let listed = app.state.sessions.listing_revisions();
+
+    hosting.open().await;
+    assert!(
+        listed.has_changed().unwrap(),
+        "the list says why there is no link"
+    );
+
+    // A development build refuses before it binds, with its own reason.
+    let wanted = if cfg!(feature = "embed-assets") {
+        "cannot listen on"
+    } else {
+        "development build"
+    };
+    let problem = hosting.link_problem().unwrap();
+    assert!(problem.contains(wanted), "{problem}");
+}
+
+#[tokio::test]
+async fn the_session_list_is_told_when_the_listener_opens_and_when_it_closes() {
+    let app = TestApp::new();
+    let listener = ShareListener::new("127.0.0.1:0".parse().unwrap(), &app.state);
+    let mut listed = app.state.sessions.listing_revisions();
+    let open = Open {
+        base: LinkBase::parse_public("http://share.test").unwrap(),
+        serving: tokio::spawn(async {}),
+    };
+
+    listener.replace_open(Some(open));
+    assert!(listed.has_changed().unwrap(), "opened");
+    listed.borrow_and_update();
+    listener.replace_open(None);
+    assert!(listed.has_changed().unwrap(), "closed");
+}
+
+#[tokio::test]
+async fn remote_access_enable_regenerate_and_disable_manage_the_owner_password_and_listener() {
+    let app = TestApp::new();
+    let listener = ShareListener::new("127.0.0.1:0".parse().unwrap(), &app.state);
+    listener.replace_open(Some(Open {
+        base: LinkBase::parse_public("http://share.test").unwrap(),
+        serving: tokio::spawn(async {}),
+    }));
+
+    let initial = listener.remote_access_state();
+    assert!(!initial.enabled);
+    assert!(initial.controllable);
+    assert_eq!(initial.link, None);
+
+    let enabled = listener.enable().await;
+    assert!(enabled.enabled);
+    let first_link = enabled.link.expect("owner link");
+    let first_pw = first_link
+        .strip_prefix("http://share.test/#password=")
+        .expect("password fragment");
+    assert!(
+        listener
+            .state
+            .policy
+            .principal_for(Some(first_pw))
+            .is_owner()
+    );
+
+    let rotated = listener.regenerate().await;
+    assert!(rotated.enabled);
+    let second_link = rotated.link.expect("rotated link");
+    let second_pw = second_link
+        .strip_prefix("http://share.test/#password=")
+        .expect("password fragment");
+    assert_ne!(first_pw, second_pw);
+    assert!(
+        !listener
+            .state
+            .policy
+            .principal_for(Some(first_pw))
+            .is_owner()
+    );
+    assert!(
+        listener
+            .state
+            .policy
+            .principal_for(Some(second_pw))
+            .is_owner()
+    );
+
+    let disabled = listener.disable().await;
+    assert!(!disabled.enabled);
+    assert_eq!(disabled.link, None);
+    assert!(
+        !listener
+            .state
+            .policy
+            .principal_for(Some(second_pw))
+            .is_owner()
+    );
+    assert!(
+        listener.base().is_none(),
+        "listener closed when no session is shared"
+    );
+}
+
+#[tokio::test]
+async fn disabling_or_regenerating_remote_access_revokes_remote_owners_but_keeps_local_and_guests()
+{
+    use ::sessions::CursorOptions;
+    use ::sessions::session::{Access, Command, Control, Overlays};
+
+    let app = TestApp::new();
+    let listener = ShareListener::new("127.0.0.1:0".parse().unwrap(), &app.state);
+    listener.replace_open(Some(Open {
+        base: LinkBase::parse_public("http://share.test").unwrap(),
+        serving: tokio::spawn(async {}),
+    }));
+    listener.enable().await;
+
+    let local = app
+        .state
+        .sessions
+        .create(CursorOptions::default(), Overlays::default())
+        .unwrap();
+    local
+        .command(Command::Control(Control::Share {
+            access: Access::Watch,
+        }))
+        .unwrap();
+    let join_link = local.state().sharing.as_ref().unwrap().link.clone();
+    let guest = app
+        .state
+        .sessions
+        .join(&join_link, CursorOptions::default())
+        .unwrap();
+    let remote = app
+        .state
+        .sessions
+        .attach_remote(local.session(), CursorOptions::default())
+        .unwrap();
+    let remote_token = remote.resume_token().clone();
+
+    listener.regenerate().await;
+    assert!(
+        !remote.state().seats.contains_key(&remote.seat()),
+        "regenerate evicts remote Owner seat"
+    );
+    assert!(
+        app.state.sessions.resume(&remote_token).is_err(),
+        "evicted remote Owner cannot resume"
+    );
+    assert!(
+        local.state().seats.contains_key(&local.seat()),
+        "local Owner seat stays seated"
+    );
+    assert!(
+        guest.state().seats.contains_key(&guest.seat()),
+        "Guest seat stays seated"
+    );
+
+    let remote2 = app
+        .state
+        .sessions
+        .attach_remote(local.session(), CursorOptions::default())
+        .unwrap();
+    let remote2_token = remote2.resume_token().clone();
+
+    listener.disable().await;
+    assert!(
+        !remote2.state().seats.contains_key(&remote2.seat()),
+        "disable evicts remote Owner seat"
+    );
+    assert!(
+        app.state.sessions.resume(&remote2_token).is_err(),
+        "evicted remote Owner cannot resume after disable"
+    );
+    assert!(local.state().seats.contains_key(&local.seat()));
+    assert!(guest.state().seats.contains_key(&guest.seat()));
+    assert!(
+        listener.base().is_some(),
+        "listener stays open while the session is still shared"
+    );
+}
+
+#[test]
+fn configured_password_is_percent_encoded_in_owner_link() {
+    let base = LinkBase::parse_public("http://share.test").unwrap();
+    let secret = Secret::chosen("pw%41#&?+".to_string()).unwrap();
+    let hosting = Hosting::Server {
+        base,
+        password: Arc::new(RwLock::new(Some(secret))),
+    };
+    assert_eq!(
+        hosting.remote_access().link.as_deref(),
+        Some("http://share.test/#password=pw%2541%23%26%3F%2B"),
+    );
+}
+
+#[tokio::test]
+async fn full_shared_session_still_counts_as_shared_for_listener_liveness() {
+    use ::sessions::session::{Access, Command, Control, Overlays};
+    use ::sessions::{CursorOptions, MAX_SEATS};
+
+    let app = TestApp::new();
+    let listener = ShareListener::new("127.0.0.1:0".parse().unwrap(), &app.state);
+    let local = app
+        .state
+        .sessions
+        .create(CursorOptions::default(), Overlays::default())
+        .unwrap();
+    local
+        .command(Command::Control(Control::Share {
+            access: Access::Watch,
+        }))
+        .unwrap();
+    let join_link = local.state().sharing.as_ref().unwrap().link.clone();
+    let _guests: Vec<_> = (1..MAX_SEATS)
+        .map(|_| {
+            app.state
+                .sessions
+                .join(&join_link, CursorOptions::default())
+                .unwrap()
+        })
+        .collect();
+    assert!(
+        app.state.sessions.list().is_empty(),
+        "full session is omitted from attachable list"
+    );
+    assert!(
+        listener.any_session_shared(),
+        "listener liveness still sees the full shared session"
+    );
+}

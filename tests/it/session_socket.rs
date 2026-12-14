@@ -35,9 +35,11 @@ pub(crate) async fn serve_with(folder: &Path, launch: Option<Launch>) -> String 
     // Kept by the server task, so the backend never sees its stop signal.
     let (stop, stopping) = tokio::sync::watch::channel(false);
     let settings = Arc::new(settings);
+    let password = Arc::new(std::sync::RwLock::new(Some(
+        Secret::chosen(PASSWORD.into()).unwrap(),
+    )));
     let policy = Policy::Shared {
-        password: Some(Secret::chosen(PASSWORD.into()).unwrap()),
-        settings: Arc::clone(&settings),
+        password: Arc::clone(&password),
     };
     let state = AppState::new(
         settings,
@@ -48,7 +50,10 @@ pub(crate) async fn serve_with(folder: &Path, launch: Option<Launch>) -> String 
         &cache,
     )
     .with_launch(Arc::new(LaunchQueue::new(launch)))
-    .with_hosting(Hosting::Server(LinkBase::for_listener(None, address)));
+    .with_hosting(Hosting::Server {
+        base: LinkBase::for_listener(None, address),
+        password,
+    });
     tokio::spawn(async move {
         let service = app(state).into_make_service_with_connect_info::<SocketAddr>();
         axum::serve(listener, service).await.unwrap();
@@ -418,14 +423,10 @@ async fn a_watcher_whose_network_is_cut_takes_its_seat_back_but_not_after_the_sh
 }
 
 #[tokio::test]
-async fn a_password_holder_with_full_access_does_not_take_the_launch_meant_for_the_local_listener()
-{
+async fn a_password_holder_does_not_take_the_launch_meant_for_the_local_listener() {
     let folder = tempfile::tempdir().unwrap();
     let video = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/video/cfr_h264_gop10_bf2.mp4");
     let item = workspace::intake::video(&video, &[], &handlers::Handlers::built_in()).unwrap();
-    let on =
-        json!({"version": settings::VERSION, "settings": {"server.password_full_access": true}});
-    std::fs::write(folder.path().join("default.json"), on.to_string()).unwrap();
     let address = serve_with(folder.path(), Some(Launch::Items(vec![item]))).await;
 
     let mut owner = Socket::own(&address, Some(PASSWORD)).await;

@@ -27,70 +27,68 @@ async fn a_label_that_repeats_the_default_in_the_sessions_environment_is_stored_
         Plugins::fixed(handlers::Handlers::built_in()),
         &cache,
     );
-    for expands in [true, false] {
-        let session = state
-            .sessions
-            .create(expands, CursorOptions::default(), Default::default())
-            .unwrap();
-        let mut seq = 0;
-        let mut send = |wire: serde_json::Value| {
-            seq += 1;
-            answer(&state, &session, seq, command(wire))
-        };
-        let labels = || -> Vec<String> {
-            let doc = session.state().doc.clone();
-            doc.workspace
-                .parts()
-                .workspace
-                .items
-                .iter()
-                .map(|item| item.label.clone())
-                .collect()
-        };
-        let ids = || -> Vec<String> {
-            let doc = session.state().doc.clone();
-            doc.workspace
-                .parts()
-                .workspace
-                .items
-                .iter()
-                .map(|item| item.id.to_string())
-                .collect()
-        };
-        let add = |host: &str, label: &str| {
-            json!({"type": "addItems", "open": false,
-                "items": [{"type": "Live", "host": host, "label": label}]})
-        };
-        let rename =
-            |item: &str, label: &str| json!({"type": "renameItem", "item": item, "label": label});
+    let session = state
+        .sessions
+        .create(CursorOptions::default(), Default::default())
+        .unwrap();
+    let mut seq = 0;
+    let mut send = |wire: serde_json::Value| {
+        seq += 1;
+        answer(&state, &session, seq, command(wire))
+    };
+    let labels = || -> Vec<String> {
+        let doc = session.state().doc.clone();
+        doc.workspace
+            .parts()
+            .workspace
+            .items
+            .iter()
+            .map(|item| item.label.clone())
+            .collect()
+    };
+    let ids = || -> Vec<String> {
+        let doc = session.state().doc.clone();
+        doc.workspace
+            .parts()
+            .workspace
+            .items
+            .iter()
+            .map(|item| item.id.to_string())
+            .collect()
+    };
+    let add = |host: &str, label: &str| {
+        json!({"type": "addItems", "open": false,
+            "items": [{"type": "Live", "host": host, "label": label}]})
+    };
+    let rename =
+        |item: &str, label: &str| json!({"type": "renameItem", "item": item, "label": label});
 
-        // The default of a live stream is its host as read: a literal one as typed, a reference by its value
-        // (`Live stream` while that is no plain host), or as typed again where references are not expanded.
-        send(add("cam.local", "cam.local")).await;
-        send(add("$PATH", "Live stream")).await;
-        send(add("$PATH", "Gate")).await;
-        let now = labels();
-        assert_eq!(now[0], "", "a literal host is its own default");
-        assert_eq!(now[1], if expands { "" } else { "Live stream" });
-        assert_eq!(now[2], "Gate");
+    // The default of a live stream is its host as read: a literal one as typed, or a reference by its value
+    // (`Live stream` while that is no plain host).
+    send(add("cam.local", "cam.local")).await;
+    send(add("$PATH", "Live stream")).await;
+    send(add("$PATH", "Gate")).await;
+    let now = labels();
+    assert_eq!(now[0], "", "a literal host is its own default");
+    assert_eq!(now[1], "");
+    assert_eq!(now[2], "Gate");
 
-        send(rename(&ids()[2], "$PATH")).await;
-        assert_eq!(labels()[2], if expands { "$PATH" } else { "" });
-        send(rename(&ids()[2], "Live stream")).await;
-        assert_eq!(labels()[2], if expands { "" } else { "Live stream" });
-        send(rename(&ids()[0], "Cam")).await;
-        send(rename(&ids()[0], "  cam.local ")).await;
-        assert_eq!(labels()[0], "");
+    send(rename(&ids()[2], "$PATH")).await;
+    assert_eq!(labels()[2], "$PATH");
+    send(rename(&ids()[2], "Live stream")).await;
+    assert_eq!(labels()[2], "");
+    send(rename(&ids()[0], "Cam")).await;
+    send(rename(&ids()[0], "  cam.local ")).await;
+    assert_eq!(labels()[0], "");
 
-        // An edit that names the stream by its default clears the label too.
-        let id = ids()[0].clone();
-        let edit = json!({"type": "editItem", "item": id, "new": {
-            "type": "Live", "host": "cam.local", "label": "cam.local",
-            "overlay": {"mode": "datahub", "handler": "ADF_V1_FRAME", "topic": "t", "channel": 1}}});
-        send(rename(&id, "Mine")).await;
-        send(edit).await;
-        assert_eq!(labels()[0], "", "expands: {expands}");
-    }
+    // An edit that names the stream by its default clears the label too.
+    let id = ids()[0].clone();
+    let edit = json!({"type": "editItem", "item": id, "new": {
+        "type": "Live", "host": "cam.local", "label": "cam.local",
+        "overlay": {"mode": "datahub", "handler": "ADF_V1_FRAME", "topic": "t", "channel": 1}}});
+    send(rename(&id, "Mine")).await;
+    send(edit).await;
+    assert_eq!(labels()[0], "");
 }
 
 fn app(folder: &std::path::Path) -> AppState {
@@ -128,50 +126,45 @@ async fn adding_and_editing_a_video_or_a_staged_item_clears_a_default_label() {
     std::fs::write(&clip, b"not really a video").unwrap();
     let state = app(folder.path());
     let handlers = handlers::Handlers::built_in();
-    for expands in [true, false] {
-        let owner = state
-            .sessions
-            .create(expands, CursorOptions::default(), Default::default())
-            .unwrap();
-        let session = owner.session().to_string();
-        let video = json!({"type": "Video", "path": clip.to_str().unwrap()});
-        let with_label = |label: &str| {
-            let mut video = video.clone();
-            video["label"] = json!(label);
-            command(json!({"type": "addItems", "open": false, "items": [video]}))
-        };
-        answer(&state, &owner, 1, with_label("clip.mp4")).await;
-        answer(&state, &owner, 2, with_label("Mine")).await;
-        let labels: Vec<String> = items_of(&owner).into_iter().map(|(_, l)| l).collect();
-        assert_eq!(labels, ["", "Mine"], "expands: {expands}");
+    let owner = state
+        .sessions
+        .create(CursorOptions::default(), Default::default())
+        .unwrap();
+    let session = owner.session().to_string();
+    let video = json!({"type": "Video", "path": clip.to_str().unwrap()});
+    let with_label = |label: &str| {
+        let mut video = video.clone();
+        video["label"] = json!(label);
+        command(json!({"type": "addItems", "open": false, "items": [video]}))
+    };
+    answer(&state, &owner, 1, with_label("clip.mp4")).await;
+    answer(&state, &owner, 2, with_label("Mine")).await;
+    let labels: Vec<String> = items_of(&owner).into_iter().map(|(_, l)| l).collect();
+    assert_eq!(labels, ["", "Mine"]);
 
-        // A staged item, added or replacing one, is named the same way.
-        let stage = || {
-            let item = workspace::intake::video(&clip, &[], &handlers).unwrap();
-            let content = item
-                .resolve(
-                    &handlers,
-                    &workspace::Environment::literal(),
-                    &Default::default(),
-                )
-                .ok()
-                .unwrap();
-            let id = item.id;
-            state.staged.put(&session, item, content, None, |_| true);
-            id.to_string()
-        };
-        let added = command(json!({"type": "addResolved", "item": stage(), "label": "clip.mp4"}));
-        answer(&state, &owner, 3, added).await;
-        let target = items_of(&owner)[1].0.clone();
-        let edited = command(
-            json!({"type": "editResolved", "item": target, "ticket": stage(), "label": "clip.mp4"}),
-        );
-        answer(&state, &owner, 4, edited).await;
-        let labels: Vec<String> = items_of(&owner).into_iter().map(|(_, l)| l).collect();
-        assert_eq!(labels.len(), 3, "expands: {expands}");
-        assert!(
-            labels.iter().all(String::is_empty),
-            "{labels:?} (expands: {expands})"
-        );
-    }
+    // A staged item, added or replacing one, is named the same way.
+    let stage = || {
+        let item = workspace::intake::video(&clip, &[], &handlers).unwrap();
+        let content = item
+            .resolve(
+                &handlers,
+                &workspace::Environment::literal(),
+                &Default::default(),
+            )
+            .ok()
+            .unwrap();
+        let id = item.id;
+        state.staged.put(&session, item, content, None, |_| true);
+        id.to_string()
+    };
+    let added = command(json!({"type": "addResolved", "item": stage(), "label": "clip.mp4"}));
+    answer(&state, &owner, 3, added).await;
+    let target = items_of(&owner)[1].0.clone();
+    let edited = command(
+        json!({"type": "editResolved", "item": target, "ticket": stage(), "label": "clip.mp4"}),
+    );
+    answer(&state, &owner, 4, edited).await;
+    let labels: Vec<String> = items_of(&owner).into_iter().map(|(_, l)| l).collect();
+    assert_eq!(labels.len(), 3);
+    assert!(labels.iter().all(String::is_empty), "{labels:?}");
 }

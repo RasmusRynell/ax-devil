@@ -74,7 +74,7 @@ async function openSave(both = true) {
     return Promise.resolve(new Response(JSON.stringify(DEFAULT_SETTINGS)));
   });
   render(
-    <AccessContext.Provider value={{ owner: true, fullAccess: true }}>
+    <AccessContext.Provider value={{ owner: true }}>
       <SettingsProvider>
         <Save both={both} />
       </SettingsProvider>
@@ -264,7 +264,7 @@ async function openBatch(both = true) {
     return Promise.resolve(new Response(JSON.stringify(DEFAULT_SETTINGS)));
   });
   render(
-    <AccessContext.Provider value={{ owner: true, fullAccess: true }}>
+    <AccessContext.Provider value={{ owner: true }}>
       <SettingsProvider>
         <Batch both={both} />
       </SettingsProvider>

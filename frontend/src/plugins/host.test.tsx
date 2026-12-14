@@ -46,7 +46,7 @@ function stubBackend(info: PluginsInfo) {
 
 function renderHost(loader: PluginLoader, owner = true) {
   return render(
-    <AccessContext.Provider value={{ owner, fullAccess: owner }}>
+    <AccessContext.Provider value={{ owner }}>
       <FakeSettings state={DEFAULT_SETTINGS}>
         <SessionProvider>
           <PluginViewsProvider>

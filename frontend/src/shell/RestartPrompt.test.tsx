@@ -19,7 +19,7 @@ afterEach(() => {
 
 async function showShell(save?: () => Promise<ErrorWire | null>) {
   render(
-    <AccessContext.Provider value={{ owner: true, fullAccess: false }}>
+    <AccessContext.Provider value={{ owner: true }}>
       <FakeSettings state={DEFAULT_SETTINGS} apply={save}>
         <SessionProvider>
           <Shell version="1.2.3" />

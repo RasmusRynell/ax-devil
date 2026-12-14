@@ -34,9 +34,9 @@ export function SettingsDialog({
   onRestartNeeded: () => void;
 }) {
   const { values, savedValues, file, recovered } = useSettings();
-  // A page that holds only a join link has only the Device settings.
-  const { owner, fullAccess } = useAccess();
-  const shown = PAGED.filter((row) => owner || row.scope === "device");
+  // A page that holds only a join link has only the User settings.
+  const { owner } = useAccess();
+  const shown = PAGED.filter((row) => owner || row.scope === "user");
   const pages = [
     ...new Set([...shown.flatMap((row) => row.page ?? []), ...(file ? ["Advanced"] : [])]),
   ];
@@ -68,13 +68,7 @@ export function SettingsDialog({
     const normalized = { ...draft };
     for (const row of shown) {
       const value = draft[row.key];
-      if (
-        value === base[row.key] ||
-        typeof value !== "string" ||
-        row.secret ||
-        (row.full_access && !fullAccess)
-      )
-        continue;
+      if (value === base[row.key] || typeof value !== "string" || row.secret) continue;
       if (row.kind.type === "whole" || row.kind.type === "auto_or_whole")
         normalized[row.key] = numericInput(value, row.kind.type);
     }
@@ -104,38 +98,34 @@ export function SettingsDialog({
                 const note = `${panel}-${row.key}`;
                 return (
                   <div key={row.key} title={row.description ?? row.key} className="contents">
-                    <fieldset disabled={row.full_access && !fullAccess} className="contents">
-                      <SettingField
-                        row={row}
-                        cacheDraft={
-                          row.key === "playback.video_cache"
-                            ? { manual: manualCache, onManualChange: setManualCache }
-                            : undefined
-                        }
-                        value={draft[row.key]}
-                        marker={
-                          !row.live && (
-                            <span title="Applies after a restart" className="flex text-muted">
-                              <Icon name="rotate-cw" />
-                            </span>
-                          )
-                        }
-                        note={
-                          <>
-                            {warning && <PlainTextNote id={note} reference={row.env} />}
-                            {refusal?.location === row.key && (
-                              <Refusal reason={reasonOf(refusal)} />
-                            )}
-                          </>
-                        }
-                        describedBy={warning ? note : undefined}
-                        decoders={decoders}
-                        onChange={(value) => {
-                          repair.edit(row.key);
-                          setDraft({ ...draft, [row.key]: value });
-                        }}
-                      />
-                    </fieldset>
+                    <SettingField
+                      row={row}
+                      cacheDraft={
+                        row.key === "playback.video_cache"
+                          ? { manual: manualCache, onManualChange: setManualCache }
+                          : undefined
+                      }
+                      value={draft[row.key]}
+                      marker={
+                        !row.live && (
+                          <span title="Applies after a restart" className="flex text-muted">
+                            <Icon name="rotate-cw" />
+                          </span>
+                        )
+                      }
+                      note={
+                        <>
+                          {warning && <PlainTextNote id={note} reference={row.env} />}
+                          {refusal?.location === row.key && <Refusal reason={reasonOf(refusal)} />}
+                        </>
+                      }
+                      describedBy={warning ? note : undefined}
+                      decoders={decoders}
+                      onChange={(value) => {
+                        repair.edit(row.key);
+                        setDraft({ ...draft, [row.key]: value });
+                      }}
+                    />
                   </div>
                 );
               })}

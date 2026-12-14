@@ -11,18 +11,16 @@ use axum::{
     middleware::Next,
     response::{IntoResponse, Response},
 };
-use serde_json::Value;
 use sessions::{
     Secret, SessionId,
     session::{HeldItem, SessionState},
 };
-use settings::{Settings, State as SettingsState};
 use std::{
     collections::HashMap,
     convert::Infallible,
     fmt,
     net::IpAddr,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Arc, Mutex, PoisonError, RwLock},
 };
 use workspace::ItemId;
 
@@ -32,24 +30,19 @@ pub enum Policy {
     /// the request passes [`local_guard`].
     Local,
     /// A listener other machines reach. Nothing is granted by address or cookie: the server password, sent as a
-    /// bearer token, is the only way to be more than [`Principal::None`].
+    /// bearer token, is the only way to be [`Principal::Owner`].
     Shared {
-        /// The server password; without one nobody is an Owner here.
-        password: Option<Secret>,
-        /// Read on every request for `server.password_full_access`, which decides whether a holder of the password has
-        /// Full access. A Session keeps the `expands` it was created with when the setting changes.
-        settings: Arc<Settings>,
+        /// The server password; without one nobody is an Owner here. Shared with the desktop's [`ShareListener`] so
+        /// toggling Remote access takes effect immediately.
+        password: Arc<RwLock<Option<Secret>>>,
     },
 }
 
 /// Who a request comes from, which decides what it may do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Principal {
-    /// The Owner: the person at this machine, or a holder of the server password. `full` is Full access.
-    Owner {
-        /// Whether the Owner may reach outside ax-devil on the server's machine.
-        full: bool,
-    },
+    /// The Owner: the person at this machine, or a holder of the server password.
+    Owner,
     /// No credential.
     None,
 }
@@ -57,16 +50,18 @@ pub enum Principal {
 impl Principal {
     /// Whether this is the Owner.
     pub fn is_owner(self) -> bool {
-        matches!(self, Self::Owner { .. })
-    }
-
-    /// Whether this is an Owner with Full access.
-    pub fn full_access(self) -> bool {
-        matches!(self, Self::Owner { full: true })
+        matches!(self, Self::Owner)
     }
 }
 
 impl Policy {
+    /// A shared policy with a fixed password (or none).
+    pub fn shared(password: Option<Secret>) -> Self {
+        Self::Shared {
+            password: Arc::new(RwLock::new(password)),
+        }
+    }
+
     fn principal(&self, headers: &HeaderMap) -> Principal {
         self.principal_for(bearer(headers))
     }
@@ -74,23 +69,16 @@ impl Policy {
     /// Who holds `password`, which a browser socket sends in its first message because it cannot set headers.
     pub fn principal_for(&self, password: Option<&str>) -> Principal {
         match self {
-            Self::Local => Principal::Owner { full: true },
-            Self::Shared { settings, .. } => self.principal_in(password, &settings.state()),
-        }
-    }
-
-    /// Who holds `password` as judged against `state`, one snapshot of the settings. A save asks with the state it
-    /// holds under the write lock, so a revocation that lands meanwhile counts.
-    pub fn principal_in(&self, password: Option<&str>, state: &SettingsState) -> Principal {
-        match self {
-            Self::Local => Principal::Owner { full: true },
-            Self::Shared {
-                password: Some(secret),
-                ..
-            } if password.is_some_and(|candidate| secret.matches(candidate)) => Principal::Owner {
-                full: state.resolved("server.password_full_access") == Some(Value::Bool(true)),
-            },
-            Self::Shared { .. } => Principal::None,
+            Self::Local => Principal::Owner,
+            Self::Shared { password: current } => {
+                let guard = current.read().unwrap_or_else(PoisonError::into_inner);
+                match (&*guard, password) {
+                    (Some(secret), Some(candidate)) if secret.matches(candidate) => {
+                        Principal::Owner
+                    }
+                    _ => Principal::None,
+                }
+            }
         }
     }
 
@@ -125,8 +113,6 @@ pub enum Who {
     Public,
     /// The Owner.
     Owner,
-    /// An Owner with Full access.
-    FullAccess,
     /// A WebSocket upgrade: the socket limits admit it and the first message authenticates it: `Hello` on the
     /// Session socket, a ticket on the playback socket.
     Upgrade,
@@ -173,9 +159,7 @@ impl Caller {
     /// What this caller may read of a failure: a Guest never learns host details.
     pub fn audience(self) -> Audience {
         match self {
-            Self::Owner(principal) => Audience {
-                host_details: principal.full_access(),
-            },
+            Self::Owner(_) => Audience { host_details: true },
             Self::Guest(_) => Audience {
                 host_details: false,
             },
@@ -242,21 +226,19 @@ impl FromRequestParts<AppState> for Caller {
 
 impl Who {
     /// The status that refuses `principal` at this gate, or `None` when it passes: 401 for a caller that is not an
-    /// Owner, 403 for an Owner without the Full access the route needs. A join link or seat token can still pass
-    /// [`Self::PluginViewRead`] for a caller this refuses.
+    /// Owner. A join link or seat token can still pass [`Self::PluginViewRead`] for a caller this refuses.
     pub fn refusal(self, principal: Principal) -> Option<StatusCode> {
         match self {
             Self::Public | Self::Upgrade => None,
-            Self::Owner | Self::FullAccess | Self::PluginViewRead if !principal.is_owner() => {
+            Self::Owner | Self::PluginViewRead if !principal.is_owner() => {
                 Some(StatusCode::UNAUTHORIZED)
             }
-            Self::FullAccess if !principal.full_access() => Some(StatusCode::FORBIDDEN),
-            Self::Owner | Self::FullAccess | Self::PluginViewRead => None,
+            Self::Owner | Self::PluginViewRead => None,
         }
     }
 }
 
-/// Answers 401 or 403 unless the caller passes the gate `who` of the route.
+/// Answers 401 unless the caller passes the gate `who` of the route.
 pub async fn require(
     State((state, who)): State<(AppState, Who)>,
     request: Request,
@@ -270,11 +252,6 @@ pub async fn require(
     };
     match refusal {
         None => next.run(request).await,
-        Some(StatusCode::FORBIDDEN) => refuse(
-            StatusCode::FORBIDDEN,
-            "this needs full access",
-            "authorization",
-        ),
         Some(status) => refuse(status, "this needs the server password", "authorization"),
     }
 }

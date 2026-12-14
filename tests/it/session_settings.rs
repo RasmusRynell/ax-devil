@@ -1,7 +1,7 @@
 //! The `changed` notices on the Session socket: told to an Owner's connection after its welcome, never to a Guest.
 
 use crate::session_client::{Socket, patch_settings};
-use crate::session_socket::{PASSWORD, command, of_type, serve, view};
+use crate::session_socket::{PASSWORD, command, serve, view};
 use serde_json::json;
 
 /// The notice of `topic`.
@@ -81,57 +81,4 @@ async fn a_change_is_announced_to_an_owner_connection_and_never_to_a_join_link()
             m["type"] == "seat" && m["viewsDone"] == 1
         })
         .await;
-}
-
-#[tokio::test]
-async fn an_owner_attached_as_a_guest_seat_is_still_told_of_a_settings_change() {
-    let folder = tempfile::tempdir().unwrap();
-    let on =
-        json!({"version": settings::VERSION, "settings": {"server.password_full_access": true}});
-    std::fs::write(folder.path().join("default.json"), on.to_string()).unwrap();
-    let address = serve(folder.path()).await;
-    // A Session created with Full access reads the server's environment, so an Owner without it attaches as a Guest, if it is shared.
-    let mut creator = Socket::own(&address, Some(PASSWORD)).await;
-    let session = creator.until("welcome message", of_type("welcome")).await["session"].clone();
-    creator
-        .say(command(
-            1,
-            json!({"type": "control", "control": {"type": "share", "access": "watch"}}),
-        ))
-        .await;
-    creator
-        .until("seat with sharing started", |m| {
-            m["type"] == "seat" && !m["sharing"].is_null()
-        })
-        .await;
-    patch_settings(
-        &address,
-        PASSWORD,
-        &json!({"set": {"server.password_full_access": false}}),
-    )
-    .await;
-
-    let mut attached = Socket::connect(&address, "/api/session").await;
-    attached
-        .say(json!({"type": "hello",
-            "auth": {"type": "attach", "session": session, "serverPassword": PASSWORD},
-            "cursors": {"show": true, "share": true}}))
-        .await;
-    let first = attached
-        .until("initial settings change notice", topic("settings"))
-        .await["revision"]
-        .as_u64()
-        .unwrap();
-    let saved = patch_settings(
-        &address,
-        PASSWORD,
-        &json!({"set": {"overlays.lane_names": false}}),
-    )
-    .await;
-    let told = attached
-        .until("settings change notice after save", |m| {
-            topic("settings")(m) && m["revision"].as_u64() != Some(first)
-        })
-        .await;
-    assert_eq!(told["revision"], saved["revision"]);
 }

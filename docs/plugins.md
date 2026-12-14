@@ -28,5 +28,4 @@ and, except on Windows, everything it started when the lane no longer needs it. 
 make ax-devil run an installed decoder on a file it names, or an installed resolver with settings it chooses, and
 ax-devil then opens the paths the resolver returns. A plugin's `frontend` module runs in-process inside Owner pages with
 full DOM, CSS, and `PluginContext` access — installing a frontend plugin grants it full Owner control of ax-devil (Guests
-never load plugin frontends). An Owner without Full access can run any installed task with options they choose. Install
-only plugins you trust.
+never load plugin frontends). Install only plugins you trust.

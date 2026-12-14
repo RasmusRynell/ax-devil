@@ -194,7 +194,6 @@ mod tests {
             .state
             .sessions
             .create(
-                true,
                 sessions::CursorOptions {
                     show: true,
                     share: true,

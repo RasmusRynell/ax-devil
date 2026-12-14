@@ -113,10 +113,7 @@ async fn catalog_cli_never_writes_around_a_running_backends_owner_refusal() {
         false,
         ax_devil::plugins::Plugins::fixed(handlers::Handlers::built_in()),
         |state| {
-            state.policy = std::sync::Arc::new(ax_devil::access::Policy::Shared {
-                password: None,
-                settings: state.settings.clone(),
-            });
+            state.policy = std::sync::Arc::new(ax_devil::access::Policy::shared(None));
         },
     )
     .await;

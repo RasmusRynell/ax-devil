@@ -23,18 +23,14 @@ afterEach(async () => {
   delete document.documentElement.dataset.theme;
 });
 
-const info = (access = { owner: true, fullAccess: true }) => ({
+const info = (access = { owner: true }) => ({
   app: "ax-devil",
   api: "2",
   ...access,
 });
 
 /** A backend with the given settings; a PATCH changes the keys it names, as the real one does, or is refused with `refuse`. */
-function backend(
-  settings = DEFAULT_SETTINGS,
-  refuse?: ErrorWire,
-  access?: { owner: boolean; fullAccess: boolean },
-) {
+function backend(settings = DEFAULT_SETTINGS, refuse?: ErrorWire, access?: { owner: boolean }) {
   let current = settings;
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     if (url === "/api/info") return { ok: true, json: async () => info(access) };
@@ -92,7 +88,7 @@ describe("app shell", () => {
   });
 
   it("sends a Settings dialog choice of the server to it, and keeps the theme on the device", async () => {
-    const fetchMock = backend(DEFAULT_SETTINGS, undefined, { owner: true, fullAccess: false });
+    const fetchMock = backend(DEFAULT_SETTINGS, undefined, { owner: true });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
     pickOption(await screen.findByLabelText("Theme"), "Light");
@@ -206,7 +202,7 @@ describe("access", () => {
     const fetchMock = vi.fn(async (url: string) => ({
       ok: url === "/api/info",
       status: 401,
-      json: async () => info({ owner: false, fullAccess: false }),
+      json: async () => info({ owner: false }),
     }));
     vi.stubGlobal("fetch", fetchMock);
     window.localStorage.setItem("ax-devil.preferences", JSON.stringify({ values: {} }));

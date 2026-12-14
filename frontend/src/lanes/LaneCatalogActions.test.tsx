@@ -38,12 +38,7 @@ function routes(reply: { ok: true; body?: unknown } | { ok: false; reason: strin
 }
 
 /** `defaultId` is the catalog new views start with; `stored` is the Personal setting, which differs when it names a catalog that cannot be used. */
-function setup(
-  catalog: string,
-  defaultId: string,
-  access = { owner: true, fullAccess: false },
-  stored = defaultId,
-) {
+function setup(catalog: string, defaultId: string, access = { owner: true }, stored = defaultId) {
   const onChange = vi.fn();
   const save = vi.fn(async () => null);
   const onReload = vi.fn();
@@ -87,7 +82,7 @@ const confirmDelete = () =>
 
 describe("catalog copy and delete", () => {
   it("need an Owner", () => {
-    setup("user:night.json", "built-in:standard", { owner: false, fullAccess: false });
+    setup("user:night.json", "built-in:standard", { owner: false });
     expect(screen.getByRole("button", { name: "Use as default" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
@@ -270,7 +265,7 @@ describe("catalog copy and delete", () => {
     const { save } = setup(
       "built-in:standard",
       "built-in:standard",
-      { owner: true, fullAccess: false },
+      { owner: true },
       "user:gone.json",
     );
     fireEvent.click(screen.getByRole("button", { name: "Use as default" }));

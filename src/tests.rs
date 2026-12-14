@@ -106,49 +106,6 @@ async fn a_patch_changes_only_the_keys_it_names_and_a_refused_one_changes_nothin
 }
 
 #[tokio::test]
-async fn a_save_without_full_access_is_refused_before_a_reference_is_expanded() {
-    let folder = tempfile::tempdir().unwrap();
-    let settings =
-        Arc::new(settings::Settings::load(&folder.path().join("settings.json")).unwrap());
-    let cache = folder.path().join("cache");
-    let videos = crate::video_cache::start(&settings, &cache);
-    let (_stop, stopping) = watch::channel(false);
-    let state = AppState::new(
-        Arc::clone(&settings),
-        Policy::Shared {
-            password: Some(sessions::Secret::chosen("pw".into()).unwrap()),
-            settings: Arc::clone(&settings),
-        },
-        videos,
-        stopping,
-        plugins::Plugins::fixed(handlers::Handlers::built_in()),
-        &cache,
-    );
-    let mut request = patch(r#"{"set": {"scan.range": "$PATH"}}"#);
-    request
-        .headers_mut()
-        .insert("authorization", "Bearer pw".parse().unwrap());
-    request
-        .extensions_mut()
-        .insert(axum::extract::ConnectInfo(std::net::SocketAddr::from((
-            [10, 0, 0, 9],
-            4000,
-        ))));
-    let reply = tower::ServiceExt::oneshot(app(state), request)
-        .await
-        .unwrap();
-
-    // `PATH` is set wherever the tests run and is no address list: were it expanded, the range error would answer.
-    assert_eq!(reply.status(), StatusCode::FORBIDDEN);
-    let body = axum::body::to_bytes(reply.into_body(), usize::MAX)
-        .await
-        .unwrap();
-    let text = String::from_utf8(body.to_vec()).unwrap();
-    assert!(!text.contains(&std::env::var("PATH").unwrap()), "{text}");
-    assert!(text.contains("full access"), "{text}");
-}
-
-#[tokio::test]
 async fn catalogs_are_polled_in_the_background_so_a_file_that_appears_is_listed() {
     let folder = tempfile::tempdir().unwrap();
     let catalog_dir = folder.path().join("catalogs");
@@ -182,53 +139,4 @@ async fn catalogs_are_polled_in_the_background_so_a_file_that_appears_is_listed(
             .iter()
             .any(|info| info.id.to_string() == "user:night.json")
     );
-}
-
-#[test]
-fn a_save_is_judged_against_the_state_it_is_written_under_so_a_revocation_in_between_counts() {
-    let folder = tempfile::tempdir().unwrap();
-    let settings =
-        Arc::new(settings::Settings::load(&folder.path().join("settings.json")).unwrap());
-    let policy = Policy::Shared {
-        password: Some(sessions::Secret::chosen("pw".into()).unwrap()),
-        settings: Arc::clone(&settings),
-    };
-    let toggle = |on| {
-        settings
-            .update("server.password_full_access", |_| Some(on))
-            .unwrap()
-    };
-    let (on, off) = (toggle(true.into()), toggle(false.into()));
-    let mut change = settings::Patch::default();
-    change
-        .set
-        .insert("storage.cache_dir".into(), "/tmp/other".into());
-
-    assert!(admit_save(&policy, Some("pw"), &on, &change).is_ok());
-    let refused = admit_save(&policy, Some("pw"), &off, &change).unwrap_err();
-    assert_eq!(refused.location, "storage.cache_dir");
-
-    // The reply to a save that revokes Full access is projected by the saved state: no `resolved`.
-    toggle(true.into());
-    let with_reference = settings
-        .update("scan.range", |_| Some("$RANGE".into()))
-        .unwrap();
-    let reply = |state: &settings::State| {
-        snapshot(
-            &settings,
-            None,
-            state,
-            &policy,
-            Some("pw"),
-            settings::shortcuts::COMMANDS,
-        )
-    };
-    assert!(reply(&with_reference).resolved.is_some());
-    change.set.insert("scan.range".into(), "$RANGE".into());
-    change.set.insert("storage.cache_dir".into(), "".into());
-    change
-        .set
-        .insert("server.password_full_access".into(), false.into());
-    let saved = settings.patch(&change).unwrap();
-    assert!(reply(&saved).resolved.is_none());
 }

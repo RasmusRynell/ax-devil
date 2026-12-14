@@ -30,9 +30,8 @@ export const SETTINGS = [
     "live": true,
     "env": false,
     "secret": false,
-    "full_access": false,
     "quick_setup": true,
-    "scope": "device"
+    "scope": "user"
   },
   {
     "key": "ui.text_size",
@@ -70,9 +69,8 @@ export const SETTINGS = [
     "live": true,
     "env": false,
     "secret": false,
-    "full_access": false,
     "quick_setup": true,
-    "scope": "device"
+    "scope": "user"
   },
   {
     "key": "ui.quick_setup_done",
@@ -87,9 +85,8 @@ export const SETTINGS = [
     "live": true,
     "env": false,
     "secret": false,
-    "full_access": false,
     "quick_setup": false,
-    "scope": "personal"
+    "scope": "global"
   },
   {
     "key": "ui.main_plugin",
@@ -104,9 +101,8 @@ export const SETTINGS = [
     "live": true,
     "env": false,
     "secret": false,
-    "full_access": false,
     "quick_setup": false,
-    "scope": "personal"
+    "scope": "global"
   },
   {
     "key": "overlays.object_details",
@@ -121,9 +117,8 @@ export const SETTINGS = [
     "live": true,
     "env": false,
     "secret": false,
-    "full_access": false,
     "quick_setup": false,
-    "scope": "personal"
+    "scope": "global"
   },
   {
     "key": "overlays.lane_names",
@@ -138,9 +133,8 @@ export const SETTINGS = [
     "live": true,
     "env": false,
     "secret": false,
-    "full_access": false,
     "quick_setup": false,
-    "scope": "personal"
+    "scope": "global"
   },
   {
     "key": "overlays.default_catalog",
@@ -155,9 +149,8 @@ export const SETTINGS = [
     "live": true,
     "env": false,
     "secret": false,
-    "full_access": false,
     "quick_setup": false,
-    "scope": "personal"
+    "scope": "global"
   },
   {
     "key": "overlays.default_sync",
@@ -174,9 +167,8 @@ export const SETTINGS = [
     "live": true,
     "env": false,
     "secret": false,
-    "full_access": false,
     "quick_setup": false,
-    "scope": "personal"
+    "scope": "global"
   },
   {
     "key": "overlays.default_sticky",
@@ -195,9 +187,8 @@ export const SETTINGS = [
     "live": true,
     "env": false,
     "secret": false,
-    "full_access": false,
     "quick_setup": false,
-    "scope": "personal"
+    "scope": "global"
   },
   {
     "key": "overlays.default_object_filter",
@@ -225,9 +216,8 @@ export const SETTINGS = [
     "live": true,
     "env": false,
     "secret": false,
-    "full_access": false,
     "quick_setup": false,
-    "scope": "personal"
+    "scope": "global"
   },
   {
     "key": "playback.video_cache",
@@ -243,9 +233,8 @@ export const SETTINGS = [
     "live": true,
     "env": false,
     "secret": false,
-    "full_access": false,
     "quick_setup": false,
-    "scope": "server"
+    "scope": "global"
   },
   {
     "key": "playback.prepare_next_video",
@@ -260,9 +249,8 @@ export const SETTINGS = [
     "live": true,
     "env": false,
     "secret": false,
-    "full_access": false,
     "quick_setup": false,
-    "scope": "server"
+    "scope": "global"
   },
   {
     "key": "camera.protocol",
@@ -288,9 +276,8 @@ export const SETTINGS = [
     "live": true,
     "env": false,
     "secret": false,
-    "full_access": false,
     "quick_setup": true,
-    "scope": "server"
+    "scope": "global"
   },
   {
     "key": "camera.host",
@@ -305,9 +292,8 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": false,
-    "full_access": false,
     "quick_setup": false,
-    "scope": "server"
+    "scope": "global"
   },
   {
     "key": "camera.user",
@@ -322,9 +308,8 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": false,
-    "full_access": false,
     "quick_setup": false,
-    "scope": "server"
+    "scope": "global"
   },
   {
     "key": "camera.password",
@@ -339,9 +324,8 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": true,
-    "full_access": false,
     "quick_setup": false,
-    "scope": "server"
+    "scope": "global"
   },
   {
     "key": "camera.rtsp_port",
@@ -358,9 +342,8 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": false,
-    "full_access": false,
     "quick_setup": false,
-    "scope": "server"
+    "scope": "global"
   },
   {
     "key": "camera.rtsp_route",
@@ -386,9 +369,8 @@ export const SETTINGS = [
     "live": true,
     "env": false,
     "secret": false,
-    "full_access": false,
     "quick_setup": false,
-    "scope": "server"
+    "scope": "global"
   },
   {
     "key": "camera.timeout",
@@ -405,9 +387,8 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": false,
-    "full_access": false,
     "quick_setup": false,
-    "scope": "server"
+    "scope": "global"
   },
   {
     "key": "camera.head",
@@ -424,9 +405,8 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": false,
-    "full_access": false,
     "quick_setup": false,
-    "scope": "server"
+    "scope": "global"
   },
   {
     "key": "camera.resolution",
@@ -441,9 +421,8 @@ export const SETTINGS = [
     "live": true,
     "env": false,
     "secret": false,
-    "full_access": false,
     "quick_setup": false,
-    "scope": "server"
+    "scope": "global"
   },
   {
     "key": "camera.overlay",
@@ -477,9 +456,8 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": false,
-    "full_access": false,
     "quick_setup": false,
-    "scope": "server"
+    "scope": "global"
   },
   {
     "key": "camera.rtsp_handler",
@@ -494,9 +472,8 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": false,
-    "full_access": false,
     "quick_setup": false,
-    "scope": "server"
+    "scope": "global"
   },
   {
     "key": "broker.host",
@@ -511,9 +488,8 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": false,
-    "full_access": false,
     "quick_setup": false,
-    "scope": "server"
+    "scope": "global"
   },
   {
     "key": "broker.port",
@@ -530,9 +506,8 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": false,
-    "full_access": false,
     "quick_setup": false,
-    "scope": "server"
+    "scope": "global"
   },
   {
     "key": "broker.user",
@@ -547,9 +522,8 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": false,
-    "full_access": false,
     "quick_setup": false,
-    "scope": "server"
+    "scope": "global"
   },
   {
     "key": "broker.password",
@@ -564,9 +538,8 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": true,
-    "full_access": false,
     "quick_setup": false,
-    "scope": "server"
+    "scope": "global"
   },
   {
     "key": "broker.source_key",
@@ -581,9 +554,8 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": false,
-    "full_access": false,
     "quick_setup": false,
-    "scope": "server"
+    "scope": "global"
   },
   {
     "key": "broker.handler",
@@ -598,9 +570,8 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": false,
-    "full_access": false,
     "quick_setup": false,
-    "scope": "server"
+    "scope": "global"
   },
   {
     "key": "datahub.topic",
@@ -615,9 +586,8 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": false,
-    "full_access": false,
     "quick_setup": false,
-    "scope": "server"
+    "scope": "global"
   },
   {
     "key": "datahub.channel",
@@ -634,9 +604,8 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": false,
-    "full_access": false,
     "quick_setup": false,
-    "scope": "server"
+    "scope": "global"
   },
   {
     "key": "datahub.handler",
@@ -651,9 +620,8 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": false,
-    "full_access": false,
     "quick_setup": false,
-    "scope": "server"
+    "scope": "global"
   },
   {
     "key": "scan.on_startup",
@@ -668,9 +636,8 @@ export const SETTINGS = [
     "live": true,
     "env": false,
     "secret": false,
-    "full_access": false,
     "quick_setup": false,
-    "scope": "server"
+    "scope": "global"
   },
   {
     "key": "scan.sign_in",
@@ -685,9 +652,8 @@ export const SETTINGS = [
     "live": true,
     "env": false,
     "secret": false,
-    "full_access": false,
     "quick_setup": false,
-    "scope": "server"
+    "scope": "global"
   },
   {
     "key": "scan.range",
@@ -702,9 +668,8 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": false,
-    "full_access": false,
     "quick_setup": false,
-    "scope": "server"
+    "scope": "global"
   },
   {
     "key": "scan.logins",
@@ -728,9 +693,8 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": true,
-    "full_access": false,
     "quick_setup": false,
-    "scope": "server"
+    "scope": "global"
   },
   {
     "key": "storage.cache_dir",
@@ -744,9 +708,8 @@ export const SETTINGS = [
     "live": false,
     "env": true,
     "secret": false,
-    "full_access": true,
     "quick_setup": false,
-    "scope": "server"
+    "scope": "global"
   },
   {
     "key": "storage.catalog_dir",
@@ -760,26 +723,8 @@ export const SETTINGS = [
     "live": false,
     "env": true,
     "secret": false,
-    "full_access": true,
     "quick_setup": false,
-    "scope": "server"
-  },
-  {
-    "key": "server.password_full_access",
-    "kind": {
-      "type": "bool",
-      "default": false
-    },
-    "label": "Full access with password",
-    "description": "Anyone with the server password can install plugins and read this machine's environment.",
-    "page": "Advanced",
-    "section": "Sharing",
-    "live": true,
-    "env": false,
-    "secret": false,
-    "full_access": true,
-    "quick_setup": false,
-    "scope": "server"
+    "scope": "global"
   }
 ] as const;
 

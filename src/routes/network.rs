@@ -4,7 +4,7 @@
 //! clients follow it. Only a caller who may use this machine's resources (an Owner) can start or watch one.
 
 use super::handlers::refuse;
-use crate::{AppState, access::Principal, failure};
+use crate::AppState;
 use api_types::live::{NetworkSnapshot, ScanRequestWire, ScanStarted};
 use axum::{
     Json,
@@ -18,47 +18,16 @@ use live::{ScanLoad, network::request_from_settings};
 use std::convert::Infallible;
 
 /// Starts a scan of the range, ending the one that is running; its cameras start from none. Answers with the scan's
-/// number, which its snapshots carry. Signing in uses the logins configured on the server, which only Full access may:
-/// an Owner without it is refused when it asks to, and a scan that does not say scans without. A `$NAME` reference is
-/// read only with Full access, so without it a scan that would use a range stored as one is refused; a range in the
-/// request is scanned as given.
+/// number, which its snapshots carry.
 pub(super) async fn scan(
     State(state): State<AppState>,
-    principal: Principal,
     Json(request): Json<ScanRequestWire>,
 ) -> Response {
-    let full_access = principal.full_access();
-    if !full_access && request.sign_in == Some(true) {
-        return failure(
-            StatusCode::FORBIDDEN,
-            "sign_in",
-            "Signing in with the configured logins needs full access".to_owned(),
-        )
-        .into_response();
-    }
     let settings = state.settings.state();
-    if !full_access
-        && request.range.is_none()
-        && let Some(name) = settings
-            .stored("scan.range")
-            .and_then(|value| value.as_str())
-            .and_then(settings::reference)
-    {
-        return failure(
-            StatusCode::FORBIDDEN,
-            "scan.range",
-            format!("Scanning the range from ${name} needs full access"),
-        )
-        .into_response();
-    }
     match request_from_settings(
         &settings,
         request.range.as_deref(),
-        if full_access {
-            request.sign_in
-        } else {
-            Some(false)
-        },
+        request.sign_in,
         ScanLoad::Normal,
     ) {
         Ok(scan) => Json(ScanStarted {
@@ -153,77 +122,6 @@ mod tests {
             uptime: Some(Duration::from_secs(90)),
             sign_in: SignIn::NotTried,
         }
-    }
-
-    #[tokio::test]
-    async fn signing_in_to_found_cameras_needs_full_access() {
-        let folder = tempfile::tempdir().unwrap();
-        let settings =
-            Arc::new(settings::Settings::load(&folder.path().join("default.json")).unwrap());
-        let cache = folder.path().join("cache");
-        let videos = crate::video_cache::start(&settings, &cache);
-        let (_stop, stopping) = tokio::sync::watch::channel(false);
-        let (asked, mut logins) = mpsc::unbounded_channel();
-        let held = Arc::clone(&settings);
-        let state = crate::AppState::new(
-            Arc::clone(&settings),
-            crate::access::Policy::Shared {
-                password: Some(sessions::Secret::chosen("pw".into()).unwrap()),
-                settings,
-            },
-            videos,
-            stopping,
-            crate::plugins::Plugins::fixed(handlers::Handlers::built_in()),
-            &cache,
-        )
-        .with_network(Network::with_scanner(move |request| {
-            asked.send(request.logins.len()).unwrap();
-            mpsc::channel(1).1
-        }));
-        let router = crate::app(state);
-        let send = |body: &'static str| {
-            let mut request = post("/api/network/scan", body);
-            request
-                .headers_mut()
-                .insert("authorization", "Bearer pw".parse().unwrap());
-            request.extensions_mut().insert(axum::extract::ConnectInfo(
-                std::net::SocketAddr::from(([10, 0, 0, 9], 4000)),
-            ));
-            tower::ServiceExt::oneshot(router.clone(), request)
-        };
-
-        // An Owner without Full access may not use the logins the server holds, whether it asks or leaves it to the
-        // setting, which is on and holds a login.
-        assert_eq!(
-            send(r#"{"sign_in":true}"#).await.unwrap().status(),
-            StatusCode::FORBIDDEN
-        );
-        assert!(logins.try_recv().is_err());
-        // The scanner is asked in its own task, so each request is awaited before the next replaces it.
-        for body in [r#"{"sign_in":false}"#, "{}"] {
-            assert_eq!(send(body).await.unwrap().status(), StatusCode::OK);
-            let asked = timeout(Duration::from_secs(10), logins.recv()).await;
-            assert_eq!(asked.unwrap(), Some(0), "{body}");
-        }
-
-        // A stored `$NAME` range is the server's environment: refused by name without Full access, unless the request
-        // brings its own range.
-        held.update("scan.range", |_| Some("$PATH".into())).unwrap();
-        let refused = send("{}").await.unwrap();
-        assert_eq!(refused.status(), StatusCode::FORBIDDEN);
-        let body = axum::body::to_bytes(refused.into_body(), usize::MAX)
-            .await
-            .unwrap();
-        let text = String::from_utf8(body.to_vec()).unwrap();
-        assert!(
-            text.contains("scan.range") && text.contains("$PATH"),
-            "{text}"
-        );
-        assert!(!text.contains(&std::env::var("PATH").unwrap()), "{text}");
-        assert_eq!(
-            send(r#"{"range":"10.9.9.0/30"}"#).await.unwrap().status(),
-            StatusCode::OK
-        );
     }
 
     #[tokio::test]

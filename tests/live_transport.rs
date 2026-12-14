@@ -173,11 +173,11 @@ async fn camera_accepts(
     );
     let handle = state
         .sessions
-        .create(true, CursorOptions::default(), Default::default())
+        .create(CursorOptions::default(), Default::default())
         .unwrap();
     let item = intake::live(
         new,
-        &defaults(&state.settings.state(), true),
+        &defaults(&state.settings.state()),
         &Handlers::built_in(),
     )
     .unwrap();

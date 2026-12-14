@@ -279,10 +279,9 @@ async fn answer(
         return refused(refusal);
     }
     let session = handle.state();
-    let defaults = live::defaults(&state.settings.state(), session.expands);
+    let defaults = live::defaults(&state.settings.state());
     let saved = saved::Saved::new(
         &session.doc.workspace.workspace,
-        session.expands,
         super::project::audience_of(&session, handle.seat(), handle.lease()),
     );
     let (command, watch) = match wire::command(

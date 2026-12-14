@@ -256,7 +256,7 @@ describe("main plugin pane", () => {
     registerMapMount();
     const save = vi.fn(async () => null);
     await renderShell({
-      access: { owner: false, fullAccess: false },
+      access: { owner: false },
       values: { "ui.main_plugin": "room-viewer.map" },
       save,
     });

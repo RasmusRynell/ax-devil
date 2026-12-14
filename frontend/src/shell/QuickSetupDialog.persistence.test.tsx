@@ -59,7 +59,7 @@ async function mount() {
   }
   return render(
     <ChangesProvider>
-      <AccessContext.Provider value={{ owner: true, fullAccess: true }}>
+      <AccessContext.Provider value={{ owner: true }}>
         <SettingsProvider>
           <Host />
         </SettingsProvider>

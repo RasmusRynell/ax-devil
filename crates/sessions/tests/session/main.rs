@@ -138,7 +138,7 @@ impl Rig {
     pub(crate) fn shared(&self, access: Access) -> (Handle, Handle) {
         let owner = self
             .service
-            .create(true, CursorOptions::default(), Default::default())
+            .create(CursorOptions::default(), Default::default())
             .unwrap();
         owner
             .command(Command::Control(Control::Share { access }))

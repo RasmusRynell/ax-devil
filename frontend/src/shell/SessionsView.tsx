@@ -1,6 +1,13 @@
-import { useEffect, useState, type ButtonHTMLAttributes } from "react";
+import { useEffect, useId, useState, type ButtonHTMLAttributes } from "react";
 import { useAccess } from "../client/access";
-import type { ControlCommand, SessionSummary } from "../generated/api";
+import { ask } from "../client/ask";
+import { reasonOf } from "../client/errors";
+import type {
+  ControlCommand,
+  RemoteAccessAction,
+  RemoteAccessState,
+  SessionSummary,
+} from "../generated/api";
 import { useResource } from "../client/resource";
 import { Button } from "../kit/Button";
 import { Chip } from "../kit/Chips";
@@ -12,6 +19,8 @@ import { FIELD, QUIET } from "../kit/look";
 import type { MenuEntry } from "../kit/Menu";
 import { Refusal } from "../kit/Refusal";
 import { SectionCaption } from "../kit/SectionCaption";
+import { Switch } from "../kit/Switch";
+import { Tabs } from "../kit/Tabs";
 import { presenceColor } from "../session/Presence";
 import { useCommand, useParticipants, useSession } from "../session/session";
 import { ConnectDialog } from "./ConnectDialog";
@@ -21,11 +30,12 @@ const COPIED_MS = 1500;
 const SHORT_ID = 6;
 /** What a session without a join link says when the backend did not say why. */
 const NO_LINK = "No join link";
+const SESSION_TABS = ["Session", "Remote access"] as const;
+type SessionsTab = (typeof SESSION_TABS)[number];
 
 /** The Sessions of this backend, current while `enabled`; empty when there is none or the list is unavailable. */
 function useServerSessions(enabled: boolean): readonly SessionSummary[] {
-  // The list depends on Full access too, which follows a setting. A failed read keeps the last list.
-  const { value } = useResource(["sessions", "settings"], enabled ? "GET /api/sessions" : null);
+  const { value } = useResource(["sessions"], enabled ? "GET /api/sessions" : null);
   return value ?? [];
 }
 
@@ -71,8 +81,22 @@ function Action({
   );
 }
 
-/** The join link, selectable, with the button that copies it; the reason there is none when there is none. */
-function JoinLink({ link, problem }: { link: string | null; problem: string | null }) {
+/** A selectable link with a copy button, or the reason there is none. */
+function CopyableLink({
+  link,
+  problem,
+  fallback,
+  label,
+  copyLabel,
+  cursorId,
+}: {
+  link: string | null;
+  problem: string | null;
+  fallback: string;
+  label: string;
+  copyLabel: string;
+  cursorId: string;
+}) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -84,20 +108,20 @@ function JoinLink({ link, problem }: { link: string | null; problem: string | nu
       {link ? (
         <input
           readOnly
-          aria-label="Join link"
+          aria-label={label}
           value={link}
           onFocus={(event) => event.currentTarget.select()}
           className={`${FIELD} min-w-0 flex-1`}
         />
       ) : (
         <span id="no-join-link" className="min-w-0 flex-1 break-words text-muted">
-          {problem ?? NO_LINK}
+          {problem ?? fallback}
         </span>
       )}
       <Button
         icon={copied ? "check" : "copy"}
-        label="Copy join link"
-        data-cursor-id="sessions:copy"
+        label={copyLabel}
+        data-cursor-id={cursorId}
         aria-describedby={link ? undefined : "no-join-link"}
         disabled={!link}
         onClick={() => {
@@ -105,6 +129,77 @@ function JoinLink({ link, problem }: { link: string | null; problem: string | nu
         }}
       />
     </>
+  );
+}
+
+/** One-click Owner remote access: opens the LAN listener and provides a copyable Owner link. */
+function RemoteAccessPanel({
+  remote,
+  apply,
+  onFailure,
+}: {
+  remote: RemoteAccessState;
+  apply: (next: RemoteAccessState) => void;
+  onFailure: (reason: string | null) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+
+  const update = async (action: RemoteAccessAction) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const answer = await ask("POST /api/remote-access", { request: { action } });
+      if (answer.ok) {
+        apply(answer.value);
+        onFailure(null);
+      } else {
+        onFailure(reasonOf(answer.error));
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section aria-label="Remote access" className="flex flex-col gap-xs">
+      {remote.controllable && (
+        <div className="min-h-row px-m flex items-center" data-cursor-id="sessions:remote-toggle">
+          <div className="flex-1">
+            <Switch
+              label="Allow remote access"
+              checked={remote.enabled}
+              onChange={(on) => void update(on ? "enable" : "disable")}
+            />
+          </div>
+        </div>
+      )}
+      {remote.link && (
+        <div className={ROW}>
+          <CopyableLink
+            link={remote.link}
+            problem={null}
+            fallback=""
+            label="Remote access link"
+            copyLabel="Copy remote access link"
+            cursorId="sessions:remote-copy"
+          />
+          {remote.controllable && (
+            <Button
+              icon="rotate-cw"
+              label="Regenerate remote access link"
+              data-cursor-id="sessions:remote-regenerate"
+              disabled={busy}
+              onClick={() => void update("regenerate")}
+            />
+          )}
+        </div>
+      )}
+      {remote.problem && (
+        <div className="px-m">
+          <Refusal reason={remote.problem} />
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -117,6 +212,14 @@ export function SessionsView() {
   const owner = state === "owner";
   const unshared = state === "none";
   const others = useServerSessions(granted && !owner).filter((other) => other.id !== session?.id);
+  const { value: remote, apply: applyRemote } = useResource(
+    ["sessions"],
+    granted ? "GET /api/remote-access" : null,
+  );
+  const hasRemote = Boolean(granted && remote && (remote.controllable || remote.link));
+  const [tab, setTab] = useState<SessionsTab>("Session");
+  const panelId = useId();
+  const activeTab: SessionsTab = hasRemote ? tab : "Session";
   const bridge = window.axDevilWindow;
   const [connecting, setConnecting] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -125,146 +228,182 @@ export function SessionsView() {
   const control = (change: ControlCommand) =>
     command({ type: "control", control: change }).then(() => setFailure(null), report);
   const link = session?.link ?? null;
+  const participantCount = !unshared && participants.length > 0 ? participants.length : undefined;
 
   return (
     <>
-      {(granted || !unshared) && (
-        <section aria-label="Session" className="flex flex-col gap-xs">
-          <SectionCaption
-            heading="Session"
-            count={!unshared && participants.length > 0 ? participants.length : undefined}
-          />
-          {unshared && (
-            <Action
-              icon="users"
-              data-cursor-id="sessions:start"
-              onClick={() => void control({ type: "share", access: "watch" })}
-            >
-              Start sharing
-            </Action>
-          )}
-          {owner && (
-            <Action
-              icon="x"
-              data-cursor-id="sessions:stop"
-              onClick={() => void control({ type: "stop" })}
-            >
-              Stop sharing
-            </Action>
-          )}
-          {(state === "guest" || attached) && (
-            <Action icon="x" data-cursor-id="sessions:leave" onClick={leave}>
-              Leave
-            </Action>
-          )}
-          {owner && (
-            <>
-              <div className={ROW}>
-                <JoinLink link={link} problem={session?.linkProblem ?? null} />
-                {link && (
-                  <Button
-                    icon="rotate-cw"
-                    label="Regenerate link"
-                    data-cursor-id="sessions:regenerate"
-                    onClick={() => void control({ type: "regenerateLink" })}
-                  />
+      {hasRemote && remote && (
+        <Tabs
+          label="Sessions"
+          tabs={SESSION_TABS}
+          value={activeTab}
+          onChange={setTab}
+          panelId={panelId}
+          counts={{ Session: participantCount }}
+          active={{ "Remote access": remote.enabled }}
+        />
+      )}
+      <div id={panelId} role={hasRemote ? "tabpanel" : undefined} className="flex flex-col gap-m">
+        {activeTab === "Remote access" && remote ? (
+          <RemoteAccessPanel remote={remote} apply={applyRemote} onFailure={setFailure} />
+        ) : (
+          <>
+            {(granted || !unshared) && (
+              <section aria-label="Session" className="flex flex-col gap-xs">
+                {!hasRemote && <SectionCaption heading="Session" count={participantCount} />}
+                {unshared && (
+                  <Action
+                    icon="users"
+                    data-cursor-id="sessions:start"
+                    onClick={() => void control({ type: "share", access: "watch" })}
+                  >
+                    Start sharing
+                  </Action>
                 )}
-              </div>
-              <Checkbox
-                label="Let guests explore on their own"
-                checked={sharing !== null && sharing !== "watch"}
-                onChange={(explore) =>
-                  void control({ type: "setAccess", access: explore ? "explore" : "watch" })
-                }
-                data-cursor-id="sessions:explore"
-                className="min-h-row px-m"
-              />
-              <Checkbox
-                label="Let guests view plugins"
-                checked={pluginViews}
-                onChange={(enabled) => void control({ type: "setPluginViews", enabled })}
-                data-cursor-id="sessions:plugins"
-                className="min-h-row px-m"
-              />
-            </>
-          )}
-          {!unshared && (
-            <ul className="m-0 flex list-none flex-col p-0">
-              {participants.map((participant) => (
-                <li key={participant.id} className={ROW}>
-                  <span
-                    aria-hidden
-                    data-swatch
-                    className="size-icon shrink-0 rounded-full"
-                    style={{ background: presenceColor(participant.color) }}
-                  />
-                  <span className="min-w-0 flex-1 truncate">
-                    {participant.name}
-                    {participant.id === you && <span className="text-muted"> (you)</span>}
-                  </span>
-                  {participant.mode === "exploring" && <Chip>Exploring</Chip>}
-                  {participant.role === "owner" && (
-                    <span role="img" aria-label="Owner" title="Owner" className="flex text-muted">
-                      <Icon name="crown" />
-                    </span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
-      {unshared && bridge?.connect && (
-        <Action icon="plug" data-cursor-id="sessions:connect" onClick={() => setConnecting(true)}>
-          Connect to server
-        </Action>
-      )}
-      {unshared && bridge?.disconnect && (
-        <Action
-          icon="plug"
-          data-cursor-id="sessions:disconnect"
-          onClick={() => void bridge.disconnect?.().catch(report)}
-        >
-          Disconnect
-        </Action>
-      )}
+                {owner && (
+                  <Action
+                    icon="x"
+                    data-cursor-id="sessions:stop"
+                    onClick={() => void control({ type: "stop" })}
+                  >
+                    Stop sharing
+                  </Action>
+                )}
+                {(state === "guest" || attached) && (
+                  <Action icon="x" data-cursor-id="sessions:leave" onClick={leave}>
+                    Leave
+                  </Action>
+                )}
+                {owner && (
+                  <>
+                    <div className={ROW}>
+                      <CopyableLink
+                        link={link}
+                        problem={session?.linkProblem ?? null}
+                        fallback={NO_LINK}
+                        label="Join link"
+                        copyLabel="Copy join link"
+                        cursorId="sessions:copy"
+                      />
+                      {link && (
+                        <Button
+                          icon="rotate-cw"
+                          label="Regenerate link"
+                          data-cursor-id="sessions:regenerate"
+                          onClick={() => void control({ type: "regenerateLink" })}
+                        />
+                      )}
+                    </div>
+                    <Checkbox
+                      label="Let guests explore on their own"
+                      checked={sharing !== null && sharing !== "watch"}
+                      onChange={(explore) =>
+                        void control({ type: "setAccess", access: explore ? "explore" : "watch" })
+                      }
+                      data-cursor-id="sessions:explore"
+                      className="min-h-row px-m"
+                    />
+                    <Checkbox
+                      label="Let guests view plugins"
+                      checked={pluginViews}
+                      onChange={(enabled) => void control({ type: "setPluginViews", enabled })}
+                      data-cursor-id="sessions:plugins"
+                      className="min-h-row px-m"
+                    />
+                  </>
+                )}
+                {!unshared && (
+                  <ul className="m-0 flex list-none flex-col p-0">
+                    {participants.map((participant) => (
+                      <li key={participant.id} className={ROW}>
+                        <span
+                          aria-hidden
+                          data-swatch
+                          className="size-icon shrink-0 rounded-full"
+                          style={{ background: presenceColor(participant.color) }}
+                        />
+                        <span className="min-w-0 flex-1 truncate">
+                          {participant.name}
+                          {participant.id === you && <span className="text-muted"> (you)</span>}
+                        </span>
+                        {participant.mode === "exploring" && <Chip>Exploring</Chip>}
+                        {participant.role === "owner" && (
+                          <span
+                            role="img"
+                            aria-label="Owner"
+                            title="Owner"
+                            className="flex text-muted"
+                          >
+                            <Icon name="crown" />
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            )}
+            {unshared && bridge?.connect && (
+              <Action
+                icon="plug"
+                data-cursor-id="sessions:connect"
+                onClick={() => setConnecting(true)}
+              >
+                Connect to server
+              </Action>
+            )}
+            {unshared && bridge?.disconnect && (
+              <Action
+                icon="plug"
+                data-cursor-id="sessions:disconnect"
+                onClick={() => void bridge.disconnect?.().catch(report)}
+              >
+                Disconnect
+              </Action>
+            )}
+            {others.length > 0 && (
+              <section aria-label="Other sessions" className="flex flex-col gap-xs">
+                <SectionCaption heading="Other sessions" count={others.length} />
+                <ul className="m-0 flex list-none flex-col p-0">
+                  {others.map((other) => {
+                    const name = `Session ${other.id.slice(0, SHORT_ID)}`;
+                    return (
+                      <li key={other.id}>
+                        <ContextMenu
+                          entries={copyEntries(other.link ?? null, other.linkProblem ?? null)}
+                          onSelect={() => copyLink(other.link ?? null)}
+                        >
+                          <div data-cursor-id={`session:${other.id}`} className={ROW}>
+                            <span className="min-w-0 flex-1 truncate">{name}</span>
+                            <span
+                              className="flex items-center gap-s text-muted"
+                              title="Participants"
+                            >
+                              <Icon name="users" />
+                              {other.participants}
+                            </span>
+                            <Action
+                              aria-label={`Continue ${name}`}
+                              data-cursor-id={`session:${other.id}:attach`}
+                              onClick={() => attach(other.id).then(() => setFailure(null), report)}
+                            >
+                              Continue
+                            </Action>
+                          </div>
+                        </ContextMenu>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            )}
+          </>
+        )}
+      </div>
       {failure && (
         <div className="px-m">
           <Refusal reason={failure} />
         </div>
-      )}
-      {others.length > 0 && (
-        <section aria-label="Other sessions" className="flex flex-col gap-xs">
-          <SectionCaption heading="Other sessions" count={others.length} />
-          <ul className="m-0 flex list-none flex-col p-0">
-            {others.map((other) => {
-              const name = `Session ${other.id.slice(0, SHORT_ID)}`;
-              return (
-                <li key={other.id}>
-                  <ContextMenu
-                    entries={copyEntries(other.link ?? null, other.linkProblem ?? null)}
-                    onSelect={() => copyLink(other.link ?? null)}
-                  >
-                    <div data-cursor-id={`session:${other.id}`} className={ROW}>
-                      <span className="min-w-0 flex-1 truncate">{name}</span>
-                      <span className="flex items-center gap-s text-muted" title="Participants">
-                        <Icon name="users" />
-                        {other.participants}
-                      </span>
-                      <Action
-                        aria-label={`Continue ${name}`}
-                        data-cursor-id={`session:${other.id}:attach`}
-                        onClick={() => attach(other.id).then(() => setFailure(null), report)}
-                      >
-                        Continue
-                      </Action>
-                    </div>
-                  </ContextMenu>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
       )}
       {connecting && <ConnectDialog onClose={() => setConnecting(false)} />}
     </>

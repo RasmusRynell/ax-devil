@@ -140,7 +140,7 @@ export function QuickSetupDialog({
               value: textOf(draft[row.key]),
               onChange: (value: string) => {
                 repair.edit(row.key);
-                if (row.scope === "device") previewDevice(row.key, value);
+                if (row.scope === "user") previewDevice(row.key, value);
                 setDraft({ ...draft, [row.key]: value });
               },
             };

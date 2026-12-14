@@ -30,7 +30,7 @@ afterEach(() => {
 /** A desktop window on another machine's server, which turned the stored password down. */
 async function rejected() {
   render(
-    <AccessContext.Provider value={{ owner: false, fullAccess: false }}>
+    <AccessContext.Provider value={{ owner: false }}>
       <SessionProvider>
         <p>app</p>
       </SessionProvider>
@@ -71,7 +71,7 @@ describe("a browser that opened a server with a password", () => {
 
   const open = () =>
     render(
-      <AccessContext.Provider value={{ owner: false, fullAccess: false }}>
+      <AccessContext.Provider value={{ owner: false }}>
         <SessionProvider>
           <p>app</p>
         </SessionProvider>

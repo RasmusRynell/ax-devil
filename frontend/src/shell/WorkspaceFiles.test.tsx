@@ -34,7 +34,7 @@ afterEach(() => {
 /** The shell of the window's own Session, once it is seated; resolves to the Session's room. */
 async function renderShell(state = DEFAULT_SETTINGS) {
   render(
-    <AccessContext.Provider value={{ owner: true, fullAccess: false }}>
+    <AccessContext.Provider value={{ owner: true }}>
       <FakeSettings state={state}>
         <ChangesProvider>
           <SessionProvider>
