@@ -34,7 +34,7 @@ and D20 belongs to the overlay path. Decisions already taken are in [14](14-buil
 | ID | Question | Recommended answer |
 |----|----------|--------------------|
 | D8 | May literal passwords in the config and in workspace files be stored in the operating system's keychain? | Yes, as an option; `$VARIABLE` references stay the default |
-| D12 | Should the app check the HTTPS certificate of a DataHub (the camera-side data service), which the old app does not? | No, as before; add certificate pinning as an option later |
+| D12 | Should the app check the camera's HTTPS certificate? | Not by default for lab cameras; [opt in to system or custom CA trust](../../crates/camera/README.md) |
 | D14 | Which libraries handle the live connections (RTSP video, MQTT, WebSocket) and the camera's device API? | Third-party RTSP and MQTT clients that give each frame its camera capture time, plus a small Axis device-API module that sets up and removes the temporary MQTT publisher (LV-08) |
 
 ## Before settings and polish

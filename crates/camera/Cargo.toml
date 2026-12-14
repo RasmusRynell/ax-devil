@@ -25,11 +25,12 @@ futures-util = { version = "0.3", default-features = false }
 # The tunnel's session cookie.
 getrandom = "0.4"
 http-auth = { version = "0.1", default-features = false, features = ["basic-scheme", "digest-scheme"] }
-# TLS is rustls on the ring provider with certificates unverified (device.rs), so no default provider is installed.
+# All camera transports use the explicit ring provider and trust policy in tls.rs.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
 # Pinned: the RTSP session, auth and RTCP come from retina; packet assembly is ours (rtsp/assemble.rs), because retina's depacketizers drop the RTP header extension.
 retina = "=0.4.22"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-platform-verifier = "0.7"
 # Pinned: the broker connection and the typed refusal codes come from rumqttc. Plain TCP only, as the camera's own MQTT client.
 rumqttc = { version = "=0.25.1", default-features = false }
 serde_json.workspace = true
@@ -49,6 +50,7 @@ md-5 = "0.10"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring"] }
 sha2 = "0.10"
+tempfile = "3"
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "signal", "test-util"] }
 # Names a `log` record by its own target in the tests that look at what is logged.
 tracing-log = "0.2"
