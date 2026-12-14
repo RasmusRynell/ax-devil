@@ -1,7 +1,63 @@
 // Generated from api_types::live::discovery by make; do not edit.
 
+import type { LiveReason } from "./api_types.live";
 import type { WireSecret } from "./api_types.live.new_live";
 import type { LiveProtocol } from "./workspace.live";
+
+/**
+ * A line of the owner-only camera inspector stream. Every status invalidates prior properties.
+ */
+export type CameraProperty = { "kind": "listening" } | { "kind": "interrupted", 
+/**
+ * Reason for the interruption.
+ */
+reason: LiveReason, } | { "kind": "failed", 
+/**
+ * Reason for the refusal.
+ */
+reason: LiveReason, } | { "kind": "health", 
+/**
+ * Individual condition, excluding the aggregate topic.
+ */
+condition: string, 
+/**
+ * Unknown when the camera did not report a valid flag.
+ */
+active: boolean | null, } | { "kind": "sound", 
+/**
+ * Camera audio source.
+ */
+input: string, 
+/**
+ * Above the upper threshold, when known.
+ */
+detected: boolean | null, 
+/**
+ * Threshold while active, peak on returning below it.
+ */
+level: number | null, };
+
+/**
+ * A single physical operation, never persisted or replayed on reconnect.
+ */
+export type LensAction = { "kind": "zoom", "value": number } | { "kind": "focus", "value": number } | { "kind": "autofocus" } | { "kind": "reset_focus" };
+
+/**
+ * Owner request to adjust one physical lens.
+ */
+export type LensRequest = { 
+/**
+ * The connection inspected in the live form.
+ */
+connection: LiveConnection, 
+/**
+ * Identifier reported by the camera.
+ */
+id: string, 
+/**
+ * The explicit operation to perform.
+ */
+action: LensAction, };
 
 /**
  * The camera a question is about. Anything left out takes the configured default, and text may be a `$NAME`
@@ -51,6 +107,48 @@ head: number,
  * The sizes, in the camera's order; none when the head's list holds no valid size.
  */
 resolutions: Array<LiveResolution>, };
+
+/**
+ * A physical lens, independent of the viewer's digital zoom.
+ */
+export type LiveLens = { 
+/**
+ * Device-assigned optics identifier, not a head number.
+ */
+id: string, 
+/**
+ * Operations the lens reports.
+ */
+capabilities: Array<string>, 
+/**
+ * Upper zoom limit, when motorized.
+ */
+max_magnification: number | null, 
+/**
+ * Current optical zoom factor.
+ */
+magnification: number | null, 
+/**
+ * Current normalized focus position.
+ */
+focus_position: number | null, 
+/**
+ * Whether the zoom motor is running.
+ */
+zoom_moving: boolean, 
+/**
+ * Whether the focus motor is running.
+ */
+focus_moving: boolean, };
+
+/**
+ * All lenses on the queried camera.
+ */
+export type LiveOptics = { 
+/**
+ * Lenses in camera order.
+ */
+lenses: Array<LiveLens>, };
 
 /**
  * A stream size a camera offers.

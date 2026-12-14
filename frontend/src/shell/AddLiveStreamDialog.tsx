@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CommandFailed, reasonOf } from "../client/errors";
 import type { HandlersInfo, LiveConnection, NewLiveWire } from "../generated/api";
 import { useAccess } from "../client/access";
+import { Button } from "../kit/Button";
+import { CameraInspector } from "./CameraInspector";
 import { Dialog, DialogBody } from "../kit/Dialog";
 import { Form } from "../kit/Form";
 import { seedOf, type AddSeed } from "../live/cameras";
@@ -112,6 +114,7 @@ export function AddLiveStreamDialog({
   const [form, setForm] = useState<LiveForm>(() => formFrom(values, start));
   const [handlers, setHandlers] = useState<HandlersInfo | null>(null);
   const [adding, setAdding] = useState(false);
+  const [inspecting, setInspecting] = useState(false);
   const [refused, setRefused] = useState<Refused | null>(null);
   // Add was pressed with something missing: the empty required fields say so.
   const [attempted, setAttempted] = useState(false);
@@ -284,9 +287,23 @@ export function AddLiveStreamDialog({
     }
   };
 
+  if (inspecting) {
+    return (
+      <CameraInspector
+        name={connection.host ?? ""}
+        connection={connection}
+        onClose={() => setInspecting(false)}
+      />
+    );
+  }
   return (
     <Dialog
       title={title}
+      footerStart={
+        <Button disabled={!hostUsable || adding} onClick={() => setInspecting(true)}>
+          Inspect
+        </Button>
+      }
       okLabel={okLabel}
       onOk={() => void add()}
       onCancel={onClose}

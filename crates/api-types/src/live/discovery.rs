@@ -1,7 +1,7 @@
 //! What the live form asks a camera and the network scan answers: the connection a question is about, the sizes,
 //! sources and topics a camera offers, and the cameras the scan found.
 
-use super::WireSecret;
+use super::{LiveReason, WireSecret};
 use foundation::ItemId;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -87,6 +87,91 @@ pub struct LiveResolutions {
     pub common: Vec<LiveResolution>,
     /// The heads with a list of their own.
     pub heads: Vec<LiveHeadResolutions>,
+}
+
+/// A physical lens, independent of the viewer's digital zoom.
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+pub struct LiveLens {
+    /// Device-assigned optics identifier, not a head number.
+    pub id: String,
+    /// Operations the lens reports.
+    pub capabilities: Vec<String>,
+    /// Upper zoom limit, when motorized.
+    pub max_magnification: Option<f64>,
+    /// Current optical zoom factor.
+    pub magnification: Option<f64>,
+    /// Current normalized focus position.
+    pub focus_position: Option<f64>,
+    /// Whether the zoom motor is running.
+    pub zoom_moving: bool,
+    /// Whether the focus motor is running.
+    pub focus_moving: bool,
+}
+
+/// A single physical operation, never persisted or replayed on reconnect.
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+pub enum LensAction {
+    /// Absolute optical magnification.
+    Zoom(f64),
+    /// Normalized manual position.
+    Focus(f64),
+    /// Ask the camera to focus once.
+    Autofocus,
+    /// Reset focus only.
+    ResetFocus,
+}
+
+/// Owner request to adjust one physical lens.
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+pub struct LensRequest {
+    /// The connection inspected in the live form.
+    pub connection: LiveConnection,
+    /// Identifier reported by the camera.
+    pub id: String,
+    /// The explicit operation to perform.
+    pub action: LensAction,
+}
+
+/// All lenses on the queried camera.
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+pub struct LiveOptics {
+    /// Lenses in camera order.
+    pub lenses: Vec<LiveLens>,
+}
+
+/// A line of the owner-only camera inspector stream. Every status invalidates prior properties.
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum CameraProperty {
+    /// Listening for initial values on a fresh subscription.
+    Listening,
+    /// A disconnect or dropped notification invalidated the displayed values.
+    Interrupted {
+        /// Reason for the interruption.
+        reason: LiveReason,
+    },
+    /// No further updates will arrive.
+    Failed {
+        /// Reason for the refusal.
+        reason: LiveReason,
+    },
+    /// One Image Health condition.
+    Health {
+        /// Individual condition, excluding the aggregate topic.
+        condition: String,
+        /// Unknown when the camera did not report a valid flag.
+        active: Option<bool>,
+    },
+    /// An audio input's upper threshold state.
+    Sound {
+        /// Camera audio source.
+        input: String,
+        /// Above the upper threshold, when known.
+        detected: Option<bool>,
+        /// Threshold while active, peak on returning below it.
+        level: Option<f64>,
+    },
 }
 
 /// The analytics data sources a camera publishes, the answer of the sources route.

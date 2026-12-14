@@ -11,6 +11,7 @@
 //! [`LiveReason`](api_types::live::LiveReason).
 
 mod bridge;
+pub mod camera_events;
 pub mod camera_questions;
 mod connector;
 #[cfg(any(test, feature = "fake"))]

@@ -9,6 +9,8 @@ mod error;
 mod live;
 mod logtext;
 mod mqtt;
+/// Physical lens capabilities and position.
+pub mod optics;
 mod rtsp;
 mod scan;
 mod target;
@@ -29,3 +31,8 @@ pub use scan::{Found, MAX_TARGETS, ScanFailed, ScanLoad, ScanPorts, SignIn, Targ
 pub use target::{Broker, Camera, Head, Host, Login, Scheme, Secret, Web};
 pub use url::Url;
 pub use vapix::{Identity, ImageSizes, Resolution, SourceKey};
+
+mod websocket;
+
+mod events;
+pub use events::{LiveEvents, Notification, open_events};

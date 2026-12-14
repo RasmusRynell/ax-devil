@@ -10,8 +10,8 @@ use crate::{AppState, Failure, session::live::defaults};
 use api_types::{
     Audience, ErrorParams, ErrorWire,
     live::{
-        LiveConnection, LiveReason, LiveResolutions, LiveTopics, NewLiveOverlayWire, NewLiveWire,
-        ResolutionsRequest, SourcesAnswer, SourcesOverlay, SourcesRequest,
+        LiveConnection, LiveOptics, LiveReason, LiveResolutions, LiveTopics, NewLiveOverlayWire,
+        NewLiveWire, ResolutionsRequest, SourcesAnswer, SourcesOverlay, SourcesRequest,
     },
     project,
 };
@@ -85,6 +85,66 @@ fn camera(state: &AppState, connection: LiveConnection) -> Result<ResolvedCamera
         Err(Interrupt::Failed(error)) => Err(invalid(&error)),
         Err(Interrupt::Cancelled) => unreachable!("nothing cancels this token"),
     }
+}
+
+pub(super) async fn events(
+    State(state): State<AppState>,
+    Json(connection): Json<LiveConnection>,
+) -> Result<axum::response::Response, Failure> {
+    use axum::{body::Body, http::header, response::IntoResponse};
+    let camera = camera(&state, connection)?;
+    let inspector =
+        live::camera_events::Inspector::open(&camera, live::timeout(&state.settings.state()))
+            .map_err(camera_failed)?;
+    let lines = futures_util::stream::unfold(
+        (inspector, state.stopping.clone()),
+        |(mut events, mut stopping)| async move {
+            let property = tokio::select! {
+                next = events.next_property() => next?,
+                _ = stopping.wait_for(|stop| *stop) => return None,
+            };
+            let line = serde_json::to_vec(&property).map(|mut bytes| {
+                bytes.push(b'\n');
+                bytes
+            });
+            Some((line, (events, stopping)))
+        },
+    );
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/x-ndjson"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        Body::from_stream(lines),
+    )
+        .into_response())
+}
+
+pub(super) async fn adjust(
+    State(state): State<AppState>,
+    Json(request): Json<api_types::live::LensRequest>,
+) -> Result<StatusCode, Failure> {
+    let camera = camera(&state, request.connection)?;
+    live::camera_questions::adjust(
+        &camera,
+        live::timeout(&state.settings.state()),
+        &request.id,
+        request.action,
+    )
+    .await
+    .map_err(camera_failed)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(super) async fn optics(
+    State(state): State<AppState>,
+    Json(connection): Json<LiveConnection>,
+) -> Result<Json<LiveOptics>, Failure> {
+    let camera = camera(&state, connection)?;
+    live::camera_questions::optics(&camera, live::timeout(&state.settings.state()))
+        .await
+        .map(Json)
+        .map_err(camera_failed)
 }
 
 /// The stream sizes the head of the connection's camera offers.

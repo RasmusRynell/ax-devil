@@ -62,6 +62,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     registry.visit::<api_types::LoginView>();
     // Not reached from a root, but the frontend imports it.
     registry.visit::<api_types::live::NetworkSnapshot>();
+    registry.visit::<api_types::live::CameraProperty>();
     let constants = constants();
     let problems = registry.problems(&constants);
     if !problems.is_empty() {

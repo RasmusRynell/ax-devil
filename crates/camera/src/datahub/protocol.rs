@@ -2,18 +2,13 @@
 
 use serde_json::{Value, json};
 
-use crate::error::{CameraError, ErrorKind};
+use crate::error::CameraError;
 use crate::live::DataHubStamp;
+use crate::websocket::protocol;
 
 pub(super) const SAMPLE_METHOD: &str = "data-hub_v1:topicSample";
 pub(super) const SUBSCRIBE: &str = "data-hub_v1:subscribe";
 pub(super) const LIST_TOPICS: &str = "data-hub_v1:listTopics";
-
-/// A failure of the JSON-RPC exchange. The camera answered, but not in a way another try would change, so it is not
-/// retryable.
-pub(super) fn protocol(detail: &str) -> CameraError {
-    CameraError::new(ErrorKind::Unsupported, detail)
-}
 
 /// The subscription to one topic on one channel, from now on.
 pub(super) fn subscribe_params(topic: &str, channel: u32) -> Value {
@@ -114,6 +109,7 @@ pub(super) fn result(response: &Value, id: &str, method: &str) -> Result<Value, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::ErrorKind;
 
     fn sample_text(extra: Value) -> String {
         let mut params = json!({

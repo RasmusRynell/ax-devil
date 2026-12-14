@@ -12,6 +12,7 @@ use axum::response::{IntoResponse, Response};
 use camera::{Camera, Host, Login, Scheme, Secret, Web};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
+use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use super::digest::{self, Algorithm};
@@ -92,6 +93,7 @@ struct Shared {
 /// A running fake; dropping it stops it.
 pub struct FakeDataHub {
     pub addr: SocketAddr,
+    pub events: mpsc::Receiver<WebSocket>,
     shared: Arc<Shared>,
     tls: bool,
     task: JoinHandle<()>,
@@ -124,9 +126,26 @@ impl FakeDataHub {
             behaviour,
             seen: Mutex::new(Seen::default()),
         });
+        let (tx, events) = mpsc::channel(1);
         let app = Router::new()
             .route("/axis-cgi/wssession.cgi", axum::routing::get(token))
             .route("/vapix/ws/v1", axum::routing::get(upgrade))
+            .route(
+                "/vapix/ws-data-stream",
+                axum::routing::get(
+                    move |Query(query): Query<std::collections::HashMap<String, String>>,
+                          socket: WebSocketUpgrade| async move {
+                        if query.get("wssession").map(String::as_str) != Some(TOKEN)
+                            || query.get("sources").map(String::as_str) != Some("events")
+                        {
+                            return StatusCode::UNAUTHORIZED.into_response();
+                        }
+                        socket.on_upgrade(move |socket| async move {
+                            let _ = tx.send(socket).await;
+                        })
+                    },
+                ),
+            )
             .with_state(shared.clone());
         let task = tokio::spawn(async move {
             if tls {
@@ -141,6 +160,7 @@ impl FakeDataHub {
         });
         Self {
             addr,
+            events,
             shared,
             tls,
             task,
