@@ -67,6 +67,7 @@ beforeEach(() => {
       if (url === "/api/live/check" && loginRefused)
         return new Response(JSON.stringify(found("10.0.0.2", { state: "Refused" })));
       if (url === "/api/network/scan") return new Response(JSON.stringify({ scan: startedScan }));
+      if (url === "/api/live/optics") return Response.json({ lenses: [] });
       if (url !== "/api/network") return new Response(null, { status: 204 });
       await holdStream;
       return new Response(
@@ -438,6 +439,20 @@ describe("stream menu", () => {
     expect(added).toHaveBeenCalledWith({
       found: expect.objectContaining({ address: "10.0.0.2" }),
     });
+  });
+});
+
+it("inspects with the saved login rather than sending credentials", async () => {
+  await renderView("initial");
+  fireEvent.contextMenu(await screen.findByText("Lobby"));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Inspect camera" }));
+  await waitFor(() => expect(fetched).toHaveBeenCalledWith("/api/live/optics", expect.any(String)));
+  const request = fetched.mock.calls.find(([url]) => url === "/api/live/optics");
+  expect(JSON.parse(String(request?.[1]))).toEqual({
+    host: "10.0.0.9",
+    protocol: "https",
+    port: 0,
+    like: streams.ids.lobby,
   });
 });
 

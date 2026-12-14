@@ -24,6 +24,7 @@ export type RowAction =
   | "addStream"
   | "copyAddress"
   | "information"
+  | "inspect"
   | "edit"
   | "remove";
 
@@ -46,6 +47,7 @@ export const ACTIONS: Record<
   },
   copyAddress: { menu: "Copy address", tip: "", group: 1 },
   information: { menu: "Information", tip: "", group: 1 },
+  inspect: { menu: "Inspect camera", tip: "", group: 1 },
   edit: { menu: "Edit", tip: "", group: 2 },
   remove: { menu: "Remove", tip: "", group: 2 },
 };
@@ -309,6 +311,7 @@ function cameraRow(
   const learned = camera.streams.map(({ id }) => checks.get(id)).find((check) => check) ?? scan;
   const aside = learned?.identity.model || status.text || "Stopped";
   const host = camera.address;
+  const like = camera.streams.find(({ recipe }) => recipe)?.id;
   const children = camera.streams.map((stream, at) =>
     streamRow(stream, statuses[at] ?? IDLE, checks.get(stream.id), thumbnails, viewed),
   );
@@ -324,7 +327,8 @@ function cameraRow(
     mark: { icon: MARKS[status.state].icon, color: idle ? "muted" : MARKS[status.state].color },
     dim: idle,
     action: "addStream",
-    menu: ["addStream", "copyAddress", "information"],
+    // Only the Owner is told a recipe, so only the Owner may inspect, with the login saved with that stream.
+    menu: ["addStream", "copyAddress", "information", ...(like ? (["inspect"] as const) : [])],
     thumbnail: children.find((child) => child.thumbnail)?.thumbnail ?? null,
     search: searchText(
       { tag: "", label: camera.name, aside, detail: "" },
@@ -333,7 +337,7 @@ function cameraRow(
     facets: learned ? facetsOf(learned) : [],
     scan: learned,
     children,
-    subject: { camera, like: camera.streams.find(({ recipe }) => recipe)?.id },
+    subject: { camera, like },
   };
   return { row, status };
 }

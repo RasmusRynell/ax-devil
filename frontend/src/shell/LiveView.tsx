@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { useAccess } from "../client/access";
-import type { NewLiveWire } from "../generated/api";
+import type { LiveConnection, NewLiveWire } from "../generated/api";
 import { camerasOf, type AddSeed } from "../live/cameras";
 import { useLoginChecks } from "../live/checks";
 import { cameraInformation, informationOf, networkCameraInformation } from "../live/information";
@@ -19,6 +19,7 @@ import { useSettings } from "../client/settings";
 import { useCan, useCommand, useDoc } from "../session/session";
 import { writeClipboard } from "../tools/table/clipboard";
 import { useShow, useShownItems } from "../viewer/useViewers";
+import { CameraInspector } from "./CameraInspector";
 import { useItemDialogs } from "./ItemDialogs";
 import { useKept } from "../kit/keptState";
 import { withKey } from "../kit/sets";
@@ -51,6 +52,10 @@ export function LiveView({ onAdd }: { onAdd: (seed: AddSeed) => void }) {
   const [order, setOrder] = useKept<Order>("live:order", "address");
   const [hidden, setHidden] = useKept("live:facets", NO_FACETS);
   const [problem, setProblem] = useState<string | null>(null);
+  const [inspecting, setInspecting] = useState<{
+    name: string;
+    connection: LiveConnection;
+  } | null>(null);
   const { edit, inform, dialogs } = useItemDialogs();
   // How each stream resolved, which keeps it under its camera while it resolves again or fails.
   const known = useRef(new Map<string, NewLiveWire>());
@@ -126,6 +131,13 @@ export function LiveView({ onAdd }: { onAdd: (seed: AddSeed) => void }) {
         if (stream) inform(informationOf(stream, checks.get(item) ?? owner?.scan ?? null));
       } else if (camera) inform(cameraInformation(camera, row.scan));
       else if (found) inform(networkCameraInformation(found));
+    } else if (action === "inspect" && camera && like) {
+      const recipe = camera.streams.find(({ id }) => id === like)?.recipe;
+      // The backend signs in with the login saved with `like`; none reaches the window.
+      if (recipe) {
+        const { host, protocol, port } = recipe;
+        setInspecting({ name: camera.name, connection: { host, protocol, port, like } });
+      }
     } else if (action === "edit" && item) {
       const stored = items?.find(({ id }) => id === item);
       if (stored) edit(stored);
@@ -169,6 +181,7 @@ export function LiveView({ onAdd }: { onAdd: (seed: AddSeed) => void }) {
       />
       {scans && <ScanSettings snapshot={snapshot} epoch={epoch} connected={connected} />}
       {dialogs}
+      {inspecting && <CameraInspector {...inspecting} onClose={() => setInspecting(null)} />}
     </div>
   );
 }

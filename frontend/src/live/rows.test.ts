@@ -264,13 +264,28 @@ describe("stream status", () => {
 });
 
 describe("camera menus and information", () => {
-  it("offers Copy address and Information on added and discovered cameras, with Add only when signed in", () => {
+  it("offers Copy address and Information on every camera, Add only when signed in, Inspect only with a saved login", () => {
     const signedIn = scanned("10.0.0.7", {
       sign_in: { state: "SignedIn", login_index: 0, architecture: "aarch64", soc: "Artpec-8" },
     });
     const unsigned = scanned("10.0.0.8", { sign_in: { state: "NotTried" } });
     const [live, network] = sections(new Map(), [signedIn, unsigned]);
-    expect(live?.rows[0]?.menu).toEqual(["addStream", "copyAddress", "information"]);
+    expect(live?.rows[0]?.menu).toEqual(["addStream", "copyAddress", "information", "inspect"]);
+    // A Guest is told no recipe, so has no login to inspect a camera with.
+    const [guest] = sectionsOf({
+      cameras: camerasOf(WORKSPACE).map((camera) => ({
+        ...camera,
+        streams: camera.streams.map((stream) => ({ ...stream, recipe: null })),
+      })),
+      found: [],
+      scanned: false,
+      reported: new Map(),
+      checks: new Map(),
+      thumbnails: false,
+      viewed: new Set(),
+      order: "address",
+    });
+    expect(guest?.rows[0]?.menu).not.toContain("inspect");
     expect(network?.rows.map((row) => row.menu)).toEqual([
       ["add", "addStream", "copyAddress", "information"],
       ["addStream", "copyAddress", "information"],

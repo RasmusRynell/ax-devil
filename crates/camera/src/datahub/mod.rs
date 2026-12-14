@@ -17,7 +17,8 @@ use crate::error::CameraError;
 use crate::live::{Counters, FeedOut, LiveMessages, Message, Reconnect, Status, Task};
 use crate::logtext::escaped;
 use crate::target::{Camera, Scheme};
-use protocol::{LIST_TOPICS, SUBSCRIBE, Sample, protocol};
+use crate::websocket::protocol;
+use protocol::{LIST_TOPICS, SUBSCRIBE, Sample};
 use socket::{Early, Socket};
 
 /// How many samples may wait for the app.
