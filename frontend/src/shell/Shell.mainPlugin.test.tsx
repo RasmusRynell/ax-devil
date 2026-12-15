@@ -193,63 +193,46 @@ describe("main plugin pane", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("prunes an open plugin pane from the layout when its plugin is no longer installed", async () => {
-    stubPluginsFetch(Promise.resolve({ plugins: [] }));
-    const save = vi.fn(async () => null);
-    const room = await renderShell({
-      values: { "ui.main_plugin": "removed-plugin.view" },
-      save,
-    });
-    act(() => room.show(videos, "a-open"));
-    await screen.findByText("viewer");
-    act(() =>
-      room.publish({
-        ...room.presenter,
-        layout: {
-          type: "split",
-          axis: "row",
-          share: 5000,
-          first: { type: "pane", viewer: 1 },
-          second: { type: "plugin", view: "removed-plugin.view" },
-        },
-      }),
-    );
+  it.each(["removed", "failed"] as const)(
+    "prunes an open pane only for a removed plugin: %s",
+    async (state) => {
+      const failed: PluginsInfo["plugins"][number] = {
+        source: { kind: "installed", manifest: "/p/ax-devil-plugin.json", folder: "/p" },
+        status: { state: "failed", reason: "unexpected EOF" },
+      };
+      stubPluginsFetch(Promise.resolve({ plugins: state === "failed" ? [failed] : [] }));
+      const save = vi.fn(async () => null);
+      const room = await renderShell({
+        values: { "ui.main_plugin": "room-viewer.map" },
+        save,
+      });
+      act(() => room.show(videos, "a-open"));
+      await screen.findByText("viewer");
+      // The shell sends layout changes on the next frame. Finish opening before another seat publishes.
+      const flushView = () =>
+        act(async () => {
+          await new Promise<number>((resolve) => requestAnimationFrame(resolve));
+        });
+      await flushView();
+      const splitLayout = {
+        type: "split" as const,
+        axis: "row" as const,
+        share: 5000,
+        first: { type: "pane" as const, viewer: 1 },
+        second: { type: "plugin" as const, view: "room-viewer.map" },
+      };
+      act(() => room.publish({ ...room.presenter, layout: splitLayout }));
 
-    await waitFor(() => expect(room.presenter.layout).toEqual({ type: "pane", viewer: 1 }));
-    expect(save).toHaveBeenCalledWith({ set: { "ui.main_plugin": "" } });
-  });
-
-  it("preserves an open plugin pane when an installed plugin temporarily fails to load", async () => {
-    stubPluginsFetch(
-      Promise.resolve({
-        plugins: [
-          {
-            source: { kind: "installed", manifest: "/p/ax-devil-plugin.json", folder: "/p" },
-            status: { state: "failed", reason: "unexpected EOF" },
-          },
-        ],
-      }),
-    );
-    const save = vi.fn(async () => null);
-    const room = await renderShell({
-      values: { "ui.main_plugin": "room-viewer.map" },
-      save,
-    });
-    act(() => room.show(videos, "a-open"));
-    await screen.findByText("viewer");
-    const splitLayout = {
-      type: "split" as const,
-      axis: "row" as const,
-      share: 5000,
-      first: { type: "pane" as const, viewer: 1 },
-      second: { type: "plugin" as const, view: "room-viewer.map" },
-    };
-    act(() => room.publish({ ...room.presenter, layout: splitLayout }));
-
-    await act(async () => {});
-    expect(room.presenter.layout).toEqual(splitLayout);
-    expect(save).not.toHaveBeenCalled();
-  });
+      await flushView();
+      if (state === "removed") {
+        expect(room.presenter.layout).toEqual({ type: "pane", viewer: 1 });
+        expect(save).toHaveBeenCalledWith({ set: { "ui.main_plugin": "" } });
+      } else {
+        expect(room.presenter.layout).toEqual(splitLayout);
+        expect(save).not.toHaveBeenCalled();
+      }
+    },
+  );
 
   it("does not restore or overwrite the persisted main plugin in a guest session", async () => {
     stubPluginsFetch(Promise.resolve(MAP_PLUGINS));
