@@ -370,6 +370,38 @@ async function until(find, what) {
   throw new Error(`Timed out: ${what}`);
 }
 
+// Switches Electron's theme to `theme` ("light" or "dark") and waits until the page has drawn it.
+async function setTheme(window, theme) {
+  const { nativeTheme } = require("electron");
+  const driver = page(window);
+  nativeTheme.themeSource = theme;
+  await driver.wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
+  await frames(driver);
+}
+
+// Runs `run` and restores Electron's theme afterwards, even if `run` throws.
+async function restoreTheme(run) {
+  const { nativeTheme } = require("electron");
+  const before = nativeTheme.themeSource;
+  try {
+    return await run();
+  } finally {
+    nativeTheme.themeSource = before;
+  }
+}
+
+// Replaces Electron's `dialog[method]` for the duration of `run` and restores the original afterwards.
+async function withDialog(method, handler, run) {
+  const { dialog } = require("electron");
+  const original = dialog[method].bind(dialog);
+  dialog[method] = handler;
+  try {
+    return await run();
+  } finally {
+    dialog[method] = original;
+  }
+}
+
 // Removes a scenario's temporary folder. On Windows a video stays open until the stream that reads it has ended,
 // which follows the item's removal a moment later, so a locked file is tried again for up to 11 s before it fails.
 const removeTemp = (folder) =>
@@ -416,11 +448,14 @@ module.exports = {
   openAddVideo,
   page,
   reload,
+  restoreTheme,
   settled,
+  setTheme,
   SHOWN,
   setView,
   showChrome,
   tag,
   until,
   watchCsp,
+  withDialog,
 };

@@ -2,10 +2,17 @@ const { pressShortcut } = require("./shortcut-input.cjs");
 const { clickVisible } = require("./settings-smoke-kit.cjs");
 // The kit gallery scenario of the desktop smoke test: the page at `#kit-gallery` shows every shared component, is
 // photographed in both themes, and is checked where components must wrap instead of overflowing.
-const { nativeTheme } = require("electron");
 const assert = require("node:assert/strict");
 const fit = require("./fit.cjs");
-const { delay, frames, page, reload, saveScreenshot, setView } = require("./smoke-kit.cjs");
+const {
+  delay,
+  frames,
+  page,
+  reload,
+  saveScreenshot,
+  setTheme,
+  setView,
+} = require("./smoke-kit.cjs");
 
 // Runs in the page: what leaves the 20-character boxes the gallery narrows components into, or overlaps in them.
 function narrowProblems() {
@@ -129,9 +136,7 @@ async function gallery(window) {
   };
 
   for (const theme of ["light", "dark"]) {
-    nativeTheme.themeSource = theme;
-    await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
-    await frames({ js });
+    await setTheme(window, theme);
     assert.deepEqual(await js(inPage(galleryProblems)), [], `kit gallery, ${theme}`);
     assert.deepEqual(await js(inPage(narrowProblems)), [], `narrow boxes, ${theme}`);
     await shoot(`kit-gallery-${theme}.webp`);
@@ -197,8 +202,7 @@ async function gallery(window) {
   assert.deepEqual(await js(`(${fit.dialog.toString()})()`), [], "the path picker at 200% zoom");
   await closePicker();
   for (const theme of ["light", "dark"]) {
-    nativeTheme.themeSource = theme;
-    await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
+    await setTheme(window, theme);
     await js("document.documentElement.dataset.textSize = 'larger'");
     await openPicker();
     await setView(window, [640, 480], 2);

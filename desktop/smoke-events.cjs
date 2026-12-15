@@ -3,12 +3,19 @@
 // ones still to come; an event's page leads to its objects and an object's page back to its events; Go to frame seeks.
 // Shown in both themes, then in the smallest window at 200% zoom, where the panel must fit.
 const { pressShortcut } = require("./shortcut-input.cjs");
-const { nativeTheme } = require("electron");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const fit = require("./fit.cjs");
 const { fillInput } = require("./smoke-input.cjs");
-const { SHOWN, SMOKE_ROOT, goToFrame, page, saveScreenshot, setView } = require("./smoke-kit.cjs");
+const {
+  SHOWN,
+  SMOKE_ROOT,
+  goToFrame,
+  page,
+  saveScreenshot,
+  setTheme,
+  setView,
+} = require("./smoke-kit.cjs");
 const { VIDEO, inBackendWindow } = require("./smoke-twice.cjs");
 
 const PANEL = 'aside[aria-label="Media tools"]';
@@ -32,13 +39,9 @@ module.exports.run = () =>
     async (window) => {
       const { js, wait } = page(window);
       await setView(window, [1500, 720], 1);
-      const settle = () =>
-        js("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))");
       const inBothThemes = async (name) => {
         for (const theme of ["light", "dark"]) {
-          nativeTheme.themeSource = theme;
-          await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
-          await settle();
+          await setTheme(window, theme);
           await saveScreenshot(window, `${name}-${theme}.webp`);
         }
       };

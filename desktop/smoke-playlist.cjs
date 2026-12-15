@@ -1,6 +1,5 @@
 // The smoke test's playlist scenario: a MOT Challenge dataset added through the Add Playlist dialog, whose lanes draw
 // their files' boxes on the picture, checked on the real canvas in both themes, the smallest window and 200% zoom.
-const { nativeTheme } = require("electron");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const fit = require("./fit.cjs");
@@ -41,10 +40,7 @@ module.exports.run = async ({ window }) => {
     await frames({ js });
     await saveScreenshot(window, name);
   };
-  const setTheme = async (theme) => {
-    nativeTheme.themeSource = theme;
-    await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
-  };
+  const setTheme = (theme) => kit.setTheme(window, theme);
   // The form keeps the other sources' pages out of sight, inert, with their own Scan buttons.
   const clickButton = (label) =>
     js(

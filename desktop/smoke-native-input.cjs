@@ -1,9 +1,15 @@
 // Native button activation, shortcut capture and modal focus restoration need Chromium's default actions.
 const { pressShortcut, shortcutDisplay } = require("./shortcut-input.cjs");
 const assert = require("node:assert/strict");
-const { nativeTheme } = require("electron");
 const fit = require("./fit.cjs");
-const { frames, page, saveScreenshot, setView } = require("./smoke-kit.cjs");
+const {
+  frames,
+  page,
+  restoreTheme,
+  saveScreenshot,
+  setTheme,
+  setView,
+} = require("./smoke-kit.cjs");
 
 module.exports.run = async ({ window }) => {
   const { js, wait } = page(window);
@@ -98,23 +104,22 @@ module.exports.run = async ({ window }) => {
   press("Meta+Ctrl+0");
   await wait(`${settings}.textContent !== 'Press a key…'`);
   assert.deepEqual(await binding(settings), shortcutDisplay("Meta+Ctrl+0").parts);
-  const originalTheme = nativeTheme.themeSource;
-  for (const theme of ["light", "dark"]) {
-    nativeTheme.themeSource = theme;
-    await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
-    for (const zoom of [1, 2]) {
-      await setView(window, [640, 480], zoom);
-      await js(`${settings}.scrollIntoView({ block: 'center' })`);
-      assert.deepEqual(
-        await js(`(${fit.dialog.toString()})()`),
-        [],
-        `Meta chips fit at ${zoom * 100}%`,
-      );
-      await frames({ js });
-      await saveScreenshot(window, `shortcuts-meta-${theme}-${zoom * 100}.webp`);
+  await restoreTheme(async () => {
+    for (const theme of ["light", "dark"]) {
+      await setTheme(window, theme);
+      for (const zoom of [1, 2]) {
+        await setView(window, [640, 480], zoom);
+        await js(`${settings}.scrollIntoView({ block: 'center' })`);
+        assert.deepEqual(
+          await js(`(${fit.dialog.toString()})()`),
+          [],
+          `Meta chips fit at ${zoom * 100}%`,
+        );
+        await frames({ js });
+        await saveScreenshot(window, `shortcuts-meta-${theme}-${zoom * 100}.webp`);
+      }
     }
-  }
-  nativeTheme.themeSource = originalTheme;
+  });
   await setView(window, [1100, 720], 1);
   await answer("OK");
   press("Meta+Ctrl+0");

@@ -1,5 +1,5 @@
 // The smoke test's remote-server scenario: the app on another machine's server, and the shell's refusals.
-const { BrowserWindow, app, dialog, nativeTheme } = require("electron");
+const { BrowserWindow, app, dialog } = require("electron");
 const assert = require("node:assert/strict");
 const http = require("node:http");
 const path = require("node:path");
@@ -15,6 +15,7 @@ const {
   openAddVideo,
   page,
   saveScreenshot,
+  setTheme,
   setView,
   until,
 } = require("./smoke-kit.cjs");
@@ -88,9 +89,7 @@ async function remote(local, shell) {
     assert.equal(await js("location.origin"), served.origin);
     await until(() => local.isDestroyed(), "the local window to close");
     for (const theme of ["light", "dark"]) {
-      nativeTheme.themeSource = theme;
-      await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
-      await js("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))");
+      await setTheme(window, theme);
       await saveScreenshot(window, `remote-${theme}.webp`);
     }
 
@@ -125,9 +124,7 @@ async function remote(local, shell) {
       ["dark", 2],
     ]) {
       await setView(window, [640, 480], zoom);
-      nativeTheme.themeSource = theme;
-      await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
-      await frames({ js });
+      await setTheme(window, theme);
       assert.deepEqual(
         await js(`(${fit.dialog.toString()})()`),
         [],
@@ -138,9 +135,7 @@ async function remote(local, shell) {
     await setView(window, bounds, 1);
     await fillInput(window, videoPath, FIXTURE);
     for (const theme of ["light", "dark"]) {
-      nativeTheme.themeSource = theme;
-      await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
-      await frames({ js });
+      await setTheme(window, theme);
       await saveScreenshot(window, `remote-add-video-${theme}.webp`);
     }
 
@@ -158,9 +153,7 @@ async function remote(local, shell) {
       ["dark", 2],
     ]) {
       await setView(window, [640, 480], zoom);
-      nativeTheme.themeSource = theme;
-      await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
-      await frames({ js });
+      await setTheme(window, theme);
       await saveScreenshot(window, `add-video-options-${theme}${zoom === 1 ? "" : "-200"}.webp`);
       // A folder box scrolls its own long path, which the check reports as text cut off with no name.
       assert.deepEqual(
