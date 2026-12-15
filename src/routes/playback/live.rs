@@ -219,45 +219,16 @@ impl<I: Incoming> Live<'_, I> {
                 self.catalogs.ask(id);
                 Ok(())
             }
-            Some(Ok(ClientMessage::Inspect {
-                request,
-                source,
-                data_revision,
-                sample,
-                entity,
-            })) => {
-                let target = self.viewer.inspect_target(source, data_revision, sample);
+            Some(Ok(
+                message @ (ClientMessage::Inspect { .. }
+                | ClientMessage::InspectRelease(_)
+                | ClientMessage::InspectContinue(_)
+                | ClientMessage::InspectFields { .. }),
+            )) => {
                 self.inspections
-                    .ask_target(request, source, data_revision, sample, entity, target);
-                Ok(())
-            }
-            Some(Ok(ClientMessage::InspectRelease(identity))) => {
-                self.inspections.release_read(&identity);
-                Ok(())
-            }
-            Some(Ok(ClientMessage::InspectContinue(read))) => {
-                self.inspections
-                    .continue_read(read, |source, revision, sample| {
+                    .handle(message, |source, revision, sample| {
                         self.viewer.inspect_target(source, revision, sample)
                     });
-                Ok(())
-            }
-            Some(Ok(ClientMessage::InspectFields {
-                request,
-                source,
-                data_revision,
-                sample,
-                paths,
-            })) => {
-                let target = self.viewer.inspect_target(source, data_revision, sample);
-                self.inspections.ask_fields_target(
-                    request,
-                    source,
-                    data_revision,
-                    sample,
-                    paths,
-                    target,
-                );
                 Ok(())
             }
             Some(Ok(
