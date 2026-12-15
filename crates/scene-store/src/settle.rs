@@ -40,7 +40,7 @@ pub(crate) fn merge_fragments(
         reader,
         kind,
         ordered,
-        fragments,
+        mut fragments,
     } = input;
     let read = |entry: Entry| -> Result<Scene, String> {
         let (start, end, crc) = first
@@ -48,15 +48,32 @@ pub(crate) fn merge_fragments(
             .ok_or_else(|| "a record is missing from the scene cache".to_string())?;
         read_record(reader, start, end, crc)
     };
-    let mut entries = Merged::new(ordered, fragments).map_err(failed)?;
+    let mut ordered = ordered_entries(ordered).peekable();
+    let mut next_fragment = || {
+        fragments
+            .next()
+            .transpose()
+            .map_err(|e| failed(format!("cannot read the scene cache: {e}")))
+    };
+    let mut fragment = next_fragment()?;
+    let mut next_entry = || -> Result<_, Interrupt<String>> {
+        let Some(head) = fragment else {
+            return Ok(ordered.next());
+        };
+        if let Some(entry) = ordered.next_if(|entry| *entry <= head) {
+            return Ok(Some(entry));
+        }
+        fragment = next_fragment()?;
+        Ok(Some(head))
+    };
     let mut replaced = 0;
-    let mut next = entries.next().map_err(failed)?;
+    let mut next = next_entry()?;
     while let Some(head) = next {
         cancel.check()?;
         let mut group = Group::new(read(head).map_err(failed)?);
         let mut ordinal = head.ordinal;
         next = loop {
-            let Some(entry) = entries.next().map_err(failed)? else {
+            let Some(entry) = next_entry()? else {
                 break None;
             };
             if entry.key != head.key {
@@ -86,93 +103,26 @@ fn failed(reason: impl ToString) -> Interrupt<String> {
     Interrupt::Failed(reason.to_string())
 }
 
-/// The in-order records and the sorted fragments as one stream in `(key, record)` order.
-struct Merged {
-    ordered: std::vec::IntoIter<(u64, u64)>,
-    at: u32,
-    fragments: Sorted,
-    head_ordered: Option<Entry>,
-    head_fragment: Option<Entry>,
-}
-
-impl Merged {
-    fn new(ordered: Keys, fragments: Sorted) -> Result<Self, String> {
-        // Each in-order record's sort key and its position in the file, which a frame-keyed file does not need.
-        let positions = |len: usize, frames: Option<Vec<u64>>| -> Vec<u64> {
-            frames.unwrap_or_else(|| vec![0; len])
+/// In a timestamp-keyed prefix, the optional frame numbers are the records' original file positions.
+fn ordered_entries(keys: Keys) -> impl Iterator<Item = Entry> {
+    let mut frames = keys.frames.into_iter().flatten();
+    let mut times = keys.times.map(Vec::into_iter);
+    (0_u32..).map_while(move |record| {
+        let (time, ordinal) = match &mut times {
+            Some(times) => (
+                SceneTime::Timestamp(MediaTime(times.next()?)),
+                frames.next().unwrap_or_default(),
+            ),
+            None => (
+                SceneTime::Frame(i64::try_from(frames.next()?).unwrap_or(i64::MAX)),
+                0,
+            ),
         };
-        let keys: Vec<(u64, u64)> = match ordered {
-            Keys {
-                times: Some(times),
-                frames,
-            } => {
-                let positions = positions(times.len(), frames);
-                times
-                    .into_iter()
-                    .zip(positions)
-                    .map(|(time, ordinal)| {
-                        (sort_key(SceneTime::Timestamp(MediaTime(time))), ordinal)
-                    })
-                    .collect()
-            }
-            Keys {
-                frames: Some(frames),
-                ..
-            } => frames
-                .into_iter()
-                .map(|frame| {
-                    let frame = i64::try_from(frame).unwrap_or(i64::MAX);
-                    (sort_key(SceneTime::Frame(frame)), 0)
-                })
-                .collect(),
-            Keys { .. } => Vec::new(),
-        };
-        let mut merged = Self {
-            ordered: keys.into_iter(),
-            at: 0,
-            fragments,
-            head_ordered: None,
-            head_fragment: None,
-        };
-        merged.head_ordered = merged.next_ordered();
-        merged.head_fragment = merged.next_fragment()?;
-        Ok(merged)
-    }
-
-    fn next_ordered(&mut self) -> Option<Entry> {
-        let (key, ordinal) = self.ordered.next()?;
-        let record = self.at;
-        self.at += 1;
         Some(Entry {
-            key,
+            key: sort_key(time),
             record,
             replace: false,
             ordinal,
         })
-    }
-
-    fn next_fragment(&mut self) -> Result<Option<Entry>, String> {
-        self.fragments
-            .next()
-            .transpose()
-            .map_err(|e| format!("cannot read the scene cache: {e}"))
-    }
-
-    fn next(&mut self) -> Result<Option<Entry>, String> {
-        Ok(match (self.head_ordered, self.head_fragment) {
-            (Some(ordered), Some(fragment)) if ordered <= fragment => {
-                self.head_ordered = self.next_ordered();
-                Some(ordered)
-            }
-            (_, Some(fragment)) => {
-                self.head_fragment = self.next_fragment()?;
-                Some(fragment)
-            }
-            (Some(ordered), None) => {
-                self.head_ordered = self.next_ordered();
-                Some(ordered)
-            }
-            (None, None) => None,
-        })
-    }
+    })
 }
