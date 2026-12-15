@@ -8,7 +8,6 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { Button } from "../kit/Button";
 import { LOADING_DELAY_MS, useDelayedLoading } from "../kit/delayedLoading";
 import { MiddleElided } from "../kit/MiddleElided";
 import type { PlaybackView } from "../playback/view";
@@ -17,16 +16,23 @@ import { parseSearch } from "../search/query";
 import { EVENT_COLUMNS, itemOf, type EventItem } from "./eventItem";
 import { eventRow, lineFor, lineOf } from "./eventLine";
 import type { EventsState } from "./listState";
-import { staleOf, whyUnavailable } from "./listStatus";
+import {
+  LIST_PAGE,
+  StaleBanner,
+  bucketOffset,
+  emptyMessage,
+  eventSteps,
+  staleOf,
+  statusMessage,
+  useCommittedFlush,
+  whyUnavailable,
+  windowAround,
+} from "./listStatus";
 import type { ObjectSource } from "./ObjectsList";
-import { neighbour, type Steps } from "./pageStack";
+import type { Steps } from "./pageStack";
 import { EVENT_SYNTAX, SearchBar } from "./SearchBar";
 import { Table } from "./table/Table";
 import { NO_STEPS, UnderPage, type Open } from "./UnderPage";
-
-/** Rows asked of the backend at once, and how many rows the window moves before another page is asked for. */
-const PAGE = 200;
-const STEP = 50;
 
 /** The fields an event can be searched by; a path no event has is named under the search box. */
 const RECORD: SearchRecord = { fields: { kind: [], object: [] }, text: [] };
@@ -63,7 +69,6 @@ export function EventsList({
   const { text, following, anchor, memory } = state;
   const events = source.files.events;
   const [offset, setOffset] = useState(0);
-  const [committed, setCommitted] = useState(false);
   const searchBar = useRef<{ focus(): void }>(null);
   const { wire } = useMemo(() => parseSearch(text), [text]);
   const listed = useSyncExternalStore(source.files.subscribe, () => events.view(lane));
@@ -88,7 +93,7 @@ export function EventsList({
       ? mark.id
       : null;
   const { row, near } = eventRow(eventId, page, anchor);
-  const wanted = near === null ? offset : Math.max(0, Math.floor(near / STEP) * STEP - STEP);
+  const wanted = windowAround(near, offset);
   useEffect(() => {
     if (eventId !== null && row !== null && (anchor?.event !== eventId || anchor.row !== row))
       onState({ ...state, anchor: { event: eventId, row } });
@@ -97,14 +102,10 @@ export function EventsList({
   // The backend is asked where the frame is only when the rows loaded do not say.
   const asked = lineOf(page, frame) === null && frame !== undefined ? frame : null;
   useEffect(() => {
-    events.request(lane, text, wanted, PAGE, eventId, asked);
+    events.request(lane, text, wanted, LIST_PAGE, eventId, asked);
   }, [events, lane, text, wanted, eventId, asked]);
-  // Return and Clear ask for the list at once; this runs after the request the committed text made.
-  useEffect(() => {
-    if (!committed) return;
-    events.flush(lane);
-    setCommitted(false);
-  }, [events, lane, committed]);
+  // Runs after the request effect above so Clear flushes the newly registered query.
+  const flushOnCommit = useCommittedFlush(events, lane);
 
   // A replaced file is a new list, which follows the line again.
   const revision = useRef(page?.revision);
@@ -115,20 +116,16 @@ export function EventsList({
     if (changed && !state.following) onState({ ...state, following: true });
   }, [page, state, onState]);
 
-  const onRange = useCallback((start: number) => setOffset(Math.floor(start / STEP) * STEP), []);
+  const onRange = useCallback((start: number) => setOffset(bucketOffset(start)), []);
   const steps = useMemo<Steps>(() => {
     if (from === null || !page || selected === null) return NO_STEPS;
-    const rows = {
-      keys: page.rows.map((event) => String(event.event)),
-      offset: page.offset,
-      matched: page.matched,
-    };
-    const at = (delta: number) => {
-      const key = neighbour(rows, from, delta);
-      const event = key === null ? undefined : items[rows.keys.indexOf(key)];
-      return event ? ({ kind: "event", event } as const) : null;
-    };
-    return { previous: at(-1), next: at(1) };
+    return eventSteps(
+      from,
+      page.rows.map((event) => String(event.event)),
+      page.offset,
+      page.matched,
+      items,
+    );
   }, [from, page, items, selected]);
 
   const total = page?.total ?? 0;
@@ -137,25 +134,18 @@ export function EventsList({
   const missing = total > 0 ? missingPaths(wire, [RECORD]) : [];
   const stale = staleOf(listed);
   const filtered = wire.groups.length > 0;
-  const message = page ? (
-    matched === 0 ? (
-      <p role="status" className="m-0 pt-l text-center text-small text-muted">
-        {total === 0 ? "No events" : "No matching events"}
-      </p>
-    ) : undefined
-  ) : (
-    <p
-      role="status"
-      aria-busy={unavailable === null || unavailable.state === "Reading"}
-      className="m-0 p-m text-muted"
-    >
-      {unavailable
-        ? whyUnavailable(unavailable, "This lane has no events")
-        : showLoading
-          ? "Loading…"
-          : ""}
-    </p>
-  );
+  const message = page
+    ? matched === 0
+      ? emptyMessage(total === 0 ? "No events" : "No matching events")
+      : undefined
+    : statusMessage(
+        unavailable
+          ? whyUnavailable(unavailable, "This lane has no events")
+          : showLoading
+            ? "Loading…"
+            : "",
+        unavailable === null || unavailable.state === "Reading",
+      );
   const line = lineFor(page, frame);
 
   return (
@@ -170,7 +160,7 @@ export function EventsList({
           onChange={(value) => onState({ ...state, text: value })}
           onCommit={(value) => {
             onState({ ...state, text: value });
-            setCommitted(true);
+            flushOnCommit();
           }}
         />
         {filtered && page && (
@@ -185,19 +175,14 @@ export function EventsList({
           </div>
         )}
         {stale !== null && (
-          <div role="status" className="flex items-center gap-s pt-xs text-small text-muted">
-            <span className="min-w-0 flex-1">{stale}</span>
-            <Button
-              size="small"
-              onClick={() => {
-                events.flush(lane);
-                // The button goes when the rows arrive; focus is not left on it to be lost then.
-                searchBar.current?.focus();
-              }}
-            >
-              Retry
-            </Button>
-          </div>
+          <StaleBanner
+            stale={stale}
+            onRetry={() => {
+              events.flush(lane);
+              // The button goes when the rows arrive; focus is not left on it to be lost then.
+              searchBar.current?.focus();
+            }}
+          />
         )}
       </div>
       <Table<EventItem>

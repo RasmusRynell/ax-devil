@@ -8,7 +8,6 @@ import {
   type ReactNode,
 } from "react";
 import type { FileRowWire } from "../generated/api";
-import { Button } from "../kit/Button";
 import { SegmentedControl } from "../kit/Chips";
 import { LOADING_DELAY_MS, useDelayedLoading, useHeldWhileLoading } from "../kit/delayedLoading";
 import type { LaneFrame } from "../lanes/contract";
@@ -35,7 +34,17 @@ import { NO_STEPS, UnderPage, type Open } from "./UnderPage";
 import { FRAME_COLUMNS, ShownFrame, fileColumns } from "./objectColumns";
 import { openRow } from "./openRow";
 import { SCOPES, type ListState, type Scope } from "./listState";
-import { leavesMessage, listMessage, noticeOf, staleOf } from "./listStatus";
+import {
+  LIST_PAGE,
+  StaleBanner,
+  bucketOffset,
+  leavesMessage,
+  listMessage,
+  noticeOf,
+  staleOf,
+  useCommittedFlush,
+  windowAround,
+} from "./listStatus";
 import { MiddleElided } from "../kit/MiddleElided";
 import { SearchBar } from "./SearchBar";
 import { nextSort } from "./table/columns";
@@ -71,9 +80,6 @@ export interface ObjectSource {
   seek(frame: number): void;
 }
 
-/** Rows asked of the backend at once, and how many rows the window moves before another page is asked for. */
-const PAGE = 200;
-const STEP = 50;
 const NO_PATHS: readonly string[] = [];
 const NO_OBJECTS: readonly FrameObject[] = [];
 /** How many marks a presence strip can draw. */
@@ -138,7 +144,6 @@ export function ObjectsList({
   const sort = sorts[scope];
   // File scope's request has its own pause; the frame's objects are filtered here, once typing pauses or is committed.
   const [applied, apply] = useApplied(text);
-  const [committed, setCommitted] = useState(false);
   const searchBar = useRef<{ focus(): void }>(null);
   const { wire } = useMemo(() => parseSearch(applied), [applied]);
   const frame = source.shown(lane);
@@ -205,15 +210,14 @@ export function ObjectsList({
     [view.frameCount, source],
   );
   // The rows in view, bucketed so that scrolling asks the backend for a page only now and then.
-  const onRange = useCallback((start: number) => setOffset(Math.floor(start / STEP) * STEP), []);
+  const onRange = useCallback((start: number) => setOffset(bucketOffset(start)), []);
 
   // An open page steps to the rows either side of its own, so the rows around it are the ones asked for: where the
   // backend puts its row in the list, which the class toggles, the search and the data change, or where it was when
   // the panel last had it.
   const from = open?.from ?? null;
   const { row, near } = openRow(from, inFile ? page : null, anchor);
-  const wanted =
-    inFile && near !== null ? Math.max(0, Math.floor(near / STEP) * STEP - STEP) : offset;
+  const wanted = inFile ? windowAround(near, offset) : offset;
   useEffect(() => {
     if (from !== null && row !== null && (anchor?.entity !== from || anchor.row !== row))
       onList({ ...list, anchor: { entity: from, row } });
@@ -234,14 +238,10 @@ export function ObjectsList({
   useEffect(() => {
     if (inFile && isFileSort(sort))
       // Moving the cursor asks for nothing; the next request names where it is, for the table to find it.
-      source.files.request(lane, text, sort, wanted, PAGE, BINS, from ?? tables.file.cursor);
+      source.files.request(lane, text, sort, wanted, LIST_PAGE, BINS, from ?? tables.file.cursor);
   }, [source, lane, inFile, text, sort, wanted, from, tables]);
-  // Return and Clear ask for the list at once; this runs after the request the committed text made.
-  useEffect(() => {
-    if (!committed) return;
-    source.files.flush(lane);
-    setCommitted(false);
-  }, [source, lane, committed]);
+  // Runs after the request effect above so Clear flushes the newly registered query.
+  const flushOnCommit = useCommittedFlush(source.files, lane);
   useEffect(() => {
     if (inFile) return () => source.files.release(lane);
   }, [source, lane, inFile]);
@@ -307,7 +307,7 @@ export function ObjectsList({
           onChange={(value) => onList({ ...list, text: value })}
           onCommit={(value) => {
             apply(value);
-            setCommitted(true);
+            flushOnCommit();
           }}
         />
         {notice !== null && (
@@ -316,19 +316,14 @@ export function ObjectsList({
           </div>
         )}
         {stale !== null && (
-          <div role="status" className="flex items-center gap-s pt-xs text-small text-muted">
-            <span className="min-w-0 flex-1">{stale}</span>
-            <Button
-              size="small"
-              onClick={() => {
-                source.files.flush(lane);
-                // The button goes when the rows arrive; focus is not left on it to be lost then.
-                searchBar.current?.focus();
-              }}
-            >
-              Retry
-            </Button>
-          </div>
+          <StaleBanner
+            stale={stale}
+            onRetry={() => {
+              source.files.flush(lane);
+              // The button goes when the rows arrive; focus is not left on it to be lost then.
+              searchBar.current?.focus();
+            }}
+          />
         )}
       </div>
       {inFile ? (
