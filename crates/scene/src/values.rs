@@ -2,6 +2,7 @@ use std::{fmt, sync::Arc};
 
 use bytes::Bytes;
 use foundation::MediaTime;
+use serde::{Deserialize, Serialize};
 
 use crate::{BoundingBox, Name, SceneError, Value};
 
@@ -173,7 +174,8 @@ finite_number! {
 }
 
 /// Whether an entity is moving.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum MotionState {
     /// Moving.
     Moving,
@@ -261,7 +263,7 @@ impl<'a> ColorEntry<'a> {
 }
 
 /// Speed in the image, in normalized units per second.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ImageVelocity {
     /// Horizontal speed.
     pub vx: f64,
@@ -270,7 +272,7 @@ pub struct ImageVelocity {
 }
 
 /// Velocity in the world.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WorldVelocity {
     /// Climb angle.
     pub pitch: f64,
@@ -281,7 +283,7 @@ pub struct WorldVelocity {
 }
 
 /// A place on Earth.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct GeographicCoordinates {
     /// Degrees north.
     pub latitude: f64,
@@ -292,7 +294,7 @@ pub struct GeographicCoordinates {
 }
 
 /// A place relative to the camera.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SphericalCoordinates {
     /// Distance from the camera.
     pub distance: f64,
@@ -303,7 +305,7 @@ pub struct SphericalCoordinates {
 }
 
 /// What a source measured about an observation; each part is absent when the source lacks it.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
 pub struct Measurements {
     /// Velocity in the image.
     pub image_velocity: Option<ImageVelocity>,

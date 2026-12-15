@@ -3,11 +3,7 @@
 
 use serde::Deserialize;
 
-use super::{
-    picture::BytesIn,
-    value::FieldsIn,
-    wire::{GeographicWire, ImageVelocityWire, SphericalWire, WorldVelocityWire},
-};
+use super::{picture::BytesIn, value::FieldsIn};
 use crate::{
     BoundingBox, ClassType, Classification, Confidence, Entity, EntityId, EntityRelation, Event,
     Geometry, Image, Measurements, MotionState, Name, Observation, ObservationTime, Operation,
@@ -61,17 +57,9 @@ struct EntityIn {
     id: String,
     observations: Vec<ObservationIn>,
     end_reason: Option<String>,
-    motion_state: Option<MotionIn>,
+    motion_state: Option<MotionState>,
     #[serde(default)]
     images: Vec<ImageIn>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum MotionIn {
-    Moving,
-    Stationary,
-    Unknown,
 }
 
 #[derive(Deserialize)]
@@ -88,7 +76,7 @@ struct ObservationIn {
     geometry: GeometryIn,
     #[serde(default)]
     classifications: Vec<ClassificationIn>,
-    measurements: Option<MeasurementsIn>,
+    measurements: Option<Measurements>,
     #[serde(default)]
     source_data: FieldsIn,
     #[serde(default)]
@@ -116,14 +104,6 @@ struct ClassificationIn {
     confidence: Option<f64>,
     #[serde(default)]
     attributes: FieldsIn,
-}
-
-#[derive(Deserialize)]
-struct MeasurementsIn {
-    image_velocity: Option<ImageVelocityWire>,
-    world_velocity: Option<WorldVelocityWire>,
-    geographic: Option<GeographicWire>,
-    world: Option<SphericalWire>,
 }
 
 #[derive(Deserialize)]
@@ -226,11 +206,7 @@ impl EntityIn {
             })
             .collect::<Result<_, SceneError>>()?;
         entity.end_reason = self.end_reason.map(Name::Owned);
-        entity.motion_state = self.motion_state.map(|state| match state {
-            MotionIn::Moving => MotionState::Moving,
-            MotionIn::Stationary => MotionState::Stationary,
-            MotionIn::Unknown => MotionState::Unknown,
-        });
+        entity.motion_state = self.motion_state;
         Ok(entity)
     }
 }
@@ -266,14 +242,7 @@ impl ObservationIn {
             .into_iter()
             .map(ClassificationIn::build)
             .collect::<Result<_, _>>()?;
-        observation.measurements = self.measurements.map(|m| {
-            Box::new(Measurements {
-                image_velocity: m.image_velocity.map(Into::into),
-                world_velocity: m.world_velocity.map(Into::into),
-                geographic: m.geographic.map(Into::into),
-                world: m.world.map(Into::into),
-            })
-        });
+        observation.measurements = self.measurements.map(Box::new);
         Ok(observation)
     }
 }

@@ -15,7 +15,6 @@ pub mod columns;
 mod picture;
 mod read;
 mod value;
-mod wire;
 mod write;
 
 use serde::Deserialize;
