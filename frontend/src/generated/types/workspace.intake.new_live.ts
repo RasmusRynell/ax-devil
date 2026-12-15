@@ -1,8 +1,9 @@
 // Generated from workspace::intake::new_live by make; do not edit.
 
+import type { LiveProtocol } from "./foundation.host";
 import type { WireSecret } from "./workspace.credentials";
 import type { KeptDataHubWire, KeptMqttWire, NewLiveOverlayWire } from "./workspace.intake.live_overlay";
-import type { LiveProtocol, LiveRtspRoute } from "./workspace.live";
+import type { LiveRtspRoute } from "./workspace.live";
 
 /**
  * What the user entered to add a live stream. Text that is absent or blank takes its configured default; numbers are

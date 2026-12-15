@@ -4,6 +4,7 @@ import type { BookmarkGroupInfo } from "./api_types.bookmarks";
 import type { ContentInfo } from "./api_types.content";
 import type { ErrorWire } from "./api_types.error";
 import type { WarningInfo } from "./api_types.playback.lane";
+import type { NewOverlayWire } from "./workspace.intake";
 import type { NewLiveWire } from "./workspace.intake.new_live";
 import type { RowKind } from "./workspace.store.rows";
 
@@ -223,27 +224,6 @@ label?: string,
  * The overlay files, each shown as its own lane.
  */
 overlays: Array<NewOverlayWire>, } | { "type": "Live" } & NewLiveWire;
-
-/**
- * An overlay file to add to a video.
- */
-export type NewOverlayWire = { 
-/**
- * The file.
- */
-path: string, 
-/**
- * The decoder handler id; the only decoder for the file's extension when absent.
- */
-handler: string | null, 
-/**
- * The lane's name; the file name when absent, numbered ` (2)`, ` (3)` when the video already shows the file.
- */
-label: string | null, 
-/**
- * The options the decoder's form declares; checked by the intake.
- */
-options: Record<string, unknown>, };
 
 /**
  * What `GET /api/files/exists` answers: whether anything, hidden or not, is at a path on the backend's machine.

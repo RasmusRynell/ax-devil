@@ -24,7 +24,6 @@ use tokio::{
     task::JoinHandle,
     time::{MissedTickBehavior, interval},
 };
-use workspace::Protocol;
 
 /// How often a running scan publishes the cameras it found since the last time.
 pub const SNAPSHOT_EVERY: Duration = Duration::from_millis(100);
@@ -86,10 +85,7 @@ pub struct Network {
 pub(crate) fn row(found: &Found) -> NetworkRow {
     NetworkRow {
         address: found.addr.to_string(),
-        scheme: match found.web.scheme {
-            Scheme::Http => Protocol::Http,
-            Scheme::Https => Protocol::Https,
-        },
+        scheme: found.web.scheme,
         port: found.web.port,
         identity: NetworkIdentity {
             model: found.identity.model.clone(),

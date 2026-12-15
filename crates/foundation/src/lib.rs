@@ -17,7 +17,7 @@ pub use address::{Url, UrlRefusal, check_stream_url, login, read_url, url_withou
 pub use cancel::{CancelToken, Cancelled, Interrupt};
 pub use error::{ErrorCode, HostPath, Location, UserError, Warning};
 pub use frame::{ColorDesc, FrameFailure, FrameLayout, Matrix, PixelFormat, Plane, VideoFrame};
-pub use host::is_plain_host;
+pub use host::{Scheme, is_plain_host};
 pub use id::{BookmarkId, ItemId};
 pub use image_pattern::ImagePattern;
 pub use seqinfo::{SeqInfo, parse_seqinfo};

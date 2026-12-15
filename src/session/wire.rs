@@ -18,7 +18,7 @@ use tokio::time::Instant;
 use workspace::store::{BookmarkCommand, DocCommand, HiddenRef};
 use workspace::{
     BookmarkId, BookmarkTarget, Content, DerivedLane, Secret, Watch, WorkspaceItem,
-    intake::{LiveDefaults, NewLive, NewOverlay},
+    intake::{LiveDefaults, NewLive},
 };
 
 #[cfg(test)]
@@ -274,19 +274,8 @@ fn intake(
             path,
             label,
             overlays,
-        } => {
-            let overlays: Vec<_> = overlays
-                .iter()
-                .map(|overlay| NewOverlay {
-                    path: overlay.path.clone().into(),
-                    handler: overlay.handler.clone(),
-                    label: overlay.label.clone(),
-                    options: overlay.options.clone(),
-                })
-                .collect();
-            workspace::intake::video(Path::new(path), &overlays, handlers)
-                .map(|item| saved.labelled(item, label.as_deref()))
-        }
+        } => workspace::intake::video(Path::new(path), overlays, handlers)
+            .map(|item| saved.labelled(item, label.as_deref())),
         NewItem::Live(new) => {
             let mut new = NewLive::clone(new);
             let found = new.found.take();
