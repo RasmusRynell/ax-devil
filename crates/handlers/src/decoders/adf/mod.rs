@@ -17,29 +17,15 @@ use handler_api::{
 };
 use memchr::memchr;
 use parse::{Object, object};
-use scene::{ClassRule, Coverage, Fields, FilterOption, FilterPolicy, MatchBasis, Name, Scene};
+use scene::{Coverage, Fields, FilterPolicy, MatchBasis, Scene};
+
+use super::{ClassFilter, FACES, axis_filters};
 
 /// The `Spec::version` of all four ADF decoders, which share their reading code: raise it whenever any of them gives
 /// other output for the same file.
 const VERSION: u32 = 9;
 
-/// Filter id, label and the class it shows, as every ADF decoder lists them first.
-const FILTERS: [(&str, &str, &str); 12] = [
-    ("show_unknown", "Unknown", "unknown"),
-    ("show_humans", "Humans", "human"),
-    ("show_heads", "Heads", "head"),
-    ("show_vehicles", "Vehicles", "vehicle"),
-    ("show_vehicles_other", "Vehicles (Other)", "vehicle_other"),
-    ("show_cars", "Cars", "car"),
-    ("show_buses", "Buses", "bus"),
-    ("show_trucks", "Trucks", "truck"),
-    ("show_bikes", "Bikes", "bike"),
-    ("show_bicycles", "Bicycles", "bicycle"),
-    ("show_animals", "Animals", "animal"),
-    ("show_license_plates", "License Plates", "license_plate"),
-];
-const BAGS: (&str, &str, &str) = ("show_bags", "Bags", "bag");
-const FACES: (&str, &str, &str) = ("show_faces", "Faces", "face");
+const BAGS: ClassFilter = ("show_bags", "Bags", "bag");
 
 /// Which ADF format a decoder reads, which decides the order of its last two class filters and its filter policy's name.
 #[derive(Clone, Copy)]
@@ -51,20 +37,11 @@ enum Format {
 }
 
 impl Format {
-    fn filter_name(self) -> &'static str {
+    fn filters(self) -> FilterPolicy {
         match self {
-            Self::V1 => "adf_v1_frame",
-            Self::Beta => "adf_beta",
+            Self::V1 => axis_filters("adf_v1_frame", &[BAGS, FACES]),
+            Self::Beta => axis_filters("adf_beta", &[FACES, BAGS]),
         }
-    }
-
-    /// Every filter in the order the format lists them; `show_other` is added after them.
-    fn filters(self) -> Vec<(&'static str, &'static str, &'static str)> {
-        let last = match self {
-            Self::V1 => [BAGS, FACES],
-            Self::Beta => [FACES, BAGS],
-        };
-        FILTERS.into_iter().chain(last).collect()
     }
 }
 
@@ -241,7 +218,7 @@ impl Decoder for AdfDecoder {
         sink: &mut dyn SceneSink,
         cancel: &CancelToken,
     ) -> Result<DecodeSummary, Interrupt<DecodeError>> {
-        let filter = filter_policy(self.format);
+        let filter = self.format.filters();
         sink.header(Header {
             filter: filter.clone(),
             coverage: Coverage::Sparse,
@@ -297,39 +274,4 @@ fn parse_line(line: &[u8], tsv_prefix: bool) -> Result<serde_json::Value, String
         return Err("the line has a timestamp column but no JSON after it".to_owned());
     }
     serde_json::from_slice(json).map_err(|error| format!("invalid JSON: {error}"))
-}
-
-/// The class filters of this decoder's content.
-fn filter_policy(format: Format) -> FilterPolicy {
-    let filters = format.filters();
-    let mut options: Vec<FilterOption> = filters
-        .iter()
-        .map(|&(id, label, class)| FilterOption {
-            id: id.into(),
-            label: label.into(),
-            default_enabled: true,
-            rule: ClassRule {
-                types: vec![class.into()],
-                include_empty: class == "unknown",
-                exclude: false,
-            },
-        })
-        .collect();
-    options.push(FilterOption {
-        id: "show_other".into(),
-        label: "Other".into(),
-        default_enabled: true,
-        rule: ClassRule {
-            types: filters
-                .iter()
-                .map(|&(_, _, class)| Name::from(class))
-                .collect(),
-            include_empty: false,
-            exclude: true,
-        },
-    });
-    FilterPolicy {
-        name: format.filter_name(),
-        options,
-    }
 }
