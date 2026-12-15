@@ -7,7 +7,7 @@ use std::sync::atomic::Ordering;
 use serde_json::{Map, Value, json};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
-use tokio::time::{sleep, timeout};
+use tokio::time::timeout;
 
 use crate::live::{Counters, FeedOut};
 use crate::websocket::{Socket, protocol};
@@ -147,13 +147,11 @@ impl Link {
                 Err(error) if !error.kind.retryable() => return Status::Failed(error),
                 Err(error) => error,
             };
-            let next_in = Reconnect::MQTT.delay(self.attempt);
-            self.attempt += 1;
-            self.status
-                .send_replace(Status::Reconnecting { error, next_in });
-            tokio::select! {
-                _ = tx.closed() => return Status::Closed,
-                () = sleep(next_in) => {}
+            if !Reconnect::MQTT
+                .wait_retry(&mut self.attempt, &self.status, error, tx.closed())
+                .await
+            {
+                return Status::Closed;
             }
         }
     }

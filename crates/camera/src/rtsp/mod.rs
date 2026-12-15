@@ -22,7 +22,7 @@ use std::sync::Arc;
 
 use retina::client::SessionGroup;
 use tokio::sync::{mpsc, oneshot, watch};
-use tokio::time::{sleep, timeout};
+use tokio::time::timeout;
 use tracing::info;
 use url::Url;
 
@@ -186,11 +186,15 @@ impl Link {
                 }
                 Err(error) => error,
             };
-            let next_in = self.request.reconnect.delay(attempt);
-            attempt += 1;
-            self.status
-                .send_replace(Status::Reconnecting { error, next_in });
-            sleep(next_in).await;
+            self.request
+                .reconnect
+                .wait_retry(
+                    &mut attempt,
+                    &self.status,
+                    error,
+                    std::future::pending::<()>(),
+                )
+                .await;
         }
     }
 }

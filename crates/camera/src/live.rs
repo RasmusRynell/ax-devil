@@ -85,6 +85,24 @@ impl Reconnect {
             .saturating_mul(2u32.saturating_pow(attempt.min(31)));
         doubled.min(self.max)
     }
+
+    /// Publishes [`Status::Reconnecting`] for `error`, advances `attempt`, and waits the backoff delay unless
+    /// `stopped` completes first. Returns `true` to retry or `false` when stopped.
+    pub(crate) async fn wait_retry<F: std::future::Future>(
+        &self,
+        attempt: &mut u32,
+        status: &watch::Sender<Status>,
+        error: CameraError,
+        stopped: F,
+    ) -> bool {
+        let next_in = self.delay(*attempt);
+        *attempt += 1;
+        status.send_replace(Status::Reconnecting { error, next_in });
+        tokio::select! {
+            () = tokio::time::sleep(next_in) => true,
+            _ = stopped => false,
+        }
+    }
 }
 
 /// The video codecs a camera streams.

@@ -26,7 +26,7 @@ pub use decoder::Decoder;
 pub use encoder::{EncodeFormat, Encoder, Picture, Quality};
 pub use first_frame::{MAX_JPEG_BYTES, first_frame, first_frame_identity, whole_jpeg};
 pub use index::{Cadence, FrameIndex, PtsTiming, ScanKind, VideoInfo};
-pub use index_file::{INDEX_EXTENSION, INDEX_FOLDER};
+pub use index_file::{INDEX_EXTENSION, INDEX_FOLDER, write_atomic};
 pub use input::{ImageSequenceInput, VideoInput};
 pub use jpeg::{Jpeg, fitted, frame_jpeg};
 pub use stream::{StreamCodec, StreamDecoder};

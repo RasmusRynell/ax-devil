@@ -213,12 +213,12 @@ pub(crate) fn path_for(cache_dir: &Path, canonical: &Path) -> PathBuf {
 /// Writes `path` so that readers see the old file or the new one, never part of one: the content goes to a private
 /// temporary file beside it, which replaces `path` only after it is complete and on disk. A failed write removes
 /// the temporary file and leaves `path` as it was.
-pub(crate) fn write_atomic(
+pub fn write_atomic(
     path: &Path,
     write: impl FnOnce(&mut File) -> io::Result<()>,
 ) -> io::Result<()> {
     let Some(parent) = path.parent() else {
-        return Err(io::Error::other("the index path has no folder"));
+        return Err(io::Error::other("the cache path has no folder"));
     };
     create_private_dir(parent)?;
     static WRITES: AtomicU64 = AtomicU64::new(0);

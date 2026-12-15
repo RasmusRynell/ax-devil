@@ -7,6 +7,7 @@ use super::{
 };
 use crate::{
     AppState,
+    routes::CancelOnDrop,
     video_sources::{OpenedVideo, video_location},
 };
 use api_types::{
@@ -90,15 +91,6 @@ pub(super) async fn run(
     let outcome = stream::stream(&mut session, setup, incoming, outbox, &mut closing, gate).await;
     release(session);
     outcome
-}
-
-/// Cancels the index build of a viewer that left.
-struct CancelOnDrop(CancelToken);
-
-impl Drop for CancelOnDrop {
-    fn drop(&mut self) {
-        self.0.cancel();
-    }
 }
 
 /// Runs `open` on a blocking thread, reporting indexing progress, until the viewer leaves or its authority is revoked,

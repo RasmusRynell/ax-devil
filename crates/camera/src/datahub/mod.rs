@@ -106,13 +106,12 @@ impl Link {
                 Err(error) if !error.kind.retryable() => return Status::Failed(error),
                 Err(error) => error,
             };
-            let next_in: Duration = self.reconnect.delay(self.attempt);
-            self.attempt += 1;
-            self.status
-                .send_replace(Status::Reconnecting { error, next_in });
-            tokio::select! {
-                () = sleep(next_in) => {}
-                _ = &mut *stop => return Status::Closed,
+            if !self
+                .reconnect
+                .wait_retry(&mut self.attempt, &self.status, error, &mut *stop)
+                .await
+            {
+                return Status::Closed;
             }
         }
     }
