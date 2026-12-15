@@ -18,9 +18,10 @@ import {
   type ServerMessage,
   type VideoFrame,
 } from "../stream/protocol";
-import { BUFFER_BUDGET_BYTES, ENDED, RETRY_MS, type StreamDeps } from "../playback/streamDeps";
+import { Link } from "../playback/link";
+import { BUFFER_BUDGET_BYTES, ENDED, type StreamDeps } from "../playback/streamDeps";
 import { ViewerData } from "../playback/viewerData";
-import type { Connection, Incoming } from "../stream/wire";
+import type { Incoming } from "../stream/wire";
 import { EventLog } from "./eventLog";
 import { REST, sameLive, viewOf, type LiveView, type Parts } from "./view";
 
@@ -55,17 +56,15 @@ export class LiveSession implements LaneDisplay {
   readonly #lanes = new LaneSet((slot, policy) => this.#deps.onPolicy?.(slot, policy));
   readonly #data = new ViewerData(
     this.#lanes,
-    (message) => this.#connection?.send(message),
+    (message) => this.#link.send(message),
     (callback, ms) => this.#deps.after(callback, ms),
     () => this.#publish(),
   );
+  readonly #link: Link;
   /** The Events list, which records from the moment the stream opens whether or not anything shows it. */
   readonly events = new EventLog();
   #view: LiveView = viewOf(REST);
   #surface: Surface | null = null;
-  #connection: Connection | undefined;
-  /** Names this connection, so a late message of an earlier one is ignored. */
-  #attempt: object = {};
   /** Whether the backend has opened the stream on this connection. */
   #opened = false;
   /** The frames received that are not drawn yet, oldest first. */
@@ -78,29 +77,26 @@ export class LiveSession implements LaneDisplay {
   #cancelLate: (() => void) | undefined;
   /** The queued frames have waited long enough for their data. */
   #overdue = false;
-  #cancelRetry: (() => void) | undefined;
-  #retries = 0;
-  #closed = false;
   #parts: Parts = { ...REST };
 
   constructor(deps: LiveDeps) {
     this.#deps = deps;
+    this.#link = new Link(deps, {
+      open: () => ({ type: "Open", data_bytes: this.#budget() }),
+      incoming: (incoming) => this.#onIncoming(incoming),
+      refused: (reason) => this.#fail(reason),
+      lost: () => this.#lose(),
+    });
   }
 
   /** Connects and opens the stream: the camera is not contacted before this. */
   start(): void {
-    this.#connect();
+    this.#link.connect();
   }
 
   /** Stops the stream for good: tells the backend, which ends its connections, and drops every frame. */
   close(): void {
-    if (this.#closed) return;
-    this.#closed = true;
-    this.#deps.release();
-    this.#connection?.send({ type: "Close" });
-    this.#connection?.close();
-    this.#connection = undefined;
-    this.#cancelRetry?.();
+    this.#link.close();
     this.#release();
   }
 
@@ -117,7 +113,7 @@ export class LiveSession implements LaneDisplay {
     this.#parts.paused = true;
     this.#queued = [];
     this.#overdue = false;
-    this.#connection?.send({ type: "Live", action: "pause" });
+    this.#link.send({ type: "Live", action: "pause" });
     this.#publish();
   }
 
@@ -125,13 +121,13 @@ export class LiveSession implements LaneDisplay {
   resume(): void {
     if (!this.#parts.paused) return;
     this.#parts.paused = false;
-    this.#connection?.send({ type: "Live", action: "resume" });
+    this.#link.send({ type: "Live", action: "resume" });
     this.#publish();
   }
 
   /** Asks the backend to reopen every transport of a failed or stalled feed; the backend resumes delivery, so this does too. */
   retry(): void {
-    this.#connection?.send({ type: "Live", action: "retry" });
+    this.#link.send({ type: "Live", action: "retry" });
     if (!this.#parts.paused) return;
     this.#parts.paused = false;
     this.#publish();
@@ -206,7 +202,7 @@ export class LiveSession implements LaneDisplay {
   /** Changes a lane's settings; what the backend selects by (sticky, visibility) is sent. */
   setLane(lane: number, change: Partial<LaneSettings>): void {
     const message = this.#lanes.set(lane, change);
-    if (message) this.#connection?.send(message);
+    if (message) this.#link.send(message);
     this.#data.refresh();
     this.represent();
     this.#publish();
@@ -214,9 +210,7 @@ export class LiveSession implements LaneDisplay {
 
   /** Gives every other lane of this viewer the settings of `lane`, but its visibility. */
   async applyToAll(lane: number, reread = true): Promise<void> {
-    (await this.#data.applyToAll(lane, reread)).forEach((message) =>
-      this.#connection?.send(message),
-    );
+    (await this.#data.applyToAll(lane, reread)).forEach((message) => this.#link.send(message));
     this.#data.refresh();
     this.represent();
     this.#publish();
@@ -247,26 +241,6 @@ export class LiveSession implements LaneDisplay {
   /** Selects an object (`null`: none) for the inspector. Selection is this viewer's own. */
   select(selection: Selection): void {
     if (this.#data.inspections.select(selection)) this.#publish();
-  }
-
-  #connect(): void {
-    const attempt = {};
-    this.#attempt = attempt;
-    this.#opened = false;
-    const current = () => this.#attempt === attempt && !this.#closed;
-    this.#deps.ticket().then(
-      (ticket) => {
-        if (!current()) return;
-        this.#connection = this.#deps.connect((incoming) => {
-          if (current()) this.#onIncoming(incoming);
-        });
-        this.#connection.send({ type: "Open", ticket, data_bytes: this.#budget() });
-      },
-      () => {
-        // Not getting a ticket because the session's own connection is down is worth another try.
-        if (current()) this.#lose();
-      },
-    );
   }
 
   #budget(): number {
@@ -341,7 +315,7 @@ export class LiveSession implements LaneDisplay {
     this.#data.open(NEVER, this.#budget());
     this.#data.window(0, NEVER);
     Object.assign(this.#parts, { status: "ready", paused: false, failure: undefined });
-    this.#retries = 0;
+    this.#link.settled();
   }
 
   #onEnvelope(envelope: Envelope): void {
@@ -417,11 +391,9 @@ export class LiveSession implements LaneDisplay {
 
   /** The socket closed on its own: drop the picture and open again, which starts the stream anew. */
   #lose(): void {
-    this.#connection = undefined;
     this.#release();
     this.#parts.status = "reconnecting";
-    const wait = RETRY_MS[Math.min(this.#retries++, RETRY_MS.length - 1)];
-    this.#cancelRetry = this.#deps.after(() => this.#connect(), wait);
+    this.#link.retry();
     this.#publish();
   }
 
@@ -429,14 +401,14 @@ export class LiveSession implements LaneDisplay {
     this.#parts.failure =
       typeof error === "string" ? { code: "Internal", params: {}, reason: error, location } : error;
     this.#parts.status = "failed";
-    this.#connection?.close();
-    this.#connection = undefined;
+    this.#link.drop();
     this.#release();
     this.#publish();
   }
 
   /** Stops the display loop and drops the picture and everything held; the Events list stays. */
   #release(): void {
+    this.#opened = false;
     this.#cancelFrame?.();
     this.#cancelFrame = undefined;
     this.#cancelLate?.();

@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vite-plus/test";
+import { CommandRefused, REFUSALS } from "../client/errors";
 import type { LiveFeedStatus, LiveOpenedWire } from "../generated/api";
 import type { LaneFrame } from "../lanes/contract";
 import { catalogDocument, mapBytes, sampleBytes } from "../stream/fakeData";
@@ -284,5 +285,31 @@ describe("live session", () => {
     expect(session.events.getSnapshot().entries).toHaveLength(2);
     server.drop(4403);
     expect(session.getSnapshot().status).toBe("failed");
+  });
+
+  it("fails without retrying when the backend refuses a ticket", async () => {
+    const timers: { run: () => void; ms: number }[] = [];
+    let connections = 0;
+    const session = new LiveSession({
+      ticket: async () => {
+        throw new CommandRefused("NotAllowed");
+      },
+      release: () => {},
+      connect: () => {
+        connections++;
+        return { send: () => {}, close: () => {} };
+      },
+      frame: () => () => {},
+      after: (run, ms) => {
+        timers.push({ run, ms });
+        return () => {};
+      },
+    });
+    session.start();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(session.getSnapshot().status).toBe("failed");
+    expect(session.getSnapshot().failure?.reason).toBe(REFUSALS.NotAllowed);
+    expect(timers).toHaveLength(0);
+    expect(connections).toBe(0);
   });
 });
