@@ -1,29 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import type { ContentRef, LanePolicyWire } from "../generated/api";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import type { ContentRef } from "../generated/api";
 import { LiveBar, NoPicture } from "../live/LiveBar";
 import { LiveSession } from "../live/session";
 import { useReportStatus } from "../live/streamState";
-import type { LaneSettings } from "../lanes/contract";
 import { connectWorker } from "../stream/connect";
-import { FRESH_MEMORY, type InspectorMemory } from "../inspect/fields";
-import { savedDefaults } from "../lanes/lanes";
-import { LIVE_LANE_COMMANDS, laneContextEntries } from "../lanes/laneContextMenu";
 import type { SnapshotSource } from "../playback/entitySnapshot";
 import { FrameDisplay } from "../playback/FrameDisplay";
 import { Status } from "../playback/VideoViewer";
-import { useSharedViewport } from "../playback/sharedViewport";
 import type { Connect } from "../stream/wire";
-import {
-  useAllowed,
-  useCan,
-  useCommand,
-  useFollowing,
-  useSessionId,
-  useStream,
-} from "../session/session";
-import { useSettings } from "../client/settings";
+import { useAllowed, useFollowing, useSessionId, useStream } from "../session/session";
 import type { ViewerProps } from "../viewers";
-import { NOTHING_HIDDEN } from "./hidden";
+import { useLaneMatching, useLanePreferences } from "./useLanePreferences";
 
 function Live({
   viewer,
@@ -41,11 +28,8 @@ function Live({
 }) {
   const view = useSyncExternalStore(session.subscribe, session.getSnapshot);
   useReportStatus(viewer, item, view);
-  const { shortcuts } = useSettings();
   const allowed = useAllowed();
   const following = useFollowing();
-  const { viewport, onViewport, onDrawn } = useSharedViewport(viewer);
-  const [inspector, setInspector] = useState<InspectorMemory>(FRESH_MEMORY);
   const controllable = !following && allowed.view;
   // Following a presenter ends a pause of this window's own: the backend shows it the stream again.
   useEffect(() => {
@@ -82,18 +66,8 @@ function Live({
       item={item}
       entry={entry}
       name={name}
-      hidden={NOTHING_HIDDEN}
-      live
-      viewport={viewport}
-      onViewport={onViewport}
-      onDrawn={onDrawn}
-      inspector={inspector}
-      onInspector={setInspector}
-      canSeek={false}
-      log={session.events}
       snapshots={snapshots}
       actions={actions}
-      menu={() => laneContextEntries(LIVE_LANE_COMMANDS, allowed, shortcuts, false, false)}
       bar={(tools) => (
         <LiveBar view={view} controls={session} disabled={!controllable} tools={tools} />
       )}
@@ -119,37 +93,15 @@ export function LiveVideoViewer({
     [content.id, content.generation, viewer],
   );
   const { ticket, release } = useStream(key);
-  const command = useCommand();
-  const changes = useCan("content");
-  const { values } = useSettings();
+  const lanes = useLanePreferences(useLaneMatching(item));
   const [session, setSession] = useState<LiveSession | null>(null);
-  // The lane settings of the stream that closed, which the next one's lane starts from.
-  const priorLanes = useRef<readonly LaneSettings[]>([]);
-  const defaultCatalog = useRef(values["overlays.default_catalog"]);
-  defaultCatalog.current = values["overlays.default_catalog"];
-  const saved = useRef(savedDefaults(values));
-  saved.current = savedDefaults(values);
-  const keepMatching = useCallback(
-    (slot: string, policy: LanePolicyWire) =>
-      void command({
-        type: "content",
-        command: { type: "setLaneMatching", item, slot, policy },
-      }).catch(() => undefined),
-    [command, item],
-  );
-  // The effect that creates the session reads this as it is then, and must not restart when it changes.
-  const onPolicy = useRef<typeof keepMatching | undefined>(undefined);
-  onPolicy.current = changes ? keepMatching : undefined;
 
   useEffect(() => {
     const created = new LiveSession({
       ticket,
       release,
       connect,
-      lanes: priorLanes.current,
-      defaultCatalog: () => (defaultCatalog.current as string) || null,
-      savedDefaults: () => saved.current,
-      onPolicy: (slot, policy) => onPolicy.current?.(slot, policy),
+      ...lanes.seeds(),
       frame: (callback) => {
         const handle = requestAnimationFrame(callback);
         return () => cancelAnimationFrame(handle);
@@ -162,11 +114,10 @@ export function LiveVideoViewer({
     created.start();
     setSession(created);
     return () => {
-      const lanes = created.laneSettings();
-      if (lanes.length > 0) priorLanes.current = lanes;
+      lanes.keep(created);
       created.close();
     };
-  }, [ticket, release, connect]);
+  }, [ticket, release, connect, lanes]);
 
   return (
     session && (

@@ -1,9 +1,10 @@
 import { useCallback } from "react";
-import type { ContentInfo, EntryInfo, LanePolicyWire } from "../generated/api";
+import type { ContentInfo, EntryInfo } from "../generated/api";
 import { useCan, useCommand } from "../session/session";
 import type { PreparedEntry } from "../playback/nextEntry";
 import { VideoViewer } from "../playback/VideoViewer";
 import type { ViewerProps } from "../viewers";
+import { useLaneMatching } from "./useLanePreferences";
 import { useHidden } from "./useViewers";
 
 /**
@@ -37,14 +38,6 @@ export function EntryViewer({
       }).catch(() => undefined),
     [command, entry.id],
   );
-  const keepMatching = useCallback(
-    (slot: string, policy: LanePolicyWire) =>
-      void command({
-        type: "content",
-        command: { type: "setLaneMatching", item, slot, policy },
-      }).catch(() => undefined),
-    [command, item],
-  );
   return (
     <VideoViewer
       item={item}
@@ -54,7 +47,7 @@ export function EntryViewer({
       next={next}
       hidden={hidden}
       onHideLane={changes ? hideLane : undefined}
-      onLaneMatching={changes ? keepMatching : undefined}
+      onLaneMatching={useLaneMatching(item)}
     />
   );
 }

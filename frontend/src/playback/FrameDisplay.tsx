@@ -7,17 +7,21 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { isPluginCommand } from "../client/commands";
 import { useSettings } from "../client/settings";
-import type { InspectorMemory, FieldId } from "../inspect/fields";
+import { choicesOf } from "../export/lanes";
+import { FRESH_MEMORY, type FieldId, type InspectorMemory } from "../inspect/fields";
 import { ContextMenu } from "../kit/ContextMenu";
-import type { MenuEntry } from "../kit/Menu";
-import type { LaneDisplay, Selection, Viewport } from "../lanes/contract";
+import type { LaneDisplay, Selection } from "../lanes/contract";
+import { HIDE_LANE, LANE_COMMANDS, laneContextEntries } from "../lanes/laneContextMenu";
 import type { EventLog } from "../live/eventLog";
-import { useOverlays, useOwnerSeat } from "../session/session";
+import { usePluginCommands } from "../plugins/listing";
+import { RunCommandContext } from "../plugins/RunDialog";
+import { useAllowed, useOverlays, useOwnerSeat } from "../session/session";
 import { MediaToolsPanel, type ObjectSource } from "../tools/MediaToolsPanel";
 import { useMediaTools } from "../tools/useMediaTools";
 import { PaneActiveContext, useViewerActions, type ViewerActions } from "../viewer/actions";
-import type { Hidden } from "../viewer/hidden";
+import { NOTHING_HIDDEN, type Hidden } from "../viewer/hidden";
 import { useLaneFocus } from "../viewer/laneFocus";
 import { useViewerFocus } from "../viewer/paneFocus";
 import { useSceneSource, type SceneFeed } from "../viewer/useSceneSource";
@@ -28,6 +32,7 @@ import { useLaneFullscreen } from "./laneFullscreen";
 import { LaneGrid } from "./LaneGrid";
 import { ObjectLayer, type ObjectLayerHandle } from "./ObjectLayer";
 import type { Geometry } from "./renderer";
+import { useSharedViewport } from "./sharedViewport";
 import type { TransportTools } from "./Transport";
 import type { PlaybackView } from "./view";
 import { FIT, ZOOM_STEP } from "./viewport";
@@ -40,6 +45,8 @@ export type FrameSource = LaneDisplay &
     getSnapshot(): PlaybackView;
     select(selection: Selection): void;
     showInspector(shown: boolean, pins?: readonly FieldId[]): void;
+    /** A live session's kept events, which its Events list shows; only a live source has them, and its lanes are live. */
+    events?: EventLog;
   };
 
 /** What the display lends the actions and menu of the source it shows. */
@@ -51,7 +58,8 @@ export type FrameControls = {
 /**
  * One viewer's pictures, whatever clock drives them: the lane grid with its context menu, zoom, lane fullscreen and
  * focus, the selected object's outline and the media tools, registered as a scene source while ready. The source's
- * own controls come in as `actions`, `menu` and `bar`; its overlays and dialogs as `overlay` and `children`.
+ * own commands come in as `actions`, which the lane menu offers too, and its controls as `bar`; its overlays and
+ * dialogs as `overlay` and `children`.
  */
 export function FrameDisplay({
   source,
@@ -61,22 +69,12 @@ export function FrameDisplay({
   entry,
   name,
   title,
-  hidden,
-  live = false,
+  hidden = NOTHING_HIDDEN,
   info = false,
   onHideLane,
   onExport,
-  viewport,
-  onViewport,
-  onDrawn,
-  inspector,
-  onInspector,
-  canSeek,
-  log,
   snapshots,
   actions,
-  menu,
-  onMenu,
   bar,
   waiting,
   overlay,
@@ -89,29 +87,13 @@ export function FrameDisplay({
   entry: string;
   name: string;
   title?: string;
-  hidden: Hidden;
-  /** The lanes are live; see `LaneGrid`. */
-  live?: boolean;
+  hidden?: Hidden;
   info?: boolean;
   onHideLane?: (label: string) => void;
   onExport?: (lane: number) => void;
-  viewport: Viewport;
-  /** Asks for another viewport; absent when this window may not zoom or pan. */
-  onViewport?: (viewport: Viewport) => void;
-  /** Called with the geometry of the pictures after every draw. */
-  onDrawn?: (geometry: Geometry) => void;
-  inspector: InspectorMemory;
-  onInspector: (memory: InspectorMemory) => void;
-  canSeek: boolean;
-  /** The events a live viewer kept, which its Events list shows. */
-  log?: EventLog;
   snapshots?: SnapshotSource;
   /** The source's own commands, beside zoom, media tools and lane fullscreen; keep it stable. */
   actions: (controls: FrameControls) => ViewerActions;
-  /** The lane menu for the lane it opens on (null: none shown). */
-  menu: (lane: number | null) => readonly MenuEntry[];
-  /** Carries out a menu entry that is not a command; false leaves it to the commands. */
-  onMenu?: (id: string, lane: number | null) => boolean;
   /** The bar over the pictures' bottom edge, given the media tools' button. */
   bar: (tools: TransportTools) => ReactNode;
   /** What shows until the source is ready. */
@@ -121,12 +103,23 @@ export function FrameDisplay({
   children?: ReactNode;
 }) {
   const { shortcuts } = useSettings();
+  const allowed = useAllowed();
+  const plugins = usePluginCommands();
+  const runCommand = useContext(RunCommandContext);
+  const log = source.events;
+  const live = log !== undefined;
+  const canSeek = allowed.view && !live;
   const { objectDetails, laneNames } = useOverlays();
   const inspectable = useOwnerSeat() || objectDetails;
   const pane = useRef<HTMLDivElement>(null);
   const objects = useRef<ObjectLayerHandle>(null);
   const geometry = useRef<Geometry | null>(null);
   const [tools, setTools] = useState(false);
+  // How the pictures are zoomed belongs to the viewer, so it stays across entries and reconnections; the Presenter View
+  // shares it.
+  const { viewport, onViewport, onDrawn } = useSharedViewport(viewer);
+  // Pinned fields and folded groups follow the user from object to object, and from entry to entry.
+  const [inspector, setInspector] = useState<InspectorMemory>(FRESH_MEMORY);
   // The media tools' pages, lists and width, kept while they are closed; the selected object is the page on top.
   const { outlined, pick, chooseLane, panel } = useMediaTools(source, objectDetails, tools, source);
   const reveal = useChromeVisibility(pane);
@@ -183,7 +176,7 @@ export function FrameDisplay({
     (next: Geometry) => {
       geometry.current = next;
       objects.current?.drawn(next);
-      onDrawn?.(next);
+      onDrawn(next);
     },
     [onDrawn],
   );
@@ -226,9 +219,26 @@ export function FrameDisplay({
           <div data-chrome-idle="" className="relative min-h-0 min-w-0 flex-1">
             <ContextMenu
               className="absolute inset-0"
-              entries={() => menu(fullscreen.target())}
+              entries={() => {
+                const lane = fullscreen.target();
+                const cold = choicesOf(view.lanes).find((choice) => choice.lane === lane)?.cold;
+                return laneContextEntries(
+                  LANE_COMMANDS.filter((id) => id in commands),
+                  allowed,
+                  shortcuts,
+                  onHideLane !== undefined,
+                  !!cold,
+                  live ? [] : plugins,
+                );
+              }}
               onSelect={({ id }) => {
-                if (!onMenu?.(id, fullscreen.target())) commands[id]?.();
+                const lane = fullscreen.target();
+                const label = lane === null ? undefined : view.lanes[lane];
+                if (id === HIDE_LANE) {
+                  if (label) onHideLane?.(label.label);
+                } else if (id === "export-video" && lane !== null) onExport?.(lane);
+                else if (isPluginCommand(id)) runCommand(id, { item, entry, slot: label?.slot });
+                else commands[id]?.();
               }}
             >
               <LaneGrid
@@ -281,7 +291,7 @@ export function FrameDisplay({
               inspectable={inspectable}
               log={log}
               memory={inspector}
-              onMemory={onInspector}
+              onMemory={setInspector}
               snapshots={snapshots}
               onClose={() => setTools(false)}
             />

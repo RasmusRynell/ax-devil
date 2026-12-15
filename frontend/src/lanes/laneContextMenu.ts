@@ -3,19 +3,15 @@ import type { CommandInfo } from "../generated/api";
 import type { CommandId } from "../generated/settings";
 import type { MenuEntry } from "../kit/Menu";
 
-/** What a right click on a recording's lane offers, in order; each is a command, so labels and keys match the menus. */
-export const OFFLINE_LANE_COMMANDS: readonly CommandId[] = [
+/**
+ * What a right click on a lane offers, in order, of the commands its viewer handles; each is a command, so labels and
+ * keys match the menus. A live stream handles neither Export video nor Add Bookmark.
+ */
+export const LANE_COMMANDS: readonly CommandId[] = [
   "export-video",
   "media-tools",
   "lane-fullscreen",
   "add-bookmark",
-  "zoom-reset",
-];
-
-/** What a live stream's lane offers: a stream has nothing to export and no frame to bookmark. */
-export const LIVE_LANE_COMMANDS: readonly CommandId[] = [
-  "media-tools",
-  "lane-fullscreen",
   "zoom-reset",
 ];
 
