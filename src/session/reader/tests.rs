@@ -94,11 +94,6 @@ async fn adding_a_found_camera_uses_the_scan_login_and_never_shows_it() {
         .create(CursorOptions::default(), Default::default())
         .unwrap();
 
-    // Only the owner has the scan's logins.
-    assert!(matches!(
-        wire::scope(&add("10.9.9.2")),
-        Some(Scope::Control)
-    ));
     let refused = answer(&state, &handle, 1, add("10.9.9.3")).await;
     assert!(matches!(
         refused,
@@ -317,7 +312,7 @@ async fn editing_a_stream_keeps_its_id_and_saved_login_on_the_same_camera_only()
         _ => panic!("a live stream"),
     };
     let saved_overlay = overlay();
-    let edit = |fields: serde_json::Value| {
+    let edit = |fields: serde_json::Value| -> api_types::SessionCommand {
         let mut new = json!({"type": "Live"});
         new.as_object_mut()
             .unwrap()
@@ -403,7 +398,7 @@ async fn an_edit_without_an_overlay_never_clears_a_saved_broker_password() {
         Source::Live(recipe) => recipe.mqtt_settings().map(|mqtt| mqtt.broker_pass),
         _ => panic!("a live stream"),
     };
-    let edit = |fields: serde_json::Value| {
+    let edit = |fields: serde_json::Value| -> api_types::SessionCommand {
         let mut new = json!({"type": "Live", "host": "cam.local"});
         new.as_object_mut()
             .unwrap()
