@@ -10,13 +10,9 @@ import {
   useStream,
   useView,
 } from "../session/session";
-import { useSettings } from "../client/settings";
 import { NOTHING_HIDDEN, type Hidden } from "../viewer/hidden";
 import { usePaneBudget } from "./budget";
 import { connectWorker } from "../stream/connect";
-import type { LaneSettings } from "../lanes/contract";
-import { FRESH_MEMORY, type InspectorMemory } from "../inspect/fields";
-import { savedDefaults } from "../lanes/lanes";
 import { Playback } from "./PlaybackPane";
 import { Status } from "./PlaybackStatus";
 import { leave, take } from "./reloadHandoff";
@@ -24,8 +20,8 @@ import type { PreparedEntry } from "./nextEntry";
 import { PlaybackStream } from "./stream";
 import type { PlaybackIntent, ResumeState } from "./streamDeps";
 import { useFileScopeOwner } from "../inspect/useFileScopeOwner";
-import { useSharedViewport } from "./sharedViewport";
 import type { Connect } from "../stream/wire";
+import { useLanePreferences } from "../viewer/useLanePreferences";
 
 export { Status };
 
@@ -49,8 +45,6 @@ export type VideoViewerProps = {
   onLaneMatching?: (slot: string, policy: LanePolicyWire) => void;
   connect?: Connect;
 };
-
-/** What a clock intent sets, apart from the time it was stamped. */
 
 /**
  * Plays one entry from the backend: its lanes in a grid with the transport over their bottom edge, or why there is no picture
@@ -89,23 +83,12 @@ export function VideoViewer({
   // The stream and Presenter View revision this window last took the clock from.
   const adopted = useRef<{ stream: PlaybackStream; rev: number } | undefined>(undefined);
   const [stream, setStream] = useState<PlaybackStream | null>(null);
-  // How the pictures are zoomed belongs to the viewer, so it stays across entries and reconnections; the Presenter View
-  // shares it.
-  const { viewport, onViewport, onDrawn } = useSharedViewport(viewer);
   // The speed belongs to the viewer too: the entry that opens next plays at the speed the last one left.
   const heldSpeed = useRef<number | undefined>(undefined);
-  // Pinned fields and folded groups belong to the viewer too: they follow the user from object to object.
-  const [inspector, setInspector] = useState<InspectorMemory>(FRESH_MEMORY);
-  const { values } = useSettings();
-  // The lane settings of the entry that closed, which the next entry's lanes start from.
-  const priorLanes = useRef<readonly LaneSettings[]>([]);
+  const lanes = useLanePreferences(onLaneMatching);
   // The effect that creates the stream reads these as they are then, and must not restart when they change.
-  const latest = useRef({ intent, canChange, following, clock, onLaneMatching });
-  latest.current = { intent, canChange, following, clock, onLaneMatching };
-  const defaultCatalog = useRef(values["overlays.default_catalog"] as string);
-  defaultCatalog.current = values["overlays.default_catalog"] as string;
-  const saved = useRef(savedDefaults(values));
-  saved.current = savedDefaults(values);
+  const latest = useRef({ intent, canChange, following, clock });
+  latest.current = { intent, canChange, following, clock };
   // Where the entry was left, for the stream that replaces the one that closed on the same entry. The published intent
   // still names the last anchor when the replacement starts, so reading it there would reopen at the frame playback
   // began from. Another entry starts over: only the speed goes with the viewer.
@@ -169,11 +152,8 @@ export function VideoViewer({
       autoplay: handed
         ? handed.playing
         : start.frame === undefined && !latest.current.following && latest.current.canChange,
-      lanes: priorLanes.current,
-      defaultCatalog: () => defaultCatalog.current || null,
-      savedDefaults: () => saved.current,
+      ...lanes.seeds(),
       onIntent: publish,
-      onPolicy: (slot, policy) => latest.current.onLaneMatching?.(slot, policy),
       now: () => performance.now(),
       frame: (callback) => {
         const handle = requestAnimationFrame(callback);
@@ -191,8 +171,7 @@ export function VideoViewer({
       // A stream that replaces this one on the same entry opens where it was left, paused.
       const { frame, speed, playing } = created.resumeState();
       if (created.autoplayPending) interrupted.current = streamKey;
-      const lanes = created.laneSettings();
-      if (lanes.length > 0) priorLanes.current = lanes;
+      lanes.keep(created);
       created.close();
       // A window that follows has not chosen anything, so leaving does not make it explore.
       if (!latest.current.following) {
@@ -221,6 +200,7 @@ export function VideoViewer({
     release,
     connect,
     setViewers,
+    lanes,
   ]);
 
   // The share of the window's frame memory follows the panes that are open.
@@ -259,11 +239,6 @@ export function VideoViewer({
         hidden={hidden}
         canChange={canChange}
         onHideLane={onHideLane}
-        viewport={viewport}
-        onViewport={onViewport}
-        onDrawn={onDrawn}
-        inspector={inspector}
-        onInspector={setInspector}
       />
     )
   );
