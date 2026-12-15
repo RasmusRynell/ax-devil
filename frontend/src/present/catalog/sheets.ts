@@ -2,7 +2,7 @@ import { CanonicalSink } from "../canonical/sink";
 import { readSample } from "../columns";
 import type { Diagnostic } from "../expr/diagnostic";
 import { evaluate } from "../evaluate/evaluate";
-import { EvalReport } from "../evaluate/report";
+import { EvalReport } from "../evaluate/evaluate";
 import { RowSet, filterRows } from "../filter/filter";
 import { Layouter } from "../layout/layout";
 import type { LayoutView } from "../layout/sink";

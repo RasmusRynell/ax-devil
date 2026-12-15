@@ -5,7 +5,7 @@ export {
   type CatalogResult,
 } from "./catalog/compile";
 export { locate, type Position } from "./catalog/locate";
-export { computeVars, themeIndex } from "./catalog/program";
+export { computeVars, themeIndex } from "./catalog/types";
 export { FEATURES, type CompiledCatalog, type LayerSpec, type MarkSpec } from "./catalog/types";
 export type { Diagnostic, DiagnosticCode } from "./expr/diagnostic";
 export {
@@ -26,7 +26,7 @@ export { crc32, readSample, SampleFormatError, type SampleView } from "./columns
 export { CodePoints, codePointString } from "./expr/codePoints";
 export { fixed } from "./expr/fixed";
 export { type EvalStyle, evaluate } from "./evaluate/evaluate";
-export { EvalReport } from "./evaluate/report";
+export { EvalReport } from "./evaluate/evaluate";
 export { Layouter } from "./layout/layout";
 export type { LayoutView, Region } from "./layout/sink";
 export { LanePresenter, type LaneInput } from "./lane";

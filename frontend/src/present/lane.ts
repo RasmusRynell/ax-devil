@@ -1,7 +1,7 @@
 import type { CompiledCatalog } from "./catalog/types";
 import type { SampleView } from "./columns";
 import { type EvalStyle, evaluate } from "./evaluate/evaluate";
-import { EvalReport } from "./evaluate/report";
+import { EvalReport } from "./evaluate/evaluate";
 import { type ClassMask, type CompiledFilter, RowSet, filterRows } from "./filter/filter";
 import { Layouter } from "./layout/layout";
 import type { LayoutView, Region } from "./layout/sink";

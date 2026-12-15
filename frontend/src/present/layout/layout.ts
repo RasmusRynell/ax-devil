@@ -1,6 +1,6 @@
 import type { CompiledCatalog } from "../catalog/types";
 import type { SampleView } from "../columns";
-import type { EvalReport } from "../evaluate/report";
+import type { EvalReport } from "../evaluate/evaluate";
 import { Flag, type MarkBuffer, Rec, RowFaults } from "../marks/buffer";
 import { Kind, Len, type MarkPlan, programOf } from "../marks/plan";
 import { AtlasFull, type TextSource } from "../text/source";

@@ -4,7 +4,7 @@ import { FIELDS } from "./fields";
 import type { IR, Side } from "./ir";
 import { CALLS } from "./checkCall";
 import { type ExprType, type Ty, TypeVar, join, kindOf, unify } from "./types";
-import type { ExprUnit } from "./unit";
+import type { ExprUnit } from "./compile";
 
 /** Which names an expression may use. */
 export interface Scope {

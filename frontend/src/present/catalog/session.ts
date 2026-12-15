@@ -6,7 +6,7 @@ import type { IR } from "../expr/ir";
 import { Lowerer, type VarSlot } from "../expr/lower";
 import { parseExpr } from "../expr/parse";
 import { type ExprType, type Ty, unify } from "../expr/types";
-import { ExprUnit } from "../expr/unit";
+import { ExprUnit } from "../expr/compile";
 
 /** An expression string read and parsed, not yet checked. */
 export interface Parsed {

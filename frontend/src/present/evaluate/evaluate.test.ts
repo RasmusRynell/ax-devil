@@ -7,8 +7,7 @@ import { RowSet, filterRows } from "../filter/filter";
 import { fullSample } from "../fixtures";
 import { codePointString } from "../expr/codePoints";
 import { MarkBuffer, Rec, RUN_WORDS, WORDS } from "../marks/buffer";
-import { evaluate } from "./evaluate";
-import { EvalReport } from "./report";
+import { EvalReport, evaluate } from "./evaluate";
 
 function compile(layers: unknown[], vars: Record<string, unknown> = {}): CompiledCatalog {
   const result = compileCatalogDocument({
