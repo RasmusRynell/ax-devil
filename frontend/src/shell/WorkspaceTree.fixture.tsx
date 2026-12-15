@@ -1,6 +1,6 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { useLayoutEffect } from "react";
-import { afterEach, beforeEach, vi } from "vite-plus/test";
+import { vi } from "vite-plus/test";
 import type { Access } from "../generated/api";
 import { scenario, type Scenario } from "../session/fakeScenario";
 import { FakeSocket, type Room } from "../session/fakeSession";
@@ -8,6 +8,7 @@ import { SessionProvider, useView } from "../session/session";
 import { KeptStateProvider } from "../kit/keptState";
 import { RevealShown, useFolds } from "./RevealShown";
 import { WorkspaceTree } from "./WorkspaceTree";
+import { installFakeSession } from "./shellHarness";
 
 /** A closed playlist with a hidden lane and a hidden entry, a video without lanes and a failed video. */
 export const TREE = scenario("tree");
@@ -23,14 +24,7 @@ export const LISTING = {
 
 /** Gives each test a fake Session socket and clears everything it left behind. */
 export function useTreeHarness() {
-  beforeEach(() => vi.stubGlobal("WebSocket", FakeSocket));
-  afterEach(() => {
-    cleanup();
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
-    window.sessionStorage.clear();
-    FakeSocket.reset();
-  });
+  installFakeSession({ afterEach: () => vi.restoreAllMocks() });
 }
 
 /** What the window shows, as the tree changed it. */

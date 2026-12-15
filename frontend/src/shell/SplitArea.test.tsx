@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { scenario } from "../session/fakeScenario";
 import { FakeSocket, type Room } from "../session/fakeSession";
@@ -12,6 +12,7 @@ import { registerExport } from "../viewer/exportTargets";
 import { PANE_MIME } from "../viewer/Pane";
 import { SplitArea } from "./SplitArea";
 import { useFrontViewer } from "../viewer/useViewers";
+import { installFakeSession } from "./shellHarness";
 
 const mounted = vi.hoisted(() => [] as string[]);
 
@@ -32,24 +33,18 @@ vi.mock("../playback/VideoViewer", async () => {
   };
 });
 
-beforeEach(() => {
-  vi.stubGlobal("WebSocket", FakeSocket);
-  // A 400 by 300 area, and the same for every pane a drag is over.
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
-    left: 0,
-    top: 0,
-    width: 400,
-    height: 300,
-  } as DOMRect);
-  mounted.length = 0;
-});
-
-afterEach(() => {
-  cleanup();
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
-  window.sessionStorage.clear();
-  FakeSocket.reset();
+installFakeSession({
+  beforeEach: () => {
+    // A 400 by 300 area, and the same for every pane a drag is over.
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 400,
+      height: 300,
+    } as DOMRect);
+    mounted.length = 0;
+  },
+  afterEach: () => vi.restoreAllMocks(),
 });
 
 /** The area as the shell runs it: the owner's window gives a viewer to every open item. */

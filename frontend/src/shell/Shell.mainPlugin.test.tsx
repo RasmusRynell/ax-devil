@@ -1,20 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import {
-  act,
-  cleanup,
-  createEvent,
-  fireEvent,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { act, createEvent, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { PluginsInfo } from "../generated/api";
 import { installFakeFullscreen } from "../client/fakeFullscreen";
 import { pluginRegistry } from "../plugins/registry";
 import { scenario } from "../session/fakeScenario";
-import { FakeSocket } from "../session/fakeSession";
 import { PANE_MIME } from "../viewer/Pane";
-import { renderShell } from "./shellHarness";
+import { installFakeSession, renderShell } from "./shellHarness";
 
 installFakeFullscreen();
 
@@ -75,23 +66,19 @@ function stubPluginsFetch(response: Promise<PluginsInfo>) {
   });
 }
 
-beforeEach(() => {
-  vi.stubGlobal("WebSocket", FakeSocket);
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
-    left: 0,
-    top: 0,
-    width: 800,
-    height: 600,
-  } as DOMRect);
-});
-
-afterEach(() => {
-  cleanup();
-  pluginRegistry.reset();
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
-  window.sessionStorage.clear();
-  FakeSocket.reset();
+installFakeSession({
+  beforeEach: () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 800,
+      height: 600,
+    } as DOMRect);
+  },
+  afterEach: () => {
+    pluginRegistry.reset();
+    vi.restoreAllMocks();
+  },
 });
 
 describe("main plugin pane", () => {

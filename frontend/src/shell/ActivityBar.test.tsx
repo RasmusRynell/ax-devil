@@ -1,19 +1,14 @@
-import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
-import { cleanup, render, screen } from "@testing-library/react";
+import { expect, it, vi } from "vite-plus/test";
+import { render, screen } from "@testing-library/react";
 import { FakeSettings } from "../client/fakeSettings";
 import type { PluginsInfo } from "../generated/api";
 import { AccessContext } from "../client/access";
 import { PluginViewsProvider } from "../plugins/listing";
-import { FakeSocket } from "../session/fakeSession";
 import { SessionProvider } from "../session/session";
 import { ActivityBar } from "./ActivityBar";
+import { installFakeSession } from "./shellHarness";
 
-beforeEach(() => vi.stubGlobal("WebSocket", FakeSocket));
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-  FakeSocket.reset();
-});
+installFakeSession();
 
 const failedPlugin = (folder: string): PluginsInfo["plugins"][number] => ({
   source: { kind: "installed", manifest: `${folder}/ax-devil-plugin.json`, folder },

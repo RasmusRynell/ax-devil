@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { expect, it, vi } from "vite-plus/test";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { DecoderInfo } from "../generated/api";
 import { AccessContext } from "../client/access";
 import { FakeSocket } from "../session/fakeSession";
@@ -9,6 +9,7 @@ import { optionLabels, pickOption } from "../kit/dropdownTest";
 import { decodersFor } from "./OverlayRow";
 import type { WindowBridge } from "../client/windowBridge";
 import { waits } from "./dialogTesting";
+import { installFakeSession } from "./shellHarness";
 
 const decoder = (handler: string, ...extensions: string[]): DecoderInfo => ({
   handler,
@@ -18,14 +19,7 @@ const decoder = (handler: string, ...extensions: string[]): DecoderInfo => ({
   options: [],
 });
 
-beforeEach(() => vi.stubGlobal("WebSocket", FakeSocket));
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-  delete window.axDevilWindow;
-  window.sessionStorage.clear();
-  FakeSocket.reset();
-});
+installFakeSession();
 
 it("picks the decoders that may read the file: no extensions, or an extension ending its name", () => {
   const decoders = [

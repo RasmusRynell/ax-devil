@@ -1,24 +1,15 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { FakeSocket } from "../session/fakeSession";
 import { pickOption } from "../kit/dropdownTest";
-import { renderShell } from "./shellHarness";
+import { installFakeSession, renderShell } from "./shellHarness";
 import type { WindowBridge } from "../client/windowBridge";
 import { waits } from "./dialogTesting";
 
 // The added video's viewer is not under test, and needs the playback worker.
 vi.mock("../playback/VideoViewer", () => ({ VideoViewer: () => null }));
 
-beforeEach(() => vi.stubGlobal("WebSocket", FakeSocket));
-
-afterEach(() => {
-  cleanup();
-  vi.clearAllMocks();
-  vi.unstubAllGlobals();
-  window.sessionStorage.clear();
-  FakeSocket.reset();
-  delete window.axDevilWindow;
-});
+installFakeSession({ afterEach: () => vi.clearAllMocks() });
 
 /** Waits for Add, which waits for the backend's word on the files typed. */
 const enabled = () =>

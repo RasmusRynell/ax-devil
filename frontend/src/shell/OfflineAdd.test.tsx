@@ -1,9 +1,9 @@
-import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { expect, it, vi } from "vite-plus/test";
+import { fireEvent, render, screen } from "@testing-library/react";
 import type { HandlersInfo } from "../generated/api";
-import { FakeSocket } from "../session/fakeSession";
 import { SessionProvider } from "../session/session";
 import { OfflineAdd } from "./OfflineAdd";
+import { installFakeSession } from "./shellHarness";
 
 const HANDLERS: HandlersInfo = {
   decoders: [],
@@ -24,18 +24,12 @@ const HANDLERS: HandlersInfo = {
   ],
 };
 
-beforeEach(() => {
-  vi.stubGlobal("WebSocket", FakeSocket);
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => ({ ok: true, status: 200, json: async () => HANDLERS })),
-  );
-});
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-  window.sessionStorage.clear();
-  FakeSocket.reset();
+installFakeSession({
+  beforeEach: () =>
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: true, status: 200, json: async () => HANDLERS })),
+    ),
 });
 
 it("offers a single video, then the resolvers in order; a resolver opens Add Playlist with it chosen", async () => {

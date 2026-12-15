@@ -1,34 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { AccessContext } from "../client/access";
-import { DEFAULT_SETTINGS, FakeSettings } from "../client/fakeSettings";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { ErrorWire } from "../generated/api";
-import { FakeSocket } from "../session/fakeSession";
-import { SessionProvider } from "../session/session";
-import { Shell } from "./Shell";
 import type { WindowBridge } from "../client/windowBridge";
+import { installFakeSession, showShell } from "./shellHarness";
 
-beforeEach(() => vi.stubGlobal("WebSocket", FakeSocket));
-
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-  FakeSocket.reset();
-  delete window.axDevilWindow;
-});
-
-async function showShell(save?: () => Promise<ErrorWire | null>) {
-  render(
-    <AccessContext.Provider value={{ owner: true }}>
-      <FakeSettings state={DEFAULT_SETTINGS} apply={save}>
-        <SessionProvider>
-          <Shell version="1.2.3" />
-        </SessionProvider>
-      </FakeSettings>
-    </AccessContext.Provider>,
-  );
-  await screen.findByRole("heading", { name: "ax-devil" });
-}
+installFakeSession();
 
 /** Saves the Settings dialog with *label* on *page* set to *value*. */
 function saveSetting(page: string, label: string, value: string) {
@@ -78,14 +54,14 @@ describe("restart prompt", () => {
 
   it("does not follow a refused save, or a save whose dialog was cancelled meanwhile", async () => {
     const refused: ErrorWire = { code: "Internal", params: {}, reason: "full" };
-    await showShell(() => Promise.resolve(refused));
+    await showShell({ save: () => Promise.resolve(refused) });
     saveSetting("Storage", "Cache folder", "/elsewhere");
     await screen.findByText("full");
     expect(screen.queryByRole("dialog", { name: "Restart ax-devil?" })).toBeNull();
     cleanup();
 
     let finish: (outcome: ErrorWire | null) => void = () => undefined;
-    await showShell(() => new Promise((resolve) => (finish = resolve)));
+    await showShell({ save: () => new Promise((resolve) => (finish = resolve)) });
     saveSetting("Storage", "Cache folder", "/elsewhere");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     finish(null);

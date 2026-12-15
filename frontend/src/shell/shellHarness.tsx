@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, vi } from "vite-plus/test";
 import { AccessContext, type Access } from "../client/access";
 import { DEFAULT_SETTINGS, FakeSettings } from "../client/fakeSettings";
 import type { SettingsState } from "../generated/api";
@@ -7,6 +8,22 @@ import { FakeSocket } from "../session/fakeSession";
 import { SessionProvider } from "../session/session";
 import type { SettingsApi } from "../client/settings";
 import { Shell } from "./Shell";
+
+/** Stubs `WebSocket` with `FakeSocket` around each test and cleans up DOM, globals, storage, and desktop bridge. */
+export function installFakeSession(extra?: { beforeEach?: () => void; afterEach?: () => void }) {
+  beforeEach(() => {
+    vi.stubGlobal("WebSocket", FakeSocket);
+    extra?.beforeEach?.();
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    window.sessionStorage.clear();
+    FakeSocket.reset();
+    delete window.axDevilWindow;
+    extra?.afterEach?.();
+  });
+}
 
 /** The shell under the given settings, access and Session (the window's own by default), once it is seated. */
 export async function showShell({
