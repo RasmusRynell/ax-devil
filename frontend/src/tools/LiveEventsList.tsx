@@ -7,7 +7,8 @@ import { parseSearch } from "../search/query";
 import { EVENT_COLUMNS, involved, positionOf, type EventItem } from "./eventItem";
 import { rowsUpTo } from "./eventLine";
 import type { EventsState } from "./listState";
-import { neighbour, type Steps } from "./pageStack";
+import { emptyMessage, eventSteps } from "./listStatus";
+import type { Steps } from "./pageStack";
 import { EVENT_SYNTAX, SearchBar } from "./SearchBar";
 import { Table } from "./table/Table";
 import { NO_STEPS, UnderPage, type Open } from "./UnderPage";
@@ -76,21 +77,19 @@ export function LiveEventsList({
   const steps = useMemo<Steps>(() => {
     if (from === null) return NO_STEPS;
     const openable = rows.filter((row) => row.kind !== "gap");
-    const keys = openable.map((row) => String(row.id));
-    const page = (delta: number) => {
-      const key = neighbour({ keys, offset: 0, matched: keys.length }, from, delta);
-      const event = key === null ? undefined : openable[keys.indexOf(key)];
-      return event ? ({ kind: "event", event } as const) : null;
-    };
-    return { previous: page(-1), next: page(1) };
+    return eventSteps(
+      from,
+      openable.map((row) => String(row.id)),
+      0,
+      openable.length,
+      openable,
+    );
   }, [from, rows]);
 
   const message =
-    rows.length === 0 ? (
-      <p role="status" className="m-0 pt-l text-center text-small text-muted">
-        {entries.length === 0 ? "No events" : "No matching events"}
-      </p>
-    ) : undefined;
+    rows.length === 0
+      ? emptyMessage(entries.length === 0 ? "No events" : "No matching events")
+      : undefined;
 
   return (
     <UnderPage open={open} steps={steps}>
