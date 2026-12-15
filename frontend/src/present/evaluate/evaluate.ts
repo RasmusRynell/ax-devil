@@ -1,11 +1,35 @@
-import { computeVars, themeIndex } from "../catalog/program";
-import type { CompiledCatalog } from "../catalog/types";
+import { type CompiledCatalog, computeVars, themeIndex } from "../catalog/types";
 import type { SampleView } from "../columns";
 import type { RowSet } from "../filter/filter";
 import { type MarkBuffer, RELATION_BIT, RowFaults } from "../marks/buffer";
-import { programOf } from "../marks/plan";
-import type { EvalReport } from "./report";
+import { type LayerPlan, programOf } from "../marks/plan";
 import { MarkWriter } from "./write";
+
+/** What an evaluation left out, for the lane's warnings. Nothing here is ever thrown. */
+export class EvalReport {
+  /**
+   * Per mark (`MarkSpec.index`): rows left out because a field the mark needs was null or its lengths did not work.
+   * A row is counted once, against its first failing mark.
+   */
+  skipped = new Uint32Array(0);
+  /** Attribute columns the sample has in another kind than the catalog reads them in, read as null. */
+  mismatched = 0;
+
+  /** Zero the counters for a catalog of `marks` marks, keeping the memory. */
+  clear(marks: number): void {
+    if (this.skipped.length < marks)
+      this.skipped = new Uint32Array(Math.max(marks, this.skipped.length * 2));
+    else this.skipped.fill(0);
+    this.mismatched = 0;
+  }
+
+  /** Marks skipped over all rows. */
+  total(): number {
+    let sum = 0;
+    for (const count of this.skipped) sum += count;
+    return sum;
+  }
+}
 
 /** What a lane chooses that evaluation needs. */
 export interface EvalStyle {
@@ -17,6 +41,26 @@ export interface EvalStyle {
 
 const writer = new MarkWriter();
 const faults = new RowFaults();
+
+function writeLayerRows(
+  layer: LayerPlan,
+  items: Uint32Array,
+  count: number,
+  isRelation: boolean,
+  report: EvalReport,
+): void {
+  for (let i = 0; i < count; i++) {
+    const item = items[i];
+    const faultKey = isRelation ? (item | RELATION_BIT) >>> 0 : item;
+    if (faults.failed(faultKey)) continue;
+    if (layer.when !== null && layer.when.fn(item) !== 1) continue;
+    for (const mark of layer.marks) {
+      if (writer.write(mark, item, isRelation)) continue;
+      if (faults.fail(faultKey)) report.skipped[mark.index]++;
+      break;
+    }
+  }
+}
 
 /**
  * Evaluate `catalog` over the kept rows of `sample` into `out`, layer after layer, rows in sample order within a layer.
@@ -44,30 +88,9 @@ export function evaluate(
   const kept = rows.rows;
   for (let i = 0; i < rows.count; i++) computeVars(catalog, kept[i], theme);
   for (const layer of program.layers) {
-    const shown = !layer.never && (style.hidden & layer.featureBit) === 0;
-    if (shown && layer.relations) {
-      for (let i = 0; i < rows.relationCount; i++) {
-        const relation = rows.relations[i];
-        const word = (relation | RELATION_BIT) >>> 0;
-        if (faults.failed(word)) continue;
-        if (layer.when !== null && layer.when.fn(relation) !== 1) continue;
-        for (const mark of layer.marks) {
-          if (writer.write(mark, relation, true)) continue;
-          if (faults.fail(word)) report.skipped[mark.index]++;
-          break;
-        }
-      }
-    } else if (shown) {
-      for (let i = 0; i < rows.count; i++) {
-        const row = kept[i];
-        if (faults.failed(row)) continue;
-        if (layer.when !== null && layer.when.fn(row) !== 1) continue;
-        for (const mark of layer.marks) {
-          if (writer.write(mark, row, false)) continue;
-          if (faults.fail(row)) report.skipped[mark.index]++;
-          break;
-        }
-      }
+    if (!layer.never && (style.hidden & layer.featureBit) === 0) {
+      if (layer.relations) writeLayerRows(layer, rows.relations, rows.relationCount, true, report);
+      else writeLayerRows(layer, kept, rows.count, false, report);
     }
     out.endLayer(layer.index);
   }

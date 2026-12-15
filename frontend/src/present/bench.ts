@@ -2,7 +2,7 @@ import { PerformanceObserver, constants } from "node:perf_hooks";
 import { getHeapStatistics } from "node:v8";
 import { builtIn } from "./canonical/render";
 import { evaluate } from "./evaluate/evaluate";
-import { EvalReport } from "./evaluate/report";
+import { EvalReport } from "./evaluate/evaluate";
 import { RowSet, filterRows } from "./filter/filter";
 import { syntheticSample } from "./fixtures";
 import { Layouter } from "./layout/layout";

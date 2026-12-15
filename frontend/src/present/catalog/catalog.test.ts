@@ -5,7 +5,7 @@ import { makeSample } from "../expr/sampleFixture";
 import { compileCatalog, compileCatalogDocument } from "./compile";
 import { checkCatalog } from "./check";
 import { locate } from "./locate";
-import { computeVars, themeIndex } from "./program";
+import { computeVars, themeIndex } from "./types";
 
 const builtIn = (name: string): string =>
   readFileSync(new URL(`../../../../assets/catalogs/${name}.v4.json`, import.meta.url), "utf8");

@@ -9,7 +9,7 @@ import { AtlasFull, type TextSource } from "../text/source";
 import type { Row } from "../canonical/sink";
 import { Layouter } from "./layout";
 import { evaluate } from "../evaluate/evaluate";
-import { EvalReport } from "../evaluate/report";
+import { EvalReport } from "../evaluate/evaluate";
 import { RowSet, filterRows } from "../filter/filter";
 import { MarkBuffer } from "../marks/buffer";
 import { LaneQuads } from "../quads/lane";

@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { getHeapStatistics } from "node:v8";
 import { describe, it } from "vite-plus/test";
 import { compileCatalog } from "../catalog/compile";
-import { computeVars } from "../catalog/program";
+import { computeVars } from "../catalog/types";
 import type { CompiledCatalog } from "../catalog/types";
 import { ENTITY } from "./check";
 import { CodePoints } from "./codePoints";

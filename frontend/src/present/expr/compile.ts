@@ -1,11 +1,25 @@
 import { type Scope, Checker } from "./check";
 import type { Compiled } from "./compiled";
-import type { EvalContext } from "./context";
-import { type Diagnostic, type Source, internalError } from "./diagnostic";
+import { EvalContext } from "./context";
+import { type Diagnostic, Diagnostics, type Source, internalError } from "./diagnostic";
 import { Lowerer } from "./lower";
 import { parseExpr } from "./parse";
-import type { ExprType } from "./types";
-import { ExprUnit } from "./unit";
+import type { ExprType, TypeVar } from "./types";
+
+/** A named per-row value of a catalog; the checker only needs its type. */
+export interface VarInfo {
+  readonly name: string;
+  readonly type: TypeVar;
+}
+
+/** What one catalog or filter compiles into: the shared context, the problems found and the open types. */
+export class ExprUnit {
+  readonly ctx = new EvalContext();
+  readonly diag = new Diagnostics();
+  /** One type per attribute name, so every use of `attr.x` agrees. */
+  readonly attrTypes = new Map<string, TypeVar>();
+  readonly vars = new Map<string, VarInfo>();
+}
 
 /** An expression compiled on its own: its closures and the context they read. */
 export interface CompiledExpression {

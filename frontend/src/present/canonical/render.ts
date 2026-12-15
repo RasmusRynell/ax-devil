@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { compileCatalog } from "../catalog/compile";
 import { FEATURES, type CompiledCatalog } from "../catalog/types";
 import { type SampleView, readSample } from "../columns";
-import { EvalReport } from "../evaluate/report";
+import { EvalReport } from "../evaluate/evaluate";
 import { evaluate } from "../evaluate/evaluate";
 import { RowSet, filterRows } from "../filter/filter";
 import { Layouter } from "../layout/layout";
