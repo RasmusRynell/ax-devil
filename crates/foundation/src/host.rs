@@ -1,6 +1,45 @@
-//! What a camera or broker host may look like.
+//! What a camera or broker host and web scheme may look like.
 
+use serde::{Deserialize, Serialize};
 use std::net::IpAddr;
+use ts_rs::TS;
+
+/// The protocol of a camera's web interface and DataHub.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(rename = "LiveProtocol")]
+pub enum Scheme {
+    /// Plain HTTP.
+    Http,
+    /// HTTP over TLS.
+    Https,
+}
+
+impl Scheme {
+    /// The scheme as written in a URL.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Http => "http",
+            Self::Https => "https",
+        }
+    }
+
+    /// The standard port.
+    pub const fn default_port(self) -> u16 {
+        match self {
+            Self::Http => 80,
+            Self::Https => 443,
+        }
+    }
+
+    /// The name users read: `HTTP` or `HTTPS`.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Http => "HTTP",
+            Self::Https => "HTTPS",
+        }
+    }
+}
 
 /// Whether `text` is a plain host name or IP address (an IPv6 one bracketed or not), valid inside a URL authority: no
 /// scheme, port, path, user info or space. Surrounding white space is ignored. The rule for showing a value that came

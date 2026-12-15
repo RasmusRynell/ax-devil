@@ -6,13 +6,13 @@ use std::{future::Future, mem, pin::Pin, sync::Arc, time::Duration};
 use bytes::Bytes;
 use camera::{
     Broker as CameraBroker, Camera, CameraError, Head, Host, LiveMessages, LiveStream,
-    Login as CameraLogin, Reconnect, Resolution, RtspRoute, Scheme, Secret, SourceKey, Status,
+    Login as CameraLogin, Reconnect, Resolution, RtspRoute, Secret, SourceKey, Status,
     StreamRequest, VideoCodec, Web, open_datahub, open_mqtt, open_stream,
 };
 use foundation::{FrameId, UserError, read_url};
 use media::{StreamCodec, StreamDecoder};
 use tokio::sync::{mpsc, watch};
-use workspace::{Login, Protocol, ResolvedCamera};
+use workspace::{Login, ResolvedCamera};
 
 use super::{
     bridge::Waiting,
@@ -64,10 +64,7 @@ pub fn camera_of(resolved: &ResolvedCamera, timeout: Duration) -> Result<Camera,
     let mut camera = Camera::new(Host::parse(&resolved.host)?);
     camera.timeout = timeout;
     camera.web = Web {
-        scheme: match resolved.protocol {
-            Protocol::Http => Scheme::Http,
-            Protocol::Https => Scheme::Https,
-        },
+        scheme: resolved.protocol,
         port: resolved.port,
     };
     camera.rtsp_port = resolved.rtsp_port;
@@ -247,7 +244,7 @@ impl UnitDecoder for Blocking {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use workspace::ResolvedCamera;
+    use workspace::{Protocol, ResolvedCamera};
 
     /// A camera that accepts connections and never answers.
     async fn silent_camera() -> (tokio::net::TcpListener, ResolvedCamera) {

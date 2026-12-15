@@ -248,21 +248,7 @@ pub enum NewItem {
 }
 
 /// An overlay file to add to a video.
-#[derive(Serialize, Deserialize, TS, Clone, Debug, PartialEq, Eq)]
-pub struct NewOverlayWire {
-    /// The file.
-    pub path: String,
-    /// The decoder handler id; the only decoder for the file's extension when absent.
-    #[serde(default)]
-    pub handler: Option<String>,
-    /// The lane's name; the file name when absent, numbered ` (2)`, ` (3)` when the video already shows the file.
-    #[serde(default)]
-    pub label: Option<String>,
-    /// The options the decoder's form declares; checked by the intake.
-    #[serde(default)]
-    #[ts(type = "Record<string, unknown>")]
-    pub options: serde_json::Map<String, serde_json::Value>,
-}
+pub use workspace::intake::NewOverlay as NewOverlayWire;
 
 /// The body of `POST /api/files/check`: the files a form is about to add, as typed.
 #[derive(Serialize, Deserialize, TS, Clone, Debug, PartialEq, Eq)]

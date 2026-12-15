@@ -339,7 +339,9 @@ fn item_recipe(label: &str, source: &Source, audience: Audience) -> Option<ItemR
                 .overlays
                 .iter()
                 .map(|overlay| NewOverlayWire {
-                    path: overlay.path.as_path().to_string_lossy().into_owned(),
+                    path: std::path::PathBuf::from(
+                        overlay.path.as_path().to_string_lossy().into_owned(),
+                    ),
                     handler: Some(overlay.handler.clone()),
                     label: Some(overlay.label.clone()),
                     options: overlay.options.clone(),

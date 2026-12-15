@@ -23,17 +23,23 @@ pub use live_stream::{LoginUse, live};
 pub use new_live::NewLive;
 
 /// An overlay file the user chose to add to a video.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
+#[ts(rename = "NewOverlayWire")]
 pub struct NewOverlay {
     /// The overlay file.
+    #[ts(type = "string")]
     pub path: PathBuf,
     /// The decoder handler id; `None` picks the only decoder for the file's extension.
+    #[serde(default)]
     pub handler: Option<String>,
     /// The lane's name; `None` names it after the file's stem, numbered ` (2)`, ` (3)` when an earlier overlay of the
     /// same video has that name, whether it is the same file (shown under several catalogs, filters or themes) or
     /// another file of the same name in another folder.
+    #[serde(default)]
     pub label: Option<String>,
     /// Options handed to the decoder, checked against its form when the lane opens.
+    #[serde(default)]
+    #[ts(type = "Record<string, unknown>")]
     pub options: Settings,
 }
 

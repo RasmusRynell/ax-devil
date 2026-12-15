@@ -1,8 +1,8 @@
 // Generated from api_types::live::discovery by make; do not edit.
 
 import type { LiveReason } from "./api_types.live";
+import type { LiveProtocol } from "./foundation.host";
 import type { WireSecret } from "./workspace.credentials";
-import type { LiveProtocol } from "./workspace.live";
 
 /**
  * A line of the owner-only camera inspector stream. Every status invalidates prior properties.

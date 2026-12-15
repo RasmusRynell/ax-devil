@@ -27,33 +27,7 @@ pub const LIVE_SLOT: &str = "live";
 const HEAD_MAX: u16 = 9999;
 
 /// The protocol of the camera's web interface and DataHub.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "lowercase")]
-#[ts(rename = "LiveProtocol")]
-pub enum Protocol {
-    /// Plain HTTP.
-    Http,
-    /// HTTP over TLS.
-    Https,
-}
-
-impl Protocol {
-    /// The standard port.
-    pub const fn default_port(self) -> u16 {
-        match self {
-            Self::Http => 80,
-            Self::Https => 443,
-        }
-    }
-
-    /// The name users read: `HTTP` or `HTTPS`.
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Http => "HTTP",
-            Self::Https => "HTTPS",
-        }
-    }
-}
+pub use foundation::Scheme as Protocol;
 
 /// Which door of the camera a stream comes through, when it has no stream URL of its own (the URL's scheme decides).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
