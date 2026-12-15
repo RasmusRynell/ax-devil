@@ -104,9 +104,40 @@ async fn a_snapshot_is_a_jpeg_and_resolutions_are_listed() {
 
 #[tokio::test]
 #[ignore = "needs a real camera"]
-async fn three_seconds_of_video_has_a_keyframe_and_capture_times_that_do_not_go_back() {
+async fn three_seconds_of_video_has_a_timed_keyframe() {
     let Some(camera) = target() else { return };
     three_seconds_of_video(&camera, RtspRoute::Direct).await;
+}
+
+#[tokio::test]
+#[ignore = "needs an Axis camera sending RTCP without the replay extension"]
+async fn video_without_replay_extension_gets_a_sender_report_clock() {
+    let Some(camera) = target() else { return };
+    let mut request = stream(true, false);
+    request.url = Some(
+        format!(
+            "rtsp://{}:{}/axis-media/media.amp?camera=1&audio=0",
+            camera.host, camera.rtsp_port
+        )
+        .parse()
+        .unwrap(),
+    );
+    let mut live = open_stream(&camera, request);
+    let end = Instant::now() + Duration::from_secs(20);
+    let mut timed = 0;
+    while let Ok(Some(unit)) = timeout_at(end, live.video.recv()).await {
+        if let Some((_, source)) = unit.capture {
+            assert_eq!(source, camera::CaptureSource::SenderReport);
+            if unit.keyframe || timed > 0 {
+                timed += 1;
+            }
+        }
+        if timed == 30 {
+            break;
+        }
+    }
+    live.close().await;
+    assert_eq!(timed, 30, "expected a timed keyframe and following video");
 }
 
 /// For a camera whose RTSP port is blocked (or any camera): the same video through its web server. The tunnel has
@@ -127,25 +158,19 @@ async fn three_seconds_of_video(camera: &Camera, route: RtspRoute) {
             ..stream(true, false)
         },
     );
-    let (mut keyframes, mut last, mut frames) = (0, None, 0);
+    let (mut keyframes, mut frames) = (0, 0);
     let end = Instant::now() + Duration::from_secs(3);
     while let Ok(Some(unit)) = timeout_at(end, live.video.recv()).await {
         frames += 1;
-        keyframes += usize::from(unit.keyframe);
-        if let Some(capture) = unit.capture {
-            assert!(
-                last.is_none_or(|last| capture >= last),
-                "{capture:?} after {last:?}"
-            );
-            last = Some(capture);
-        }
+        keyframes += usize::from(
+            unit.keyframe && matches!(unit.capture, Some((_, camera::CaptureSource::Extension))),
+        );
     }
     if let Status::Failed(error) = &*live.status.borrow() {
         panic!("the stream failed: {error}");
     }
     assert!(frames > 0, "no video");
     assert!(keyframes > 0, "no keyframe in {frames} frames");
-    assert!(last.is_some(), "no capture times");
     live.close().await;
 }
 

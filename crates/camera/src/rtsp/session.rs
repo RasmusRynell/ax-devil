@@ -13,6 +13,7 @@ use tokio::time::{Instant, sleep_until, timeout};
 use url::Url;
 
 use super::assemble::{Frame, VideoAssembler};
+use super::clock::VideoClock;
 use super::endpoint::{Target, Transport, target};
 use super::failure::{self, Step};
 use super::metadata::{MetadataAssembler, Piece};
@@ -123,6 +124,7 @@ impl Link {
         let mut deadline = silence.map(|limit| Instant::now() + limit);
         let mut frames = Vec::new();
         let mut pieces = Vec::new();
+        let mut clock = VideoClock::default();
         loop {
             let item = tokio::select! {
                 item = keepalive::next(&mut opened.session) => item?,
@@ -135,6 +137,27 @@ impl Link {
             };
             let received = match item {
                 Some(Ok(PacketItem::Rtp(received))) => received,
+                Some(Ok(PacketItem::Rtcp(compound))) => {
+                    if opened
+                        .video
+                        .as_ref()
+                        .is_some_and(|(id, _)| *id == compound.stream_id())
+                    {
+                        for packet in compound.pkts() {
+                            if let Ok(Some(sr)) = packet.as_sender_report() {
+                                let rate =
+                                    opened.session.streams()[compound.stream_id()].clock_rate_hz();
+                                clock.report(
+                                    sr.ssrc(),
+                                    sr.rtp_timestamp(),
+                                    sr.ntp_timestamp().0,
+                                    rate,
+                                );
+                            }
+                        }
+                    }
+                    continue;
+                }
                 Some(Ok(_)) => continue,
                 Some(Err(error)) => return Err(self.classify(&error, Step::Stream)),
                 None => {
@@ -145,6 +168,7 @@ impl Link {
                 }
             };
             let id = received.stream_id();
+            let sender = received.ssrc();
             let packet = Packet::from_received(received);
             let mut primary = opened.video.is_none();
             if let Some((_, assembler)) = opened.video.as_mut().filter(|(v, _)| *v == id) {
@@ -154,7 +178,9 @@ impl Link {
                 primary = !frames.is_empty();
                 Counters::add(&self.counters.video_dropped, assembler.take_dropped());
                 for frame in frames.drain(..) {
-                    let unit = access_unit(epoch, &assembler.params, frame);
+                    let rate = opened.session.streams()[id].clock_rate_hz();
+                    let unit =
+                        access_unit(epoch, &assembler.params, frame, &mut clock, sender, rate);
                     if self.video.send(unit, &self.counters).is_err() {
                         return Ok(());
                     }
@@ -208,12 +234,19 @@ fn loopback(target: &Target, port: u16) -> Result<Url, CameraError> {
     })
 }
 
-fn access_unit(epoch: u32, codec: &Arc<CodecParams>, frame: Frame) -> AccessUnit {
+fn access_unit(
+    epoch: u32,
+    codec: &Arc<CodecParams>,
+    frame: Frame,
+    clock: &mut VideoClock,
+    sender: u32,
+    rate: u32,
+) -> AccessUnit {
     AccessUnit {
         epoch,
         codec: Arc::clone(codec),
         keyframe: frame.keyframe,
-        capture: frame.capture,
+        capture: clock.resolve(sender, frame.timestamp, rate, frame.capture),
         data: frame.data,
     }
 }

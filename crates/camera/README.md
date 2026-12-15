@@ -33,6 +33,17 @@ depend on it (`scripts/check-architecture.cjs`). Feature `fake` adds `CameraErro
   packets, broke a fragment sequence or outgrew its limit is discarded whole. Video drops to the next intact keyframe
   when the reader lags or a frame is damaged; metadata never drops silently, it becomes a `Feed::Gap`. `epoch` grows
   with every reconnect.
+
+  **Video time.** Use the frame's `0xABAC` timestamp immediately. For a gap, count RTP ticks from a
+  directly timed frame (up to 10 s), then from an RTCP Sender Report (up to 30 s). The signed
+  difference handles wrap and pictures sent out of presentation order. Estimates never extend
+  either deadline. Both anchors belong to one sender on one connection.
+
+  A Sender Report maps RTP to the sender's clock, not necessarily sensor time. On a Q1656 it was
+  about 20 ms late; don't subtract a fixed offset. `CaptureSource` distinguishes the two estimates
+  from direct timestamps. The host clock only screens out reports more than a day from UTC (some
+  senders report uptime). Without an anchor the viewer drops untimed units, allowing 10 s at startup
+  for synchronization. A later timed keyframe can still start playback. ONVIF keeps its own `UtcTime`.
 - MQTT (`open_mqtt`): a lease (`mqtt/lease.rs`) saves the camera's MQTT client state, points the client at the broker
   and reuses or creates a publisher; `close` (or a terminal failure) removes only a publisher it created and restores
   the saved state, and the status changes after that. The lease is held across broker reconnects. A record is kept

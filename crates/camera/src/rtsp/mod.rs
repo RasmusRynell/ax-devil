@@ -6,6 +6,7 @@
 //! camera's web server, `tunnel` and `relay` carry the RTSP messages and hand retina a loopback connection.
 
 mod assemble;
+mod clock;
 mod endpoint;
 mod failure;
 mod keepalive;

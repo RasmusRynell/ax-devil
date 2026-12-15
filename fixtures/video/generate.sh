@@ -81,6 +81,8 @@ ffmpeg "${GLOBAL[@]}" -f lavfi \
 # access units of a live stream (read back as packets by crates/media/src/stream.rs).
 ffmpeg "${GLOBAL[@]}" -f lavfi -i "$(luma 64x48 25)" "${PLAIN[@]}" -frames:v 12 "${H264[@]}" \
   -x264-params keyint=5:min-keyint=5:scenecut=0:bframes=0 -f h264 stream_h264_gop5.h264
+ffmpeg "${GLOBAL[@]}" -f lavfi -i "$(luma 64x48 30)" "${PLAIN[@]}" -frames:v 10 "${H264[@]}" \
+  -x264-params keyint=10:scenecut=0:bframes=2:b-adapt=0:b-pyramid=none -f h264 stream_h264_bf2.h264
 ffmpeg "${GLOBAL[@]}" -f lavfi -i "$(luma 96x64 25)" "${PLAIN[@]}" -frames:v 1 "${H264[@]}" \
   -x264-params keyint=5:min-keyint=5:scenecut=0:bframes=0 -f h264 stream_h264_96x64.h264
 ffmpeg "${GLOBAL[@]}" -f lavfi -i "$(luma 64x48 25)" "${PLAIN[@]}" -frames:v 12 -c:v libx265 -qp 1 -pix_fmt yuv420p \

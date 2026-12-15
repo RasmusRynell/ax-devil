@@ -21,8 +21,8 @@ pub use datahub::open_datahub;
 pub use device::Device;
 pub use error::{CameraError, ErrorKind, Refusal};
 pub use live::{
-    AccessUnit, CaptureTime, CodecParams, DataHubStamp, Feed, LiveMessages, LiveStream, Message,
-    MetadataDoc, Reconnect, Stats, Status, VideoCodec,
+    AccessUnit, CaptureSource, CaptureTime, CodecParams, DataHubStamp, Feed, LiveMessages,
+    LiveStream, Message, MetadataDoc, Reconnect, Stats, Status, VideoCodec,
 };
 pub use logtext::escaped;
 pub use mqtt::{Publisher, open_mqtt};
