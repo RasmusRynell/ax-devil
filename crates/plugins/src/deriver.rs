@@ -5,11 +5,9 @@ use std::sync::Arc;
 
 use foundation::{CancelToken, Interrupt};
 use handler_api::{Bundle, DecodeError, DecodeSummary, Deriver, DeriverSpec, SceneSink, Values};
-use serde_json::json;
 
 use crate::{
-    DerivedLaneHandler, LaneInputs, PROTOCOL, decoder::finish_run, lanes, program::Program,
-    records::Records,
+    DerivedLaneHandler, LaneInputs, decoder::finish_run, lanes, program::Program, records::Records,
 };
 
 /// A derived-lane handler that runs an installed plugin's process.
@@ -70,18 +68,13 @@ impl Deriver for PluginDeriver {
             .map_err(|error| failed(format!("The plugin's files cannot be read: {error}")))?;
         self.inputs.check(bundle).map_err(failed)?;
         let wire_input = lanes::input(bundle).map_err(failed)?;
-        let request = json!({
-            "protocol": PROTOCOL,
-            "op": "derive",
-            "handler": self.spec.id,
-            "input": wire_input,
-            "options": options.declared(),
-            "settings": self.program.settings(),
-        });
+        let request = self
+            .program
+            .request("derive", &self.spec.id, wire_input, options);
         let mut records = Records::new(sink);
         let end = self
             .program
-            .run(&self.spec.id, &request, &mut records, cancel);
+            .run(&self.spec.id, &request, None, &mut records, cancel);
         finish_run(end, records.finish())
     }
 }
