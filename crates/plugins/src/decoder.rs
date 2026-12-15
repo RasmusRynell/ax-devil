@@ -14,7 +14,6 @@ use scene::{Coverage, Fields, FilterPolicy, MatchBasis};
 use serde_json::json;
 
 use crate::{
-    PROTOCOL,
     manifest::DecoderHandler,
     program::Program,
     records::Records,
@@ -72,18 +71,13 @@ impl PluginDecoder {
                 Box::new(Cursor::new(bytes))
             }
         };
-        let request = json!({
-            "protocol": PROTOCOL,
-            "op": "decode",
-            "handler": self.spec.id,
-            "input": "document",
-            "options": options.declared(),
-            "settings": self.program.settings(),
-        });
+        let request = self
+            .program
+            .request("decode", &self.spec.id, "document".into(), options);
         let mut records = Records::new(sink);
-        let end =
-            self.program
-                .run_with_reader(&self.spec.id, &request, reader, &mut records, cancel);
+        let end = self
+            .program
+            .run(&self.spec.id, &request, Some(reader), &mut records, cancel);
         Ok((end, records.finish()))
     }
 
@@ -98,15 +92,10 @@ impl PluginDecoder {
         sink: &mut dyn SceneSink,
         cancel: &CancelToken,
     ) -> Result<(End, Option<Header>), Interrupt<DecodeError>> {
-        let request = json!({
-            "protocol": PROTOCOL,
-            "op": "decode",
-            "handler": self.spec.id,
-            "input": "stream",
-            "options": options.declared(),
-            "settings": self.program.settings(),
-        })
-        .to_string();
+        let request = self
+            .program
+            .request("decode", &self.spec.id, "stream".into(), options)
+            .to_string();
         let mut records = Records::new(sink);
         let mut process: Option<Process> = None;
         // Whether the current process has answered a record: each process has to earn its restart.

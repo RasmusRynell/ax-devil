@@ -61,7 +61,9 @@ impl PluginResolver {
         cancel: &CancelToken,
     ) -> Result<(), Interrupt<UserError>> {
         cancel.check()?;
-        let end = self.program.run(&self.spec.id, request, collected, cancel);
+        let end = self
+            .program
+            .run(&self.spec.id, request, None, collected, cancel);
         if let Some(reported) = collected.error.take() {
             let error = UserError::new(ErrorCode::PlaylistInvalid, reported.reason);
             return Err(Interrupt::Failed(match (reported.field, reported.path) {

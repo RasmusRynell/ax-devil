@@ -5,10 +5,8 @@ use std::sync::Arc;
 use foundation::{CancelToken, ErrorCode, Interrupt, UserError};
 use handler_api::{Bundle, Values};
 use serde::Deserialize;
-use serde_json::json;
 
 use crate::{
-    PROTOCOL,
     kinds::TaskHandler,
     lanes,
     program::Program,
@@ -71,14 +69,8 @@ impl PluginTask {
         self.program
             .code_hash()
             .map_err(|error| failed(format!("The plugin's files cannot be read: {error}")))?;
-        let request = json!({
-            "protocol": PROTOCOL,
-            "op": "task",
-            "handler": self.spec.id,
-            "input": lanes::input(bundle).map_err(failed)?,
-            "options": options.declared(),
-            "settings": self.program.settings(),
-        });
+        let input = lanes::input(bundle).map_err(failed)?;
+        let request = self.program.request("task", &self.spec.id, input, options);
         let mut lines = TaskLines {
             on_progress,
             error: None,
@@ -86,7 +78,7 @@ impl PluginTask {
         };
         let end = self
             .program
-            .run(&self.spec.id, &request, &mut lines, cancel);
+            .run(&self.spec.id, &request, None, &mut lines, cancel);
         if let Some(reason) = lines.error {
             return Err(failed(reason));
         }

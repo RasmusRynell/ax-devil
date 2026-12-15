@@ -4,10 +4,10 @@ use std::{io::Read, sync::Mutex};
 
 use foundation::CancelToken;
 use handler_api::Values;
-use serde_json::{Map, Value};
+use serde_json::{Value, json};
 
 use crate::{
-    code,
+    PROTOCOL, code,
     manifest::{Manifest, ManifestError},
     run::{self, End, LineHandler, Process},
 };
@@ -32,9 +32,16 @@ impl Program {
         }
     }
 
-    /// The plugin's settings as a request carries them, exactly as given: no value is expanded or rewritten.
-    pub(crate) fn settings(&self) -> Map<String, Value> {
-        self.settings.declared()
+    /// Decoders, derived lanes and tasks take handler options alongside the plugin's own settings.
+    pub(crate) fn request(&self, op: &str, handler: &str, input: Value, options: &Values) -> Value {
+        json!({
+            "protocol": PROTOCOL,
+            "op": op,
+            "handler": handler,
+            "input": input,
+            "options": options.declared(),
+            "settings": self.settings.declared(),
+        })
     }
 
     /// What the plugin declares about itself.
@@ -62,34 +69,17 @@ impl Program {
         Ok(hash)
     }
 
-    /// One run of the plugin for the handler `handler`, which is sent `request` on stdin; its output lines go to
-    /// `lines`.
+    /// Send one request followed by any document bytes, collecting the output in `lines`.
     pub(crate) fn run(
         &self,
         handler: &str,
         request: &Value,
+        reader: Option<Box<dyn Read + Send>>,
         lines: &mut dyn LineHandler,
         cancel: &CancelToken,
     ) -> End {
         match self.start(handler) {
-            Ok(process) => run::run(process, request.to_string(), lines, cancel),
-            Err(reason) => End::Incomplete(reason),
-        }
-    }
-
-    /// One run of the plugin for `handler`, sent `request` followed by raw document bytes streamed from `reader`.
-    pub(crate) fn run_with_reader(
-        &self,
-        handler: &str,
-        request: &Value,
-        reader: Box<dyn Read + Send>,
-        lines: &mut dyn LineHandler,
-        cancel: &CancelToken,
-    ) -> End {
-        match self.start(handler) {
-            Ok(process) => {
-                run::run_with_reader(process, request.to_string(), reader, lines, cancel)
-            }
+            Ok(process) => run::run(process, request.to_string(), reader, lines, cancel),
             Err(reason) => End::Incomplete(reason),
         }
     }

@@ -100,29 +100,14 @@ enum StdinItem {
 pub(crate) fn run(
     mut process: Process,
     request: String,
+    reader: Option<Box<dyn Read + Send>>,
     handler: &mut dyn LineHandler,
     cancel: &CancelToken,
 ) -> End {
     process.send(request);
-    process.close_input();
-    let stop = match process.pump(handler, cancel) {
-        Pumped::Stop(stop) => Some(stop),
-        Pumped::Done | Pumped::Ended => None,
-    };
-    process.finish(stop)
-}
-
-/// Runs `process` to its end on one request line followed by raw document bytes streamed from `reader` in bounded
-/// chunks, then closes stdin.
-pub(crate) fn run_with_reader(
-    mut process: Process,
-    request: String,
-    reader: Box<dyn Read + Send>,
-    handler: &mut dyn LineHandler,
-    cancel: &CancelToken,
-) -> End {
-    process.send(request);
-    process.send_reader(reader, cancel.clone());
+    if let Some(reader) = reader {
+        process.send_reader(reader, cancel.clone());
+    }
     process.close_input();
     let stop = match process.pump(handler, cancel) {
         Pumped::Stop(stop) => Some(stop),
