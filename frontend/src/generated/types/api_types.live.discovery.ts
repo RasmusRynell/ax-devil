@@ -1,7 +1,7 @@
 // Generated from api_types::live::discovery by make; do not edit.
 
 import type { LiveReason } from "./api_types.live";
-import type { WireSecret } from "./api_types.live.new_live";
+import type { WireSecret } from "./workspace.credentials";
 import type { LiveProtocol } from "./workspace.live";
 
 /**
@@ -90,8 +90,8 @@ port?: number,
 head?: number, 
 /**
  * A live stream this connection is another of. The backend fills a blank user and password from that stream's
- * saved login, as it does when the stream is added (see `NewLiveWire::like`), so the question authenticates as
- * the stream will and no literal password reaches the client.
+ * saved login, as it does when the stream is added (see `workspace::intake::NewLive::like`), so the question
+ * authenticates as the stream will and no literal password reaches the client.
  */
 like?: string, };
 

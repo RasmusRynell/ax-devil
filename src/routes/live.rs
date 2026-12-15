@@ -10,8 +10,8 @@ use crate::{AppState, Failure, session::live::defaults};
 use api_types::{
     Audience, ErrorParams, ErrorWire,
     live::{
-        LiveConnection, LiveOptics, LiveReason, LiveResolutions, LiveTopics, NewLiveOverlayWire,
-        NewLiveWire, ResolutionsRequest, SourcesAnswer, SourcesOverlay, SourcesRequest,
+        LiveConnection, LiveOptics, LiveReason, LiveResolutions, LiveTopics, ResolutionsRequest,
+        SourcesAnswer, SourcesOverlay, SourcesRequest,
     },
     project,
 };
@@ -41,16 +41,16 @@ fn camera(state: &AppState, connection: LiveConnection) -> Result<ResolvedCamera
     let handlers = state.plugins.handlers();
     let mut defaults = defaults(&settings);
     let like = connection.like;
-    let mut new = intake::NewLive::from(NewLiveWire {
+    let mut new = intake::NewLive {
         host: connection.host,
         username: connection.username,
         password: connection.password,
         protocol: connection.protocol,
         port: connection.port,
         head: connection.head,
-        overlay: Some(NewLiveOverlayWire::None),
-        ..NewLiveWire::default()
-    });
+        overlay: Some(intake::NewLiveOverlay::None),
+        ..intake::NewLive::default()
+    };
     let invalid = |error: &UserError| {
         (
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -186,7 +186,7 @@ mod tests {
         plugins::Plugins,
         test_support::{TestApp, json},
     };
-    use api_types::live::{LiveConnection, WireSecret};
+    use api_types::live::LiveConnection;
     use axum::{
         body::Body,
         http::{Request, StatusCode},
@@ -376,7 +376,7 @@ mod tests {
         let cleared = |host: &str, like| {
             let connection = LiveConnection {
                 host: Some(host.into()),
-                password: Some(WireSecret::default()),
+                password: Some(Secret::default()),
                 like,
                 ..LiveConnection::default()
             };
@@ -392,7 +392,7 @@ mod tests {
         assert_eq!(cleared("other.local", Some(like)).unwrap_or_default(), "");
         // A saved reference comes back for another stream of that camera (no password given), but not over a
         // password an edit cleared.
-        let reference = |given: Option<WireSecret>| {
+        let reference = |given: Option<Secret>| {
             let connection = LiveConnection {
                 host: Some("ref.local".into()),
                 password: given,
@@ -405,10 +405,7 @@ mod tests {
                 .map(|login| login.password.expose().to_owned())
         };
         assert_eq!(reference(None), Some(std::env::var("PATH").unwrap()));
-        assert_eq!(
-            reference(Some(WireSecret::default())).unwrap_or_default(),
-            ""
-        );
+        assert_eq!(reference(Some(Secret::default())).unwrap_or_default(), "");
     }
 
     #[tokio::test]

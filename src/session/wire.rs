@@ -288,11 +288,10 @@ fn intake(
                 .map(|item| saved.labelled(item, label.as_deref()))
         }
         NewItem::Live(new) => {
-            let mut new = new.clone();
+            let mut new = NewLive::clone(new);
             let found = new.found.take();
             let like = new.like.take();
             let label = new.label.clone();
-            let mut new = NewLive::from(*new);
             if let Some(address) = found {
                 scanned(&mut new, &address, network, live)?;
             } else if let Some(recipe) = like.and_then(|item| saved.recipe(item)) {

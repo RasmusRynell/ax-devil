@@ -45,7 +45,6 @@ fn editing_keeps_a_cleared_user_and_what_the_other_overlay_modes_hold() {
         kept_datahub: Some(NewDataHub {
             topic: Some("t".into()),
             channel: Some(4),
-            ..NewDataHub::default()
         }),
         ..host("cam.local")
     };
@@ -120,7 +119,6 @@ fn editing_keeps_a_cleared_user_and_what_the_other_overlay_modes_hold() {
     };
     let in_mqtt = |source: &LiveRecipe, active: bool, given: Option<Secret>| {
         let broker = NewMqtt {
-            handler: Some("ADF_V1_FRAME".into()),
             broker_host: Some("b.local".into()),
             broker_port: Some(1884),
             broker_user: Some("mqtt".into()),
@@ -130,7 +128,10 @@ fn editing_keeps_a_cleared_user_and_what_the_other_overlay_modes_hold() {
         let mut new = NewLive {
             password: given,
             overlay: Some(if active {
-                NewLiveOverlay::Mqtt(broker.clone())
+                NewLiveOverlay::Mqtt {
+                    handler: Some("ADF_V1_FRAME".into()),
+                    broker: broker.clone(),
+                }
             } else {
                 NewLiveOverlay::None
             }),
@@ -237,7 +238,7 @@ fn the_default_broker_password_is_kept_only_by_a_stream_that_uses_the_broker() {
     assert_eq!(kept.broker_pass.expose(), "");
 
     let item = live(
-        with(NewLiveOverlay::Mqtt(NewMqtt::default())),
+        with(mqtt_overlay(NewMqtt::default())),
         &configured,
         &Handlers::built_in(),
     )

@@ -1,8 +1,8 @@
 //! Wire types for what a workspace item resolved to.
 
-use crate::live::{LiveOverlayKind, NewLiveWire};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
+use workspace::{LiveMode, intake::NewLive};
 
 /// Content by kind. Viewers register by kind.
 #[derive(Serialize, Deserialize, TS)]
@@ -49,12 +49,12 @@ pub enum ContentInfo {
         /// The lane's slot, which names it across resolutions.
         slot: String,
         /// Where the overlay comes from.
-        overlay: LiveOverlayKind,
+        overlay: LiveMode,
         /// The lane names: the overlay's, or the display name for the plain lane of a video without one.
         lanes: Vec<String>,
         /// The request that would make this stream again, as stored: `$NAME` references stay references and a literal
         /// password is left out. Only for an audience with host details; `null` for everyone else.
-        recipe: Option<Box<NewLiveWire>>,
+        recipe: Option<Box<NewLive>>,
     },
 }
 

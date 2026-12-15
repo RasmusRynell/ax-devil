@@ -22,18 +22,18 @@ pub(crate) struct LiveItem {
     username: String,
     #[serde(default)]
     password: String,
-    protocol: ProtocolDto,
+    protocol: Protocol,
     #[serde(default)]
     port: u16,
     head: u16,
     rtsp_port: u16,
     /// Absent in files from before the web API route, and when the route is the RTSP port.
-    #[serde(default, skip_serializing_if = "RtspRouteDto::is_direct")]
-    rtsp_route: RtspRouteDto,
+    #[serde(default, skip_serializing_if = "is_direct")]
+    rtsp_route: RtspRoute,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     resolution: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    url: Option<String>,
+    url: Option<StreamUrl>,
     overlay: LiveOverlayDto,
     /// Additional overlays attached to the same live stream; absent when there are none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -115,25 +115,8 @@ impl From<KeptDto> for KeptTransports {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Copy)]
-#[serde(rename_all = "snake_case")]
-enum ProtocolDto {
-    Http,
-    Https,
-}
-
-#[derive(Serialize, Deserialize, Clone, Copy, Default)]
-#[serde(rename_all = "snake_case")]
-enum RtspRouteDto {
-    #[default]
-    Direct,
-    WebApi,
-}
-
-impl RtspRouteDto {
-    fn is_direct(&self) -> bool {
-        matches!(self, Self::Direct)
-    }
+fn is_direct(route: &RtspRoute) -> bool {
+    *route == RtspRoute::Direct
 }
 
 #[derive(Serialize, Deserialize)]
@@ -243,19 +226,13 @@ impl LiveItem {
             host: recipe.host.clone(),
             username: recipe.username.clone(),
             password: recipe.password.expose().to_owned(),
-            protocol: match recipe.protocol {
-                Protocol::Http => ProtocolDto::Http,
-                Protocol::Https => ProtocolDto::Https,
-            },
+            protocol: recipe.protocol,
             port: recipe.port,
             head: recipe.head,
             rtsp_port: recipe.rtsp_port,
-            rtsp_route: match recipe.rtsp_route {
-                RtspRoute::Direct => RtspRouteDto::Direct,
-                RtspRoute::WebApi => RtspRouteDto::WebApi,
-            },
+            rtsp_route: recipe.rtsp_route,
             resolution: recipe.resolution.clone(),
-            url: recipe.url.as_deref().map(str::to_owned),
+            url: recipe.url.clone(),
             overlay: (&recipe.overlay).into(),
             extra_overlays: recipe.extra_overlays.iter().map(Into::into).collect(),
             kept: (&recipe.kept).into(),
@@ -269,19 +246,13 @@ impl LiveItem {
             host: self.host.trim().to_owned(),
             username: self.username,
             password: Secret::new(self.password),
-            protocol: match self.protocol {
-                ProtocolDto::Http => Protocol::Http,
-                ProtocolDto::Https => Protocol::Https,
-            },
+            protocol: self.protocol,
             port: self.port,
             head: self.head,
             rtsp_port: self.rtsp_port,
-            rtsp_route: match self.rtsp_route {
-                RtspRouteDto::Direct => RtspRoute::Direct,
-                RtspRouteDto::WebApi => RtspRoute::WebApi,
-            },
+            rtsp_route: self.rtsp_route,
             resolution: self.resolution,
-            url: self.url.map(StreamUrl::from),
+            url: self.url,
             overlay: self.overlay.into(),
             extra_overlays: self.extra_overlays.into_iter().map(Into::into).collect(),
             kept: self.kept.into(),

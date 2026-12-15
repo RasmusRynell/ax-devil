@@ -1,11 +1,15 @@
 //! Credentials of a Live Stream Item: the redacted password type and `$NAME` references, which are expanded silently
 //! when the item resolves.
 
+use serde::{Deserialize, Serialize, Serializer, ser::Error as _};
 use std::{fmt, sync::Arc};
+use ts_rs::TS;
 
-/// A password or other secret. `Debug` prints `***`; there is no `Display` and no serialization, so it cannot reach
-/// a log or a message by accident. Only [`expose`](Self::expose) reads it, where it is saved or sent.
-#[derive(Clone, Default, PartialEq, Eq)]
+/// A password or other secret. `Debug` prints `***` and there is no `Display`, so it cannot reach a log by accident.
+/// It is read from a request as typed, but serializes only when [`shareable`](Self::shareable) and fails otherwise,
+/// so a literal never reaches a client or a message. Only [`expose`](Self::expose) reads it, where it is saved or sent.
+#[derive(Clone, Default, PartialEq, Eq, Deserialize, TS)]
+#[ts(type = "string", rename = "WireSecret")]
 pub struct Secret(String);
 
 impl Secret {
@@ -27,6 +31,21 @@ impl Secret {
     /// The text when it is a `$NAME` reference, which names a secret instead of holding one and so may be shown.
     pub fn as_reference(&self) -> Option<&str> {
         reference(&self.0).map(|_| self.0.as_str())
+    }
+
+    /// This secret as a client may be shown it: an empty one as empty (so a form can tell it from a literal) and a
+    /// `$NAME` reference as it is; `None` for a literal, which never leaves the host.
+    pub fn shareable(&self) -> Option<Self> {
+        (self.is_empty() || self.as_reference().is_some()).then(|| self.clone())
+    }
+}
+
+impl Serialize for Secret {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self.shareable() {
+            Some(shown) => serializer.serialize_str(&shown.0),
+            None => Err(S::Error::custom("a literal secret is never serialized")),
+        }
     }
 }
 

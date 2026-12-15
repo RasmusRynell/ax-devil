@@ -77,6 +77,22 @@ impl RtspRoute {
     }
 }
 
+/// Which kind of overlay a live video has: what a new stream gets when the user did not choose, and what an audience
+/// without host details is told of a stream's overlay.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(rename = "LiveOverlayKind")]
+pub enum LiveMode {
+    /// Video only.
+    None,
+    /// Analytics metadata inside the RTSP stream.
+    Rtsp,
+    /// Analytics the camera publishes to an MQTT broker.
+    Mqtt,
+    /// A DataHub topic of the camera.
+    DataHub,
+}
+
 /// Where a live video's overlay comes from. At most one; its handler is a decoder id. In a recipe the broker text is as
 /// entered; in Content it is expanded.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -115,13 +131,23 @@ pub enum LiveOverlay {
 }
 
 impl LiveOverlay {
+    /// Which kind of overlay this is.
+    pub const fn mode(&self) -> LiveMode {
+        match self {
+            Self::None => LiveMode::None,
+            Self::Rtsp { .. } => LiveMode::Rtsp,
+            Self::Mqtt { .. } => LiveMode::Mqtt,
+            Self::DataHub { .. } => LiveMode::DataHub,
+        }
+    }
+
     /// What the mode is called where a message names it.
     pub const fn mode_name(&self) -> &'static str {
-        match self {
-            Self::None => "None",
-            Self::Rtsp { .. } => "RTSP Embedded",
-            Self::Mqtt { .. } => "MQTT",
-            Self::DataHub { .. } => "DataHub WebSocket",
+        match self.mode() {
+            LiveMode::None => "None",
+            LiveMode::Rtsp => "RTSP Embedded",
+            LiveMode::Mqtt => "MQTT",
+            LiveMode::DataHub => "DataHub WebSocket",
         }
     }
 

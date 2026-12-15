@@ -3,8 +3,8 @@
 
 use clap::{Args, ValueEnum};
 use workspace::{
-    Protocol, RtspRoute, Secret,
-    intake::{LiveDefaults, LiveMode, NewDataHub, NewLive, NewLiveOverlay, NewMqtt},
+    LiveMode, Protocol, RtspRoute, Secret,
+    intake::{LiveDefaults, NewDataHub, NewLive, NewLiveOverlay, NewMqtt},
 };
 
 /// The overlay a `live` command asks for; `websocket` is the DataHub overlay.
@@ -97,19 +97,23 @@ impl LiveArgs {
             LiveMode::Rtsp => NewLiveOverlay::Rtsp {
                 handler: self.handler_type,
             },
-            LiveMode::Mqtt => NewLiveOverlay::Mqtt(NewMqtt {
+            LiveMode::Mqtt => NewLiveOverlay::Mqtt {
                 handler: self.handler_type,
-                broker_host: self.mqtt_host,
-                broker_port: self.mqtt_port,
-                broker_user: self.mqtt_username,
-                broker_pass: self.mqtt_password.map(Secret::new),
-                source_key: self.data_source,
-            }),
-            LiveMode::DataHub => NewLiveOverlay::DataHub(NewDataHub {
+                broker: NewMqtt {
+                    broker_host: self.mqtt_host,
+                    broker_port: self.mqtt_port,
+                    broker_user: self.mqtt_username,
+                    broker_pass: self.mqtt_password.map(Secret::new),
+                    source_key: self.data_source,
+                },
+            },
+            LiveMode::DataHub => NewLiveOverlay::DataHub {
                 handler: self.handler_type,
-                topic: self.topic,
-                channel: self.channel_id,
-            }),
+                datahub: NewDataHub {
+                    topic: self.topic,
+                    channel: self.channel_id,
+                },
+            },
         };
         let extra_overlays = (!self.extra_datahub.is_empty()).then_some(self.extra_datahub);
         NewLive {
@@ -157,11 +161,13 @@ fn parse_extra_datahub(spec: &str) -> Result<NewLiveOverlay, String> {
                 .contains("object_snapshot")
                 .then(|| "ADF_V1_OBJECT_SNAPSHOT".to_owned())
         });
-    Ok(NewLiveOverlay::DataHub(NewDataHub {
+    Ok(NewLiveOverlay::DataHub {
         handler,
-        topic: Some(topic),
-        channel,
-    }))
+        datahub: NewDataHub {
+            topic: Some(topic),
+            channel,
+        },
+    })
 }
 
 /// The overlay mode a `--overlay` value names.

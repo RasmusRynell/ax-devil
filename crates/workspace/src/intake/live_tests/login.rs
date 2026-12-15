@@ -442,12 +442,12 @@ fn a_blank_broker_password_is_copied_only_for_the_same_broker_and_user() {
         };
         change(&mut mqtt);
         let mut new = NewLive {
-            overlay: Some(NewLiveOverlay::Mqtt(mqtt)),
+            overlay: Some(mqtt_overlay(mqtt)),
             ..host("other.local")
         };
         new.copy_login(&saved, &defaults(), LoginUse::Stream)
             .unwrap();
-        let Some(NewLiveOverlay::Mqtt(mqtt)) = new.overlay else {
+        let Some(NewLiveOverlay::Mqtt { broker: mqtt, .. }) = new.overlay else {
             panic!("an MQTT overlay");
         };
         mqtt.broker_pass.map(|secret| secret.expose().to_owned())

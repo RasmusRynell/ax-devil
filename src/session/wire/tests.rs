@@ -10,17 +10,17 @@ fn a_new_live_stream_arrives_with_what_the_user_entered_and_its_password_never_p
     let NewItem::Live(new) = item else {
         panic!("a live stream");
     };
-    let new = workspace::intake::NewLive::from(*new);
     assert_eq!(new.host.as_deref(), Some("$AX_DEVIL_TARGET_ADDR"));
     assert_eq!(new.password.unwrap().expose(), "hunter2");
     assert_eq!(
         new.overlay,
-        Some(workspace::intake::NewLiveOverlay::DataHub(
-            workspace::intake::NewDataHub {
+        Some(workspace::intake::NewLiveOverlay::DataHub {
+            handler: None,
+            datahub: workspace::intake::NewDataHub {
                 topic: Some("t".into()),
                 ..Default::default()
             }
-        ))
+        })
     );
 }
 

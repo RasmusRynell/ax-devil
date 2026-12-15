@@ -1,11 +1,11 @@
 //! What the live form asks a camera and the network scan answers: the connection a question is about, the sizes,
 //! sources and topics a camera offers, and the cameras the scan found.
 
-use super::{LiveReason, WireSecret};
+use super::LiveReason;
 use foundation::ItemId;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
-use workspace::Protocol;
+use workspace::{Protocol, Secret};
 
 /// What an Axis camera said about itself without a login.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -192,7 +192,7 @@ pub struct LiveConnection {
     /// The camera user or a reference.
     pub username: Option<String>,
     /// The camera password or a reference.
-    pub password: Option<WireSecret>,
+    pub password: Option<Secret>,
     /// The web interface's protocol.
     pub protocol: Option<Protocol>,
     /// The web interface's port, 0 to 65535; 0 or absent is the standard one.
@@ -202,8 +202,8 @@ pub struct LiveConnection {
     #[ts(type = "number", optional)]
     pub head: Option<i64>,
     /// A live stream this connection is another of. The backend fills a blank user and password from that stream's
-    /// saved login, as it does when the stream is added (see `NewLiveWire::like`), so the question authenticates as
-    /// the stream will and no literal password reaches the client.
+    /// saved login, as it does when the stream is added (see `workspace::intake::NewLive::like`), so the question
+    /// authenticates as the stream will and no literal password reaches the client.
     #[ts(type = "string", optional)]
     pub like: Option<ItemId>,
 }

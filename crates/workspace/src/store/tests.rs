@@ -255,7 +255,7 @@ fn a_live_streams_matching_is_kept_under_its_one_slot() {
         rtsp_port: 554,
         rtsp_route: crate::RtspRoute::Direct,
         resolution: String::new(),
-        overlay: crate::intake::LiveMode::None,
+        overlay: crate::LiveMode::None,
         rtsp_handler: String::new(),
         mqtt: crate::intake::MqttDefaults {
             handler: String::new(),

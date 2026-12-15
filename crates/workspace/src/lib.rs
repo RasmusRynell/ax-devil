@@ -31,9 +31,9 @@ pub use item::{
     absolute_paths, check_readable_file,
 };
 pub use live::{
-    DataHubSettings, KeptTransports, LIVE_SLOT, LiveOverlay, LiveRecipe, LiveVideoContent, Login,
-    MqttSettings, Protocol, ResolvedCamera, RtspRoute, StreamUrl, url_password_dropped,
-    url_without_password,
+    DataHubSettings, KeptTransports, LIVE_SLOT, LiveMode, LiveOverlay, LiveRecipe,
+    LiveVideoContent, Login, MqttSettings, Protocol, ResolvedCamera, RtspRoute, StreamUrl,
+    url_password_dropped, url_without_password,
 };
 pub use metadata::metadata_fields;
 pub use references::{Connection, Previews, Shown, preview};

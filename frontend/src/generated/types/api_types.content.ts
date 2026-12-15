@@ -1,7 +1,7 @@
 // Generated from api_types::content by make; do not edit.
 
-import type { LiveOverlayKind } from "./api_types.live";
-import type { NewLiveWire } from "./api_types.live.new_live";
+import type { NewLiveWire } from "./workspace.intake.new_live";
+import type { LiveOverlayKind } from "./workspace.live";
 
 /**
  * Content by kind. Viewers register by kind.
