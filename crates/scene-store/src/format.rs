@@ -185,7 +185,6 @@ pub(crate) struct Tail {
 impl Tail {
     /// Reads the header and the tail of `file`; the reason is why the file is not a usable artifact.
     pub(crate) fn read(file: &File) -> Result<Self, String> {
-        let io = |e: std::io::Error| e.to_string();
         let footer = Footer::read(file)?;
         let Footer {
             records_end,
@@ -208,11 +207,7 @@ impl Tail {
             return Err("a section is larger than any artifact writes".to_string());
         }
         // The sections are bounded above, so the sum fits; the allocation can still fail and then discards the file.
-        let size = usize::try_from(tail_end - records_end).map_err(|e| e.to_string())?;
-        let mut bytes = Vec::new();
-        bytes.try_reserve_exact(size).map_err(|e| e.to_string())?;
-        bytes.resize(size, 0);
-        read_exact_at(file, &mut bytes, records_end).map_err(io)?;
+        let bytes = read_bounded(file, records_end, tail_end - records_end)?;
         if crc32fast::hash(&bytes) != checksum {
             return Err("the tail checksum does not match".to_string());
         }
@@ -313,11 +308,16 @@ pub(crate) fn read_history(file: &File) -> Result<Vec<u8>, String> {
     if len > MAX_HISTORY_LEN {
         return Err("a section is larger than any artifact writes".to_string());
     }
+    read_bounded(file, footer.history_at, len)
+}
+
+/// Allocates and reads `len` bytes from `file` at `offset`, returning an error instead of aborting if allocation fails.
+fn read_bounded(file: &File, offset: u64, len: u64) -> Result<Vec<u8>, String> {
     let size = usize::try_from(len).map_err(|e| e.to_string())?;
     let mut bytes = Vec::new();
     bytes.try_reserve_exact(size).map_err(|e| e.to_string())?;
     bytes.resize(size, 0);
-    read_exact_at(file, &mut bytes, footer.history_at).map_err(|e| e.to_string())?;
+    read_exact_at(file, &mut bytes, offset).map_err(|e| e.to_string())?;
     Ok(bytes)
 }
 
@@ -370,8 +370,7 @@ pub(crate) fn write_tail(
 /// Reads and checks the Scene record at `start..end`. The reason is why it cannot be read.
 pub(crate) fn read_record(file: &File, start: u64, end: u64, crc: u32) -> Result<Scene, String> {
     // `Layout` checked that no record is longer than MAX_RECORD_LEN.
-    let mut bytes = vec![0_u8; (end - start) as usize];
-    read_exact_at(file, &mut bytes, start).map_err(|e| e.to_string())?;
+    let bytes = read_bounded(file, start, end - start)?;
     if crc32fast::hash(&bytes) != crc {
         return Err("checksum mismatch".to_string());
     }

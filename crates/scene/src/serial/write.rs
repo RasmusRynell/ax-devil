@@ -8,15 +8,10 @@ use serde::{
     ser::{SerializeSeq, SerializeStruct, SerializeStructVariant},
 };
 
-use super::{
-    picture::BytesOut,
-    value::FieldsOut,
-    wire::{GeographicWire, ImageVelocityWire, SphericalWire, WorldVelocityWire},
-};
+use super::{picture::BytesOut, value::FieldsOut};
 use crate::{
     Classification, Entity, EntityId, EntityRelation, Event, Geometry, Image, Measurements,
-    MotionState, Observation, ObservationTime, Operation, SCENE_VERSION, Scene, SceneTime,
-    TimeSlice,
+    Observation, ObservationTime, Operation, SCENE_VERSION, Scene, SceneTime, TimeSlice,
 };
 
 /// A borrowed model value being written.
@@ -120,23 +115,11 @@ impl Serialize for W<'_, Entity> {
         out.serialize_field("id", entity.id().as_str())?;
         out.serialize_field("observations", &List(entity.observations()))?;
         out.serialize_field("end_reason", &entity.end_reason.as_deref())?;
-        out.serialize_field("motion_state", &entity.motion_state.as_ref().map(W))?;
+        out.serialize_field("motion_state", &entity.motion_state)?;
         if with_images {
             out.serialize_field("images", &List(&entity.images))?;
         }
         out.end()
-    }
-}
-
-impl Serialize for W<'_, MotionState> {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match self.0 {
-            MotionState::Moving => serializer.serialize_unit_variant("MotionState", 0, "moving"),
-            MotionState::Stationary => {
-                serializer.serialize_unit_variant("MotionState", 1, "stationary")
-            }
-            MotionState::Unknown => serializer.serialize_unit_variant("MotionState", 2, "unknown"),
-        }
     }
 }
 
@@ -241,30 +224,26 @@ impl Serialize for W<'_, Measurements> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let m = self.0;
         let keep_all = !serializer.is_human_readable();
-        let image_velocity = m.image_velocity.map(ImageVelocityWire::from);
-        let world_velocity = m.world_velocity.map(WorldVelocityWire::from);
-        let geographic = m.geographic.map(GeographicWire::from);
-        let world = m.world.map(SphericalWire::from);
         let present = [
-            image_velocity.is_some(),
-            world_velocity.is_some(),
-            geographic.is_some(),
-            world.is_some(),
+            m.image_velocity.is_some(),
+            m.world_velocity.is_some(),
+            m.geographic.is_some(),
+            m.world.is_some(),
         ];
         let count = present.iter().filter(|&&on| on).count();
         let mut out =
             serializer.serialize_struct("Measurements", if keep_all { 4 } else { count })?;
         if keep_all || present[0] {
-            out.serialize_field("image_velocity", &image_velocity)?;
+            out.serialize_field("image_velocity", &m.image_velocity)?;
         }
         if keep_all || present[1] {
-            out.serialize_field("world_velocity", &world_velocity)?;
+            out.serialize_field("world_velocity", &m.world_velocity)?;
         }
         if keep_all || present[2] {
-            out.serialize_field("geographic", &geographic)?;
+            out.serialize_field("geographic", &m.geographic)?;
         }
         if keep_all || present[3] {
-            out.serialize_field("world", &world)?;
+            out.serialize_field("world", &m.world)?;
         }
         out.end()
     }
