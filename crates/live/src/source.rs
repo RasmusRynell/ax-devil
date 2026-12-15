@@ -27,9 +27,9 @@ use super::{connector::Connector, feed::Feed, real::CameraConnector, viewer::Liv
 pub struct Spec {
     /// The camera.
     pub camera: ResolvedCamera,
-    /// The overlay.
+    /// The primary overlay (`LiveOverlay::None` for video-only).
     pub overlay: LiveOverlay,
-    /// Additional overlays attached to the same live stream.
+    /// Additional overlays attached to the same live stream, in order.
     pub extra_overlays: Vec<LiveOverlay>,
 }
 
@@ -41,6 +41,15 @@ impl Spec {
             overlay: content.overlay.clone(),
             extra_overlays: content.extra_overlays.clone(),
         }
+    }
+
+    /// The camera endpoint (host and web port) whose MQTT client this spec holds, or `None` for a spec without an
+    /// MQTT overlay. A camera has one MQTT client per endpoint, whatever else differs between specs.
+    fn mqtt_endpoint(&self) -> Option<(String, u16)> {
+        std::iter::once(&self.overlay)
+            .chain(&self.extra_overlays)
+            .any(|overlay| matches!(overlay, LiveOverlay::Mqtt { .. }))
+            .then(|| (self.camera.host.to_ascii_lowercase(), self.camera.port))
     }
 }
 
@@ -61,19 +70,6 @@ impl Hash for Spec {
             self.extra_overlays.len(),
         )
             .hash(state);
-    }
-}
-
-impl Spec {
-    /// The camera endpoint (host and web port) whose MQTT client this spec holds, or `None` for a spec without an
-    /// MQTT overlay. A camera has one MQTT client per endpoint, whatever else differs between specs.
-    fn mqtt_endpoint(&self) -> Option<(String, u16)> {
-        let uses_mqtt = matches!(self.overlay, LiveOverlay::Mqtt { .. })
-            || self
-                .extra_overlays
-                .iter()
-                .any(|extra| matches!(extra, LiveOverlay::Mqtt { .. }));
-        uses_mqtt.then(|| (self.camera.host.to_ascii_lowercase(), self.camera.port))
     }
 }
 

@@ -554,4 +554,8 @@ async fn secondary_snapshot_overlay_indexes_pictures_without_stalling_video() {
         .entity_snapshot(&stream, "track-9")
         .expect("snapshot indexed");
     assert_eq!(image.data.as_ref(), b"hello");
+
+    drop(viewer);
+    rig.sources.shutdown(Duration::from_secs(3)).await;
+    assert!(messages.closed.load(Ordering::Acquire));
 }

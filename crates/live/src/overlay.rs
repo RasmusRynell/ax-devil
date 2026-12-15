@@ -278,8 +278,8 @@ impl Docs {
 /// Reads one overlay connection until it is stopped.
 pub struct OverlayTask {
     shared: Arc<Shared>,
-    sessions: Option<Sessions>,
     primary: bool,
+    sessions: Sessions,
     docs: Option<Docs>,
     /// The overlay's own connection; `None` when the metadata rides in the video's.
     link: Option<watch::Receiver<Status>>,
@@ -287,41 +287,23 @@ pub struct OverlayTask {
 }
 
 impl OverlayTask {
-    /// A task reading `docs` (a connection that never opened has none), reporting `link` when the overlay has a
-    /// connection of its own.
+    /// A task reading `docs` (a connection that never opened has none) into `sessions`, reporting `link` when the
+    /// overlay has a connection of its own. Secondary overlays leave the primary link status and gap log untouched and
+    /// surface terminal failures as warnings so Retry can reopen them.
     pub fn new(
         shared: Arc<Shared>,
+        primary: bool,
+        sessions: Sessions,
         docs: Option<Docs>,
         link: Option<watch::Receiver<Status>>,
         stop: watch::Receiver<bool>,
     ) -> Self {
-        let sessions = shared.sessions.clone();
         Self {
             shared,
+            primary,
             sessions,
-            primary: true,
             docs,
             link,
-            stop,
-        }
-    }
-
-    /// A secondary overlay task (for example an object snapshot topic): decodes into its own live track without
-    /// altering the primary overlay's link status or gap log, while surfacing terminal connection failures so Retry
-    /// can reopen it.
-    pub fn secondary(
-        shared: Arc<Shared>,
-        sessions: Sessions,
-        docs: Option<Docs>,
-        link: watch::Receiver<Status>,
-        stop: watch::Receiver<bool>,
-    ) -> Self {
-        Self {
-            shared,
-            sessions: Some(sessions),
-            primary: false,
-            docs,
-            link: Some(link),
             stop,
         }
     }
@@ -340,11 +322,8 @@ impl OverlayTask {
 
     /// Runs until stopped.
     pub async fn run(mut self) {
-        let Some(sessions) = self.sessions.clone() else {
-            return;
-        };
         let waiting = self.docs.as_ref().map_or(Waiting::Queue, Docs::waiting);
-        let mut intake = Intake::new(sessions, QUEUE, waiting);
+        let mut intake = Intake::new(self.sessions.clone(), QUEUE, waiting);
         let mut settle = interval(SETTLE_EVERY);
         settle.set_missed_tick_behavior(MissedTickBehavior::Skip);
         let (mut docs, mut link, mut stop) =

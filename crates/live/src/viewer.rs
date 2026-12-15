@@ -81,8 +81,7 @@ impl LiveViewer {
             frames: shared.frames.subscribe(),
             status: shared.board.subscribe(),
             lane: shared
-                .track
-                .as_ref()
+                .primary_track()
                 .map(|track| LiveLane::new(track.clone(), &track.snapshot_with_open(), 0, 0, 0)),
             gaps,
             snapshot_rev,
