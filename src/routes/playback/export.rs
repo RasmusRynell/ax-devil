@@ -13,7 +13,7 @@ use crate::{
 use api_types::{
     Audience,
     playback::{
-        ExportFormatWire, ExportLaneWire, ExportQualityWire, ExportStateWire, ServerMessage,
+        ExportFormatWire, ExportQualityWire, ExportRequestWire, ExportStateWire, ServerMessage,
     },
     project,
 };
@@ -27,16 +27,6 @@ use std::{
     sync::Arc,
 };
 use workspace::{Entry, VideoRef};
-
-/// What an `Export` message asked for.
-pub(super) struct Request {
-    pub(super) job: u32,
-    pub(super) lanes: Vec<ExportLaneWire>,
-    pub(super) first: u64,
-    pub(super) last: u64,
-    pub(super) format: ExportFormatWire,
-    pub(super) path: String,
-}
 
 /// A viewer's export: at most one job, and the refusals not yet told.
 pub(super) struct Exports {
@@ -76,7 +66,7 @@ impl Exports {
     /// Starts the export asked for, or queues the reason it was refused. `last_frame` is the video's last frame.
     pub(super) fn start(
         &mut self,
-        request: Request,
+        request: ExportRequestWire,
         overlays: &ViewerOverlays,
         catalogs: &CatalogFeed,
         last_frame: u64,
@@ -115,7 +105,7 @@ impl Exports {
 
     fn begin(
         &self,
-        request: Request,
+        request: ExportRequestWire,
         overlays: &ViewerOverlays,
         catalogs: &CatalogFeed,
         last_frame: u64,
@@ -126,7 +116,7 @@ impl Exports {
         if self.running.is_some() {
             return Err(refuse("This viewer is already exporting"));
         }
-        let Request {
+        let ExportRequestWire {
             first,
             last,
             format,

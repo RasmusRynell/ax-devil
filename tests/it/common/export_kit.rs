@@ -3,8 +3,8 @@
 
 use super::{Added, Backend, Event, Handlers, Plugins, Viewer};
 use api_types::playback::{
-    CatalogRefWire, ClientMessage, ExportFormatWire, ExportLaneWire, ExportStateWire,
-    FilterOptionInfo, LanePolicyWire, LaneStatusWire, ServerMessage, StickyWire,
+    CatalogRefWire, ClientMessage, ExportFormatWire, ExportLaneWire, ExportRequestWire,
+    ExportStateWire, FilterOptionInfo, LanePolicyWire, LaneStatusWire, ServerMessage, StickyWire,
 };
 use ax_devil::exports::ExportService;
 use catalogs::Library;
@@ -204,14 +204,14 @@ impl Scene {
     ) -> std::path::PathBuf {
         let path = self.out.path().join(name);
         self.viewer
-            .send(&ClientMessage::Export {
+            .send(&ClientMessage::Export(ExportRequestWire {
                 job: 1,
                 lanes: self.lanes.clone(),
                 first,
                 last,
                 format,
                 path: path.display().to_string(),
-            })
+            }))
             .await;
         let (_, ended) = finished(&mut self.viewer, 1).await;
         assert_eq!(ended, ExportStateWire::Done);

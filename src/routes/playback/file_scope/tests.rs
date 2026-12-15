@@ -2,11 +2,11 @@
 
 use super::cache::Cache;
 use super::*;
-use api_types::playback::{EventAskWire, EventQueryWire};
+use api_types::playback::{AppearancesWire, EventAskWire, EventQueryWire, FileQueryWire};
 use axum::extract::ws::Message;
 use foundation::{MediaTime, Timeline};
 use overlays::{LaneStatus, OverlayEvent, OverlayService};
-use scene_store::{Op, Row, SortKey, Term};
+use scene_store::{Op, Row, Search, Sort, SortKey, Term};
 use std::{path::Path, time::Duration};
 use workspace::OverlayRef;
 
@@ -65,7 +65,7 @@ pub(super) async fn viewer(folder: &Path) -> (ViewerOverlays, u32) {
     (viewer, revision)
 }
 
-fn ask(request: u32, search: Option<(&str, &str)>, offset: u32, limit: u32) -> Ask {
+fn ask(request: u32, search: Option<(&str, &str)>, offset: u32, limit: u32) -> FileQueryWire {
     let groups = search
         .map(|(path, value)| {
             vec![vec![Term {
@@ -76,7 +76,7 @@ fn ask(request: u32, search: Option<(&str, &str)>, offset: u32, limit: u32) -> A
             }]]
         })
         .unwrap_or_default();
-    Ask {
+    FileQueryWire {
         lane: 0,
         request,
         query: Search { groups },
@@ -238,7 +238,7 @@ async fn a_follower_is_refused_and_only_the_newest_request_of_a_lane_is_answered
         "the replaced request is never answered"
     );
 
-    let outside = Ask {
+    let outside = FileQueryWire {
         lane: 5,
         ..ask(5, None, 0, 10)
     };
@@ -255,7 +255,7 @@ async fn a_released_lane_is_not_answered_and_keeps_nothing() {
     let mut scopes = FileScopes::new(Audience::HOST);
 
     scopes.ask(&viewer, true, ask(1, None, 0, 10)).ok().unwrap();
-    let spans = appearances::Ask {
+    let spans = AppearancesWire {
         lane: 0,
         request: 1,
         entity: "2".into(),
@@ -284,7 +284,7 @@ async fn the_lanes_keep_no_more_than_the_budget_and_the_longest_unused_goes_firs
     let folder = tempfile::tempdir().unwrap();
     let (viewer, _) = viewer(folder.path()).await;
     let mut scopes = FileScopes::new(Audience::HOST);
-    let other = |request| Ask {
+    let other = |request| FileQueryWire {
         lane: 1,
         ..ask(request, None, 0, 10)
     };
@@ -317,7 +317,7 @@ async fn the_spans_of_an_object_come_beside_the_list() {
     let folder = tempfile::tempdir().unwrap();
     let (viewer, revision) = viewer(folder.path()).await;
     let mut scopes = FileScopes::new(Audience::HOST);
-    let spans = |entity: &str| appearances::Ask {
+    let spans = |entity: &str| AppearancesWire {
         lane: 0,
         request: 5,
         entity: entity.into(),
@@ -358,7 +358,7 @@ async fn the_spans_of_an_object_come_beside_the_list() {
 
     // Of two requests for a lane in a row only the newer is answered, even though the older one ran.
     for request in [6, 7] {
-        let ask = appearances::Ask {
+        let ask = AppearancesWire {
             request,
             ..spans("2")
         };

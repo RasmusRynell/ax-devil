@@ -2,7 +2,26 @@
 
 import type { ErrorWire } from "./api_types.error";
 import type { EventDetailWire, EventRowWire } from "./scene_store.events";
-import type { FileRowWire } from "./scene_store.query";
+import type { FileRowWire, FileSortWire, SearchWire } from "./scene_store.query";
+
+/**
+ * Asks where one object of a lane's file is on the video: the answer is `File`. Independent of the lane's File scope
+ * list, which it does not cancel; a newer `request` for the lane stops an older one still running, which is then not
+ * answered. The lane's class toggles do not matter. Owners only.
+ */
+export type AppearancesWire = { 
+/**
+ * The lane's position in `Opened.lanes`.
+ */
+lane: number, 
+/**
+ * Names the request in its answer; the client drops answers of older requests.
+ */
+request: number, 
+/**
+ * The object's id.
+ */
+entity: string, };
 
 /**
  * The answer to a File scope request (`FileQuery`, `Appearances`, `EventQuery` or `Event`): what the file holds, or
@@ -104,6 +123,51 @@ event: number,
  * The event; `None` when the file has no such event or the video does not show it.
  */
 detail: EventDetailWire | null, };
+
+/**
+ * Asks for rows of a lane's File scope list: the objects its whole file holds that the video shows under the lane's
+ * matching, kept by the class toggles and the search, sorted and paged. The answer is `File`. One request runs per
+ * lane; a newer `request` replaces the older, which is never answered. Owners only. A `limit` outside 1 to 200 or
+ * `bins` above 256 is a `LaneProblem`.
+ */
+export type FileQueryWire = { 
+/**
+ * The lane's position in `Opened.lanes`.
+ */
+lane: number, 
+/**
+ * Names the request in its answer; the client drops answers of older requests.
+ */
+request: number, 
+/**
+ * The search, parsed by the client.
+ */
+query: SearchWire, 
+/**
+ * The lane's class toggles: bit `i % 32` of word `i / 32` is set for each enabled filter option, as in the
+ * Sample Item's class mask.
+ */
+classes: Array<number>, 
+/**
+ * The order of the rows.
+ */
+sort: FileSortWire, 
+/**
+ * The first row to send.
+ */
+offset: number, 
+/**
+ * How many rows to send at most, from 1 to 200.
+ */
+limit: number, 
+/**
+ * The most spans of presence per row, from 0 to 256; 0 sends none.
+ */
+bins: number, 
+/**
+ * An object whose row in the list is wanted whatever the page: the answer's `located`.
+ */
+locate: string | null, };
 
 /**
  * Why a File scope query has no rows.

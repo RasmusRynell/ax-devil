@@ -4,9 +4,49 @@
 //! request id. The query, rows and event types are `scene_store`'s own.
 
 use crate::ErrorWire;
-use scene_store::{EventDetail, EventRow, Row};
+use scene_store::{EventDetail, EventRow, Row, Search, Sort};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
+
+/// Asks for rows of a lane's File scope list: the objects its whole file holds that the video shows under the lane's
+/// matching, kept by the class toggles and the search, sorted and paged. The answer is `File`. One request runs per
+/// lane; a newer `request` replaces the older, which is never answered. Owners only. A `limit` outside 1 to 200 or
+/// `bins` above 256 is a `LaneProblem`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+pub struct FileQueryWire {
+    /// The lane's position in `Opened.lanes`.
+    pub lane: u16,
+    /// Names the request in its answer; the client drops answers of older requests.
+    pub request: u32,
+    /// The search, parsed by the client.
+    pub query: Search,
+    /// The lane's class toggles: bit `i % 32` of word `i / 32` is set for each enabled filter option, as in the
+    /// Sample Item's class mask.
+    pub classes: Vec<u32>,
+    /// The order of the rows.
+    pub sort: Sort,
+    /// The first row to send.
+    pub offset: u32,
+    /// How many rows to send at most, from 1 to 200.
+    pub limit: u32,
+    /// The most spans of presence per row, from 0 to 256; 0 sends none.
+    pub bins: u16,
+    /// An object whose row in the list is wanted whatever the page: the answer's `located`.
+    pub locate: Option<String>,
+}
+
+/// Asks where one object of a lane's file is on the video: the answer is `File`. Independent of the lane's File scope
+/// list, which it does not cancel; a newer `request` for the lane stops an older one still running, which is then not
+/// answered. The lane's class toggles do not matter. Owners only.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct AppearancesWire {
+    /// The lane's position in `Opened.lanes`.
+    pub lane: u16,
+    /// Names the request in its answer; the client drops answers of older requests.
+    pub request: u32,
+    /// The object's id.
+    pub entity: String,
+}
 
 /// Why a File scope query has no rows.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]

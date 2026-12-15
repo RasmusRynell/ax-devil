@@ -52,7 +52,6 @@ use crate::{
     },
     live::{LiveAction, LiveEventsWire, LiveGapWire, LiveOpenedWire, LiveStatusWire},
 };
-use scene_store::{Search, Sort};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -148,53 +147,15 @@ pub enum ClientMessage {
         /// The paths a search names, in its spelling; at most 64, each at most 1024 bytes.
         paths: Vec<String>,
     },
-    /// Starts an export of the viewer's video with the lanes named, frozen as the viewer holds them; progress and the
-    /// result arrive as `Export` messages. Owners only; one export runs per backend.
-    Export {
-        /// Names the job in its `Export` messages.
-        job: u32,
-        /// The lanes to draw, in the order they tile.
-        lanes: Vec<ExportLaneWire>,
-        /// The first frame, a sequence id.
-        #[ts(type = "number")]
-        first: u64,
-        /// The last frame, inclusive; equal to `first` for a PNG.
-        #[ts(type = "number")]
-        last: u64,
-        /// What to write.
-        format: ExportFormatWire,
-        /// Where to write it on the backend's machine: an absolute path.
-        path: String,
-    },
+    /// Starts an export; progress and the result arrive as `Export` messages.
+    Export(ExportRequestWire),
     /// Cancels a running export; ignored when the job is not running.
     CancelExport {
         /// The job to cancel.
         job: u32,
     },
-    /// Asks for rows of a lane's File scope list: the objects its whole file holds that the video shows under the
-    /// lane's matching, kept by the class toggles and the search, sorted and paged. The answer is `File`. One request
-    /// runs per lane; a newer `request` replaces the older, which is never answered. Owners only. A `limit` outside 1 to 200 or `bins` above 256 is a `LaneProblem`.
-    FileQuery {
-        /// The lane's position in `Opened.lanes`.
-        lane: u16,
-        /// Names the request in its answer; the client drops answers of older requests.
-        request: u32,
-        /// The search, parsed by the client.
-        query: Search,
-        /// The lane's class toggles: bit `i % 32` of word `i / 32` is set for each enabled filter option, as in the
-        /// Sample Item's class mask.
-        classes: Vec<u32>,
-        /// The order of the rows.
-        sort: Sort,
-        /// The first row to send.
-        offset: u32,
-        /// How many rows to send at most, from 1 to 200.
-        limit: u32,
-        /// The most spans of presence per row, from 0 to 256; 0 sends none.
-        bins: u16,
-        /// An object whose row in the list is wanted whatever the page: the answer's `located`.
-        locate: Option<String>,
-    },
+    /// Asks for rows of a lane's File scope list; the answer is `File`.
+    FileQuery(FileQueryWire),
     /// Stops wanting a lane's File scope list: the lane's running or waiting query is cancelled and never answered, and
     /// what the backend kept for the lane's paging is dropped. Nothing is sent back. A lane the video
     /// does not have ends the session, as for `FileQuery`.
@@ -207,17 +168,8 @@ pub enum ClientMessage {
         /// What to do.
         action: LiveAction,
     },
-    /// Asks where one object of a lane's file is on the video: the answer is `File`. Independent of the lane's
-    /// File scope list, which it does not cancel; a newer `request` for the lane stops an older one still running,
-    /// which is then not answered. The lane's class toggles do not matter. Owners only.
-    Appearances {
-        /// The lane's position in `Opened.lanes`.
-        lane: u16,
-        /// Names the request in its answer; the client drops answers of older requests.
-        request: u32,
-        /// The object's id.
-        entity: String,
-    },
+    /// Asks where one object of a lane's file is on the video; the answer is `File`.
+    Appearances(AppearancesWire),
     /// Asks for rows of a lane's event list; the answer is `File`.
     EventQuery(EventQueryWire),
     /// Asks for one event of a lane's file; the answer is `File`.

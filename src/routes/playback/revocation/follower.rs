@@ -5,8 +5,8 @@ use super::setup::Setup;
 use super::*;
 use crate::video_sources::VideoSources;
 use api_types::playback::{
-    Direction, FileAnswer, FileScopeUnavailable, LanePolicyWire, LaneStatusWire, StickyWire,
-    Want as WireWant,
+    Direction, FileAnswer, FileQueryWire, FileScopeUnavailable, LanePolicyWire, LaneStatusWire,
+    StickyWire, Want as WireWant,
 };
 use foundation::FrameSize;
 use overlays::OverlayService;
@@ -371,7 +371,7 @@ async fn a_question_a_follower_asked_is_answered_under_its_request_once_the_view
         },
         subscribed: true,
     };
-    let question = ClientMessage::FileQuery {
+    let question = ClientMessage::FileQuery(FileQueryWire {
         lane: 0,
         request: 7,
         query: scene_store::Search { groups: Vec::new() },
@@ -384,7 +384,7 @@ async fn a_question_a_follower_asked_is_answered_under_its_request_once_the_view
         limit: 10,
         bins: 0,
         locate: None,
-    };
+    });
     let told = || -> Vec<ServerMessage> {
         let text = |message: &Message| match message {
             Message::Text(body) => serde_json::from_str(body).ok(),

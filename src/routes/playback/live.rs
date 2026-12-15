@@ -21,8 +21,8 @@ use api_types::{
     Audience,
     live::{LiveEventWire, LiveEventsWire, LiveGapWire, LiveOpenedWire, LiveSampleEventsWire},
     playback::{
-        ClientMessage, EventAskWire, EventQueryWire, FileAnswer, FileScopeUnavailable,
-        FindEventWire, LaneInfo, PLAYBACK_PROTOCOL, ServerMessage, envelope,
+        AppearancesWire, ClientMessage, EventAskWire, EventQueryWire, FileAnswer, FileQueryWire,
+        FileScopeUnavailable, FindEventWire, LaneInfo, PLAYBACK_PROTOCOL, ServerMessage, envelope,
     },
 };
 use axum::extract::ws::Message;
@@ -261,8 +261,8 @@ impl<I: Incoming> Live<'_, I> {
                 Ok(())
             }
             Some(Ok(
-                ClientMessage::FileQuery { lane, request, .. }
-                | ClientMessage::Appearances { lane, request, .. }
+                ClientMessage::FileQuery(FileQueryWire { lane, request, .. })
+                | ClientMessage::Appearances(AppearancesWire { lane, request, .. })
                 | ClientMessage::EventQuery(EventQueryWire { lane, request, .. })
                 | ClientMessage::FindEvent(FindEventWire { lane, request, .. })
                 | ClientMessage::Event(EventAskWire { lane, request, .. }),
@@ -277,7 +277,7 @@ impl<I: Incoming> Live<'_, I> {
             Some(Ok(
                 ClientMessage::Want(_)
                 | ClientMessage::Prepare { .. }
-                | ClientMessage::Export { .. }
+                | ClientMessage::Export(_)
                 | ClientMessage::CancelExport { .. }
                 | ClientMessage::EventRelease { .. }
                 | ClientMessage::FileRelease { .. },

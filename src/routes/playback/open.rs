@@ -161,10 +161,10 @@ pub(super) async fn open_video<T: Send + 'static>(
                     | ClientMessage::InspectRelease(_)
                     | ClientMessage::InspectContinue(_)
                     | ClientMessage::InspectFields { .. }
-                    | ClientMessage::Export { .. }
+                    | ClientMessage::Export(_)
                     | ClientMessage::CancelExport { .. }
-                    | ClientMessage::FileQuery { .. }
-                    | ClientMessage::Appearances { .. }
+                    | ClientMessage::FileQuery(_)
+                    | ClientMessage::Appearances(_)
                     | ClientMessage::EventQuery(_)
                     | ClientMessage::EventRelease { .. }
                     | ClientMessage::FindEvent(_)

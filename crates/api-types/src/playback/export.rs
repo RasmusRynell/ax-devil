@@ -5,6 +5,26 @@ use ::export::LaneStyle;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+/// Starts an export of the viewer's video with the lanes named, frozen as the viewer holds them; progress and the
+/// result arrive as `Export` messages. Owners only; one export runs per backend.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+pub struct ExportRequestWire {
+    /// Names the job in its `Export` messages.
+    pub job: u32,
+    /// The lanes to draw, in the order they tile.
+    pub lanes: Vec<ExportLaneWire>,
+    /// The first frame, a sequence id.
+    #[ts(type = "number")]
+    pub first: u64,
+    /// The last frame, inclusive; equal to `first` for a PNG.
+    #[ts(type = "number")]
+    pub last: u64,
+    /// What to write.
+    pub format: ExportFormatWire,
+    /// Where to write it on the backend's machine: an absolute path.
+    pub path: String,
+}
+
 /// A catalog document as the backend served it to the viewer: the export draws with exactly that text.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct CatalogRefWire {

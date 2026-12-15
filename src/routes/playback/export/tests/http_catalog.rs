@@ -1,7 +1,7 @@
 //! A held feed, HTTP reload and coalesced edit, with acceptance checked by the actual export owner.
 use super::super::*;
 use crate::test_support::TestApp;
-use api_types::playback::CatalogRefWire;
+use api_types::playback::{CatalogRefWire, ExportLaneWire};
 use axum::{
     body::Body,
     extract::ws::Message,
@@ -99,7 +99,7 @@ async fn http_validation_cannot_draw_a_revision_skipped_by_the_feed_frontend_fix
             Err(UserError::new(ErrorCode::Internal, "test renderer"))
         })));
         let exports = Exports::new(&entry, Audience::HOST, &service, &app.state.videos);
-        let request = Request {
+        let request = ExportRequestWire {
             job: 1,
             first: 0,
             last: 0,

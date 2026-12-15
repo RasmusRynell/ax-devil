@@ -6,7 +6,7 @@ use crate::common;
 
 use api_types::playback::{
     CatalogRefWire, ClientMessage, ExportFormatWire, ExportLaneWire, ExportQualityWire,
-    ExportStateWire, IngestWire, LaneStatusWire, ServerMessage,
+    ExportRequestWire, ExportStateWire, IngestWire, LaneStatusWire, ServerMessage,
 };
 use ax_devil::{exports::ExportService, plugins::Plugins};
 use common::{
@@ -229,14 +229,14 @@ async fn holding_a_lane_over(
 }
 
 fn export(job: u32, lane: ExportLaneWire, last: u64, path: &Path) -> ClientMessage {
-    ClientMessage::Export {
+    ClientMessage::Export(ExportRequestWire {
         job,
         lanes: vec![lane],
         first: 0,
         last,
         format: MP4,
         path: path.display().to_string(),
-    }
+    })
 }
 
 #[tokio::test]
