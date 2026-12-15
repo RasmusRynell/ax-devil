@@ -312,7 +312,7 @@ async fn a_follow_sent_after_a_waiting_view_is_not_undone_by_it() {
 }
 
 #[tokio::test]
-async fn a_seat_without_the_files_grant_is_refused_alike_whatever_it_asks_to_add() {
+async fn a_guest_is_refused_before_staged_scan_and_file_inputs_are_checked() {
     let folder = tempfile::tempdir().unwrap();
     let address = serve(folder.path()).await;
     let mut owner = Socket::own(&address, Some(PASSWORD)).await;
@@ -331,19 +331,31 @@ async fn a_seat_without_the_files_grant_is_refused_alike_whatever_it_asks_to_add
                        "cursors": {"show": true, "share": true}});
     editor.say(hello).await;
 
-    // A resolved item nobody staged, and a file that does not exist: none shows through the refusal.
-    let unstaged = json!({"type": "addResolved", "item": workspace::ItemId::generate().to_string(), "label": null});
+    let item = workspace::ItemId::generate().to_string();
+    let content = |doc| json!({"type": "content", "command": doc});
+    let unstaged = content(json!({"type": "addResolved", "item": item}));
+    let edit = content(json!({"type": "editResolved", "item": item, "ticket": item}));
     let missing =
         json!({"type": "Video", "path": folder.path().join("lost.mp4").display().to_string()});
-    let add_video = json!({"type": "addItems", "open": false, "items": [missing]});
-    for (seq, doc) in [unstaged, add_video].into_iter().enumerate() {
-        let add = json!({"type": "content", "command": doc});
-        editor.say(command(seq as u64 + 1, add)).await;
+    let scanned = json!({"type": "Live", "found": "192.0.2.1"});
+    let add = |items| content(json!({"type": "addItems", "open": false, "items": items}));
+    let export = json!({"type": "workspace", "command": {"type": "exportBookmarks", "path": "relative.csv"}});
+    for (seq, cmd) in [
+        unstaged,
+        edit,
+        add(json!([scanned])),
+        add(json!([scanned, missing])),
+        export,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        editor.say(command(seq as u64 + 1, cmd.clone())).await;
         let ack = editor.until("ack message", of_type("ack")).await;
         assert_eq!(
             ack["outcome"],
             json!({"status": "refused", "code": "NotAllowed"}),
-            "{doc}"
+            "{cmd}"
         );
     }
 }

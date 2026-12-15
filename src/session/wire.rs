@@ -12,7 +12,7 @@ use api_types::{
 use foundation::{ErrorCode, ItemId, MediaTime};
 use handlers::Handlers;
 use live::network::Network;
-use sessions::session::{Command, Refusal, Scope};
+use sessions::session::{Command, Refusal};
 use std::path::Path;
 use tokio::time::Instant;
 use workspace::store::{BookmarkCommand, DocCommand, HiddenRef};
@@ -20,72 +20,6 @@ use workspace::{
     BookmarkId, BookmarkTarget, Content, DerivedLane, Secret, Watch, WorkspaceItem,
     intake::{LiveDefaults, NewLive, NewOverlay},
 };
-
-/// The scope a wire command needs, known without looking at what it names, so the seat is authorized before the
-/// command's content is checked and a refusal never tells a seat whether a path or resolver exists. `None` for a
-/// ticket request: the Session applies any carried releases before authorizing its Content. Mirrors
-/// `Command::needs`, which decides; a test keeps them equal except for these, which only the wire can decide:
-/// - a scanned camera's stream needs `Control`: its `found` address is gone once the command is converted;
-/// - `AddResolved` and `EditResolved` always need `Host`: the staged item came from a resolve that read the host's
-///   files, though `needs` says `Content` for a live recipe;
-/// - `ExportBookmarks` writes a file and sends no Session command.
-///
-/// A workspace command is compared with the command the files adapter sends after its file work (`files::sent`).
-pub(super) fn scope(wire: &SessionCommand) -> Option<Scope> {
-    match wire {
-        SessionCommand::Content { command } => Some(match command {
-            api_types::DocCommand::AddItems { items, .. } => {
-                // A video reads the host's files; a live stream is only a recipe until its viewer opens.
-                let reads_host = items.iter().any(|item| match item {
-                    NewItem::Video { .. } => true,
-                    NewItem::Live(_) => false,
-                });
-                // A stream of a scanned camera carries the login the scan signed in with, which only the owner has.
-                let found = items
-                    .iter()
-                    .any(|item| matches!(item, NewItem::Live(new) if new.found.is_some()));
-                if reads_host {
-                    Scope::Host
-                } else if found {
-                    Scope::Control
-                } else {
-                    Scope::Content
-                }
-            }
-            api_types::DocCommand::AddResolved { .. }
-            | api_types::DocCommand::EditResolved { .. }
-            | api_types::DocCommand::SetDerivedLane { .. }
-            | api_types::DocCommand::SetViewState { .. } => Scope::Host,
-            // Editing a video reads the host's files as adding one does; a live stream is only a recipe.
-            api_types::DocCommand::EditItem { new, .. } => match new {
-                NewItem::Video { .. } => Scope::Host,
-                NewItem::Live(_) => Scope::Content,
-            },
-            api_types::DocCommand::OpenViewer { .. }
-            | api_types::DocCommand::CloseViewer { .. }
-            | api_types::DocCommand::Resolve { .. }
-            | api_types::DocCommand::Remove { .. }
-            | api_types::DocCommand::RenameItem { .. }
-            | api_types::DocCommand::SetHidden { .. }
-            | api_types::DocCommand::SetLaneMatching { .. }
-            | api_types::DocCommand::RenameWorkspace { .. }
-            | api_types::DocCommand::Bookmark { .. } => Scope::Content,
-        }),
-        SessionCommand::Follow => Some(Scope::Follow),
-        SessionCommand::SetViewport { .. } | SessionCommand::SetOverlay { .. } => Some(Scope::View),
-        SessionCommand::Control { .. } => Some(Scope::Control),
-        SessionCommand::RequestTicket { .. } => None,
-        // New replaces the workspace, which only a seat with the files grant may.
-        SessionCommand::Workspace { command } => Some(match command {
-            WorkspaceCommand::Keep => Scope::Content,
-            WorkspaceCommand::New
-            | WorkspaceCommand::Open { .. }
-            | WorkspaceCommand::Save { .. }
-            | WorkspaceCommand::ExportBookmarks { .. }
-            | WorkspaceCommand::Discard => Scope::Host,
-        }),
-    }
-}
 
 #[cfg(test)]
 mod tests;

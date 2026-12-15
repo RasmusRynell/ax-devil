@@ -1,7 +1,8 @@
 //! What a seat can ask for, the scope each ask needs, and what each does to the state.
 
 use super::{
-    Access, ContentRef, JobOwner, Lease, Refusal, SeatId, SessionState, Sharing, SharingGen, Use,
+    Access, ContentRef, ItemInput, JobOwner, Lease, Operation, Refusal, SeatId, SessionState,
+    Sharing, SharingGen, Use,
     authorize::{Standing, standing},
     jobs::{Work, spawn},
     layout::ViewerId,
@@ -15,7 +16,6 @@ use serde::Deserialize;
 use std::sync::Arc;
 use ts_rs::TS;
 use workspace::store::{DocCommand, WorkspaceState, apply};
-use workspace::{Recipe, Source};
 
 /// What a command needs a seat to be allowed to do. [`Command::needs`] decides it for every command.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,63 +94,46 @@ pub enum Command {
 impl Command {
     /// What this command needs. The exhaustive match makes a new command pick its scope.
     pub fn needs(&self) -> Use<'_> {
-        match self {
-            Self::Content(command) => Use::Command(content_scope(command)),
-            Self::Follow => Use::Command(Scope::Follow),
-            Self::SetViewport { .. } | Self::SetOverlay { .. } => Use::Command(Scope::View),
-            Self::Control(_) => Use::Command(Scope::Control),
-            Self::RequestTicket(key, _) => Use::Stream(key),
-        }
+        let operation = match self {
+            Self::Content(command) => content_operation(command),
+            Self::Follow => Operation::FOLLOW,
+            Self::SetViewport { .. } => Operation::SET_VIEWPORT,
+            Self::SetOverlay { .. } => Operation::SET_OVERLAY,
+            Self::Control(_) => Operation::CONTROL,
+            Self::RequestTicket(key, _) => return Use::Stream(key),
+        };
+        Use::Command(operation.scope)
     }
 }
 
-fn content_scope(command: &DocCommand) -> Scope {
+fn content_operation(command: &DocCommand) -> Operation {
     match command {
-        DocCommand::AddItems { items, .. } => {
-            if items.iter().any(|item| reads_host(&item.recipe)) {
-                Scope::Host
-            } else {
-                Scope::Content
-            }
-        }
+        DocCommand::AddItems { items, .. } => Operation::add_items(
+            items
+                .iter()
+                .map(|item| ItemInput::from_source(&item.recipe.source)),
+        ),
         DocCommand::AddResolved { item, .. } => {
-            if reads_host(&item.recipe) {
-                Scope::Host
-            } else {
-                Scope::Content
-            }
+            Operation::add_resolved(ItemInput::from_source(&item.recipe.source))
         }
         DocCommand::EditItem { item, .. } => {
-            if reads_host(&item.recipe) {
-                Scope::Host
-            } else {
-                Scope::Content
-            }
+            Operation::edit_item(ItemInput::from_source(&item.recipe.source))
         }
-        // Resolving the item again reads the host's files; view state is Owner-only.
-        DocCommand::Replace { .. }
-        | DocCommand::MarkSaved { .. }
-        | DocCommand::SetDerivedLane { .. }
-        | DocCommand::SetViewState { .. } => Scope::Host,
-        DocCommand::OpenViewer(_)
-        | DocCommand::CloseViewer(_)
-        | DocCommand::Resolve(_)
-        | DocCommand::SourceChanged(..)
-        | DocCommand::Remove(_)
-        | DocCommand::RenameItem { .. }
-        | DocCommand::SetHidden { .. }
-        | DocCommand::SetLaneMatching { .. }
-        | DocCommand::RenameWorkspace { .. }
-        | DocCommand::Bookmarks(_)
-        | DocCommand::Keep => Scope::Content,
-    }
-}
-
-/// Whether resolving the recipe reads the host's files.
-fn reads_host(recipe: &Recipe) -> bool {
-    match recipe.source {
-        Source::Video(_) | Source::Playlist(_) => true,
-        Source::Live(_) | Source::Unreadable(_) => false,
+        DocCommand::Replace { .. } => Operation::replace("workspace.replace"),
+        DocCommand::MarkSaved { .. } => Operation::SAVE,
+        DocCommand::SetDerivedLane { .. } => Operation::SET_DERIVED_LANE,
+        DocCommand::SetViewState { .. } => Operation::SET_VIEW_STATE,
+        DocCommand::OpenViewer(_) => Operation::OPEN_VIEWER,
+        DocCommand::CloseViewer(_) => Operation::CLOSE_VIEWER,
+        DocCommand::Resolve(_) => Operation::RESOLVE,
+        DocCommand::SourceChanged(..) => Operation::SOURCE_CHANGED,
+        DocCommand::Remove(_) => Operation::REMOVE,
+        DocCommand::RenameItem { .. } => Operation::RENAME_ITEM,
+        DocCommand::SetHidden { .. } => Operation::SET_HIDDEN,
+        DocCommand::SetLaneMatching { .. } => Operation::SET_LANE_MATCHING,
+        DocCommand::RenameWorkspace { .. } => Operation::RENAME_WORKSPACE,
+        DocCommand::Bookmarks(_) => Operation::BOOKMARK,
+        DocCommand::Keep => Operation::KEEP,
     }
 }
 

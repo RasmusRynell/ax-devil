@@ -10,9 +10,7 @@ use workspace::store::{DocCommand, Saved};
 use workspace_files::{Claim, resolved};
 
 /// The Session command that `command` sends once its file work is done, over the workspace that work read or wrote and
-/// the file it names; `None` for a command that sends none. The one mapping from a client's workspace command to the
-/// Session command, so the scope the wire asks of it is checked against what the Session will ask (`Command::needs`).
-/// Restoring a recovery copy builds its own `Replace { saved: Recovered }`, which `content_scope` treats as any `Replace`.
+/// the file it names; `None` for a command that sends none.
 pub(in crate::session) fn sent(
     command: &WorkspaceCommand,
     workspace: Workspace,

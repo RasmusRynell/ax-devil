@@ -9,20 +9,20 @@
 //! Anything a seat's standing does not allow is answered with a refused `Ack` or settled without effect; only a
 //! malformed or oversized message ends the connection.
 
+mod incoming;
+
 use super::{
     exit::{Exit, INVALID_DATA, NOT_ALLOWED, TOO_BIG},
     live, saved,
     wire::{self, Bucket, Request},
 };
 use crate::AppState;
-use api_types::{
-    AckOutcome, DocCommand, SessionClientMessage, SessionCommand, SessionServerMessage,
-    WorkspaceCommand,
-};
+use api_types::{AckOutcome, SessionClientMessage, SessionServerMessage};
 use axum::extract::ws::{Message, WebSocket};
 use futures_util::{StreamExt, stream::SplitStream};
+use incoming::Incoming;
 use sessions::session::{
-    Command, Control, Handle, Reply, Scope, TICKET_TTL, Use, View, ViewLane, authorize,
+    Command, Control, Handle, Operation, Reply, Scope, TICKET_TTL, Use, View, ViewLane, authorize,
 };
 use std::{collections::BTreeMap, convert::Infallible, time::Duration};
 use tokio::{
@@ -109,18 +109,19 @@ pub(super) async fn run(
                 handle.set_cursor_options(options);
             }
             SessionClientMessage::Command { seq, cmd } => {
-                let kind = command_kind(&cmd);
-                if matches!(cmd, SessionCommand::SetViewport { .. }) {
-                    viewports.pace(handle, kind).await;
+                let incoming = Incoming::from(cmd);
+                let name = incoming.operation.map_or("requestTicket", |op| op.name);
+                if incoming.operation == Some(Operation::SET_VIEWPORT) {
+                    viewports.pace(handle, name).await;
                 } else {
-                    commands.pace(handle, kind).await;
+                    commands.pace(handle, name).await;
                 }
                 heard = Instant::now();
                 // The seat sent its waiting view first, so it applies first: a `Follow` must not be undone by it.
                 if let Some(waiting) = views.flush(Instant::now()) {
                     apply_view(handle, waiting);
                 }
-                reply(&replies, answer(state, handle, seq, cmd).await).await?;
+                reply(&replies, answer(state, handle, seq, incoming).await).await?;
             }
         }
     }
@@ -221,59 +222,25 @@ impl Pacer {
     }
 }
 
-fn command_kind(cmd: &SessionCommand) -> &'static str {
-    match cmd {
-        SessionCommand::Content { command } => match command {
-            DocCommand::AddItems { .. } => "addItems",
-            DocCommand::AddResolved { .. } => "addResolved",
-            DocCommand::OpenViewer { .. } => "openViewer",
-            DocCommand::CloseViewer { .. } => "closeViewer",
-            DocCommand::Resolve { .. } => "resolve",
-            DocCommand::Remove { .. } => "remove",
-            DocCommand::RenameItem { .. } => "renameItem",
-            DocCommand::EditItem { .. } => "editItem",
-            DocCommand::EditResolved { .. } => "editResolved",
-            DocCommand::SetHidden { .. } => "setHidden",
-            DocCommand::SetLaneMatching { .. } => "setLaneMatching",
-            DocCommand::SetDerivedLane { .. } => "setDerivedLane",
-            DocCommand::RenameWorkspace { .. } => "renameWorkspace",
-            DocCommand::Bookmark { .. } => "bookmark",
-            DocCommand::SetViewState { .. } => "setViewState",
-        },
-        SessionCommand::Follow => "follow",
-        SessionCommand::SetViewport { .. } => "setViewport",
-        SessionCommand::SetOverlay { .. } => "setOverlay",
-        SessionCommand::Control { .. } => "control",
-        SessionCommand::RequestTicket { .. } => "requestTicket",
-        SessionCommand::Workspace { command } => match command {
-            WorkspaceCommand::New => "workspace.new",
-            WorkspaceCommand::Open { .. } => "workspace.open",
-            WorkspaceCommand::Save { .. } => "workspace.save",
-            WorkspaceCommand::Keep => "workspace.keep",
-            WorkspaceCommand::Discard => "workspace.discard",
-            WorkspaceCommand::ExportBookmarks { .. } => "workspace.exportBookmarks",
-        },
-    }
-}
-
 /// Runs one command and words the result: an `Ack`, or the `Ticket` that answers a ticket request.
 async fn answer(
     state: &AppState,
     handle: &Handle,
     seq: u64,
-    cmd: api_types::SessionCommand,
+    incoming: impl Into<Incoming>,
 ) -> SessionServerMessage {
     let refused = |code| SessionServerMessage::Ack {
         seq,
         outcome: AckOutcome::Refused { code },
     };
     // Before anything is looked up or validated: a seat without the grant gets the same refusal whatever it sent.
-    if let Some(scope) = wire::scope(&cmd)
+    let incoming = incoming.into();
+    if let Some(operation) = incoming.operation
         && let Err(refusal) = authorize(
             &handle.state(),
             handle.seat(),
             handle.lease(),
-            Use::Command(scope),
+            Use::Command(operation.scope),
         )
     {
         return refused(refusal);
@@ -285,7 +252,7 @@ async fn answer(
         super::project::audience_of(&session, handle.seat(), handle.lease()),
     );
     let (command, watch) = match wire::command(
-        cmd,
+        incoming.command,
         &state.plugins.handlers(),
         &state.staged,
         &handle.session().to_string(),
