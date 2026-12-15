@@ -144,7 +144,6 @@ export function ObjectsList({
   const sort = sorts[scope];
   // File scope's request has its own pause; the frame's objects are filtered here, once typing pauses or is committed.
   const [applied, apply] = useApplied(text);
-  const flushOnCommit = useCommittedFlush(source.files, lane);
   const searchBar = useRef<{ focus(): void }>(null);
   const { wire } = useMemo(() => parseSearch(applied), [applied]);
   const frame = source.shown(lane);
@@ -241,6 +240,8 @@ export function ObjectsList({
       // Moving the cursor asks for nothing; the next request names where it is, for the table to find it.
       source.files.request(lane, text, sort, wanted, LIST_PAGE, BINS, from ?? tables.file.cursor);
   }, [source, lane, inFile, text, sort, wanted, from, tables]);
+  // Runs after the request effect above so Clear flushes the newly registered query.
+  const flushOnCommit = useCommittedFlush(source.files, lane);
   useEffect(() => {
     if (inFile) return () => source.files.release(lane);
   }, [source, lane, inFile]);

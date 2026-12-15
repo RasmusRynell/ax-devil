@@ -69,7 +69,6 @@ export function EventsList({
   const { text, following, anchor, memory } = state;
   const events = source.files.events;
   const [offset, setOffset] = useState(0);
-  const flushOnCommit = useCommittedFlush(events, lane);
   const searchBar = useRef<{ focus(): void }>(null);
   const { wire } = useMemo(() => parseSearch(text), [text]);
   const listed = useSyncExternalStore(source.files.subscribe, () => events.view(lane));
@@ -105,6 +104,8 @@ export function EventsList({
   useEffect(() => {
     events.request(lane, text, wanted, LIST_PAGE, eventId, asked);
   }, [events, lane, text, wanted, eventId, asked]);
+  // Runs after the request effect above so Clear flushes the newly registered query.
+  const flushOnCommit = useCommittedFlush(events, lane);
 
   // A replaced file is a new list, which follows the line again.
   const revision = useRef(page?.revision);
