@@ -117,7 +117,8 @@ module.exports.objects = async (window, { setTheme, shoot }) => {
 
   // File scope: every object of the file, the frame's among them. Searching narrows it.
   await scope("File");
-  await wait(`document.querySelectorAll('${PANEL} [role=option]:not([aria-busy])').length > 0`);
+  await wait(`document.querySelector('${PANEL}').textContent.includes('Presence') &&
+    document.querySelector('${PANEL} [role=option]:not([aria-busy])')`);
   const inFile = await rows();
   const [matched, total] = await count();
   assert.equal(matched, total);
