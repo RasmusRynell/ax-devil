@@ -82,7 +82,7 @@ const PaneContent = memo(function PaneContent({
         ? (item.changes?.entries[entry] ?? 0)
         : 0
       : (item.changes?.item ?? 0);
-  // A new generation is a new stream: closing and reopening the item shows a fresh viewer.
+  // A new generation replaces the stream inside the mounted viewer so its playhead and lane preferences carry over.
   return (
     <>
       <ReloadOffer
@@ -97,7 +97,7 @@ const PaneContent = memo(function PaneContent({
         onDismiss={(attempt) => onDismiss(`${item.id}.${content.generation}.failed`, attempt)}
       />
       <Viewer
-        key={`${viewer.id}.${content.id}.${content.generation}`}
+        key={`${viewer.id}.${content.id}`}
         item={item.id}
         viewer={viewer.id}
         content={content}

@@ -15,7 +15,6 @@ import { usePaneBudget } from "./budget";
 import { connectWorker } from "../stream/connect";
 import { Playback } from "./PlaybackPane";
 import { Status } from "./PlaybackStatus";
-import { leave, take } from "./reloadHandoff";
 import type { PreparedEntry } from "./nextEntry";
 import { PlaybackStream } from "./stream";
 import type { PlaybackIntent, ResumeState } from "./streamDeps";
@@ -91,20 +90,13 @@ export function VideoViewer({
   latest.current = { intent, canChange, following, clock };
   // Where the entry was left, for the stream that replaces the one that closed on the same entry. The published intent
   // still names the last anchor when the replacement starts, so reading it there would reopen at the frame playback
-  // began from. Another entry starts over: only the speed goes with the viewer.
-  const left = useRef<{ entry: string; state: ResumeState } | undefined>(undefined);
+  // began from. A newer generation (a reload of the Content) also carries whether it was playing; another entry
+  // starts over and only keeps the viewer's speed.
+  const left = useRef<
+    { entry: string; generation: number; state: ResumeState; playing: boolean } | undefined
+  >(undefined);
   // The key of the entry whose autoplay a replaced stream lost before anything was shown: the replacement plays.
   const interrupted = useRef<string | undefined>(undefined);
-
-  // Whether this viewer is going away, as against starting a stream over. Declared before the effect below, whose
-  // cleanup reads it, so it is set first when the viewer unmounts.
-  const going = useRef(false);
-  useEffect(() => {
-    going.current = false;
-    return () => {
-      going.current = true;
-    };
-  }, []);
 
   useEffect(() => {
     const publish = ({ frame, playing, speed }: PlaybackIntent) => {
@@ -125,32 +117,32 @@ export function VideoViewer({
     // A window that follows takes the presenter's clock, never a position of its own, and forgets any it had.
     const kept = left.current;
     left.current = undefined;
-    const carried = !latest.current.following && kept?.entry === entry.id ? kept.state : undefined;
+    const sameEntry = !latest.current.following && kept?.entry === entry.id;
+    const reloaded = sameEntry && content.generation > kept.generation;
+    const carried = sameEntry ? kept.state : undefined;
     const streamKey = `${item}/${entry.id}`;
     const retried = interrupted.current === streamKey;
     interrupted.current = undefined;
-    // The viewer a reload replaced hands over where it was and whether it played: the reloaded one plays on.
-    const handed = latest.current.following
-      ? undefined
-      : take(viewer, content.id, content.generation, entry.id);
-    const start = handed ?? {
+    const start = {
       // Frame 0 of a replaced stream that showed nothing is no position to come back to.
       frame: retried ? undefined : (carried?.frame ?? anchor?.frame),
-      speed: heldSpeed.current ?? carried?.speed ?? (anchor && anchor.speedCenti / 100),
+      speed: reloaded
+        ? kept.state.speed
+        : (heldSpeed.current ?? carried?.speed ?? (anchor && anchor.speedCenti / 100)),
     };
     // A window that reloads and takes its seat back finds its clock still running in the accepted intent, which
     // the Guests keep following: it picks the clock up where it is by now, as a following window does.
-    const running =
-      !handed && !carried && !latest.current.following && anchor?.playing ? anchor : undefined;
+    const running = !carried && !latest.current.following && anchor?.playing ? anchor : undefined;
     const created = new PlaybackStream({
       ticket,
       release,
       connect,
       resume: start,
-      // An open with no position to come back to plays; a resumed tab or a followed clock stays as it is. A seat that
-      // cannot publish its clock would play again on every return, as nothing remembers it was left.
-      autoplay: handed
-        ? handed.playing
+      // An open with no position to come back to plays; a reload plays on if it was playing; a resumed tab or a
+      // followed clock stays as it is. A seat that cannot publish its clock would play again on every return, as
+      // nothing remembers it was left.
+      autoplay: reloaded
+        ? kept.playing
         : start.frame === undefined && !latest.current.following && latest.current.canChange,
       ...lanes.seeds(),
       onIntent: publish,
@@ -176,17 +168,12 @@ export function VideoViewer({
       // A window that follows has not chosen anything, so leaving does not make it explore.
       if (!latest.current.following) {
         publish({ frame, playing: false, speed });
-        // A viewer that goes away may be replaced by a reload of its Content, which plays on if it was playing.
-        if (going.current)
-          leave(viewer, {
-            content: content.id,
-            generation: content.generation,
-            entry: entry.id,
-            frame,
-            speed,
-            playing,
-          });
-        left.current = { entry: entry.id, state: { frame, speed } };
+        left.current = {
+          entry: entry.id,
+          generation: content.generation,
+          state: { frame, speed },
+          playing,
+        };
         heldSpeed.current = speed;
       }
     };

@@ -91,8 +91,8 @@ export function Viewer({
   return item && content && entry ? (
     <FakeSettings state={settings}>
       <VideoViewer
-        // A reload is a new stream, which the shell mounts a new viewer for.
-        key={content.generation}
+        // Matches SplitArea: a new Content id remounts the viewer, while a reload keeps it mounted across generations.
+        key={content.id}
         item={item.id}
         viewer={1}
         content={content}
