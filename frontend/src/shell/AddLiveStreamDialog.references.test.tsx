@@ -1,10 +1,10 @@
-import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { expect, it, vi } from "vite-plus/test";
+import { render, screen, waitFor } from "@testing-library/react";
 import { AccessContext } from "../client/access";
 import { DEFAULT_SETTINGS, FakeSettings } from "../client/fakeSettings";
-import { FakeSocket } from "../session/fakeSession";
 import { SessionProvider } from "../session/session";
 import { AddLiveStreamDialog } from "./AddLiveStreamDialog";
+import { installFakeSession } from "./shellHarness";
 
 const REFERENCES = {
   ...DEFAULT_SETTINGS,
@@ -41,13 +41,7 @@ async function show(answer: object) {
 const placeholder = (label: string) =>
   (screen.getByLabelText(label) as HTMLInputElement).placeholder;
 
-beforeEach(() => vi.stubGlobal("WebSocket", FakeSocket));
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-  window.sessionStorage.clear();
-  FakeSocket.reset();
-});
+installFakeSession();
 
 it("shows the value of a default's reference and the variable it comes from, and a password only as dots", async () => {
   const asked = await show({

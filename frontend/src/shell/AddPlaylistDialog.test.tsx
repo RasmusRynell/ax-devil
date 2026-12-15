@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { HandlersInfo } from "../generated/api";
 import { scenario } from "../session/fakeScenario";
@@ -7,6 +7,7 @@ import { SessionProvider } from "../session/session";
 import { AddPlaylistDialog } from "./AddPlaylistDialog";
 import { pickOption } from "../kit/dropdownTest";
 import { waits } from "./dialogTesting";
+import { installFakeSession } from "./shellHarness";
 
 const HANDLERS: HandlersInfo = {
   decoders: [
@@ -64,13 +65,7 @@ const HANDLERS: HandlersInfo = {
   ],
 };
 
-beforeEach(() => vi.stubGlobal("WebSocket", FakeSocket));
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-  window.sessionStorage.clear();
-  FakeSocket.reset();
-});
+installFakeSession();
 
 const reply = (status: number, json: unknown) => ({
   ok: status < 400,

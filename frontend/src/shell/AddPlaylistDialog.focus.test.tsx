@@ -1,17 +1,11 @@
 import { useState } from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { FakeSocket } from "../session/fakeSession";
+import { expect, it, vi } from "vite-plus/test";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { SessionProvider } from "../session/session";
 import { AddPlaylistDialog } from "./AddPlaylistDialog";
+import { installFakeSession } from "./shellHarness";
 
-beforeEach(() => vi.stubGlobal("WebSocket", FakeSocket));
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-  window.sessionStorage.clear();
-  FakeSocket.reset();
-});
+installFakeSession();
 
 const reply = (json: unknown) => ({ ok: true, status: 200, json: async () => json });
 

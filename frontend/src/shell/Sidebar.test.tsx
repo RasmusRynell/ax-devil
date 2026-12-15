@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { expect, it } from "vite-plus/test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { scenario } from "../session/fakeScenario";
 import { FakeSocket, type Room } from "../session/fakeSession";
@@ -6,14 +6,9 @@ import { FakeSettings } from "../client/fakeSettings";
 import { SessionProvider } from "../session/session";
 import { KeptStateProvider } from "../kit/keptState";
 import { Sidebar } from "./Sidebar";
+import { installFakeSession } from "./shellHarness";
 
-beforeEach(() => vi.stubGlobal("WebSocket", FakeSocket));
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-  window.sessionStorage.clear();
-  FakeSocket.reset();
-});
+installFakeSession();
 
 it("lists only Videos and Playlists in Offline, and counts them in the header", async () => {
   render(

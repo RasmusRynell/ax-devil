@@ -1,10 +1,10 @@
-import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { expect, it, vi } from "vite-plus/test";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { DEFAULT_SETTINGS, FakeSettings } from "../client/fakeSettings";
 import { optionLabels, pickOption } from "../kit/dropdownTest";
-import { FakeSocket } from "../session/fakeSession";
 import { SessionProvider } from "../session/session";
 import { AddLiveStreamDialog } from "./AddLiveStreamDialog";
+import { installFakeSession } from "./shellHarness";
 
 const HANDLERS = {
   decoders: [
@@ -21,22 +21,17 @@ const HANDLERS = {
   resolvers: [],
 };
 let release = () => {};
-beforeEach(() => {
-  const handlers = new Promise<void>((resolve) => (release = resolve));
-  vi.stubGlobal("WebSocket", FakeSocket);
-  vi.stubGlobal("fetch", async (url: string) => {
-    if (url === "/api/handlers") {
-      await handlers;
-      return Response.json(HANDLERS);
-    }
-    return Response.json({ listed: false, common: [], heads: [], topics: [], sources: [] });
-  });
-});
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-  window.sessionStorage.clear();
-  FakeSocket.reset();
+installFakeSession({
+  beforeEach: () => {
+    const handlers = new Promise<void>((resolve) => (release = resolve));
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url === "/api/handlers") {
+        await handlers;
+        return Response.json(HANDLERS);
+      }
+      return Response.json({ listed: false, common: [], heads: [], topics: [], sources: [] });
+    });
+  },
 });
 
 async function open(saved?: string) {

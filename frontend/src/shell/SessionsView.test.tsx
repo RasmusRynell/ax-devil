@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { AccessContext } from "../client/access";
 import { ChangesProvider } from "../client/resource";
 import { FakeSocket } from "../session/fakeSession";
@@ -7,27 +7,22 @@ import { SessionProvider } from "../session/session";
 import { EMPTY_VIEW } from "../session/views";
 import { SessionsView } from "./SessionsView";
 import { ShareControl } from "./ShareControl";
+import { installFakeSession } from "./shellHarness";
 
 const writeText = vi.fn(async () => {});
 
-beforeEach(() => {
-  vi.stubGlobal("WebSocket", FakeSocket);
-  vi.stubGlobal("navigator", { clipboard: { writeText } });
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => ({
-      ok: true,
-      json: async () => [{ id: "ann", ownerPresent: true, participants: 1, seat: "owner" }],
-    })),
-  );
-});
-
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-  window.sessionStorage.clear();
-  FakeSocket.reset();
-  writeText.mockClear();
+installFakeSession({
+  beforeEach: () => {
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => [{ id: "ann", ownerPresent: true, participants: 1, seat: "owner" }],
+      })),
+    );
+  },
+  afterEach: () => writeText.mockClear(),
 });
 
 describe("sessions view", () => {

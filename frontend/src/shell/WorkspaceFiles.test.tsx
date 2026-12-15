@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { AccessContext } from "../client/access";
 import { DEFAULT_SETTINGS, FakeSettings } from "../client/fakeSettings";
 import { scenario } from "../session/fakeScenario";
@@ -8,8 +8,9 @@ import { SessionProvider } from "../session/session";
 import { usedOn } from "../client/recents";
 import { ChangesProvider } from "../client/resource";
 import { Shell } from "./Shell";
+import { installFakeSession } from "./shellHarness";
 
-beforeEach(() => vi.stubGlobal("WebSocket", FakeSocket));
+installFakeSession();
 
 /** A window on its own backend, whose file dialogs choose `open` and `save`. */
 function dialogs(open: string, save = open) {
@@ -22,14 +23,6 @@ function dialogs(open: string, save = open) {
   } as unknown as typeof window.axDevilWindow;
   return pickOpenWorkspace;
 }
-
-afterEach(() => {
-  delete window.axDevilWindow;
-  cleanup();
-  vi.unstubAllGlobals();
-  window.sessionStorage.clear();
-  FakeSocket.reset();
-});
 
 /** The shell of the window's own Session, once it is seated; resolves to the Session's room. */
 async function renderShell(state = DEFAULT_SETTINGS) {

@@ -1,5 +1,5 @@
 import { EMPTY_VIEW } from "../session/views";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { ErrorWire } from "../generated/api";
 import type { CommandId } from "../generated/settings";
@@ -8,7 +8,7 @@ import { scenario } from "../session/fakeScenario";
 import { FakeSocket } from "../session/fakeSession";
 import { viewing } from "../session/fakeViews";
 import { useViewerActions } from "../viewer/actions";
-import { renderShell, showShell } from "./shellHarness";
+import { installFakeSession, renderShell, showShell } from "./shellHarness";
 
 installFakeFullscreen();
 
@@ -28,16 +28,7 @@ vi.mock("../playback/VideoViewer", () => ({
   },
 }));
 
-beforeEach(() => vi.stubGlobal("WebSocket", FakeSocket));
-
-afterEach(() => {
-  cleanup();
-  vi.clearAllMocks();
-  vi.unstubAllGlobals();
-  window.sessionStorage.clear();
-  FakeSocket.reset();
-  delete window.axDevilWindow;
-});
+installFakeSession({ afterEach: () => vi.clearAllMocks() });
 
 describe("menu bar", () => {
   it("lists only the menus with a working command, each with its shortcut", async () => {

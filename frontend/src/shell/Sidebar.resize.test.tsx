@@ -1,9 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { FakeSocket } from "../session/fakeSession";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { SessionProvider, useView } from "../session/session";
 import { KeptStateProvider } from "../kit/keptState";
 import { Sidebar } from "./Sidebar";
+import { installFakeSession } from "./shellHarness";
 
 /** Whether the session's view has the sidebar open. */
 function Open() {
@@ -26,28 +26,25 @@ function page(shown: boolean) {
 }
 
 // A 1000-wide row with a 40-wide activity strip, so the sidebar may take 480, and its content needs 200.
-beforeEach(() => {
-  vi.stubGlobal("WebSocket", FakeSocket);
-  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
-    () => ({ width: 300 }) as DOMRect,
-  );
-  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (
-    this: HTMLElement,
-  ) {
-    return { ASIDE: 300, NAV: 40 }[this.tagName] ?? 1000;
-  });
-  Element.prototype.setPointerCapture = vi.fn();
-  // jsdom has no pointer events; a mouse event carries the position.
-  vi.stubGlobal("PointerEvent", MouseEvent);
-  document.head.insertAdjacentHTML("beforeend", "<style>aside { min-width: 200px }</style>");
-});
-afterEach(() => {
-  cleanup();
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
-  document.head.querySelector("style")?.remove();
-  window.sessionStorage.clear();
-  FakeSocket.reset();
+installFakeSession({
+  beforeEach: () => {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+      () => ({ width: 300 }) as DOMRect,
+    );
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return { ASIDE: 300, NAV: 40 }[this.tagName] ?? 1000;
+    });
+    Element.prototype.setPointerCapture = vi.fn();
+    // jsdom has no pointer events; a mouse event carries the position.
+    vi.stubGlobal("PointerEvent", MouseEvent);
+    document.head.insertAdjacentHTML("beforeend", "<style>aside { min-width: 200px }</style>");
+  },
+  afterEach: () => {
+    vi.restoreAllMocks();
+    document.head.querySelector("style")?.remove();
+  },
 });
 
 describe("Resizing the sidebar", () => {
