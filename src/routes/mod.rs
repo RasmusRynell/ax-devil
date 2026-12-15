@@ -63,6 +63,19 @@ impl Drop for CancelOnDrop {
     }
 }
 
+/// Runs `work` on a blocking thread with a [`CancelToken`] that is cancelled when the returned future is dropped, as
+/// the server does when the client closes the request.
+pub(super) async fn spawn_cancellable<T>(
+    work: impl FnOnce(CancelToken) -> T + Send + 'static,
+) -> Result<T, tokio::task::JoinError>
+where
+    T: Send + 'static,
+{
+    let cancel = CancelToken::new();
+    let _cancel_when_dropped = CancelOnDrop(cancel.clone());
+    tokio::task::spawn_blocking(move || work(cancel)).await
+}
+
 /// A refused request: the status and `error` as `audience` may read it.
 pub(super) fn refuse(audience: Audience, status: StatusCode, error: &UserError) -> Failure {
     (status, Json(project(error, audience)))

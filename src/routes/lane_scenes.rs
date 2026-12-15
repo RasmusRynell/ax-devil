@@ -1,6 +1,6 @@
 //! A bounded read of one lane's samples, for a view that shows them.
 
-use super::{CancelOnDrop, audience, find_entry, not_found, refuse};
+use super::{audience, find_entry, not_found, refuse, spawn_cancellable};
 use crate::{AppState, Failure, access::Principal};
 use api_types::handlers::{LaneScenesQuery, MAX_LANE_SAMPLES};
 use axum::{
@@ -8,7 +8,7 @@ use axum::{
     http::{StatusCode, header},
     response::{IntoResponse, Response},
 };
-use foundation::{CancelToken, ErrorCode, Interrupt, UserError};
+use foundation::{ErrorCode, Interrupt, UserError};
 use scene_store::{Admission, write_lane};
 
 /// The most bytes one answer holds.
@@ -32,9 +32,7 @@ pub(super) async fn get(
         })
         .map_err(|(status, error)| refuse(audience, status, &error))?;
     let range = query.from..query.from.saturating_add(query.count.min(MAX_LANE_SAMPLES));
-    let cancel = CancelToken::new();
-    let _cancel_when_dropped = CancelOnDrop(cancel.clone());
-    let read = tokio::task::spawn_blocking(move || {
+    let read = spawn_cancellable(move |cancel| {
         let track = state
             .overlays
             .open_track(&overlay, Admission::Compute, &cancel)?;

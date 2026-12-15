@@ -1,6 +1,6 @@
 //! The scan a resolver's form asks for.
 
-use super::{CancelOnDrop, handlers::refuse};
+use super::{handlers::refuse, spawn_cancellable};
 use crate::{AppState, Failure};
 use api_types::handlers::ScanRequest;
 use axum::{
@@ -8,7 +8,7 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
 };
-use foundation::{CancelToken, ErrorCode, Interrupt, Location, UserError};
+use foundation::{ErrorCode, Interrupt, Location, UserError};
 use handler_api::{Choice, Field, FieldKind, Form, PlaylistResolver, Settings};
 use handlers::Handlers;
 use std::sync::Arc;
@@ -58,17 +58,16 @@ async fn scan_choices(
         .declared();
     workspace::absolute_paths(form, &mut filled, handlers);
     let settings = form.validate(&filled).map_err(Interrupt::Failed)?;
-    let cancel = CancelToken::new();
-    let _cancel_when_dropped = CancelOnDrop(cancel.clone());
     let location = field.clone();
-    let job = tokio::task::spawn_blocking(move || resolver.scan(&field, &settings, &cancel));
-    job.await.unwrap_or_else(|error| {
-        tracing::error!("Scanning {location} failed: {error}");
-        Err(Interrupt::Failed(
-            UserError::new(ErrorCode::Internal, "The scan stopped unexpectedly")
-                .at(Location::field(location)),
-        ))
-    })
+    spawn_cancellable(move |cancel| resolver.scan(&field, &settings, &cancel))
+        .await
+        .unwrap_or_else(|error| {
+            tracing::error!("Scanning {location} failed: {error}");
+            Err(Interrupt::Failed(
+                UserError::new(ErrorCode::Internal, "The scan stopped unexpectedly")
+                    .at(Location::field(location)),
+            ))
+        })
 }
 
 /// Finds the values of one `Scan` field from the settings entered so far. The caller supersedes a slow scan by
@@ -101,6 +100,7 @@ mod tests {
     use super::*;
     use crate::test_support::{TestApp, json};
     use axum::{body::Body, http::Request};
+    use foundation::CancelToken;
     use handler_api::{ResolvedPlaylists, ResolverSpec, Values};
     use serde_json::json;
     use std::{

@@ -1,7 +1,7 @@
 //! Resolving playlists before the item exists: the Add Playlist dialog resolves first and adds the item only when
 //! that succeeds, so a failure or a cancel leaves nothing behind.
 
-use super::{CancelOnDrop, handlers::refuse};
+use super::{handlers::refuse, spawn_cancellable};
 use crate::{AppState, Failure};
 use api_types::handlers::{ResolveRequest, ResolvedInfo};
 use axum::{
@@ -9,7 +9,7 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
 };
-use foundation::{CancelToken, ErrorCode, Interrupt, ItemId, UserError};
+use foundation::{ErrorCode, Interrupt, ItemId, UserError};
 use handler_api::Settings;
 use handlers::Handlers;
 use sessions::SessionId;
@@ -80,17 +80,16 @@ async fn stage(
 ) -> Result<ItemId, Interrupt<UserError>> {
     let item =
         workspace::intake::playlist(resolver, settings, &handlers).map_err(Interrupt::Failed)?;
-    let cancel = CancelToken::new();
-    let _cancel_when_dropped = CancelOnDrop(cancel.clone());
-    let job = {
+    let (content, watch) = spawn_cancellable({
         let item = item.clone();
-        tokio::task::spawn_blocking(move || {
+        move |cancel| {
             Watch::read(&item.recipe, &handlers, &cancel, || {
                 item.resolve(&handlers, &Environment::of_process(), &cancel)
             })
-        })
-    };
-    let (content, watch) = job.await.unwrap_or_else(|error| {
+        }
+    })
+    .await
+    .unwrap_or_else(|error| {
         tracing::error!("Finding the playlists of {resolver} failed: {error}");
         (
             Err(Interrupt::Failed(UserError::new(
@@ -154,6 +153,7 @@ mod tests {
     use super::*;
     use crate::test_support::{TestApp, json};
     use axum::{body::Body, http::Request};
+    use foundation::CancelToken;
     use handler_api::{Form, PlaylistResolver, ResolvedPlaylists, ResolverSpec, Values};
     use serde_json::json;
     use std::{

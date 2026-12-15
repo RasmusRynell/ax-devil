@@ -1,7 +1,7 @@
 //! On-demand entity snapshot retrieval: returns the newest stored picture for one tracked entity on either an open
 //! live stream or a resolved recording/playlist entry.
 
-use super::CancelOnDrop;
+use super::spawn_cancellable;
 use crate::{AppState, Failure, access::Caller};
 use api_types::Audience;
 use axum::{
@@ -9,7 +9,7 @@ use axum::{
     http::{HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use foundation::{CancelToken, ErrorCode, UserError};
+use foundation::{ErrorCode, UserError};
 use scene::Image;
 use scene_store::Ingest;
 use serde::Deserialize;
@@ -122,10 +122,8 @@ pub(super) async fn get(
         return Err(not_found(audience));
     }
     let admission = caller.overlay_admission();
-    let cancel = CancelToken::new();
-    let _cancel_when_dropped = CancelOnDrop(cancel.clone());
     let entity = params.entity;
-    let (found, pending) = tokio::task::spawn_blocking(move || {
+    let (found, pending) = spawn_cancellable(move |cancel| {
         let mut pending = false;
         let mut best: Option<Image> = None;
         for lane in &lanes {
