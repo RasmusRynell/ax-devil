@@ -89,7 +89,8 @@ async fn video_and_metadata_arrive_with_the_cameras_capture_times() {
     for (i, unit) in units.iter().enumerate() {
         assert_eq!(unit.epoch, 0);
         assert_eq!(frame_index(&unit.data), u32::try_from(i).unwrap());
-        let CaptureTime(nanos) = unit.capture.expect("a capture time");
+        let (CaptureTime(nanos), source) = unit.capture.expect("a capture time");
+        assert_eq!(source, camera::CaptureSource::Extension);
         let expected = FIRST_CAPTURE + i64::try_from(i).unwrap() * FRAME_NANOS;
         assert!(
             (nanos - expected).abs() <= 1,

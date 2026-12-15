@@ -17,6 +17,17 @@ use crate::error::CameraError;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct CaptureTime(pub i64);
 
+/// How the video frame was placed on the camera's clock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CaptureSource {
+    /// Explicit timestamp in this frame's RTP header extension.
+    Extension,
+    /// RTP ticks since a nearby frame with an explicit timestamp.
+    Extrapolated,
+    /// Best effort: the sender's clock may differ from sensor time.
+    SenderReport,
+}
+
 /// The state of a live connection, published on a watch channel.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Status {
@@ -104,8 +115,8 @@ pub struct AccessUnit {
     pub codec: Arc<CodecParams>,
     /// Whether decoding can start here.
     pub keyframe: bool,
-    /// When the camera captured it, if it said.
-    pub capture: Option<CaptureTime>,
+    /// Capture time and its provenance, absent until a clock reference arrives.
+    pub capture: Option<(CaptureTime, CaptureSource)>,
     /// The frame, Annex B.
     pub data: Bytes,
 }

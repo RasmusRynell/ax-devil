@@ -144,11 +144,14 @@ impl VideoTask {
             self.epoch = Some(unit.epoch);
             self.warned_capture = false;
         }
-        let Some(capture) = unit.capture else {
+        let Some((capture, _)) = unit.capture else {
+            // Skipping an encoded picture breaks the prediction chain.
+            self.gate.reset();
+            self.decoder = None;
             if !self.warned_capture {
                 self.warned_capture = true;
                 tracing::warn!(
-                    "The live video has no capture time, so its frames cannot be synchronized and are dropped"
+                    "Dropping untimed video until a capture timestamp or RTCP Sender Report arrives"
                 );
             }
             self.shared.board.video_no_capture(now);

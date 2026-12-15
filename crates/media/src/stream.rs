@@ -1,7 +1,7 @@
 //! Live video: Annex B access units of one H.264 or H.265 stream to transport-ready frames.
 //!
 //! Unlike the offline [`Decoder`](crate::Decoder) there is no index: the caller names every unit's [`FrameId`] and
-//! gets a frame with that id back. The codec runs in low-delay mode, so a unit yields its frame at once, and a
+//! gets a frame with that id back, possibly after later units when pictures are reordered. A
 //! picture that cannot be trusted is never shown: after damage nothing is delivered until the next keyframe.
 
 use crate::convert::Converter;
@@ -134,7 +134,7 @@ fn open_codec(codec: StreamCodec) -> Result<decoder::Video, UserError> {
     let found = decoder::find(codec.id())
         .ok_or_else(|| unsupported(format!("this FFmpeg has no {} decoder", codec.name())))?;
     let mut context = codec::context::Context::new_with_codec(found);
-    // Low delay: no frames held back for reordering, and slice threads, which wait for no later unit.
+    // Avoid frame-thread latency. The codec can still reorder B-frames.
     context.set_flags(Flags::LOW_DELAY);
     context.set_threading(threading::Config {
         kind: threading::Type::Slice,
@@ -150,7 +150,7 @@ fn open_codec(codec: StreamCodec) -> Result<decoder::Video, UserError> {
 
 /// A codec for one live stream. `Send` but not `Sync`: it belongs to exactly one worker.
 ///
-/// Units must arrive in decode order, which with the low-delay codec is also presentation order. Until the first
+/// Units must arrive in decode order. Until the first
 /// keyframe, and again after damage, units are skipped.
 pub struct StreamDecoder {
     codec: StreamCodec,
@@ -254,11 +254,10 @@ impl StreamDecoder {
                     .iter()
                     .position(|pending| pending.sequence_id as i64 == pts)
             })
-            .map_or(id, |at| {
-                let found = self.pending[at];
-                self.pending.drain(..=at);
-                found
-            });
+            .and_then(|at| self.pending.remove(at))
+            .ok_or_else(|| {
+                self.damaged(id, "the picture has no matching capture time".to_string())
+            })?;
         self.converter
             .convert(&frame, frame_id, frame.is_key())
             .map(Some)
@@ -337,6 +336,28 @@ mod tests {
         assert!(
             (luma - expected).abs() <= 4,
             "frame {n} has luma {luma}, expected about {expected}"
+        );
+    }
+
+    #[test]
+    fn reordered_pictures_keep_their_own_capture_times() {
+        let units = units("stream_h264_bf2.h264");
+        let mut decoder = StreamDecoder::open(StreamCodec::H264, &units[0]).unwrap();
+        let mut shown = 0;
+        for (n, presentation) in [0, 3, 1, 2, 6, 4, 5, 9, 7, 8].into_iter().enumerate() {
+            let input = FrameId {
+                timestamp: id(presentation).timestamp,
+                ..id(n)
+            };
+            if let Some(frame) = decoder.decode(&units[n], input).unwrap() {
+                assert_luma(&frame, shown);
+                assert_eq!(frame.id().timestamp, id(shown).timestamp);
+                shown += 1;
+            }
+        }
+        assert!(
+            shown >= 7,
+            "expected at least two reordered reference frames"
         );
     }
 

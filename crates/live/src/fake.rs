@@ -299,7 +299,7 @@ pub fn unit(epoch: u32, capture_us: Option<i64>, luma: u8) -> AccessUnit {
             parameter_sets: Bytes::from_static(&[0, 0, 0, 1, 0x67]),
         }),
         keyframe: true,
-        capture: capture_us.map(|us| CaptureTime(us * 1000)),
+        capture: capture_us.map(|us| (CaptureTime(us * 1000), camera::CaptureSource::Extension)),
         data: Bytes::from(vec![luma]),
     }
 }

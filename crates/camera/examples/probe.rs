@@ -136,7 +136,9 @@ impl Second {
     fn video(&mut self, unit: &AccessUnit) {
         self.frames += 1;
         self.keyframes += u32::from(unit.keyframe);
-        let Some(capture) = unit.capture else { return };
+        let Some((capture, _)) = unit.capture else {
+            return;
+        };
         if let Some(last) = self.last_capture {
             let step = capture.0 - last;
             let (low, high) = self.steps.unwrap_or((step, step));

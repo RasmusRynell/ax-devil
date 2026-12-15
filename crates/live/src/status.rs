@@ -81,7 +81,12 @@ impl FeedState {
         match &self.link {
             Status::Connecting => LiveFeedStatus::Connecting,
             Status::Live { .. } => {
-                if self.no_capture {
+                if self.no_capture
+                    && self.last_data.is_none()
+                    && now.0.saturating_sub(self.since.0) < Duration::from_secs(10)
+                {
+                    LiveFeedStatus::Connecting
+                } else if self.no_capture {
                     LiveFeedStatus::Failed {
                         reason: LiveReason::NoCaptureTime,
                     }

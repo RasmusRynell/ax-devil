@@ -1,8 +1,6 @@
 //! Rebuilds Annex B access units from RTP packets (RFC 6184 and RFC 7798 payloads).
 //!
-//! Retina's own depacketizers do the same but hand out no RTP header extension, and the capture time lives there.
-//! A frame that lost packets, broke a fragment sequence or outgrew its limit is discarded whole, never emitted in
-//! part.
+//! Keep the RTP extension and discard broken or oversized frames whole.
 
 use std::sync::Arc;
 
@@ -18,6 +16,7 @@ const MAX_ACCESS_UNIT: usize = 16 << 20;
 /// A video frame, before it is stamped with its connection's epoch.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Frame {
+    pub(crate) timestamp: u32,
     pub(crate) keyframe: bool,
     pub(crate) capture: Option<CaptureTime>,
     pub(crate) data: Bytes,
@@ -198,6 +197,9 @@ impl VideoAssembler {
             self.waiting_for_keyframe = true;
             return;
         }
+        let Some(timestamp) = pending.timestamp else {
+            return;
+        };
         if pending.data.is_empty() {
             return;
         }
@@ -215,6 +217,7 @@ impl VideoAssembler {
             data = with;
         }
         out.push(Frame {
+            timestamp,
             keyframe: pending.keyframe,
             capture: pending.capture,
             data: data.freeze(),
@@ -396,6 +399,7 @@ mod tests {
         assert_eq!(
             frames,
             [Frame {
+                timestamp: 90,
                 keyframe: true,
                 capture: Some(CaptureTime(7)),
                 data: Bytes::from(annex_b(&[SPS, PPS, &[0x65, 1, 2, 3, 4]])),

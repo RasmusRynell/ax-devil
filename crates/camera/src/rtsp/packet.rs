@@ -60,7 +60,7 @@ fn capture_time(raw: &[u8]) -> Option<CaptureTime> {
 
 /// A 64-bit NTP timestamp as Unix nanoseconds. Seconds below 2^31 are in NTP era 1, which starts on 2036-02-07
 /// (RFC 4330 section 3).
-fn ntp_to_unix(seconds: u32, fraction: u32) -> CaptureTime {
+pub(super) fn ntp_to_unix(seconds: u32, fraction: u32) -> CaptureTime {
     let era = if seconds < 0x8000_0000 { 1i64 << 32 } else { 0 };
     let nanos = (u64::from(fraction) * 1_000_000_000) >> 32;
     CaptureTime((i64::from(seconds) + era - NTP_UNIX_OFFSET) * 1_000_000_000 + nanos as i64)

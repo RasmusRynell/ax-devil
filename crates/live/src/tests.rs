@@ -271,6 +271,10 @@ async fn a_video_whose_units_carry_no_capture_time_fails_with_no_capture_time() 
     let from = tokio::time::Instant::now();
     video.units.send(unit(1, None, 9)).await.unwrap();
 
+    let Update::Status(waiting) = update(&mut viewer).await else {
+        panic!("a status")
+    };
+    assert_eq!(waiting.video, LiveFeedStatus::Connecting);
     let Update::Status(failed) = update(&mut viewer).await else {
         panic!("a status");
     };
@@ -280,7 +284,7 @@ async fn a_video_whose_units_carry_no_capture_time_fails_with_no_capture_time() 
             reason: LiveReason::NoCaptureTime
         }
     );
-    assert_eq!(from.elapsed(), Duration::ZERO);
+    assert_eq!(from.elapsed(), Duration::from_secs(10));
 
     // If a timed unit arrives later, the feed recovers to Live.
     video.units.send(unit(1, Some(1_000), 10)).await.unwrap();
