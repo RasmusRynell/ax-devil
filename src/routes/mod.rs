@@ -37,7 +37,7 @@ use crate::{
 };
 use api_types::{
     Audience,
-    endpoints::{self, Endpoint, Method},
+    endpoints::{self as api, Endpoint, Method},
     project,
 };
 use axum::{
@@ -111,361 +111,167 @@ pub(crate) enum Listener {
     Server,
 }
 
+type Handler = fn(MethodFilter) -> MethodRouter<AppState>;
+
 /// One row of the table: a method on a path.
 pub(crate) struct Route {
     pub method: MethodFilter,
     pub path: &'static str,
     pub listeners: &'static [Listener],
     pub who: Who,
-    handler: fn(MethodFilter) -> MethodRouter<AppState>,
+    handler: Handler,
 }
 
-/// The axum filter of a JSON endpoint's method, so a row's path and method both come from its endpoint.
-const fn filter(method: Method) -> MethodFilter {
-    match method {
+const fn json<E: Endpoint>(who: Who, handler: Handler) -> Route {
+    let method = match E::METHOD {
         Method::Get => MethodFilter::GET,
         Method::Post => MethodFilter::POST,
         Method::Patch => MethodFilter::PATCH,
+    };
+    raw(method, E::PATH, EVERY, who, handler)
+}
+
+const fn raw(
+    method: MethodFilter,
+    path: &'static str,
+    listeners: &'static [Listener],
+    who: Who,
+    handler: Handler,
+) -> Route {
+    Route {
+        method,
+        path,
+        listeners,
+        who,
+        handler,
     }
 }
 
 const EVERY: &[Listener] = &[Listener::Local, Listener::Server];
-/// Listeners whose callers can be the person at this machine or hold the server password.
-const MEMBERS: &[Listener] = &[Listener::Local, Listener::Server];
 /// The desktop's own commands act on this machine, so no other listener serves them.
 const LOCAL: &[Listener] = &[Listener::Local];
 
 /// Every route the backend mounts.
 pub(crate) const ROUTES: &[Route] = &[
-    Route {
-        method: filter(endpoints::Info::METHOD),
-        path: endpoints::Info::PATH,
-        listeners: EVERY,
-        who: Who::Public,
-        handler: |method| on(method, crate::info),
-    },
-    Route {
-        method: filter(endpoints::ClientErrors::METHOD),
-        path: endpoints::ClientErrors::PATH,
-        listeners: EVERY,
-        who: Who::Public,
-        handler: |method| on(method, client_errors::post).layer(client_errors::limit()),
-    },
-    Route {
-        method: filter(endpoints::GetSettings::METHOD),
-        path: endpoints::GetSettings::PATH,
-        listeners: MEMBERS,
-        who: Who::Owner,
-        handler: |method| on(method, crate::get_settings),
-    },
-    Route {
-        method: filter(endpoints::PatchSettings::METHOD),
-        path: endpoints::PatchSettings::PATH,
-        listeners: MEMBERS,
-        who: Who::Owner,
-        handler: |method| on(method, crate::patch_settings),
-    },
-    Route {
-        method: MethodFilter::POST,
-        path: "/api/launch",
-        listeners: LOCAL,
-        who: Who::Owner,
-        handler: |method| on(method, launch::post),
-    },
-    Route {
-        method: filter(endpoints::GetHandlers::METHOD),
-        path: endpoints::GetHandlers::PATH,
-        listeners: MEMBERS,
-        who: Who::Owner,
-        handler: |method| on(method, handlers::get_handlers),
-    },
-    Route {
-        method: filter(endpoints::GetPlugins::METHOD),
-        path: endpoints::GetPlugins::PATH,
-        listeners: MEMBERS,
-        who: Who::Owner,
-        handler: |method| on(method, handlers::get_plugins),
-    },
-    Route {
-        method: filter(endpoints::InstallPlugin::METHOD),
-        path: endpoints::InstallPlugin::PATH,
-        listeners: MEMBERS,
-        who: Who::Owner,
-        handler: |method| on(method, plugins::install),
-    },
-    Route {
-        method: filter(endpoints::RemovePlugin::METHOD),
-        path: endpoints::RemovePlugin::PATH,
-        listeners: MEMBERS,
-        who: Who::Owner,
-        handler: |method| on(method, plugins::remove),
-    },
-    Route {
-        method: filter(endpoints::UpdatePlugin::METHOD),
-        path: endpoints::UpdatePlugin::PATH,
-        listeners: MEMBERS,
-        who: Who::Owner,
-        handler: |method| on(method, plugins::update),
-    },
-    Route {
-        method: filter(endpoints::PluginSettings::METHOD),
-        path: endpoints::PluginSettings::PATH,
-        listeners: MEMBERS,
-        who: Who::Owner,
-        handler: |method| on(method, plugins::settings),
-    },
-    Route {
-        method: filter(endpoints::CreatePluginGrant::METHOD),
-        path: endpoints::CreatePluginGrant::PATH,
-        listeners: MEMBERS,
-        who: Who::Owner,
-        handler: |method| on(method, plugin_grants::create),
-    },
-    Route {
-        method: filter(endpoints::ListPluginGrants::METHOD),
-        path: endpoints::ListPluginGrants::PATH,
-        listeners: EVERY,
-        who: Who::PluginViewRead,
-        handler: |method| on(method, plugin_grants::recent),
-    },
-    Route {
-        method: filter(endpoints::ListPluginGrant::METHOD),
-        path: endpoints::ListPluginGrant::PATH,
-        listeners: EVERY,
-        who: Who::PluginViewRead,
-        handler: |method| on(method, plugin_grants::list),
-    },
-    Route {
-        method: MethodFilter::GET,
-        path: "/api/plugins/grants/read",
-        listeners: EVERY,
-        who: Who::PluginViewRead,
-        handler: |method| on(method, plugin_grants::read),
-    },
-    Route {
-        method: filter(endpoints::CopyCatalog::METHOD),
-        path: endpoints::CopyCatalog::PATH,
-        listeners: MEMBERS,
-        who: Who::Owner,
-        handler: |method| on(method, catalogs::copy),
-    },
-    Route {
-        method: filter(endpoints::ReloadCatalog::METHOD),
-        path: endpoints::ReloadCatalog::PATH,
-        listeners: MEMBERS,
-        who: Who::Owner,
-        handler: |method| on(method, catalogs::reload),
-    },
-    Route {
-        method: filter(endpoints::DeleteCatalog::METHOD),
-        path: endpoints::DeleteCatalog::PATH,
-        listeners: MEMBERS,
-        who: Who::Owner,
-        handler: |method| on(method, catalogs::delete),
-    },
-    Route {
-        method: filter(endpoints::ClearCache::METHOD),
-        path: endpoints::ClearCache::PATH,
-        listeners: MEMBERS,
-        who: Who::Owner,
-        handler: |method| on(method, cache::clear),
-    },
-    Route {
-        method: filter(endpoints::ScanResolver::METHOD),
-        path: endpoints::ScanResolver::PATH,
-        listeners: MEMBERS,
-        who: Who::Owner,
-        handler: |method| on(method, scan::scan),
-    },
-    Route {
-        method: MethodFilter::POST,
-        path: "/api/live/events",
-        listeners: MEMBERS,
-        who: Who::Owner,
-        handler: |method| on(method, live::events),
-    },
-    Route {
-        method: filter(endpoints::AdjustLens::METHOD),
-        path: endpoints::AdjustLens::PATH,
-        listeners: MEMBERS,
-        who: Who::Owner,
-        handler: |method| on(method, live::adjust),
-    },
-    Route {
-        method: filter(endpoints::ReadOptics::METHOD),
-        path: endpoints::ReadOptics::PATH,
-        listeners: MEMBERS,
-        who: Who::Owner,
-        handler: |method| on(method, live::optics),
-    },
-    Route {
-        method: filter(endpoints::ListResolutions::METHOD),
-        path: endpoints::ListResolutions::PATH,
-        listeners: MEMBERS,
-        who: Who::Owner,
-        handler: |method| on(method, live::resolutions),
-    },
-    Route {
-        method: filter(endpoints::ListSources::METHOD),
-        path: endpoints::ListSources::PATH,
-        listeners: MEMBERS,
-        who: Who::Owner,
-        handler: |method| on(method, live::sources),
-    },
-    Route {
-        method: MethodFilter::GET,
-        path: "/api/live/snapshot/{item}",
-        listeners: EVERY,
-        who: Who::PluginViewRead,
-        handler: |method| on(method, glance::snapshot),
-    },
-    Route {
-        method: MethodFilter::GET,
-        path: "/api/live/snapshot/network/{address}",
-        listeners: MEMBERS,
-        who: Who::Owner,
-        handler: |method| on(method, glance::found_snapshot),
-    },
-    Route {
-        method: filter(endpoints::CheckLive::METHOD),
-        path: endpoints::CheckLive::PATH,
-        listeners: MEMBERS,
-        who: Who::Owner,
-        handler: |method| on(method, glance::check),
-    },
-    Route {
-        method: filter(endpoints::ExpandLive::METHOD),
-        path: endpoints::ExpandLive::PATH,
-        listeners: MEMBERS,
-        who: Who::Owner,
-        handler: |method| on(method, glance::expansions),
-    },
-    Route {
-        method: filter(endpoints::CheckFiles::METHOD),
-        path: endpoints::CheckFiles::PATH,
-        listeners: MEMBERS,
-        who: Who::Owner,
-        handler: |method| on(method, intake::check),
-    },
-    Route {
-        method: filter(endpoints::ListFolder::METHOD),
-        path: endpoints::ListFolder::PATH,
-        listeners: MEMBERS,
-        who: Who::Owner,
-        handler: |method| on(method, folder::list),
-    },
-    Route {
-        method: filter(endpoints::FileExists::METHOD),
-        path: endpoints::FileExists::PATH,
-        listeners: MEMBERS,
-        who: Who::Owner,
-        handler: |method| on(method, folder::exists),
-    },
-    Route {
-        method: MethodFilter::GET,
-        path: "/api/network",
-        listeners: MEMBERS,
-        who: Who::Owner,
-        handler: |method| on(method, network::snapshots),
-    },
-    Route {
-        method: filter(endpoints::ScanNetwork::METHOD),
-        path: endpoints::ScanNetwork::PATH,
-        listeners: MEMBERS,
-        who: Who::Owner,
-        handler: |method| on(method, network::scan),
-    },
-    Route {
-        method: filter(endpoints::CancelNetwork::METHOD),
-        path: endpoints::CancelNetwork::PATH,
-        listeners: MEMBERS,
-        who: Who::Owner,
-        handler: |method| on(method, network::cancel),
-    },
-    Route {
-        method: filter(endpoints::ResolveResolver::METHOD),
-        path: endpoints::ResolveResolver::PATH,
-        listeners: MEMBERS,
-        who: Who::Owner,
-        handler: |method| on(method, resolve::resolve),
-    },
-    Route {
-        method: filter(endpoints::RecentWorkspaces::METHOD),
-        path: endpoints::RecentWorkspaces::PATH,
-        listeners: MEMBERS,
-        who: Who::Owner,
-        handler: |method| on(method, workspaces::recent),
-    },
-    Route {
-        method: MethodFilter::GET,
-        path: "/api/thumbnail",
-        listeners: EVERY,
-        who: Who::PluginViewRead,
-        handler: |method| on(method, thumbnails::get),
-    },
-    Route {
-        method: MethodFilter::GET,
-        path: "/api/entity-snapshot",
-        listeners: EVERY,
-        who: Who::PluginViewRead,
-        handler: |method| on(method, entity_snapshot::get),
-    },
-    Route {
-        method: MethodFilter::POST,
-        path: "/api/tasks/{id}/run",
-        listeners: MEMBERS,
-        who: Who::Owner,
-        handler: |method| on(method, tasks::run).layer(tasks::limit()),
-    },
-    Route {
-        method: MethodFilter::GET,
-        path: "/api/lanes/scenes",
-        listeners: MEMBERS,
-        who: Who::Owner,
-        handler: |method| on(method, lane_scenes::get),
-    },
-    Route {
-        method: MethodFilter::GET,
-        path: "/plugins/{token}/{*path}",
-        listeners: EVERY,
-        who: Who::Public,
-        handler: |method| on(method, views::get),
-    },
-    Route {
-        method: filter(endpoints::ListSessions::METHOD),
-        path: endpoints::ListSessions::PATH,
-        listeners: MEMBERS,
-        who: Who::Owner,
-        handler: |method| on(method, crate::session::list),
-    },
-    Route {
-        method: filter(endpoints::GetRemoteAccess::METHOD),
-        path: endpoints::GetRemoteAccess::PATH,
-        listeners: MEMBERS,
-        who: Who::Owner,
-        handler: |method| on(method, crate::share::get_remote_access),
-    },
-    Route {
-        method: filter(endpoints::SetRemoteAccess::METHOD),
-        path: endpoints::SetRemoteAccess::PATH,
-        listeners: MEMBERS,
-        who: Who::Owner,
-        handler: |method| on(method, crate::share::set_remote_access),
-    },
-    Route {
-        method: MethodFilter::GET,
-        path: "/api/session",
-        listeners: EVERY,
-        who: Who::Upgrade,
-        handler: |method| on(method, crate::session::socket),
-    },
-    Route {
-        method: MethodFilter::GET,
-        path: "/api/playback",
-        listeners: EVERY,
-        who: Who::Upgrade,
-        handler: |method| on(method, playback::upgrade),
-    },
+    json::<api::Info>(Who::Public, |m| on(m, crate::info)),
+    json::<api::ClientErrors>(Who::Public, |m| {
+        on(m, client_errors::post).layer(client_errors::limit())
+    }),
+    json::<api::GetSettings>(Who::Owner, |m| on(m, crate::get_settings)),
+    json::<api::PatchSettings>(Who::Owner, |m| on(m, crate::patch_settings)),
+    raw(MethodFilter::POST, "/api/launch", LOCAL, Who::Owner, |m| {
+        on(m, launch::post)
+    }),
+    json::<api::GetHandlers>(Who::Owner, |m| on(m, handlers::get_handlers)),
+    json::<api::GetPlugins>(Who::Owner, |m| on(m, handlers::get_plugins)),
+    json::<api::InstallPlugin>(Who::Owner, |m| on(m, plugins::install)),
+    json::<api::RemovePlugin>(Who::Owner, |m| on(m, plugins::remove)),
+    json::<api::UpdatePlugin>(Who::Owner, |m| on(m, plugins::update)),
+    json::<api::PluginSettings>(Who::Owner, |m| on(m, plugins::settings)),
+    json::<api::CreatePluginGrant>(Who::Owner, |m| on(m, plugin_grants::create)),
+    json::<api::ListPluginGrants>(Who::PluginViewRead, |m| on(m, plugin_grants::recent)),
+    json::<api::ListPluginGrant>(Who::PluginViewRead, |m| on(m, plugin_grants::list)),
+    raw(
+        MethodFilter::GET,
+        "/api/plugins/grants/read",
+        EVERY,
+        Who::PluginViewRead,
+        |m| on(m, plugin_grants::read),
+    ),
+    json::<api::CopyCatalog>(Who::Owner, |m| on(m, catalogs::copy)),
+    json::<api::ReloadCatalog>(Who::Owner, |m| on(m, catalogs::reload)),
+    json::<api::DeleteCatalog>(Who::Owner, |m| on(m, catalogs::delete)),
+    json::<api::ClearCache>(Who::Owner, |m| on(m, cache::clear)),
+    json::<api::ScanResolver>(Who::Owner, |m| on(m, scan::scan)),
+    raw(
+        MethodFilter::POST,
+        "/api/live/events",
+        EVERY,
+        Who::Owner,
+        |m| on(m, live::events),
+    ),
+    json::<api::AdjustLens>(Who::Owner, |m| on(m, live::adjust)),
+    json::<api::ReadOptics>(Who::Owner, |m| on(m, live::optics)),
+    json::<api::ListResolutions>(Who::Owner, |m| on(m, live::resolutions)),
+    json::<api::ListSources>(Who::Owner, |m| on(m, live::sources)),
+    raw(
+        MethodFilter::GET,
+        "/api/live/snapshot/{item}",
+        EVERY,
+        Who::PluginViewRead,
+        |m| on(m, glance::snapshot),
+    ),
+    raw(
+        MethodFilter::GET,
+        "/api/live/snapshot/network/{address}",
+        EVERY,
+        Who::Owner,
+        |m| on(m, glance::found_snapshot),
+    ),
+    json::<api::CheckLive>(Who::Owner, |m| on(m, glance::check)),
+    json::<api::ExpandLive>(Who::Owner, |m| on(m, glance::expansions)),
+    json::<api::CheckFiles>(Who::Owner, |m| on(m, intake::check)),
+    json::<api::ListFolder>(Who::Owner, |m| on(m, folder::list)),
+    json::<api::FileExists>(Who::Owner, |m| on(m, folder::exists)),
+    raw(MethodFilter::GET, "/api/network", EVERY, Who::Owner, |m| {
+        on(m, network::snapshots)
+    }),
+    json::<api::ScanNetwork>(Who::Owner, |m| on(m, network::scan)),
+    json::<api::CancelNetwork>(Who::Owner, |m| on(m, network::cancel)),
+    json::<api::ResolveResolver>(Who::Owner, |m| on(m, resolve::resolve)),
+    json::<api::RecentWorkspaces>(Who::Owner, |m| on(m, workspaces::recent)),
+    raw(
+        MethodFilter::GET,
+        "/api/thumbnail",
+        EVERY,
+        Who::PluginViewRead,
+        |m| on(m, thumbnails::get),
+    ),
+    raw(
+        MethodFilter::GET,
+        "/api/entity-snapshot",
+        EVERY,
+        Who::PluginViewRead,
+        |m| on(m, entity_snapshot::get),
+    ),
+    raw(
+        MethodFilter::POST,
+        "/api/tasks/{id}/run",
+        EVERY,
+        Who::Owner,
+        |m| on(m, tasks::run).layer(tasks::limit()),
+    ),
+    raw(
+        MethodFilter::GET,
+        "/api/lanes/scenes",
+        EVERY,
+        Who::Owner,
+        |m| on(m, lane_scenes::get),
+    ),
+    raw(
+        MethodFilter::GET,
+        "/plugins/{token}/{*path}",
+        EVERY,
+        Who::Public,
+        |m| on(m, views::get),
+    ),
+    json::<api::ListSessions>(Who::Owner, |m| on(m, crate::session::list)),
+    json::<api::GetRemoteAccess>(Who::Owner, |m| on(m, crate::share::get_remote_access)),
+    json::<api::SetRemoteAccess>(Who::Owner, |m| on(m, crate::share::set_remote_access)),
+    raw(
+        MethodFilter::GET,
+        "/api/session",
+        EVERY,
+        Who::Upgrade,
+        |m| on(m, crate::session::socket),
+    ),
+    raw(
+        MethodFilter::GET,
+        "/api/playback",
+        EVERY,
+        Who::Upgrade,
+        |m| on(m, playback::upgrade),
+    ),
 ];
 
 /// The sockets' paths: their failures are upgrade refusals no page reads as JSON.
