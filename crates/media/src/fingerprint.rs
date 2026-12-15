@@ -3,7 +3,7 @@
 //! both ends are not noticed; that is the accepted trade-off.
 
 use crate::input::VideoInput;
-use crate::sequence::Numbering;
+use foundation::ImagePattern;
 use std::fs::{File, Metadata};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
@@ -53,7 +53,7 @@ impl Fingerprint {
         let path = match input {
             VideoInput::File(path) => path.clone(),
             VideoInput::ImageSequence(sequence) => {
-                Numbering::parse(&sequence.pattern)?.path(u64::from(sequence.start_number))
+                ImagePattern::parse(&sequence.pattern)?.path(u64::from(sequence.start_number))
             }
         };
         Self::of_path(&path).map_err(|e| format!("{} cannot be read: {e}", path.display()))

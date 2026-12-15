@@ -3,9 +3,8 @@
 use super::{Cadence, FrameIndex, Origin};
 use crate::fingerprint::Fingerprint;
 use crate::input::{ImageSequenceInput, VideoInput};
-use crate::sequence::Numbering;
 use crate::source;
-use foundation::{CancelToken, ErrorCode, Interrupt, Keyframes, Timeline, UserError};
+use foundation::{CancelToken, ErrorCode, ImagePattern, Interrupt, Keyframes, Timeline, UserError};
 
 /// The most images one sequence may hold. The index keeps a time and a keyframe for every image (16 bytes), so this
 /// bounds it to 80 MB; it is about 46 hours at 30 frames per second, far beyond any dataset sequence.
@@ -38,8 +37,8 @@ impl FrameIndex {
                 ),
             ));
         }
-        let numbering = Numbering::parse(location)
-            .map_err(|reason| fail(ErrorCode::InvalidPath, capitalised(&reason)))?;
+        let numbering = ImagePattern::parse(location)
+            .map_err(|reason| fail(ErrorCode::InvalidPath, capitalised(reason)))?;
         let first_path = numbering.path(u64::from(sequence.start_number));
         let first = Fingerprint::of_path(&first_path).map_err(|e| {
             fail(
