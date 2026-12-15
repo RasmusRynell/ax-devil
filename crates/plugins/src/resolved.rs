@@ -32,10 +32,11 @@ const MAX_ENTRIES: usize = 50_000;
 const MAX_COUNT: u64 = (1 << 53) - 1;
 
 /// Which operation the lines answer, and so which of them are allowed.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Op {
+#[derive(Clone, Copy)]
+pub(crate) enum Op<'a> {
     Scan,
-    Resolve,
+    /// Entries before the first playlist take the resolver's name.
+    Resolve(&'a str),
     /// The files to watch before a resolve.
     Watch,
 }
@@ -50,6 +51,42 @@ struct LineIn {
     playlist: Option<PlaylistIn>,
     entry: Option<EntryIn>,
     watch: Option<String>,
+}
+
+impl LineIn {
+    fn validate(&self, op: Op<'_>) -> Result<(), String> {
+        let mut count = usize::from(self.warning.is_some()) + usize::from(self.error.is_some());
+        // Report a misplaced key before a cardinality error, even on a mixed line.
+        for (present, key, allowed) in [
+            (self.watch.is_some(), "watch", matches!(op, Op::Watch)),
+            (self.choice.is_some(), "choice", matches!(op, Op::Scan)),
+            (
+                self.playlist.is_some(),
+                "playlist",
+                matches!(op, Op::Resolve(_)),
+            ),
+            (self.entry.is_some(), "entry", matches!(op, Op::Resolve(_))),
+        ] {
+            if !present {
+                continue;
+            }
+            if !allowed {
+                let name = match op {
+                    Op::Scan => "scan",
+                    Op::Resolve(_) => "resolve",
+                    Op::Watch => "watch",
+                };
+                return Err(format!("'{key}' does not belong in a {name}"));
+            }
+            count += 1;
+        }
+        if count != 1 {
+            return Err(
+                "needs exactly one of warning, error, choice, playlist, entry or watch".to_owned(),
+            );
+        }
+        Ok(())
+    }
 }
 
 #[derive(Deserialize)]
@@ -137,36 +174,14 @@ pub(crate) struct Reported {
     pub path: Option<String>,
 }
 
-/// A playlist as printed so far.
-struct Printed {
-    name: Option<String>,
-    matches: Option<u64>,
-    sequence_groups: Option<u64>,
-    metadata: Settings,
-    entries: Vec<ResolvedEntry>,
-}
-
-impl Printed {
-    fn named(name: Option<String>) -> Self {
-        Self {
-            name,
-            matches: None,
-            sequence_groups: None,
-            metadata: Settings::new(),
-            entries: Vec::new(),
-        }
-    }
-}
-
 /// What a scan or resolve printed so far.
-pub(crate) struct Collected {
-    op: Op,
+pub(crate) struct Collected<'a> {
+    op: Op<'a>,
     /// The plugin's `error` line, which ends the run.
     pub error: Option<Reported>,
     choices: Vec<Choice>,
-    /// The playlists so far, the last one still taking entries; entries before any `playlist` line fill one with no
-    /// name yet.
-    playlists: Vec<Printed>,
+    /// The last playlist still takes entries.
+    playlists: Vec<ResolvedPlaylist>,
     /// The files a `watch` operation named, and the bytes of their paths.
     watched: Vec<PathBuf>,
     watched_bytes: usize,
@@ -179,8 +194,8 @@ pub(crate) struct Collected {
     suppressed: usize,
 }
 
-impl Collected {
-    pub(crate) fn new(op: Op) -> Self {
+impl<'a> Collected<'a> {
+    pub(crate) fn new(op: Op<'a>) -> Self {
         Self {
             op,
             error: None,
@@ -219,189 +234,72 @@ impl Collected {
         warnings
     }
 
-    /// The playlists in the order they were printed; entries printed before any playlist line form one named
-    /// `fallback`.
-    pub(crate) fn into_playlists(mut self, fallback: &str) -> ResolvedPlaylists {
-        let warnings = self.take_warnings();
+    pub(crate) fn into_playlists(mut self) -> ResolvedPlaylists {
         ResolvedPlaylists {
-            playlists: self
-                .playlists
-                .into_iter()
-                .map(|printed| ResolvedPlaylist {
-                    name: printed.name.unwrap_or_else(|| fallback.to_owned()),
-                    entries: printed.entries,
-                    matches: printed.matches,
-                    sequence_groups: printed.sequence_groups,
-                    metadata: printed.metadata,
-                })
-                .collect(),
-            warnings,
+            warnings: self.take_warnings(),
+            playlists: self.playlists,
         }
     }
 
     fn accept(&mut self, line: LineIn) -> Result<(), String> {
-        let wrong = |key: &str, op: &str| format!("'{key}' does not belong in a {op}");
-        match (line, self.op) {
-            (
-                LineIn {
-                    warning: Some(warning),
-                    error: None,
-                    choice: None,
-                    playlist: None,
-                    entry: None,
-                    watch: None,
-                },
-                _,
-            ) => {
-                if self.warnings.len() < MAX_WARNINGS {
-                    self.warnings.push(load_warning(warning));
-                } else {
-                    self.suppressed += 1;
+        line.validate(self.op)?;
+        if let Some(warning) = line.warning {
+            if self.warnings.len() < MAX_WARNINGS {
+                self.warnings.push(load_warning(warning));
+            } else {
+                self.suppressed += 1;
+            }
+        } else if let Some(error) = line.error {
+            self.error = Some(Reported {
+                reason: cut(&error.reason),
+                field: error.field.filter(|field| !field.is_empty()),
+                path: error.path.filter(|path| !path.is_empty()),
+            });
+        } else if let Some(choice) = line.choice {
+            check_room(self.choices.len(), MAX_CHOICES, "choices")?;
+            self.choices.push(Choice {
+                label: choice.label.unwrap_or_else(|| choice.value.clone()),
+                value: choice.value,
+                detail: choice.detail,
+            });
+        } else if let Some(playlist) = line.playlist {
+            check_room(self.printed, MAX_ENTRIES, "entries and playlists")?;
+            if playlist.name.is_empty() {
+                return Err("the playlist name is empty".to_owned());
+            }
+            for (key, count) in [
+                ("matches", playlist.matches),
+                ("sequence_groups", playlist.sequence_groups),
+            ] {
+                if count.is_some_and(|count| count > MAX_COUNT) {
+                    return Err(format!("'{key}' is more than {MAX_COUNT}"));
                 }
             }
-            (
-                LineIn {
-                    warning: None,
-                    error: Some(error),
-                    choice: None,
-                    playlist: None,
-                    entry: None,
-                    watch: None,
-                },
-                _,
-            ) => {
-                self.error = Some(Reported {
-                    reason: cut(&error.reason),
-                    field: error.field.filter(|field| !field.is_empty()),
-                    path: error.path.filter(|path| !path.is_empty()),
-                });
+            self.budget.take(&playlist.metadata)?;
+            self.printed += 1;
+            self.playlists.push(ResolvedPlaylist {
+                name: cut(&playlist.name),
+                entries: Vec::new(),
+                matches: playlist.matches,
+                sequence_groups: playlist.sequence_groups,
+                metadata: playlist.metadata,
+            });
+        } else if let (Some(entry), Op::Resolve(fallback)) = (line.entry, self.op) {
+            self.add_entry(entry, fallback)?;
+        } else if let Some(path) = line.watch {
+            check_room(self.watched.len(), MAX_ENTRIES, "watched paths")?;
+            if self.watched_bytes + path.len() > WATCH_BYTES {
+                return Err(format!(
+                    "the watched paths are more than {WATCH_BYTES} bytes"
+                ));
             }
-            (
-                LineIn {
-                    warning: None,
-                    error: None,
-                    choice: Some(choice),
-                    playlist: None,
-                    entry: None,
-                    watch: None,
-                },
-                Op::Scan,
-            ) => {
-                check_room(self.choices.len(), MAX_CHOICES, "choices")?;
-                self.choices.push(Choice {
-                    label: choice.label.unwrap_or_else(|| choice.value.clone()),
-                    value: choice.value,
-                    detail: choice.detail,
-                });
-            }
-            (
-                LineIn {
-                    warning: None,
-                    error: None,
-                    choice: None,
-                    playlist: Some(playlist),
-                    entry: None,
-                    watch: None,
-                },
-                Op::Resolve,
-            ) => {
-                check_room(self.printed, MAX_ENTRIES, "entries and playlists")?;
-                if playlist.name.is_empty() {
-                    return Err("the playlist name is empty".to_owned());
-                }
-                for (key, count) in [
-                    ("matches", playlist.matches),
-                    ("sequence_groups", playlist.sequence_groups),
-                ] {
-                    if count.is_some_and(|count| count > MAX_COUNT) {
-                        return Err(format!("'{key}' is more than {MAX_COUNT}"));
-                    }
-                }
-                self.budget.take(&playlist.metadata)?;
-                self.printed += 1;
-                self.playlists.push(Printed {
-                    matches: playlist.matches,
-                    sequence_groups: playlist.sequence_groups,
-                    metadata: playlist.metadata,
-                    ..Printed::named(Some(cut(&playlist.name)))
-                });
-            }
-            (
-                LineIn {
-                    warning: None,
-                    error: None,
-                    choice: None,
-                    playlist: None,
-                    entry: Some(entry),
-                    watch: None,
-                },
-                Op::Resolve,
-            ) => self.add_entry(entry)?,
-            (
-                LineIn {
-                    warning: None,
-                    error: None,
-                    choice: None,
-                    playlist: None,
-                    entry: None,
-                    watch: Some(path),
-                },
-                Op::Watch,
-            ) => {
-                check_room(self.watched.len(), MAX_ENTRIES, "watched paths")?;
-                if self.watched_bytes + path.len() > WATCH_BYTES {
-                    return Err(format!(
-                        "the watched paths are more than {WATCH_BYTES} bytes"
-                    ));
-                }
-                self.watched_bytes += path.len();
-                self.watched.push(absolute("the watched path", path)?);
-            }
-            (LineIn { watch: Some(_), .. }, Op::Scan) => return Err(wrong("watch", "scan")),
-            (LineIn { watch: Some(_), .. }, Op::Resolve) => {
-                return Err(wrong("watch", "resolve"));
-            }
-            (
-                LineIn {
-                    choice: Some(_), ..
-                },
-                Op::Watch,
-            ) => return Err(wrong("choice", "watch")),
-            (
-                LineIn {
-                    playlist: Some(_), ..
-                },
-                Op::Watch,
-            ) => return Err(wrong("playlist", "watch")),
-            (LineIn { entry: Some(_), .. }, Op::Watch) => return Err(wrong("entry", "watch")),
-            (
-                LineIn {
-                    choice: Some(_), ..
-                },
-                Op::Resolve,
-            ) => {
-                return Err(wrong("choice", "resolve"));
-            }
-            (
-                LineIn {
-                    playlist: Some(_), ..
-                },
-                Op::Scan,
-            ) => {
-                return Err(wrong("playlist", "scan"));
-            }
-            (LineIn { entry: Some(_), .. }, Op::Scan) => return Err(wrong("entry", "scan")),
-            _ => {
-                return Err(
-                    "needs exactly one of warning, error, choice, playlist, entry or watch"
-                        .to_owned(),
-                );
-            }
+            self.watched_bytes += path.len();
+            self.watched.push(absolute("the watched path", path)?);
         }
         Ok(())
     }
 
-    fn add_entry(&mut self, entry: EntryIn) -> Result<(), String> {
+    fn add_entry(&mut self, entry: EntryIn, fallback: &str) -> Result<(), String> {
         check_room(self.printed, MAX_ENTRIES, "entries and playlists")?;
         if entry.name.is_empty() {
             return Err("the entry name is empty".to_owned());
@@ -450,17 +348,23 @@ impl Collected {
             });
         }
         self.printed += 1;
-        if self.playlists.is_empty() {
-            self.playlists.push(Printed::named(None));
-        }
+        let entry = ResolvedEntry {
+            name: entry.name,
+            video,
+            overlays,
+            starts_hidden: !entry.considered,
+            lanes_starting_hidden,
+            metadata: entry.metadata,
+        };
         if let Some(playlist) = self.playlists.last_mut() {
-            playlist.entries.push(ResolvedEntry {
-                name: entry.name,
-                video,
-                overlays,
-                starts_hidden: !entry.considered,
-                lanes_starting_hidden,
-                metadata: entry.metadata,
+            playlist.entries.push(entry);
+        } else {
+            self.playlists.push(ResolvedPlaylist {
+                name: fallback.to_owned(),
+                entries: vec![entry],
+                matches: None,
+                sequence_groups: None,
+                metadata: Settings::new(),
             });
         }
         Ok(())
@@ -484,7 +388,7 @@ fn absolute(what: &str, path: String) -> Result<PathBuf, String> {
     }
 }
 
-impl LineHandler for Collected {
+impl LineHandler for Collected<'_> {
     fn line(&mut self, number: usize, bytes: &[u8]) -> Next {
         let bytes = bytes.trim_ascii();
         if bytes.is_empty() {

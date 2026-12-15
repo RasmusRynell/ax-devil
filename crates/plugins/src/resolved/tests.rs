@@ -1,6 +1,8 @@
 use super::*;
 
-fn feed(op: Op, line: &str, count: usize) -> Option<String> {
+const RESOLVE: Op<'static> = Op::Resolve("resolver");
+
+fn feed(op: Op<'_>, line: &str, count: usize) -> Option<String> {
     let mut collected = Collected::new(op);
     (1..=count + 1).find_map(|number| match collected.line(number, line.as_bytes()) {
         Next::Stop(reason) => Some(reason),
@@ -9,12 +11,37 @@ fn feed(op: Op, line: &str, count: usize) -> Option<String> {
 }
 
 #[test]
+fn a_line_needs_one_non_null_payload_for_its_operation() {
+    let scan = |line| feed(Op::Scan, line, 0);
+    assert_eq!(scan(r#"{"choice":{"value":"a"},"error":null}"#), None);
+    assert!(
+        scan(r#"{"choice":{"value":"a"},"extra":null}"#)
+            .unwrap()
+            .contains("unknown field")
+    );
+    assert!(
+        scan(r#"{"choice":null,"choice":{"value":"a"}}"#)
+            .unwrap()
+            .contains("duplicate field")
+    );
+    for line in [
+        r#"{"choice":null}"#,
+        r#"{"choice":{"value":"a"},"error":{"reason":"bad"}}"#,
+    ] {
+        assert!(scan(line).unwrap().contains("needs exactly one"));
+    }
+    assert_eq!(
+        scan(r#"{"choice":{"value":"a"},"watch":"/a"}"#).as_deref(),
+        Some("line 1: 'watch' does not belong in a scan")
+    );
+}
+
+#[test]
 fn warnings_past_the_cap_are_summarized_but_choices_and_entries_stop_the_run() {
     let warning = r#"{"warning": {"problem": "p", "consequence": "c"}}"#;
     let choice = r#"{"choice": {"value": "a"}}"#;
-    let entry =
-        |n: usize| format!(r#"{{"entry": {{"name": "e{n}", "video": {{"file": "/v.mp4"}}}}}}"#);
-    let mut collected = Collected::new(Op::Resolve);
+    let entry = r#"{"entry": {"name": "e", "video": {"file": "/v.mp4"}}}"#;
+    let mut collected = Collected::new(RESOLVE);
     for number in 1..=MAX_WARNINGS + 10 {
         assert!(matches!(
             collected.line(number, warning.as_bytes()),
@@ -22,10 +49,10 @@ fn warnings_past_the_cap_are_summarized_but_choices_and_entries_stop_the_run() {
         ));
     }
     assert!(matches!(
-        collected.line(MAX_WARNINGS + 11, entry(0).as_bytes()),
+        collected.line(MAX_WARNINGS + 11, entry.as_bytes()),
         Next::Continue
     ));
-    let resolved = collected.into_playlists("fallback");
+    let resolved = collected.into_playlists();
     assert_eq!(resolved.playlists[0].entries.len(), 1);
     assert_eq!(resolved.warnings.len(), MAX_WARNINGS + 1);
     assert_eq!(
@@ -37,14 +64,8 @@ fn warnings_past_the_cap_are_summarized_but_choices_and_entries_stop_the_run() {
         feed(Op::Scan, choice, MAX_CHOICES).as_deref(),
         Some("line 50001: more than 50000 choices")
     );
-    let mut collected = Collected::new(Op::Resolve);
-    let stopped =
-        (1..=MAX_ENTRIES + 1).find_map(|n| match collected.line(n, entry(n).as_bytes()) {
-            Next::Stop(reason) => Some(reason),
-            Next::Continue | Next::Done | Next::SinkFull => None,
-        });
     assert_eq!(
-        stopped.as_deref(),
+        feed(RESOLVE, entry, MAX_ENTRIES).as_deref(),
         Some("line 50001: more than 50000 entries and playlists")
     );
 }
@@ -57,7 +78,7 @@ fn metadata_of_a_playlist_an_entry_and_an_overlay_is_carried() {
             "overlays": [{"label": "GT", "slot": "gt", "path": "/gt.txt", "handler": "MOT_FILE",
             "metadata": {"detector": true}}]}}"#,
     ];
-    let mut collected = Collected::new(Op::Resolve);
+    let mut collected = Collected::new(RESOLVE);
     for (number, line) in lines.iter().enumerate() {
         let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
         assert!(matches!(
@@ -65,7 +86,7 @@ fn metadata_of_a_playlist_an_entry_and_an_overlay_is_carried() {
             Next::Continue
         ));
     }
-    let playlist = collected.into_playlists("resolver").playlists.remove(0);
+    let playlist = collected.into_playlists().playlists.remove(0);
     let entry = &playlist.entries[0];
     assert_eq!(playlist.metadata["owner"], "lab");
     assert_eq!(entry.metadata["split"], "train");
@@ -105,7 +126,7 @@ fn metadata_is_kept_to_its_budget_and_a_plugin_over_it_is_stopped() {
     // One value larger than the whole object budget stops the run at its line.
     let big = "x".repeat(OBJECT_BYTES);
     let line = format!(r#"{{"playlist": {{"name": "p", "metadata": {{"k": "{big}"}}}}}}"#);
-    let mut collected = Collected::new(Op::Resolve);
+    let mut collected = Collected::new(RESOLVE);
     let Next::Stop(reason) = collected.line(7, line.as_bytes()) else {
         panic!("an oversized metadata value is refused");
     };
@@ -160,7 +181,7 @@ fn the_watch_operation_takes_absolute_paths_within_its_byte_budget_and_no_other_
         "line 2: the watched paths are more than 2097152 bytes"
     );
 
-    for (op, name) in [(Op::Scan, "scan"), (Op::Resolve, "resolve")] {
+    for (op, name) in [(Op::Scan, "scan"), (RESOLVE, "resolve")] {
         let Next::Stop(reason) = Collected::new(op).line(1, line("/a").as_bytes()) else {
             panic!("a watch line is refused in a {name}");
         };
@@ -177,15 +198,16 @@ fn playlist_lines_split_the_entries_and_entries_before_the_first_one_take_the_re
         |name: &str| format!(r#"{{"entry": {{"name": "{name}", "video": {{"file": "/v.mp4"}}}}}}"#);
     let playlist = |name: &str| format!(r#"{{"playlist": {{"name": "{name}"}}}}"#);
     let run = |lines: &[String]| {
-        let mut collected = Collected::new(Op::Resolve);
+        let mut collected = Collected::new(RESOLVE);
         for (number, line) in lines.iter().enumerate() {
             if let Next::Stop(reason) = collected.line(number + 1, line.as_bytes()) {
                 return Err(reason);
             }
         }
-        Ok(collected.into_playlists("resolver"))
+        Ok(collected.into_playlists())
     };
 
+    assert!(run(&[]).unwrap().playlists.is_empty());
     let resolved = run(&[
         entry("a"),
         playlist("p"),
@@ -234,14 +256,14 @@ fn optional_counts_and_considered_flags_read_into_the_playlist_and_default_to_sh
         r#"{"playlist": {"name": "old"}}"#.to_owned(),
         r#"{"entry": {"name": "b", "video": {"file": "/b.mp4"}}}"#.to_owned(),
     ];
-    let mut collected = Collected::new(Op::Resolve);
+    let mut collected = Collected::new(RESOLVE);
     for (number, line) in lines.iter().enumerate() {
         assert!(matches!(
             collected.line(number + 1, line.as_bytes()),
             Next::Continue
         ));
     }
-    let [p, old] = &collected.into_playlists("resolver").playlists[..] else {
+    let [p, old] = &collected.into_playlists().playlists[..] else {
         panic!("two playlists");
     };
     assert_eq!((p.matches, p.sequence_groups), (Some(3), Some(2)));
@@ -258,7 +280,7 @@ fn optional_counts_and_considered_flags_read_into_the_playlist_and_default_to_sh
         MAX_COUNT + 1
     );
     assert_eq!(
-        feed(Op::Resolve, &too_many, 0).as_deref(),
+        feed(RESOLVE, &too_many, 0).as_deref(),
         Some("line 1: 'matches' is more than 9007199254740991")
     );
 }

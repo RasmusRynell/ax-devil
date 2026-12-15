@@ -41,12 +41,12 @@ impl PluginResolver {
     }
 
     /// Runs the plugin with `request` and returns what its lines added up to once it exited 0.
-    fn call(
+    fn call<'a>(
         &self,
-        op: Op,
+        op: Op<'a>,
         request: &serde_json::Value,
         cancel: &CancelToken,
-    ) -> Result<Collected, Interrupt<UserError>> {
+    ) -> Result<Collected<'a>, Interrupt<UserError>> {
         let mut collected = Collected::new(op);
         self.run(&mut collected, request, cancel)?;
         Ok(collected)
@@ -56,7 +56,7 @@ impl PluginResolver {
     /// becomes a `UserError` about its field or path; any other failure carries the plugin's stderr tail.
     fn run(
         &self,
-        collected: &mut Collected,
+        collected: &mut Collected<'_>,
         request: &serde_json::Value,
         cancel: &CancelToken,
     ) -> Result<(), Interrupt<UserError>> {
@@ -154,7 +154,7 @@ impl PlaylistResolver for PluginResolver {
             "handler": self.spec.id,
             "settings": settings.declared(),
         });
-        self.call(Op::Resolve, &request, cancel)
-            .map(|collected| collected.into_playlists(&self.spec.name))
+        self.call(Op::Resolve(&self.spec.name), &request, cancel)
+            .map(Collected::into_playlists)
     }
 }
