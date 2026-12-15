@@ -1,51 +1,29 @@
-import {
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ContentRef, LanePolicyWire } from "../generated/api";
 import { LiveBar, NoPicture } from "../live/LiveBar";
 import { LiveSession } from "../live/session";
 import { useReportStatus } from "../live/streamState";
-import { ContextMenu } from "../kit/ContextMenu";
 import type { LaneSettings } from "../lanes/contract";
 import { connectWorker } from "../stream/connect";
 import { FRESH_MEMORY, type InspectorMemory } from "../inspect/fields";
-import { shownLanes } from "../playback/laneCells";
-import { useChromeVisibility } from "../playback/chromeVisibility";
 import { savedDefaults } from "../lanes/lanes";
 import { LIVE_LANE_COMMANDS, laneContextEntries } from "../lanes/laneContextMenu";
-import { useLaneFullscreen } from "../playback/laneFullscreen";
-import { LaneGrid } from "../playback/LaneGrid";
-import { ObjectLayer, type ObjectLayerHandle } from "../playback/ObjectLayer";
 import type { SnapshotSource } from "../playback/entitySnapshot";
-import type { Geometry } from "../playback/renderer";
+import { FrameDisplay } from "../playback/FrameDisplay";
 import { Status } from "../playback/VideoViewer";
 import { useSharedViewport } from "../playback/sharedViewport";
-import { FIT, ZOOM_STEP } from "../playback/viewport";
 import type { Connect } from "../stream/wire";
 import {
   useAllowed,
   useCan,
   useCommand,
   useFollowing,
-  useOverlays,
-  useOwnerSeat,
   useSessionId,
   useStream,
 } from "../session/session";
 import { useSettings } from "../client/settings";
-import { MediaToolsPanel } from "../tools/MediaToolsPanel";
-import { useMediaTools } from "../tools/useMediaTools";
 import type { ViewerProps } from "../viewers";
-import { PaneActiveContext, useViewerActions } from "./actions";
-import { useViewerFocus } from "./paneFocus";
 import { NOTHING_HIDDEN } from "./hidden";
-import { registerSceneSource, type SceneSource } from "./sceneSources";
 
 function Live({
   viewer,
@@ -64,63 +42,15 @@ function Live({
   const view = useSyncExternalStore(session.subscribe, session.getSnapshot);
   useReportStatus(viewer, item, view);
   const { shortcuts } = useSettings();
-  const { objectDetails, laneNames } = useOverlays();
-  const inspectable = useOwnerSeat() || objectDetails;
   const allowed = useAllowed();
   const following = useFollowing();
-  const pane = useRef<HTMLDivElement>(null);
-  const objects = useRef<ObjectLayerHandle>(null);
-  const geometry = useRef<Geometry | null>(null);
-  const [tools, setTools] = useState(false);
   const { viewport, onViewport, onDrawn } = useSharedViewport(viewer);
   const [inspector, setInspector] = useState<InspectorMemory>(FRESH_MEMORY);
-  // The media tools' pages, lists and width, kept while they are closed; the selected object is the page on top.
-  const { outlined, pick, chooseLane, panel } = useMediaTools(
-    session,
-    objectDetails,
-    tools,
-    session,
-  );
-  const shown = useMemo(() => shownLanes(view.lanes, NOTHING_HIDDEN, entry), [view.lanes, entry]);
-  useChromeVisibility(pane);
-  const fullscreen = useLaneFullscreen(pane, shown);
-  const shownViewport = useRef(viewport);
-  shownViewport.current = viewport;
   const controllable = !following && allowed.view;
   // Following a presenter ends a pause of this window's own: the backend shows it the stream again.
   useEffect(() => {
     if (following) session.follow();
   }, [session, following]);
-  // A viewer that opens or is brought forward in the active pane takes the keyboard, so its shortcuts work at once;
-  // one behind it leaves the keyboard and the active pane alone.
-  useViewerFocus(viewer, useContext(PaneActiveContext), pane);
-  // The selected object's page is what the media tools show, so its fields are asked for only while they are open.
-  useEffect(
-    () => session.showInspector(tools && objectDetails, inspector.pins),
-    [session, tools, objectDetails, inspector.pins],
-  );
-  const ready = view.status === "ready";
-  const overlayViewer = useMemo(
-    () => ({ viewer, item, entry, stream: session }),
-    [viewer, item, entry, session],
-  );
-  const sceneSource = useMemo<SceneSource>(
-    () => ({
-      viewer,
-      item,
-      entry,
-      kind: "live",
-      lanes: () => session.getSnapshot().lanes.map(({ slot, label }) => ({ slot, label })),
-      shownBySlot(slot) {
-        const index = session.getSnapshot().lanes.findIndex((lane) => lane.slot === slot);
-        return index >= 0 ? session.shown(index) : undefined;
-      },
-      subscribeShown: (listener) => session.subscribeShown(listener),
-      subscribeSnapshots: (listener) => session.subscribeSnapshots(listener),
-    }),
-    [viewer, item, entry, session],
-  );
-  useEffect(() => (ready ? registerSceneSource(sceneSource) : undefined), [ready, sceneSource]);
   const sessionId = useSessionId();
   const snapshots = useMemo<SnapshotSource | undefined>(
     () =>
@@ -134,126 +64,42 @@ function Live({
         : undefined,
     [sessionId, entry, session],
   );
-  const zoom = useCallback(
-    (factor: number) => {
-      const next = geometry.current?.zoomAt(shownViewport.current, factor);
-      if (!onViewport || !next || next === shownViewport.current) return;
-      shownViewport.current = next;
-      onViewport(next);
-    },
-    [onViewport],
-  );
-  const togglePause = useCallback(() => {
-    if (!controllable) return;
-    if (session.getSnapshot().paused) session.resume();
-    else session.pause();
-  }, [session, controllable]);
-  const toggleTools = useCallback(() => {
-    if (!tools) {
-      const lane = fullscreen.target();
-      if (lane !== null) chooseLane(lane);
-    }
-    setTools((open) => !open);
-  }, [tools, fullscreen.target, chooseLane]);
-  const actions = useViewerActions(
-    useMemo(
-      () => ({
-        "zoom-in": () => zoom(ZOOM_STEP),
-        "zoom-out": () => zoom(1 / ZOOM_STEP),
-        "zoom-reset": () => onViewport?.(FIT),
-        "play-pause": togglePause,
-        "media-tools": toggleTools,
-        "lane-fullscreen": fullscreen.toggle,
-      }),
-      [zoom, onViewport, togglePause, fullscreen.toggle, toggleTools],
-    ),
+  const actions = useCallback(
+    () => ({
+      "play-pause": () => {
+        if (!controllable) return;
+        if (session.getSnapshot().paused) session.resume();
+        else session.pause();
+      },
+    }),
+    [session, controllable],
   );
   return (
-    <div
-      ref={pane}
-      tabIndex={-1}
-      data-popover-bounds=""
-      className="group relative flex min-h-0 flex-1 flex-col bg-canvas text-on-canvas outline-none @container"
-      onKeyDown={(event) => {
-        // An Escape a popup closed is spent, and in fullscreen Escape only leaves it.
-        const plain = !event.ctrlKey && !event.altKey && !event.metaKey;
-        if (event.key === "Escape" && plain && !event.nativeEvent.defaultPrevented)
-          if (!fullscreen.leave()) pick(null);
-      }}
-    >
-      {view.status === "ready" ? (
-        <div className="flex min-h-0 flex-1">
-          <div data-chrome-idle="" className="relative min-h-0 min-w-0 flex-1">
-            <ContextMenu
-              className="absolute inset-0"
-              entries={laneContextEntries(LIVE_LANE_COMMANDS, allowed, shortcuts, false, false)}
-              onSelect={({ id }) => {
-                actions[id]?.();
-              }}
-            >
-              <LaneGrid
-                stream={session}
-                bound={overlayViewer}
-                view={view}
-                name={name}
-                anchor={`frame:${item}`}
-                entry={entry}
-                hidden={NOTHING_HIDDEN}
-                only={fullscreen.solo}
-                live
-                onPoint={fullscreen.point}
-                onPick={fullscreen.pick}
-                viewport={viewport}
-                onViewport={onViewport}
-                objectDetails={objectDetails}
-                laneNames={laneNames}
-                onHover={(picked) => objects.current?.hover(picked)}
-                onSelect={pick}
-                onDrawn={(next) => {
-                  geometry.current = next;
-                  objects.current?.drawn(next);
-                  onDrawn(next);
-                }}
-              />
-            </ContextMenu>
-            <ObjectLayer
-              selection={outlined ? view.selection : null}
-              objectDetails={objectDetails}
-              handle={objects}
-              snapshots={snapshots}
-            />
-            {!view.shown && <NoPicture video={view.video} />}
-            <LiveBar
-              view={view}
-              controls={session}
-              disabled={!controllable}
-              tools={{
-                open: tools,
-                shortcut: shortcuts["media-tools"] ?? null,
-                onToggle: toggleTools,
-              }}
-            />
-          </div>
-          {tools && (
-            <MediaToolsPanel
-              {...panel}
-              source={session}
-              view={view}
-              canSeek={false}
-              selectable={objectDetails}
-              inspectable={inspectable}
-              log={session.events}
-              memory={inspector}
-              onMemory={setInspector}
-              snapshots={snapshots}
-              onClose={() => setTools(false)}
-            />
-          )}
-        </div>
-      ) : (
-        <Status view={view} name={name} />
+    <FrameDisplay
+      source={session}
+      view={view}
+      viewer={viewer}
+      item={item}
+      entry={entry}
+      name={name}
+      hidden={NOTHING_HIDDEN}
+      live
+      viewport={viewport}
+      onViewport={onViewport}
+      onDrawn={onDrawn}
+      inspector={inspector}
+      onInspector={setInspector}
+      canSeek={false}
+      log={session.events}
+      snapshots={snapshots}
+      actions={actions}
+      menu={() => laneContextEntries(LIVE_LANE_COMMANDS, allowed, shortcuts, false, false)}
+      bar={(tools) => (
+        <LiveBar view={view} controls={session} disabled={!controllable} tools={tools} />
       )}
-    </div>
+      waiting={<Status view={view} name={name} />}
+      overlay={!view.shown && <NoPicture video={view.video} />}
+    />
   );
 }
 
