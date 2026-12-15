@@ -1,7 +1,6 @@
-const { nativeTheme } = require("electron");
 const fit = require("./fit.cjs");
 const assert = require("node:assert/strict");
-const { page, until, setView, frames, saveScreenshot } = require("./smoke-kit.cjs");
+const { page, until, setTheme, setView, frames, saveScreenshot } = require("./smoke-kit.cjs");
 const { openWindow } = require("./window.cjs");
 const { input, point, drag, focus } = require("./smoke-x11.cjs");
 const TITLE = "document.querySelector('[data-cursor-id=\"title:drag\"]')";
@@ -209,8 +208,7 @@ module.exports.run = async ({ window }) => {
     assert.ok(window.isFocused(), `${name} keeps window focus`);
   }
   for (const theme of ["light", "dark"]) {
-    nativeTheme.themeSource = theme;
-    await driver.wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
+    await setTheme(window, theme);
     for (const zoom of [1, 2]) {
       await setView(window, [800, 600], zoom);
       await frames(driver);

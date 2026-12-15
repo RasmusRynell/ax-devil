@@ -1,47 +1,50 @@
 // The smoke test's tree-row scenario: a lane hidden itself offers Unhide and open and says why Open is off, and a live
 // item's row carries the mark of its stream. Screenshots in both themes. The live stream points at this machine's
 // own loopback, so nothing leaves it.
-const { nativeTheme } = require("electron");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const { chooseDropdown, fillInput } = require("./smoke-input.cjs");
-const { SCREENSHOTS, frames, page, saveScreenshot, setView } = require("./smoke-kit.cjs");
+const {
+  SCREENSHOTS,
+  frames,
+  page,
+  restoreTheme,
+  saveScreenshot,
+  setTheme,
+  setView,
+} = require("./smoke-kit.cjs");
 
-module.exports.run = async ({ window }) => {
-  const { js, wait } = page(window);
-  const theme = nativeTheme.themeSource;
-  const shoot = async (name) => {
-    await frames({ js });
-    await saveScreenshot(window, name);
-  };
-  const setTheme = async (shown) => {
-    nativeTheme.themeSource = shown;
-    await wait(`matchMedia('(prefers-color-scheme: ${shown})').matches`);
-  };
-  const row = (label) =>
-    `[...document.querySelectorAll('[role=treeitem]')].find((r) => r.textContent.startsWith(${JSON.stringify(label)}))`;
-  const button = (label) => `document.querySelector('button[aria-label=${JSON.stringify(label)}]')`;
-  const menuAt = async (found) => {
-    await js(`(() => {
+module.exports.run = async ({ window }) =>
+  restoreTheme(async () => {
+    const { js, wait } = page(window);
+    const shoot = async (name) => {
+      await frames({ js });
+      await saveScreenshot(window, name);
+    };
+    const row = (label) =>
+      `[...document.querySelectorAll('[role=treeitem]')].find((r) => r.textContent.startsWith(${JSON.stringify(label)}))`;
+    const button = (label) =>
+      `document.querySelector('button[aria-label=${JSON.stringify(label)}]')`;
+    const menuAt = async (found) => {
+      await js(`(() => {
       const box = ${found}.getBoundingClientRect();
       ${found}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: box.left + 40, clientY: box.top + 8 }));
     })()`);
-    await wait("document.querySelector('[role=menu]')");
-  };
-  const closeMenu = async () => {
-    await js(
-      "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))",
-    );
-    await wait("!document.querySelector('[role=menu]')");
-  };
-  const fill = (label, text) =>
-    fillInput(
-      window,
-      `[...document.querySelectorAll('dialog[open] label')].find((l) => l.textContent === ${JSON.stringify(label)})?.control`,
-      text,
-    );
+      await wait("document.querySelector('[role=menu]')");
+    };
+    const closeMenu = async () => {
+      await js(
+        "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))",
+      );
+      await wait("!document.querySelector('[role=menu]')");
+    };
+    const fill = (label, text) =>
+      fillInput(
+        window,
+        `[...document.querySelectorAll('dialog[open] label')].find((l) => l.textContent === ${JSON.stringify(label)})?.control`,
+        text,
+      );
 
-  try {
     await fs.mkdir(SCREENSHOTS, { recursive: true });
     await setView(window, [1100, 720], 1);
     await js(
@@ -65,7 +68,7 @@ module.exports.run = async ({ window }) => {
     await js(`${button("Show hidden items")}.click()`);
     await wait(`!!${row("DPM")}`);
     for (const shown of ["light", "dark"]) {
-      await setTheme(shown);
+      await setTheme(window, shown);
       await menuAt(row("DPM"));
       assert.deepEqual(
         await js(
@@ -123,7 +126,7 @@ module.exports.run = async ({ window }) => {
     for (const zoom of [1, 2]) {
       await setView(window, zoom === 1 ? [1100, 720] : [1500, 1500], zoom);
       for (const shown of ["light", "dark"]) {
-        await setTheme(shown);
+        await setTheme(window, shown);
         await shoot(`rows-live-mark-${shown}-${zoom * 100}.webp`);
         await menuAt(lane);
         assert.deepEqual(
@@ -154,7 +157,4 @@ module.exports.run = async ({ window }) => {
       `${live}.closest('[role=tree]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }))`,
     );
     await wait(`!${live}`);
-  } finally {
-    nativeTheme.themeSource = theme;
-  }
-};
+  });

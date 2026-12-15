@@ -2,7 +2,6 @@
 // themes. No single decoder gives one object all of these, so the video has two lanes: an ADF v1 frame file, whose car is
 // moving, and an ADF beta frame file, whose car has a picture. Both name their colours and score the class.
 const { pressShortcut } = require("./shortcut-input.cjs");
-const { nativeTheme } = require("electron");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const fit = require("./fit.cjs");
@@ -14,6 +13,7 @@ const {
   goToFrame,
   laneCells,
   page,
+  setTheme,
   setView,
   saveScreenshot,
   settled,
@@ -45,15 +45,10 @@ module.exports.run = () =>
       await setView(window, [1500, 720], 1);
       const settle = () =>
         js("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))");
-      const shoot = async (name) => {
-        await settle();
-        await saveScreenshot(window, name);
-      };
       const inBothThemes = async (name) => {
         for (const theme of ["light", "dark"]) {
-          nativeTheme.themeSource = theme;
-          await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
-          await shoot(`${name}-${theme}.webp`);
+          await setTheme(window, theme);
+          await saveScreenshot(window, `${name}-${theme}.webp`);
         }
       };
       // A real left click on the middle of a lane's picture, where both cars are. Opening or closing the media tools

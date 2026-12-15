@@ -1,11 +1,10 @@
 // A recovered preference edited back to its displayed default must actually be repaired on disk and after restart.
-const { nativeTheme } = require("electron");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const { chooseDropdown } = require("./smoke-input.cjs");
-const { page, saveScreenshot } = require("./smoke-kit.cjs");
+const { page, restoreTheme, saveScreenshot, setTheme } = require("./smoke-kit.cjs");
 const { VIDEO, inBackendWindow } = require("./smoke-twice.cjs");
 
 module.exports.run = async () => {
@@ -41,19 +40,12 @@ module.exports.run = async () => {
             "[...document.querySelectorAll('dialog button')].find((b) => b.labels[0]?.textContent === 'Keyboard shortcuts').click()",
           );
           await wait("document.querySelector('button[aria-label=\"Reset Exit\"]:not(:disabled)')");
-          const themeBefore = nativeTheme.themeSource;
-          try {
+          await restoreTheme(async () => {
             for (const theme of ["light", "dark"]) {
-              nativeTheme.themeSource = theme;
-              await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
-              await js(
-                "new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))",
-              );
+              await setTheme(window, theme);
               await saveScreenshot(window, `recovered-shortcuts-${theme}.webp`);
             }
-          } finally {
-            nativeTheme.themeSource = themeBefore;
-          }
+          });
           await js("document.querySelector('button[aria-label=\"Reset Exit\"]').click()");
           await js(
             "[...document.querySelectorAll('dialog')].find((d) => d.querySelector('h2')?.textContent === 'Keyboard Shortcuts').querySelector('button[type=submit]').click()",

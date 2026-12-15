@@ -1,6 +1,5 @@
 // The smoke test's video scenario: add a video the way a user does, then check the picture on the real canvas.
 const { pressShortcut, shortcutDisplay } = require("./shortcut-input.cjs");
-const { dialog, nativeTheme } = require("electron");
 const fs = require("node:fs/promises");
 const assert = require("node:assert/strict");
 const path = require("node:path");
@@ -13,8 +12,10 @@ const {
   goToFrame,
   page,
   saveScreenshot,
+  setTheme,
   setView,
   until,
+  withDialog,
 } = require("./smoke-kit.cjs");
 
 const { headerMenu } = require("./smoke-header-menu.cjs");
@@ -198,11 +199,10 @@ function loadingCover() {
 
 /** Checks the loading indicator and takes a screenshot of it in both themes, at the normal view and the smallest at 200%. */
 async function loadingShots(window) {
-  const { js, wait } = page(window);
+  const { js } = page(window);
   await fs.mkdir(SCREENSHOTS, { recursive: true });
   for (const theme of ["light", "dark"]) {
-    nativeTheme.themeSource = theme;
-    await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
+    await setTheme(window, theme);
     /** @type {[number[], number, string][]} */
     const views = [
       [[1100, 720], 1, ""],
@@ -230,30 +230,35 @@ module.exports.run = async ({ window }) => {
   const { js, wait } = page(window);
   await setView(window, [1100, 720], 1);
   // Add Video opens its dialog; the native file dialog behind Browse answers with the fixture, and Add sends the command.
-  const original = dialog.showOpenDialog.bind(dialog);
-  dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [FIXTURE] });
   const opening = holdPlayback(window);
   try {
-    await js(
-      "!document.querySelector('[aria-label=\"Workspace items\"], [data-cursor-id=\"sidebar:add-video\"]') && document.querySelector('[aria-label=Workspace]').click()",
+    await withDialog(
+      "showOpenDialog",
+      async () => ({ canceled: false, filePaths: [FIXTURE] }),
+      async () => {
+        await js(
+          "!document.querySelector('[aria-label=\"Workspace items\"], [data-cursor-id=\"sidebar:add-video\"]') && document.querySelector('[aria-label=Workspace]').click()",
+        );
+        await frames({ js });
+        await openAddVideo(window);
+        await wait("document.querySelector('dialog[open] [aria-label=\"Choose video file\"]')");
+        await js(
+          "document.querySelector('dialog[open] [aria-label=\"Choose video file\"]').click()",
+        );
+        const add =
+          "[...document.querySelectorAll('dialog[open] button')].find((b) => b.textContent === 'Add')";
+        await wait(`${add}.matches(':enabled:not([aria-disabled=true])')`);
+        await js(`${add}.click()`);
+        // The picture is not there yet: the loading indicator covers the pane, in the smallest window and at 200% too.
+        await wait("document.querySelector('[data-loading]')");
+        await loadingShots(window);
+        opening.release();
+        await wait(`${SHOWN} >= 0`);
+        assert.equal(await js("document.querySelector('[data-loading]')"), null);
+      },
     );
-    await frames({ js });
-    await openAddVideo(window);
-    await wait("document.querySelector('dialog[open] [aria-label=\"Choose video file\"]')");
-    await js("document.querySelector('dialog[open] [aria-label=\"Choose video file\"]').click()");
-    const add =
-      "[...document.querySelectorAll('dialog[open] button')].find((b) => b.textContent === 'Add')";
-    await wait(`${add}.matches(':enabled:not([aria-disabled=true])')`);
-    await js(`${add}.click()`);
-    // The picture is not there yet: the loading indicator covers the pane, in the smallest window and at 200% too.
-    await wait("document.querySelector('[data-loading]')");
-    await loadingShots(window);
-    opening.release();
-    await wait(`${SHOWN} >= 0`);
-    assert.equal(await js("document.querySelector('[data-loading]')"), null);
   } finally {
     opening.release();
-    dialog.showOpenDialog = original;
   }
 
   // Frame N of this video is flat with luma 7 N, so frame 0 is black and frame 12 a visible grey.
@@ -353,8 +358,7 @@ async function fullscreen(window) {
   };
 
   for (const theme of ["light", "dark"]) {
-    nativeTheme.themeSource = theme;
-    await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
+    await setTheme(window, theme);
     if (native) {
       await key("F");
       await wait(fullscreenPane);

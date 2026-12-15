@@ -1,5 +1,4 @@
 // The item Information dialog with real, accepted plugin metadata near the per-object budget.
-const { nativeTheme } = require("electron");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -9,6 +8,7 @@ const {
   frames,
   page,
   saveScreenshot,
+  setTheme,
   setView,
   SCREENSHOTS,
   SMOKE_ROOT,
@@ -64,9 +64,7 @@ module.exports.run = async (window) => {
     ]) {
       await setView(window, [width, height], zoom);
       for (const theme of ["light", "dark"]) {
-        nativeTheme.themeSource = theme;
-        await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
-        await frames({ js });
+        await setTheme(window, theme);
         const measure = await js(`(() => {
           const dialog = document.querySelector('dialog[open]');
           const content = dialog.querySelector('table').parentElement;

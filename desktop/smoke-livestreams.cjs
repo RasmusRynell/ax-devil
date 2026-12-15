@@ -3,13 +3,12 @@
 // broker as it expands; and a DataHub one whose decoder is not installed, which Edit offers as unavailable instead of a
 // blank choice. Both are saved in each theme; the Edit dialog, the stream's info line and the camera row's width priority are fit-checked at the smallest
 // window and at 200% zoom. The MQTT stream is then opened, on documentation addresses where no camera answers.
-const { nativeTheme } = require("electron");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const fit = require("./fit.cjs");
-const { frames, page, removeTemp, saveScreenshot, setView } = require("./smoke-kit.cjs");
+const { page, removeTemp, saveScreenshot, setTheme, setView } = require("./smoke-kit.cjs");
 const { inBackendWindow } = require("./smoke-twice.cjs");
 
 const BROKER = "198.51.100.2";
@@ -73,9 +72,7 @@ module.exports.run = async () => {
           ]) {
             await setView(window, size, zoom);
             for (const theme of ["light", "dark"]) {
-              nativeTheme.themeSource = theme;
-              await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
-              await frames({ js });
+              await setTheme(window, theme);
               const where = `${name} at ${size.join("x")}, ${zoom * 100}% zoom in the ${theme} theme`;
               assert.deepEqual(await js(check), [], `${where} must fit`);
               if (saved) await shoot(`${name}-${theme}${zoom === 1 ? "" : "-200"}.webp`);
@@ -171,9 +168,7 @@ module.exports.run = async () => {
           "[...document.querySelectorAll('[data-chrome-idle] p')].some((p) => p.textContent.startsWith('Connecting') || p.textContent.startsWith('Reconnecting'))",
         );
         for (const theme of ["light", "dark"]) {
-          nativeTheme.themeSource = theme;
-          await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
-          await frames({ js });
+          await setTheme(window, theme);
           await shoot(`live-viewer-waiting-${theme}.webp`);
         }
         await wait("!!window.liveStatusReceiver");
@@ -194,9 +189,7 @@ module.exports.run = async () => {
         for (const zoom of [1, 2]) {
           await setView(window, [640, 480], zoom);
           for (const theme of ["light", "dark"]) {
-            nativeTheme.themeSource = theme;
-            await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
-            await frames({ js });
+            await setTheme(window, theme);
             assert.deepEqual(
               await js(`(${fit.page.toString()})(document.querySelector('[data-transport-bar]'))`),
               [],

@@ -1,6 +1,6 @@
 // Inspection continuation through a real CVAT file, including the bounded copy controls.
 const { pressShortcut } = require("./shortcut-input.cjs");
-const { BrowserWindow, nativeTheme, clipboard } = require("electron");
+const { BrowserWindow, clipboard } = require("electron");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const os = require("node:os");
@@ -11,6 +11,7 @@ const {
   SHOWN,
   page,
   saveScreenshot,
+  setTheme,
   setView,
   settled,
   goToFrame,
@@ -106,16 +107,14 @@ module.exports.run = async () => {
         await js(`document.querySelector('${INSPECTOR} [data-group=debug] button').click()`);
         const shoot = (name) => shot(window, name);
         for (const theme of ["light", "dark"]) {
-          nativeTheme.themeSource = theme;
-          await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
+          await setTheme(window, theme);
           await shoot(`inspection-${theme}.webp`);
         }
         await js("document.querySelector('[aria-label=Workspace]').click()");
         for (const zoom of [1, 2]) {
           await setView(window, [640, 480], zoom);
           for (const theme of ["light", "dark"]) {
-            nativeTheme.themeSource = theme;
-            await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
+            await setTheme(window, theme);
             await shoot(`inspection-min-${zoom * 100}-${theme}.webp`);
             assert.deepEqual(
               await js(`(${fit.panel.toString()})(${JSON.stringify(INSPECTOR)}, true)`),
@@ -151,8 +150,7 @@ module.exports.run = async () => {
         );
         await expectClipboard("4999", "a page-two pin copies its value on page one");
         for (const theme of ["light", "dark"]) {
-          nativeTheme.themeSource = theme;
-          await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
+          await setTheme(window, theme);
           await shot(window, `inspection-pins-${theme}.webp`);
         }
         await js(
@@ -211,8 +209,7 @@ module.exports.run = async () => {
         await js(`document.querySelector('${INSPECTOR} [data-group=raw] button').click()`);
         await js(`document.querySelector('${INSPECTOR} [aria-label="Copy Raw"]').focus()`);
         for (const theme of ["light", "dark"]) {
-          nativeTheme.themeSource = theme;
-          await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
+          await setTheme(window, theme);
           await shot(window, `inspection-raw-${theme}.webp`);
         }
         await js("document.querySelector('[aria-label=Workspace]').click()");

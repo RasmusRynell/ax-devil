@@ -2,7 +2,6 @@
 // (checked in both themes, the smallest window and 200% zoom) and keeps what it shows until Reload is pressed; a reload
 // that fails (the file is gone) keeps it too and says why, checked the same way. Only the
 // command line can give a video an overlay, so this runs on a backend of its own, like the repeated-overlay scenario.
-const { nativeTheme } = require("electron");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const os = require("node:os");
@@ -14,6 +13,7 @@ const {
   laneCells,
   page,
   removeTemp,
+  setTheme,
   setView,
   saveScreenshot,
   SHOWN,
@@ -64,8 +64,7 @@ async function shoot(window, banner, name) {
     { theme: "dark", size: [640, 480], zoom: 2 },
   ]) {
     const suffix = zoom === 1 ? "" : "-200";
-    nativeTheme.themeSource = theme;
-    await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
+    await setTheme(window, theme);
     await setView(window, size, zoom);
     // The sidebar fills the smallest window, so it is closed there.
     if (zoom === 2 && (await js("!!document.querySelector('[aria-label=\"Workspace items\"]')")))

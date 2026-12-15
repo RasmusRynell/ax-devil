@@ -1,7 +1,6 @@
 // The smoke test's shell scenario: the start panel, the window chrome, the title, and every dialog and menu fit-checked
 // at the window minimum and 200% zoom, in both themes.
 const { pressShortcut } = require("./shortcut-input.cjs");
-const { dialog, nativeTheme } = require("electron");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -15,8 +14,10 @@ const {
   page,
   reload,
   saveScreenshot,
+  setTheme,
   setView,
   until,
+  withDialog,
 } = require("./smoke-kit.cjs");
 const { clickVisible, openSettings, settingsPage } = require("./settings-smoke-kit.cjs");
 const { fitChecker } = require("./smoke-fit.cjs");
@@ -63,23 +64,23 @@ module.exports.run = async ({ window }) => {
       document.activeElement === document.body && !document.querySelector('dialog[open]') && document.hasFocus()`,
   );
   await frames({ js });
-  const showOpenDialog = dialog.showOpenDialog.bind(dialog);
   let asked = false;
-  dialog.showOpenDialog = async () => {
-    asked = true;
-    return { canceled: true, filePaths: [] };
-  };
-  pressShortcut(window, "Enter", { character: true });
-  await until(() => asked, "Enter to open the Open Workspace dialog");
-  dialog.showOpenDialog = showOpenDialog;
+  await withDialog(
+    "showOpenDialog",
+    async () => {
+      asked = true;
+      return { canceled: true, filePaths: [] };
+    },
+    async () => {
+      pressShortcut(window, "Enter", { character: true });
+      await until(() => asked, "Enter to open the Open Workspace dialog");
+    },
+  );
 
   const backgrounds = {};
   for (const theme of ["light", "dark"]) {
-    nativeTheme.themeSource = theme;
-    await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
+    await setTheme(window, theme);
     backgrounds[theme] = await js("getComputedStyle(document.body).backgroundColor");
-    // Capturing before the compositor has produced a frame for the new theme fails.
-    await js("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))");
     await saveScreenshot(window, `main-${theme}.webp`);
   }
   assert.notEqual(backgrounds.light, backgrounds.dark, "The window must follow the theme");
@@ -100,8 +101,7 @@ module.exports.run = async ({ window }) => {
   press("Enter");
   await wait("document.title === '● Review - ax-devil'");
   for (const theme of ["light", "dark"]) {
-    nativeTheme.themeSource = theme;
-    await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
+    await setTheme(window, theme);
     await shoot(`workspace-name-${theme}.webp`);
   }
   await editTitle("Untitled");
@@ -177,8 +177,7 @@ module.exports.run = async ({ window }) => {
   ]) {
     await setView(window, [640, 480], zoom);
     const suffix = zoom === 1 ? "" : "-200";
-    nativeTheme.themeSource = theme;
-    await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
+    await setTheme(window, theme);
     // Nothing is open: the page must fit the window, and every control must be reachable.
     await closeMenu();
     await frame();

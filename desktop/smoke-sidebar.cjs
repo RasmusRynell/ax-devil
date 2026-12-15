@@ -2,7 +2,6 @@
 // within its limits, the width survives hiding and showing, and a drag to nothing hides the sidebar. Screenshots in both
 // themes at normal zoom and at 200%.
 const { pressShortcut } = require("./shortcut-input.cjs");
-const { nativeTheme } = require("electron");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const os = require("node:os");
@@ -13,8 +12,10 @@ const {
   openAddVideo,
   page,
   removeTemp,
+  restoreTheme,
   saveScreenshot,
   SCREENSHOTS,
+  setTheme,
   setView,
   SMOKE_ROOT,
 } = require("./smoke-kit.cjs");
@@ -70,84 +71,83 @@ module.exports.run = async ({ window }) => {
   };
 
   const folder = await fs.mkdtemp(path.join(os.tmpdir(), "ax-devil-smoke-sidebar-"));
-  const theme = nativeTheme.themeSource;
-  try {
-    await fs.mkdir(SCREENSHOTS, { recursive: true });
-    await setView(window, [1200, 800], 1);
-    await js(
-      "!document.querySelector('[aria-label=\"Workspace items\"], [data-cursor-id=\"sidebar:add-video\"]') && document.querySelector('[aria-label=Workspace]').click()",
-    );
-    for (const site of ["north", "south"]) {
-      await fs.mkdir(path.join(folder, site));
-      await fs.copyFile(FIXTURE, path.join(folder, site, "clip.mp4"));
-      await openAddVideo(window);
-      await wait("document.querySelector('dialog[open] input')");
-      await setValue(
-        "document.querySelector('dialog[open] input')",
-        path.join(folder, site, "clip.mp4"),
+  await restoreTheme(async () => {
+    try {
+      await fs.mkdir(SCREENSHOTS, { recursive: true });
+      await setView(window, [1200, 800], 1);
+      await js(
+        "!document.querySelector('[aria-label=\"Workspace items\"], [data-cursor-id=\"sidebar:add-video\"]') && document.querySelector('[aria-label=Workspace]').click()",
       );
-      await wait(`${dialogButton("Add")}?.matches(':enabled:not([aria-disabled=true])')`);
-      await js(`${dialogButton("Add")}.click()`);
-      await wait(
-        `!document.querySelector('dialog') && ${clips}.length === ${site === "north" ? 1 : 2}`,
-      );
-      if (site === "north") {
-        await wait("document.querySelector('[aria-label^=\"Pin:\"]')");
-        await js("document.querySelector('[aria-label^=\"Pin:\"]').click()");
+      for (const site of ["north", "south"]) {
+        await fs.mkdir(path.join(folder, site));
+        await fs.copyFile(FIXTURE, path.join(folder, site, "clip.mp4"));
+        await openAddVideo(window);
+        await wait("document.querySelector('dialog[open] input')");
+        await setValue(
+          "document.querySelector('dialog[open] input')",
+          path.join(folder, site, "clip.mp4"),
+        );
+        await wait(`${dialogButton("Add")}?.matches(':enabled:not([aria-disabled=true])')`);
+        await js(`${dialogButton("Add")}.click()`);
+        await wait(
+          `!document.querySelector('dialog') && ${clips}.length === ${site === "north" ? 1 : 2}`,
+        );
+        if (site === "north") {
+          await wait("document.querySelector('[aria-label^=\"Pin:\"]')");
+          await js("document.querySelector('[aria-label^=\"Pin:\"]').click()");
+        }
       }
-    }
-    await wait(`${clips}.filter((r) => r.getAttribute('aria-current') === 'true').length === 2`);
-    // Both rows are called clip.mp4, and each says which folder it is in.
-    await wait(
-      `${clips}.filter((r) => /^clip\\.mp4, (north|south)$/.test(r.textContent)).length === 2`,
-    );
-    await setValue("document.querySelector('[aria-label=Sidebar] input[type=search]')", "SOUTH");
-    await wait(`${rows}.length === 1 && ${rows}[0].textContent.endsWith('south')`);
-    await setValue("document.querySelector('[aria-label=Sidebar] input[type=search]')", "");
-    await wait(`${clips}.length === 2`);
+      await wait(`${clips}.filter((r) => r.getAttribute('aria-current') === 'true').length === 2`);
+      // Both rows are called clip.mp4, and each says which folder it is in.
+      await wait(
+        `${clips}.filter((r) => /^clip\\.mp4, (north|south)$/.test(r.textContent)).length === 2`,
+      );
+      await setValue("document.querySelector('[aria-label=Sidebar] input[type=search]')", "SOUTH");
+      await wait(`${rows}.length === 1 && ${rows}[0].textContent.endsWith('south')`);
+      await setValue("document.querySelector('[aria-label=Sidebar] input[type=search]')", "");
+      await wait(`${clips}.length === 2`);
 
-    // The edge drags between what the view needs and half the space beside the activity bar.
-    const start = await width();
-    await drag(120);
-    const wider = await width();
-    assert.ok(Math.abs(wider - (start + 120)) <= 2, `dragged 120 wider: ${start} to ${wider}`);
-    await drag(2000);
-    const cap = await js(
-      `(innerWidth - document.querySelector('nav[aria-label=Activity]').clientWidth) / 2`,
-    );
-    assert.ok(
-      Math.abs((await width()) - cap) <= 2,
-      `the cap is half the space: ${await width()} of ${cap}`,
-    );
-    await drag(400 - cap);
-    const kept = await width();
-    assert.ok(kept < cap - 100 && kept > start - 200, `a drag back narrows it: ${kept}`);
-    // Hiding and showing the sidebar keeps the width.
-    await js("document.querySelector('[aria-label=Workspace]').click()");
-    await wait(`!${SIDEBAR}`);
-    await js("document.querySelector('[aria-label=Workspace]').click()");
-    await wait(SIDEBAR);
-    assert.equal(await width(), kept, "The width survives hiding and showing");
-    // A drag to nothing hides it on release.
-    await drag(-2000);
-    await wait(`!${SIDEBAR}`);
-    await js("document.querySelector('[aria-label=Workspace]').click()");
-    await wait(SIDEBAR);
-    await drag(wider - (await width()));
+      // The edge drags between what the view needs and half the space beside the activity bar.
+      const start = await width();
+      await drag(120);
+      const wider = await width();
+      assert.ok(Math.abs(wider - (start + 120)) <= 2, `dragged 120 wider: ${start} to ${wider}`);
+      await drag(2000);
+      const cap = await js(
+        `(innerWidth - document.querySelector('nav[aria-label=Activity]').clientWidth) / 2`,
+      );
+      assert.ok(
+        Math.abs((await width()) - cap) <= 2,
+        `the cap is half the space: ${await width()} of ${cap}`,
+      );
+      await drag(400 - cap);
+      const kept = await width();
+      assert.ok(kept < cap - 100 && kept > start - 200, `a drag back narrows it: ${kept}`);
+      // Hiding and showing the sidebar keeps the width.
+      await js("document.querySelector('[aria-label=Workspace]').click()");
+      await wait(`!${SIDEBAR}`);
+      await js("document.querySelector('[aria-label=Workspace]').click()");
+      await wait(SIDEBAR);
+      assert.equal(await width(), kept, "The width survives hiding and showing");
+      // A drag to nothing hides it on release.
+      await drag(-2000);
+      await wait(`!${SIDEBAR}`);
+      await js("document.querySelector('[aria-label=Workspace]').click()");
+      await wait(SIDEBAR);
+      await drag(wider - (await width()));
 
-    for (const { zoom, view, suffix } of [
-      { zoom: 1, view: [1200, 800], suffix: "" },
-      { zoom: 2, view: [1500, 1500], suffix: "-200" },
-    ]) {
-      await setView(window, view, zoom);
-      for (const shown of ["light", "dark"]) {
-        nativeTheme.themeSource = shown;
-        await wait(`matchMedia('(prefers-color-scheme: ${shown})').matches`);
-        await shoot(`sidebar-resized-${shown}${suffix}.webp`);
-        // Nothing in the sidebar is cut off, and it stays within its half of the window. A tall list scrolls, as it
-        // grows with the user's data, and the viewer's tabs scroll too: neither is this scenario's to check.
-        assert.deepEqual(
-          await js(`(() => {
+      for (const { zoom, view, suffix } of [
+        { zoom: 1, view: [1200, 800], suffix: "" },
+        { zoom: 2, view: [1500, 1500], suffix: "-200" },
+      ]) {
+        await setView(window, view, zoom);
+        for (const shown of ["light", "dark"]) {
+          await setTheme(window, shown);
+          await shoot(`sidebar-resized-${shown}${suffix}.webp`);
+          // Nothing in the sidebar is cut off, and it stays within its half of the window. A tall list scrolls, as it
+          // grows with the user's data, and the viewer's tabs scroll too: neither is this scenario's to check.
+          assert.deepEqual(
+            await js(`(() => {
             const aside = ${SIDEBAR};
             const cut = [...aside.querySelectorAll('*')].filter(
               (e) => e.localName !== 'input' && e.clientWidth > 2 && e.scrollWidth > e.clientWidth + 1,
@@ -156,39 +156,40 @@ module.exports.run = async ({ window }) => {
             const over = aside.getBoundingClientRect().width > (innerWidth - strip) / 2 + 1;
             return [...cut.map((e) => e.textContent.trim().slice(0, 30)), ...(over ? ['past half the window'] : [])];
           })()`),
-          [],
-          `The sidebar fits at ${zoom * 100}% zoom`,
-        );
+            [],
+            `The sidebar fits at ${zoom * 100}% zoom`,
+          );
+        }
       }
-    }
-    // Offline lists what to add under its sections: a video, then a row per playlist source, which opens its dialog.
-    await setView(window, [1200, 800], 1);
-    await js("document.querySelector('[aria-label=Offline]').click()");
-    const add =
-      "[...document.querySelectorAll('[aria-label=Sidebar] [data-cursor-id^=\"row:\"]:not([role=treeitem])')]";
-    await wait(
-      `${add}.map((b) => b.textContent).join() === 'Single video,Folder Pair,MOT Challenge'`,
-    );
-    await js(`${add}[0].click()`);
-    await wait("document.querySelector('dialog[open] input')");
-    await js(`${dialogButton("Cancel")}.click()`);
-    await wait("!document.querySelector('dialog')");
-    await js(`${add}[2].click()`);
-    await wait("document.querySelector('dialog[open] [role=combobox]')?.value === 'MOT Challenge'");
-    await js(`${dialogButton("Cancel")}.click()`);
-    await wait("!document.querySelector('dialog')");
-    for (const { zoom, view, suffix } of [
-      { zoom: 1, view: [1200, 800], suffix: "" },
-      { zoom: 2, view: [640, 480], suffix: "-200" },
-    ]) {
-      await setView(window, view, zoom);
-      for (const shown of ["light", "dark"]) {
-        nativeTheme.themeSource = shown;
-        await wait(`matchMedia('(prefers-color-scheme: ${shown})').matches`);
-        await shoot(`sidebar-offline-${shown}${suffix}.webp`);
-        // Nothing is cut off sideways, and the first Add row is whole inside the window.
-        assert.deepEqual(
-          await js(`(() => {
+      // Offline lists what to add under its sections: a video, then a row per playlist source, which opens its dialog.
+      await setView(window, [1200, 800], 1);
+      await js("document.querySelector('[aria-label=Offline]').click()");
+      const add =
+        "[...document.querySelectorAll('[aria-label=Sidebar] [data-cursor-id^=\"row:\"]:not([role=treeitem])')]";
+      await wait(
+        `${add}.map((b) => b.textContent).join() === 'Single video,Folder Pair,MOT Challenge'`,
+      );
+      await js(`${add}[0].click()`);
+      await wait("document.querySelector('dialog[open] input')");
+      await js(`${dialogButton("Cancel")}.click()`);
+      await wait("!document.querySelector('dialog')");
+      await js(`${add}[2].click()`);
+      await wait(
+        "document.querySelector('dialog[open] [role=combobox]')?.value === 'MOT Challenge'",
+      );
+      await js(`${dialogButton("Cancel")}.click()`);
+      await wait("!document.querySelector('dialog')");
+      for (const { zoom, view, suffix } of [
+        { zoom: 1, view: [1200, 800], suffix: "" },
+        { zoom: 2, view: [640, 480], suffix: "-200" },
+      ]) {
+        await setView(window, view, zoom);
+        for (const shown of ["light", "dark"]) {
+          await setTheme(window, shown);
+          await shoot(`sidebar-offline-${shown}${suffix}.webp`);
+          // Nothing is cut off sideways, and the first Add row is whole inside the window.
+          assert.deepEqual(
+            await js(`(() => {
             const aside = ${SIDEBAR};
             const cut = [...aside.querySelectorAll('*')].filter(
               (e) => e.localName !== 'input' && e.clientWidth > 2 && e.scrollWidth > e.clientWidth + 1,
@@ -197,25 +198,25 @@ module.exports.run = async ({ window }) => {
             const out = row.top < 0 || row.bottom > innerHeight || row.right > innerWidth;
             return [...cut.map((e) => e.textContent.trim().slice(0, 30)), ...(out ? ['Single video out of the window'] : [])];
           })()`),
-          [],
-          `The Offline view fits the ${view.join("x")} window at ${zoom * 100}% zoom`,
-        );
+            [],
+            `The Offline view fits the ${view.join("x")} window at ${zoom * 100}% zoom`,
+          );
+        }
       }
+      await setView(window, [1200, 800], 1);
+      await js("document.querySelector('[aria-label=Workspace]').click()");
+      await wait("document.querySelector('[aria-label=\"Workspace items\"]')");
+      // The items go, leaving the workspace as it was.
+      await setView(window, [1200, 800], 1);
+      for (let left = 2; left > 0; left--) {
+        // The tree keeps the row it is on from the click, which it must have drawn before the key.
+        await js(`${clips}[0].click()`);
+        await frames({ js });
+        pressShortcut(window, "Delete");
+        await wait(`${clips}.length === ${left - 1}`);
+      }
+    } finally {
+      await removeTemp(folder);
     }
-    await setView(window, [1200, 800], 1);
-    await js("document.querySelector('[aria-label=Workspace]').click()");
-    await wait("document.querySelector('[aria-label=\"Workspace items\"]')");
-    // The items go, leaving the workspace as it was.
-    await setView(window, [1200, 800], 1);
-    for (let left = 2; left > 0; left--) {
-      // The tree keeps the row it is on from the click, which it must have drawn before the key.
-      await js(`${clips}[0].click()`);
-      await frames({ js });
-      pressShortcut(window, "Delete");
-      await wait(`${clips}.length === ${left - 1}`);
-    }
-  } finally {
-    nativeTheme.themeSource = theme;
-    await removeTemp(folder);
-  }
+  });
 };

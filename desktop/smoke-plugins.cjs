@@ -1,12 +1,11 @@
 // The smoke test's Plugins scenario, with the demo plugin installed: its frontend ES module loads in-process,
 // mounts its sidebar view with live plugin context, and unmounts cleanly on removal. Its command's dialog, opened
 // from the Plugins menu over a video with a lane, fits the smallest window at 200% zoom in both themes.
-const { nativeTheme } = require("electron");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const fit = require("./fit.cjs");
 const { inBackendWindow, VIDEO } = require("./smoke-twice.cjs");
-const { frames, page, setView, SHOWN, SMOKE_ROOT } = require("./smoke-kit.cjs");
+const { page, setTheme, setView, SHOWN, SMOKE_ROOT } = require("./smoke-kit.cjs");
 
 const THEMES = ["light", "dark"];
 const DEMO = path.join(SMOKE_ROOT, "fixtures/plugins/derived-demo");
@@ -82,9 +81,7 @@ async function checkRunDialog() {
         );
         await setView(window, [640, 480], 2);
         for (const theme of THEMES) {
-          nativeTheme.themeSource = theme;
-          await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
-          await frames({ js });
+          await setTheme(window, theme);
           assert.deepEqual(
             await js(`(${fit.dialog.toString()})()`),
             [],
