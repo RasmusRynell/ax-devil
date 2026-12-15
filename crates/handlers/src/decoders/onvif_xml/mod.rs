@@ -14,29 +14,11 @@ use quick_xml::{
     events::{BytesStart, Event},
 };
 use scene::{
-    ClassRule, Coverage, Entity, EntityId, Fields, FilterOption, FilterPolicy, MatchBasis, Name,
-    Operation, Scene, SceneTime, TimeSlice,
+    Coverage, Entity, EntityId, Fields, MatchBasis, Operation, Scene, SceneTime, TimeSlice,
 };
 use shape::{RawObject, Tag, attrs};
 
-use crate::decoders::iso8601;
-
-/// Filter id, label and the class it shows; `show_other` is added after them.
-const FILTERS: [(&str, &str, &str); 13] = [
-    ("show_unknown", "Unknown", "unknown"),
-    ("show_humans", "Humans", "human"),
-    ("show_heads", "Heads", "head"),
-    ("show_vehicles", "Vehicles", "vehicle"),
-    ("show_vehicles_other", "Vehicles (Other)", "vehicle_other"),
-    ("show_cars", "Cars", "car"),
-    ("show_buses", "Buses", "bus"),
-    ("show_trucks", "Trucks", "truck"),
-    ("show_bikes", "Bikes", "bike"),
-    ("show_bicycles", "Bicycles", "bicycle"),
-    ("show_animals", "Animals", "animal"),
-    ("show_license_plates", "License Plates", "license_plate"),
-    ("show_faces", "Faces", "face"),
-];
+use super::{FACES, axis_filters, iso8601};
 
 /// Reads Axis ONVIF metadata XML, one document per line.
 pub struct OnvifXmlDecoder {
@@ -75,7 +57,7 @@ impl Decoder for OnvifXmlDecoder {
         sink: &mut dyn SceneSink,
         cancel: &CancelToken,
     ) -> Result<DecodeSummary, Interrupt<DecodeError>> {
-        let filter = filter_policy();
+        let filter = axis_filters("onvif_xml", &[FACES]);
         sink.header(Header {
             filter: filter.clone(),
             coverage: Coverage::Sparse,
@@ -144,40 +126,6 @@ fn decode_record(record: &[u8]) -> Result<Option<Scene>, String> {
             Event::Eof => return document.finish(),
             _ => {}
         }
-    }
-}
-
-/// The class filters of this decoder's content.
-fn filter_policy() -> FilterPolicy {
-    let mut options: Vec<FilterOption> = FILTERS
-        .iter()
-        .map(|&(id, label, class)| FilterOption {
-            id: id.into(),
-            label: label.into(),
-            default_enabled: true,
-            rule: ClassRule {
-                types: vec![class.into()],
-                include_empty: class == "unknown",
-                exclude: false,
-            },
-        })
-        .collect();
-    options.push(FilterOption {
-        id: "show_other".into(),
-        label: "Other".into(),
-        default_enabled: true,
-        rule: ClassRule {
-            types: FILTERS
-                .iter()
-                .map(|&(_, _, class)| Name::from(class))
-                .collect(),
-            include_empty: false,
-            exclude: true,
-        },
-    });
-    FilterPolicy {
-        name: "onvif_xml",
-        options,
     }
 }
 
