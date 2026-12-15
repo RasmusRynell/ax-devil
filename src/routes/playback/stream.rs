@@ -7,7 +7,7 @@ use super::{
     cached::CachedFeed,
     catalogs::CatalogFeed,
     delivery::encode,
-    export::{Exports, Request},
+    export::Exports,
     file_scope::{self, FileScopes},
     gate::Gate,
     inspect::Inspections,
@@ -258,22 +258,7 @@ impl<I: Incoming> Playing<'_, I> {
                 ErrorCode::ProtocolViolation,
                 "A recording has no live feed",
             ))),
-            Some(Ok(ClientMessage::Export {
-                job,
-                lanes,
-                first,
-                last,
-                format,
-                path,
-            })) => {
-                let request = Request {
-                    job,
-                    lanes,
-                    first,
-                    last,
-                    format,
-                    path,
-                };
+            Some(Ok(ClientMessage::Export(request))) => {
                 self.exports
                     .start(request, self.lanes.overlays(), &self.catalogs, self.last);
                 Ok(())
@@ -283,44 +268,14 @@ impl<I: Incoming> Playing<'_, I> {
                 Ok(())
             }
             Some(Err(error)) => Err(End::Failed(error)),
-            Some(Ok(ClientMessage::FileQuery {
-                lane,
-                request,
-                query,
-                classes,
-                sort,
-                offset,
-                limit,
-                bins,
-                locate,
-            })) => self.file_scopes.ask(
-                self.lanes.overlays(),
-                self.gate.is_own(),
-                file_scope::Ask {
-                    lane,
-                    request,
-                    query,
-                    classes,
-                    sort,
-                    offset,
-                    limit,
-                    bins,
-                    locate,
-                },
-            ),
-            Some(Ok(ClientMessage::Appearances {
-                lane,
-                request,
-                entity,
-            })) => self.file_scopes.ask_appearances(
-                self.lanes.overlays(),
-                self.gate.is_own(),
-                file_scope::AppearancesAsk {
-                    lane,
-                    request,
-                    entity,
-                },
-            ),
+            Some(Ok(ClientMessage::FileQuery(wire))) => {
+                self.file_scopes
+                    .ask(self.lanes.overlays(), self.gate.is_own(), wire)
+            }
+            Some(Ok(ClientMessage::Appearances(wire))) => {
+                self.file_scopes
+                    .ask_appearances(self.lanes.overlays(), self.gate.is_own(), wire)
+            }
             Some(Ok(ClientMessage::EventQuery(wire))) => self.file_scopes.ask_events(
                 self.lanes.overlays(),
                 self.gate.is_own(),

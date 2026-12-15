@@ -15,7 +15,6 @@
 //! beside each other, from the same kept history and placement: none cancels or waits for another kind, and a newer
 //! request of its kind replaces its older one ([`latest`], [`appearances`], [`events`]).
 
-pub(super) use self::appearances::Ask as AppearancesAsk;
 use self::cache::{CACHE_BYTES, Cache, Cached};
 pub(super) use self::events::Ask as EventsAsk;
 use self::events::Events;
@@ -23,31 +22,21 @@ use self::latest::Latest;
 use super::{End, Flow, Outgoing, text};
 use api_types::{
     Audience,
-    playback::{FileAnswer, FileBody, FileScopeUnavailable, Located, ServerMessage},
+    playback::{
+        AppearancesWire, FileAnswer, FileBody, FileQueryWire, FileScopeUnavailable, Located,
+        ServerMessage,
+    },
     project,
 };
 use foundation::{CancelToken, Cancelled, ErrorCode, UserError};
 use overlays::{FileScopeBlocked, FileScopeInput, ViewerOverlays};
-use scene_store::{EventPlacement, HistoryUnavailable, Placement, Query, Search, Sort};
+use scene_store::{EventPlacement, HistoryUnavailable, Placement, Query};
 use std::sync::Arc;
 
 /// The most rows a request may ask for.
 const MAX_LIMIT: u32 = 200;
 /// The most spans of presence a request may ask for per row.
 const MAX_BINS: u16 = 256;
-
-/// What a `FileQuery` asked for.
-pub(super) struct Ask {
-    pub(super) lane: u16,
-    pub(super) request: u32,
-    pub(super) query: Search,
-    pub(super) classes: Vec<u32>,
-    pub(super) sort: Sort,
-    pub(super) offset: u32,
-    pub(super) limit: u32,
-    pub(super) bins: u16,
-    pub(super) locate: Option<String>,
-}
 
 /// A message about one request.
 pub(super) struct Reply {
@@ -188,7 +177,7 @@ impl FileScopes {
         &mut self,
         overlays: &ViewerOverlays,
         own: bool,
-        ask: AppearancesAsk,
+        ask: AppearancesWire,
     ) -> Flow<()> {
         check_lane(overlays, ask.lane)?;
         self.was_own &= own;
@@ -221,7 +210,12 @@ impl FileScopes {
 
     /// Takes a request, replacing the lane's older one. `own` says whether the viewer chooses its own frames. A lane
     /// the video does not have ends the session.
-    pub(super) fn ask(&mut self, overlays: &ViewerOverlays, own: bool, ask: Ask) -> Flow<()> {
+    pub(super) fn ask(
+        &mut self,
+        overlays: &ViewerOverlays,
+        own: bool,
+        ask: FileQueryWire,
+    ) -> Flow<()> {
         check_lane(overlays, ask.lane)?;
         self.was_own &= own;
         let (lane, request) = (ask.lane, ask.request);
@@ -302,7 +296,7 @@ fn check_lane(overlays: &ViewerOverlays, lane: u16) -> Flow<()> {
 /// The answer to the request, or why there is none. The lane's history and placement are reused while the lane's revisions
 /// and, for the listing, the query are the same.
 fn answer(
-    ask: &Ask,
+    ask: &FileQueryWire,
     input: &FileScopeInput,
     cache: &Cache,
     cancel: &CancelToken,
@@ -389,7 +383,7 @@ fn unavailable(why: HistoryUnavailable, audience: Audience) -> Stop {
 }
 
 /// The query a request asks for.
-fn query(ask: &Ask) -> Query {
+fn query(ask: &FileQueryWire) -> Query {
     Query {
         enabled: ask.classes.clone(),
         search: ask.query.clone(),

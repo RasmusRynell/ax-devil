@@ -1,7 +1,7 @@
 //! The live socket, through a fake feed: what a follower and a holder are told, and what each may change.
 
 use super::*;
-use api_types::playback::{KIND_FRAME_MAP, KIND_SAMPLE, KIND_VIDEO_FRAME};
+use api_types::playback::{AppearancesWire, KIND_FRAME_MAP, KIND_SAMPLE, KIND_VIDEO_FRAME};
 use camera::Status;
 use handlers::Handlers;
 use live::{
@@ -246,11 +246,11 @@ async fn a_viewer_that_asks_without_reading_is_cut_off_instead_of_growing_the_ba
     let library = Library::built_in();
     for request in 0..=MAX_NOTICES as u32 {
         to_server
-            .send(client(&ClientMessage::Appearances {
+            .send(client(&ClientMessage::Appearances(AppearancesWire {
                 lane: 0,
                 request,
                 entity: "1".into(),
-            }))
+            })))
             .unwrap();
     }
     let ended = stream(

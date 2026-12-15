@@ -56,6 +56,36 @@ data_revision: number | null, };
 export type ExportQualityWire = "lossless" | "high" | "balanced" | "small";
 
 /**
+ * Starts an export of the viewer's video with the lanes named, frozen as the viewer holds them; progress and the
+ * result arrive as `Export` messages. Owners only; one export runs per backend.
+ */
+export type ExportRequestWire = { 
+/**
+ * Names the job in its `Export` messages.
+ */
+job: number, 
+/**
+ * The lanes to draw, in the order they tile.
+ */
+lanes: Array<ExportLaneWire>, 
+/**
+ * The first frame, a sequence id.
+ */
+first: number, 
+/**
+ * The last frame, inclusive; equal to `first` for a PNG.
+ */
+last: number, 
+/**
+ * What to write.
+ */
+format: ExportFormatWire, 
+/**
+ * Where to write it on the backend's machine: an absolute path.
+ */
+path: string, };
+
+/**
  * Where an export job stands.
  */
 export type ExportStateWire = { "state": "Running", 

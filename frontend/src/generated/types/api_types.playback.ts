@@ -5,12 +5,11 @@ import type { ErrorParams, ErrorWire } from "./api_types.error";
 import type { InspectionRead, InspectionReadResult, InspectionRelease, InspectionWire, ObjectItemsWire } from "./api_types.inspect";
 import type { LiveAction, LiveEventsWire, LiveGapWire, LiveOpenedWire, LiveStatusWire } from "./api_types.live";
 import type { EventAskWire, EventQueryWire, FindEventWire } from "./api_types.playback.events";
-import type { ExportFormatWire, ExportLaneWire, ExportStateWire } from "./api_types.playback.export";
-import type { FileAnswer } from "./api_types.playback.file_scope";
+import type { ExportRequestWire, ExportStateWire } from "./api_types.playback.export";
+import type { AppearancesWire, FileAnswer, FileQueryWire } from "./api_types.playback.file_scope";
 import type { LaneDefaultsWire, LaneInfo, LanePolicyWire, LaneStatusWire } from "./api_types.playback.lane";
 import type { CadenceWire, VideoPtsWire, Want } from "./api_types.playback.want";
 import type { ErrorCode } from "./foundation.error";
-import type { FileSortWire, SearchWire } from "./scene_store.query";
 
 /**
  * What the frontend sends.
@@ -96,72 +95,11 @@ sample: number,
 /**
  * The paths a search names, in its spelling; at most 64, each at most 1024 bytes.
  */
-paths: Array<string>, } | { "type": "Export", 
-/**
- * Names the job in its `Export` messages.
- */
-job: number, 
-/**
- * The lanes to draw, in the order they tile.
- */
-lanes: Array<ExportLaneWire>, 
-/**
- * The first frame, a sequence id.
- */
-first: number, 
-/**
- * The last frame, inclusive; equal to `first` for a PNG.
- */
-last: number, 
-/**
- * What to write.
- */
-format: ExportFormatWire, 
-/**
- * Where to write it on the backend's machine: an absolute path.
- */
-path: string, } | { "type": "CancelExport", 
+paths: Array<string>, } | { "type": "Export" } & ExportRequestWire | { "type": "CancelExport", 
 /**
  * The job to cancel.
  */
-job: number, } | { "type": "FileQuery", 
-/**
- * The lane's position in `Opened.lanes`.
- */
-lane: number, 
-/**
- * Names the request in its answer; the client drops answers of older requests.
- */
-request: number, 
-/**
- * The search, parsed by the client.
- */
-query: SearchWire, 
-/**
- * The lane's class toggles: bit `i % 32` of word `i / 32` is set for each enabled filter option, as in the
- * Sample Item's class mask.
- */
-classes: Array<number>, 
-/**
- * The order of the rows.
- */
-sort: FileSortWire, 
-/**
- * The first row to send.
- */
-offset: number, 
-/**
- * How many rows to send at most, from 1 to 200.
- */
-limit: number, 
-/**
- * The most spans of presence per row, from 0 to 256; 0 sends none.
- */
-bins: number, 
-/**
- * An object whose row in the list is wanted whatever the page: the answer's `located`.
- */
-locate: string | null, } | { "type": "FileRelease", 
+job: number, } | { "type": "FileQuery" } & FileQueryWire | { "type": "FileRelease", 
 /**
  * The lane's position in `Opened.lanes`.
  */
@@ -169,19 +107,7 @@ lane: number, } | { "type": "Live",
 /**
  * What to do.
  */
-action: LiveAction, } | { "type": "Appearances", 
-/**
- * The lane's position in `Opened.lanes`.
- */
-lane: number, 
-/**
- * Names the request in its answer; the client drops answers of older requests.
- */
-request: number, 
-/**
- * The object's id.
- */
-entity: string, } | { "type": "EventQuery" } & EventQueryWire | { "type": "Event" } & EventAskWire | { "type": "FindEvent" } & FindEventWire | { "type": "EventRelease", 
+action: LiveAction, } | { "type": "Appearances" } & AppearancesWire | { "type": "EventQuery" } & EventQueryWire | { "type": "Event" } & EventAskWire | { "type": "FindEvent" } & FindEventWire | { "type": "EventRelease", 
 /**
  * The lane position.
  */

@@ -12,7 +12,7 @@ mod common;
 
 use api_types::playback::{
     CatalogRefWire, ClientMessage, ExportFormatWire, ExportLaneWire, ExportQualityWire,
-    ExportStateWire,
+    ExportRequestWire, ExportStateWire,
 };
 use ax_devil::render_host::RenderHost;
 use common::{
@@ -138,7 +138,7 @@ async fn export_time(
 ) -> Duration {
     let started = Instant::now();
     viewer
-        .send(&ClientMessage::Export {
+        .send(&ClientMessage::Export(ExportRequestWire {
             job: last as u32 + 1,
             lanes: vec![lane.clone()],
             first: 0,
@@ -147,7 +147,7 @@ async fn export_time(
                 quality: ExportQualityWire::Balanced,
             },
             path: path.display().to_string(),
-        })
+        }))
         .await;
     let (_, ended) = finished(viewer, last as u32 + 1).await;
     assert_eq!(ended, ExportStateWire::Done);

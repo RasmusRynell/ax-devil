@@ -6,7 +6,7 @@
 use super::{Cache, Stop, found, read};
 use api_types::{
     Audience,
-    playback::{FileAnswer, FileBody},
+    playback::{AppearancesWire, FileAnswer, FileBody},
 };
 use foundation::CancelToken;
 use overlays::FileScopeInput;
@@ -15,16 +15,9 @@ use scene_store::EventView;
 /// The most spans, and the most events, one answer carries; an object with more has its first ones sent.
 const MAX_SPANS: usize = 8192;
 
-/// What an `Appearances` request asked for.
-pub(in crate::routes::playback) struct Ask {
-    pub(in crate::routes::playback) lane: u16,
-    pub(in crate::routes::playback) request: u32,
-    pub(in crate::routes::playback) entity: String,
-}
-
 /// The spans of the object, from the lane's kept history and placement when they are of the revisions `input` has.
 pub(super) fn answer(
-    ask: &Ask,
+    ask: &AppearancesWire,
     input: &FileScopeInput,
     cache: &Cache,
     cancel: &CancelToken,
