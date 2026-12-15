@@ -15,7 +15,6 @@ export interface SceneSource {
   viewer: number;
   item: string;
   entry: string;
-  kind: "video" | "live";
   lanes(): readonly { slot: string; label: string }[];
   shownBySlot(slot: string): LaneFrame | undefined;
   subscribeShown(listener: () => void): () => void;

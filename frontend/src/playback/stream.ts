@@ -32,8 +32,6 @@ import { INITIAL_VIEW, buildView, sameView, type PlaybackView } from "./view";
 import { ViewerData } from "./viewerData";
 import type { Incoming } from "../stream/wire";
 
-export type { Surface } from "../lanes/contract";
-
 export class PlaybackStream implements LaneControl {
   readonly #deps: StreamDeps;
   /** The most frame bytes the viewer may hold: what `Open.data_bytes` and samples keep to. */
@@ -138,6 +136,8 @@ export class PlaybackStream implements LaneControl {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
   };
+
+  readonly subscribeShown = this.subscribe;
 
   getSnapshot = (): PlaybackView => this.#view;
 

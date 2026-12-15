@@ -36,7 +36,6 @@ describe("plugin sources and registry", () => {
         viewer: 1,
         item: "pl-1",
         entry: "e2",
-        kind: "video",
         lanes: () => [],
         shownBySlot: () => undefined,
         subscribeShown: () => () => {},

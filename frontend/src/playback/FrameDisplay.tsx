@@ -1,0 +1,296 @@
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { useSettings } from "../client/settings";
+import type { InspectorMemory, FieldId } from "../inspect/fields";
+import { ContextMenu } from "../kit/ContextMenu";
+import type { MenuEntry } from "../kit/Menu";
+import type { LaneDisplay, Selection, Viewport } from "../lanes/contract";
+import type { EventLog } from "../live/eventLog";
+import { useOverlays, useOwnerSeat } from "../session/session";
+import { MediaToolsPanel, type ObjectSource } from "../tools/MediaToolsPanel";
+import { useMediaTools } from "../tools/useMediaTools";
+import { PaneActiveContext, useViewerActions, type ViewerActions } from "../viewer/actions";
+import type { Hidden } from "../viewer/hidden";
+import { useLaneFocus } from "../viewer/laneFocus";
+import { useViewerFocus } from "../viewer/paneFocus";
+import { useSceneSource, type SceneFeed } from "../viewer/useSceneSource";
+import { useChromeVisibility } from "./chromeVisibility";
+import type { SnapshotSource } from "./entitySnapshot";
+import { allHidden, shownLanes } from "./laneCells";
+import { useLaneFullscreen } from "./laneFullscreen";
+import { LaneGrid } from "./LaneGrid";
+import { ObjectLayer, type ObjectLayerHandle } from "./ObjectLayer";
+import type { Geometry } from "./renderer";
+import type { TransportTools } from "./Transport";
+import type { PlaybackView } from "./view";
+import { FIT, ZOOM_STEP } from "./viewport";
+
+/** What a frame display draws and asks: a recording's stream or a live session, each with its own clock. */
+export type FrameSource = LaneDisplay &
+  ObjectSource &
+  SceneFeed & {
+    subscribe(listener: () => void): () => void;
+    getSnapshot(): PlaybackView;
+    select(selection: Selection): void;
+    showInspector(shown: boolean, pins?: readonly FieldId[]): void;
+  };
+
+/** What the display lends the actions and menu of the source it shows. */
+export type FrameControls = {
+  /** Shows the chrome, as a key that changes the clock does. */
+  reveal: () => void;
+};
+
+/**
+ * One viewer's pictures, whatever clock drives them: the lane grid with its context menu, zoom, lane fullscreen and
+ * focus, the selected object's outline and the media tools, registered as a scene source while ready. The source's
+ * own controls come in as `actions`, `menu` and `bar`; its overlays and dialogs as `overlay` and `children`.
+ */
+export function FrameDisplay({
+  source,
+  view,
+  viewer,
+  item,
+  entry,
+  name,
+  title,
+  hidden,
+  live = false,
+  info = false,
+  onHideLane,
+  onExport,
+  viewport,
+  onViewport,
+  onDrawn,
+  inspector,
+  onInspector,
+  canSeek,
+  log,
+  snapshots,
+  actions,
+  menu,
+  onMenu,
+  bar,
+  waiting,
+  overlay,
+  children,
+}: {
+  source: FrameSource;
+  view: PlaybackView;
+  viewer: number;
+  item: string;
+  entry: string;
+  name: string;
+  title?: string;
+  hidden: Hidden;
+  /** The lanes are live; see `LaneGrid`. */
+  live?: boolean;
+  info?: boolean;
+  onHideLane?: (label: string) => void;
+  onExport?: (lane: number) => void;
+  viewport: Viewport;
+  /** Asks for another viewport; absent when this window may not zoom or pan. */
+  onViewport?: (viewport: Viewport) => void;
+  /** Called with the geometry of the pictures after every draw. */
+  onDrawn?: (geometry: Geometry) => void;
+  inspector: InspectorMemory;
+  onInspector: (memory: InspectorMemory) => void;
+  canSeek: boolean;
+  /** The events a live viewer kept, which its Events list shows. */
+  log?: EventLog;
+  snapshots?: SnapshotSource;
+  /** The source's own commands, beside zoom, media tools and lane fullscreen; keep it stable. */
+  actions: (controls: FrameControls) => ViewerActions;
+  /** The lane menu for the lane it opens on (null: none shown). */
+  menu: (lane: number | null) => readonly MenuEntry[];
+  /** Carries out a menu entry that is not a command; false leaves it to the commands. */
+  onMenu?: (id: string, lane: number | null) => boolean;
+  /** The bar over the pictures' bottom edge, given the media tools' button. */
+  bar: (tools: TransportTools) => ReactNode;
+  /** What shows until the source is ready. */
+  waiting: ReactNode;
+  /** Shown over the pictures while ready. */
+  overlay?: ReactNode;
+  children?: ReactNode;
+}) {
+  const { shortcuts } = useSettings();
+  const { objectDetails, laneNames } = useOverlays();
+  const inspectable = useOwnerSeat() || objectDetails;
+  const pane = useRef<HTMLDivElement>(null);
+  const objects = useRef<ObjectLayerHandle>(null);
+  const geometry = useRef<Geometry | null>(null);
+  const [tools, setTools] = useState(false);
+  // The media tools' pages, lists and width, kept while they are closed; the selected object is the page on top.
+  const { outlined, pick, chooseLane, panel } = useMediaTools(source, objectDetails, tools, source);
+  const reveal = useChromeVisibility(pane);
+  const shown = useMemo(() => shownLanes(view.lanes, hidden, entry), [view.lanes, hidden, entry]);
+  const fullscreen = useLaneFullscreen(pane, shown, source);
+  const shownViewport = useRef(viewport);
+  shownViewport.current = viewport;
+  // A viewer that opens or is brought forward in the active pane takes the keyboard, so its shortcuts work at once;
+  // one behind it leaves the keyboard and the active pane alone.
+  const active = useContext(PaneActiveContext);
+  useViewerFocus(viewer, active, pane);
+  // A lane opened from the tree takes the keyboard: it is the lane the shortcuts and the lane menu act on.
+  const labels = useMemo(() => view.lanes.map((lane) => lane.label), [view.lanes]);
+  const { focus } = fullscreen;
+  useLaneFocus(
+    viewer,
+    entry,
+    labels,
+    shown,
+    active,
+    useCallback(
+      (lane: number) => {
+        focus(lane);
+        pane.current?.focus({ preventScroll: true });
+      },
+      [focus],
+    ),
+  );
+  // The selected object's page is the one the media tools show, so its fields are asked for only while they are open.
+  useEffect(
+    () => source.showInspector(tools && objectDetails, inspector.pins),
+    [source, tools, objectDetails, inspector.pins],
+  );
+  const ready = view.status === "ready";
+  useSceneSource(source, viewer, item, entry, ready);
+  const bound = useMemo(
+    () => ({ viewer, item, entry, stream: source }),
+    [viewer, item, entry, source],
+  );
+  const zoom = useCallback(
+    (factor: number) => {
+      const next = geometry.current?.zoomAt(shownViewport.current, factor);
+      if (!onViewport || !next || next === shownViewport.current) return;
+      shownViewport.current = next;
+      onViewport(next);
+    },
+    [onViewport],
+  );
+  const hover = useCallback(
+    (picked: Parameters<ObjectLayerHandle["hover"]>[0]) => objects.current?.hover(picked),
+    [],
+  );
+  const drawn = useCallback(
+    (next: Geometry) => {
+      geometry.current = next;
+      objects.current?.drawn(next);
+      onDrawn?.(next);
+    },
+    [onDrawn],
+  );
+  // Opening the tools shows the lane the shortcuts act on.
+  const toggleTools = useCallback(() => {
+    if (!tools) {
+      const lane = fullscreen.target();
+      if (lane !== null) chooseLane(lane);
+    }
+    setTools((open) => !open);
+  }, [tools, fullscreen.target, chooseLane]);
+  const commands = useViewerActions(
+    useMemo(
+      () => ({
+        ...actions({ reveal }),
+        "zoom-in": () => zoom(ZOOM_STEP),
+        "zoom-out": () => zoom(1 / ZOOM_STEP),
+        "zoom-reset": () => onViewport?.(FIT),
+        "media-tools": toggleTools,
+        "lane-fullscreen": fullscreen.toggle,
+      }),
+      [actions, reveal, zoom, onViewport, toggleTools, fullscreen.toggle],
+    ),
+  );
+  return (
+    <div
+      ref={pane}
+      tabIndex={-1}
+      data-popover-bounds=""
+      className="group relative flex min-h-0 flex-1 flex-col bg-canvas text-on-canvas outline-none @container"
+      onKeyDown={(event) => {
+        // An Escape a popup closed is spent, and in fullscreen Escape only leaves it.
+        const plain = !event.ctrlKey && !event.altKey && !event.metaKey;
+        if (event.key === "Escape" && plain && !event.nativeEvent.defaultPrevented)
+          if (!fullscreen.leave()) pick(null);
+      }}
+    >
+      {ready ? (
+        <div className="flex min-h-0 flex-1">
+          <div data-chrome-idle="" className="relative min-h-0 min-w-0 flex-1">
+            <ContextMenu
+              className="absolute inset-0"
+              entries={() => menu(fullscreen.target())}
+              onSelect={({ id }) => {
+                if (!onMenu?.(id, fullscreen.target())) commands[id]?.();
+              }}
+            >
+              <LaneGrid
+                stream={source}
+                view={view}
+                name={name}
+                title={title}
+                bound={bound}
+                anchor={`frame:${item}`}
+                entry={entry}
+                hidden={hidden}
+                only={fullscreen.solo}
+                info={info}
+                live={live}
+                onHide={onHideLane}
+                onExport={onExport}
+                onPoint={fullscreen.point}
+                onPick={fullscreen.pick}
+                viewport={viewport}
+                onViewport={onViewport}
+                objectDetails={objectDetails}
+                laneNames={laneNames}
+                onHover={hover}
+                onSelect={pick}
+                onDrawn={drawn}
+              />
+            </ContextMenu>
+            <ObjectLayer
+              selection={outlined ? view.selection : null}
+              objectDetails={objectDetails}
+              handle={objects}
+              snapshots={snapshots}
+            />
+            {overlay}
+            {/* With every lane hidden there is nothing to play: no bar, so no pick or press outlives the lanes. */}
+            {!allHidden(view.lanes, shown) &&
+              bar({
+                open: tools,
+                shortcut: shortcuts["media-tools"] ?? null,
+                onToggle: toggleTools,
+              })}
+          </div>
+          {tools && (
+            <MediaToolsPanel
+              {...panel}
+              source={source}
+              view={view}
+              canSeek={canSeek}
+              selectable={objectDetails}
+              inspectable={inspectable}
+              log={log}
+              memory={inspector}
+              onMemory={onInspector}
+              snapshots={snapshots}
+              onClose={() => setTools(false)}
+            />
+          )}
+        </div>
+      ) : (
+        waiting
+      )}
+      {children}
+    </div>
+  );
+}
