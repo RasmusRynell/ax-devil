@@ -1,54 +1,18 @@
 //! Intake of a Live Stream Item: what the user entered, with the configured defaults for what they left empty.
 
-use super::live_defaults::{DataHubDefaults, LiveDefaults, LiveMode, MqttDefaults};
+use super::live_defaults::{DataHubDefaults, LiveDefaults, MqttDefaults};
 use super::live_overlay::{NewDataHub, NewLiveOverlay, NewMqtt};
+use super::new_live::NewLive;
 use crate::{
     credentials::{Secret, reference},
     item::{Recipe, Source, WorkspaceItem},
     live::{
-        DataHubSettings, KeptTransports, LiveOverlay, LiveRecipe, MqttSettings, Protocol,
-        RtspRoute, StreamUrl, camera_endpoint, url_endpoint, url_has_login, url_password_dropped,
+        DataHubSettings, KeptTransports, LiveMode, LiveOverlay, LiveRecipe, MqttSettings, Protocol,
+        StreamUrl, camera_endpoint, url_endpoint, url_has_login, url_password_dropped,
     },
 };
 use foundation::{ErrorCode, ItemId, Location, UserError};
 use handlers::Handlers;
-
-/// What the user entered to add a live stream. Text that is `None` or blank takes its default; numbers are checked
-/// against their range here, so the message names the field.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct NewLive {
-    /// The name the caller gives the item with [`with_label`](super::with_label); the intake leaves it unnamed.
-    pub label: Option<String>,
-    /// The camera host or a `$NAME` reference.
-    pub host: Option<String>,
-    /// The camera user or a reference.
-    pub username: Option<String>,
-    /// The camera password or a reference.
-    pub password: Option<Secret>,
-    /// The web interface's protocol.
-    pub protocol: Option<Protocol>,
-    /// The web interface's port, 0 to 65535; 0 or none is the standard one.
-    pub port: Option<i64>,
-    /// The video channel, from 1.
-    pub head: Option<i64>,
-    /// The RTSP port, 1 to 65535.
-    pub rtsp_port: Option<i64>,
-    /// Which door of the camera the stream comes through; `None` is the configured one.
-    pub rtsp_route: Option<RtspRoute>,
-    /// The resolution, such as `1280x720`; blank is the camera's own.
-    pub resolution: Option<String>,
-    /// A stream URL to use instead of the one made from the host, as typed (a login in it included).
-    pub url: Option<StreamUrl>,
-    /// The overlay; `None` is the configured one.
-    pub overlay: Option<NewLiveOverlay>,
-    /// Additional overlays attached to the same live stream (for example an object snapshot topic).
-    pub extra_overlays: Option<Vec<NewLiveOverlay>>,
-    /// What the form holds for MQTT while another mode is chosen; its handler is not used. Absent parts, and all of it
-    /// when absent, take the defaults.
-    pub kept_mqtt: Option<NewMqtt>,
-    /// What the form holds for DataHub while another mode is chosen; its handler is not used.
-    pub kept_datahub: Option<NewDataHub>,
-}
 
 /// What a copied login is for, which decides where the copy may send it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -164,13 +128,13 @@ impl NewLive {
                 mqtt.broker_pass = Some(saved.broker_pass.clone());
             }
         };
-        if let Some(NewLiveOverlay::Mqtt(mqtt)) = &mut self.overlay {
-            fill(mqtt);
+        if let Some(NewLiveOverlay::Mqtt { broker, .. }) = &mut self.overlay {
+            fill(broker);
         }
         if let Some(extras) = &mut self.extra_overlays {
             for extra in extras {
-                if let NewLiveOverlay::Mqtt(mqtt) = extra {
-                    fill(mqtt);
+                if let NewLiveOverlay::Mqtt { broker, .. } = extra {
+                    fill(broker);
                 }
             }
         }
@@ -336,10 +300,10 @@ pub fn live(
             NewLiveOverlay::Rtsp { handler: entered } => LiveOverlay::Rtsp {
                 handler: text(&entered, &defaults.rtsp_handler),
             },
-            NewLiveOverlay::Mqtt(mqtt) => {
-                let broker = mqtt_settings(&mqtt, &defaults.mqtt);
+            NewLiveOverlay::Mqtt { handler, broker } => {
+                let broker = mqtt_settings(&broker, &defaults.mqtt);
                 LiveOverlay::Mqtt {
-                    handler: text(&mqtt.handler, &defaults.mqtt.handler),
+                    handler: text(&handler, &defaults.mqtt.handler),
                     broker_host: broker.broker_host,
                     broker_port: narrow(
                         broker.broker_port,
@@ -351,10 +315,10 @@ pub fn live(
                     source_key: broker.source_key,
                 }
             }
-            NewLiveOverlay::DataHub(hub) => {
-                let datahub = datahub_settings(&hub, &defaults.datahub);
+            NewLiveOverlay::DataHub { handler, datahub } => {
+                let datahub = datahub_settings(&datahub, &defaults.datahub);
                 LiveOverlay::DataHub {
-                    handler: text(&hub.handler, &defaults.datahub.handler),
+                    handler: text(&handler, &defaults.datahub.handler),
                     topic: datahub.topic,
                     channel: narrow(
                         datahub.channel,
@@ -368,8 +332,14 @@ pub fn live(
     let overlay = build_overlay(new.overlay.clone().unwrap_or(match defaults.overlay {
         LiveMode::None => NewLiveOverlay::None,
         LiveMode::Rtsp => NewLiveOverlay::Rtsp { handler: None },
-        LiveMode::Mqtt => NewLiveOverlay::Mqtt(NewMqtt::default()),
-        LiveMode::DataHub => NewLiveOverlay::DataHub(NewDataHub::default()),
+        LiveMode::Mqtt => NewLiveOverlay::Mqtt {
+            handler: None,
+            broker: NewMqtt::default(),
+        },
+        LiveMode::DataHub => NewLiveOverlay::DataHub {
+            handler: None,
+            datahub: NewDataHub::default(),
+        },
     }))?;
     let mut extra_overlays = Vec::new();
     for extra in new.extra_overlays.unwrap_or_default() {

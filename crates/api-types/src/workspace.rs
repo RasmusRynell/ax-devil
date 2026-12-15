@@ -3,11 +3,9 @@
 use crate::ErrorWire;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
-use workspace::{ContentId, store::RowKind};
+use workspace::{ContentId, intake::NewLive, store::RowKind};
 
-use crate::{
-    bookmarks::BookmarkGroupInfo, content::ContentInfo, live::NewLiveWire, playback::WarningInfo,
-};
+use crate::{bookmarks::BookmarkGroupInfo, content::ContentInfo, playback::WarningInfo};
 
 /// The workspace and what is known about each item, as one audience may see it.
 #[derive(Serialize, Deserialize, TS)]
@@ -179,7 +177,7 @@ pub enum ItemRecipe {
         settings: serde_json::Map<String, serde_json::Value>,
     },
     /// A camera's live stream.
-    Live(Box<NewLiveWire>),
+    Live(Box<NewLive>),
 }
 
 /// A lane computed by a handler from other lanes of every entry, set on an item with `SetDerivedLane`.
@@ -246,7 +244,7 @@ pub enum NewItem {
         overlays: Vec<NewOverlayWire>,
     },
     /// A camera's live stream. Adding it connects to nothing: the stream starts when its viewer opens.
-    Live(Box<NewLiveWire>),
+    Live(Box<NewLive>),
 }
 
 /// An overlay file to add to a video.

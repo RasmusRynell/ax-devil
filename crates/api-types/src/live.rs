@@ -20,41 +20,11 @@ use crate::{
 use scene::{Event, OperationKind};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
-use workspace::LiveOverlay;
 
 mod discovery;
 mod glance;
-mod kept;
-mod new_live;
 pub use discovery::*;
 pub use glance::*;
-pub use kept::*;
-pub use new_live::*;
-
-/// Where a live video's overlay comes from. At most one per video.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "lowercase")]
-pub enum LiveOverlayKind {
-    /// Video only.
-    None,
-    /// Analytics metadata inside the RTSP stream.
-    Rtsp,
-    /// Analytics the camera publishes to an MQTT broker.
-    Mqtt,
-    /// A DataHub topic of the camera.
-    DataHub,
-}
-
-impl From<&LiveOverlay> for LiveOverlayKind {
-    fn from(overlay: &LiveOverlay) -> Self {
-        match overlay {
-            LiveOverlay::None => Self::None,
-            LiveOverlay::Rtsp { .. } => Self::Rtsp,
-            LiveOverlay::Mqtt { .. } => Self::Mqtt,
-            LiveOverlay::DataHub { .. } => Self::DataHub,
-        }
-    }
-}
 
 /// Why a feed is not live: the kind of the camera error, as a stable code the client words. Never the device's own
 /// text, which can name the host.

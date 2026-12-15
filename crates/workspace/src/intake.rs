@@ -15,10 +15,12 @@ use std::path::{Path, PathBuf};
 mod live_defaults;
 mod live_overlay;
 mod live_stream;
+mod new_live;
 
-pub use live_defaults::{DataHubDefaults, LiveDefaults, LiveMode, MqttDefaults};
+pub use live_defaults::{DataHubDefaults, LiveDefaults, MqttDefaults};
 pub use live_overlay::{NewDataHub, NewLiveOverlay, NewMqtt};
-pub use live_stream::{LoginUse, NewLive, live};
+pub use live_stream::{LoginUse, live};
+pub use new_live::NewLive;
 
 /// An overlay file the user chose to add to a video.
 #[derive(Clone, Debug, PartialEq, Eq)]

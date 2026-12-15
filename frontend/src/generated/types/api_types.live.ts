@@ -91,11 +91,6 @@ lane_defaults: LaneDefaultsWire,
 catalogs: Array<CatalogInfoWire>, };
 
 /**
- * Where a live video's overlay comes from. At most one per video.
- */
-export type LiveOverlayKind = "none" | "rtsp" | "mqtt" | "datahub";
-
-/**
  * Why a feed is not live: the kind of the camera error, as a stable code the client words. Never the device's own
  * text, which can name the host.
  */

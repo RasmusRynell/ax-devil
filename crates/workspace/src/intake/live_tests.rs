@@ -3,9 +3,25 @@ mod login;
 mod privacy;
 
 use super::*;
-use crate::{Content, Environment, LiveOverlay, LiveRecipe, Protocol, RtspRoute, Secret};
+use crate::{Content, Environment, LiveMode, LiveOverlay, LiveRecipe, Protocol, RtspRoute, Secret};
 use foundation::{CancelToken, Interrupt, Location};
 use std::collections::HashMap;
+
+/// An MQTT overlay with the default decoder.
+fn mqtt_overlay(broker: NewMqtt) -> NewLiveOverlay {
+    NewLiveOverlay::Mqtt {
+        handler: None,
+        broker,
+    }
+}
+
+/// A DataHub overlay with the decoder `handler`, or the default one.
+fn datahub_overlay(handler: Option<&str>, datahub: NewDataHub) -> NewLiveOverlay {
+    NewLiveOverlay::DataHub {
+        handler: handler.map(str::to_owned),
+        datahub,
+    }
+}
 
 fn defaults() -> LiveDefaults {
     LiveDefaults {
@@ -165,11 +181,11 @@ fn what_cannot_be_streamed_is_refused_naming_the_field_and_the_python_message() 
         with(&|new| {
             let mut mqtt = NewMqtt::default();
             change(&mut mqtt);
-            new.overlay = Some(NewLiveOverlay::Mqtt(mqtt));
+            new.overlay = Some(mqtt_overlay(mqtt.clone()));
         })
     };
     let datahub =
-        |hub: NewDataHub| with(&|new| new.overlay = Some(NewLiveOverlay::DataHub(hub.clone())));
+        |hub: NewDataHub| with(&|new| new.overlay = Some(datahub_overlay(None, hub.clone())));
     let cases: Vec<(NewLive, &str, &str)> = vec![
         (
             with(&|n| n.head = Some(0)),
@@ -251,7 +267,6 @@ fn what_cannot_be_streamed_is_refused_naming_the_field_and_the_python_message() 
             datahub(NewDataHub {
                 topic: Some("t".into()),
                 channel: Some(0),
-                ..NewDataHub::default()
             }),
             "channel",
             "Channel ID must be a positive integer.",
@@ -260,7 +275,6 @@ fn what_cannot_be_streamed_is_refused_naming_the_field_and_the_python_message() 
             datahub(NewDataHub {
                 topic: Some("t".into()),
                 channel: Some(i64::from(u32::MAX) + 1),
-                ..NewDataHub::default()
             }),
             "channel",
             "Channel ID must be at most 4294967295.",
@@ -276,15 +290,20 @@ fn what_cannot_be_streamed_is_refused_naming_the_field_and_the_python_message() 
         ),
         // The transport's own fields are checked before the handler.
         (
-            mqtt(&|m| (m.broker_host, m.handler) = (Some(" ".into()), Some("NOPE".into()))),
+            with(&|n| {
+                n.overlay = Some(NewLiveOverlay::Mqtt {
+                    handler: Some("NOPE".into()),
+                    broker: NewMqtt {
+                        broker_host: Some(" ".into()),
+                        ..NewMqtt::default()
+                    },
+                })
+            }),
             "broker_host",
             "MQTT Host is required for MQTT overlay mode.",
         ),
         (
-            datahub(NewDataHub {
-                handler: Some("NOPE".into()),
-                ..NewDataHub::default()
-            }),
+            with(&|n| n.overlay = Some(datahub_overlay(Some("NOPE"), NewDataHub::default()))),
             "topic",
             "Topic is required for WebSocket overlay mode.",
         ),
@@ -457,7 +476,7 @@ fn a_stored_label_that_repeats_the_default_still_names_the_content_and_the_row_a
 #[test]
 fn the_broker_references_expand_with_the_rest() {
     let new = NewLive {
-        overlay: Some(NewLiveOverlay::Mqtt(NewMqtt::default())),
+        overlay: Some(mqtt_overlay(NewMqtt::default())),
         ..host("192.0.2.7")
     };
     let item = live(new, &defaults(), &Handlers::built_in()).unwrap();
@@ -487,7 +506,7 @@ fn the_broker_references_expand_with_the_rest() {
 fn defaults_without_secrets_leave_the_passwords_out_of_a_new_stream() {
     let new = NewLive {
         username: Some("viewer".into()),
-        overlay: Some(NewLiveOverlay::Mqtt(NewMqtt::default())),
+        overlay: Some(mqtt_overlay(NewMqtt::default())),
         ..host("attacker.example")
     };
     let item = live(new, &defaults().without_secrets(), &Handlers::built_in()).unwrap();

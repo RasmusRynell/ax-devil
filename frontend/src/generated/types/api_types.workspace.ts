@@ -3,8 +3,8 @@
 import type { BookmarkGroupInfo } from "./api_types.bookmarks";
 import type { ContentInfo } from "./api_types.content";
 import type { ErrorWire } from "./api_types.error";
-import type { NewLiveWire } from "./api_types.live.new_live";
 import type { WarningInfo } from "./api_types.playback.lane";
+import type { NewLiveWire } from "./workspace.intake.new_live";
 import type { RowKind } from "./workspace.store.rows";
 
 /**

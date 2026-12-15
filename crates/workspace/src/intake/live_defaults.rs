@@ -2,21 +2,8 @@
 
 use crate::{
     credentials::Secret,
-    live::{Protocol, RtspRoute},
+    live::{LiveMode, Protocol, RtspRoute},
 };
-
-/// What overlay a new stream gets when the user did not choose.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LiveMode {
-    /// Video only.
-    None,
-    /// Metadata inside the RTSP stream.
-    Rtsp,
-    /// An MQTT broker.
-    Mqtt,
-    /// A DataHub topic.
-    DataHub,
-}
 
 /// The MQTT overlay a new stream starts from.
 #[derive(Clone, Debug, PartialEq, Eq)]

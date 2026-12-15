@@ -2,8 +2,8 @@
 
 use settings::State;
 use workspace::{
-    Protocol, RtspRoute, Secret,
-    intake::{DataHubDefaults, LiveDefaults, LiveMode, MqttDefaults},
+    LiveMode, Protocol, RtspRoute, Secret,
+    intake::{DataHubDefaults, LiveDefaults, MqttDefaults},
 };
 
 fn text(state: &State, key: &str) -> String {

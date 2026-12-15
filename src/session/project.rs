@@ -14,7 +14,6 @@ use api_types::{
     Audience, DocWire, GuestPluginFrontend,
     bookmarks::{BookmarkGroupInfo, BookmarkInfo, BookmarkStanding},
     content::{ContentInfo, EntryInfo, PlaylistSpanInfo},
-    live::{LiveOverlayKind, NewLiveWire},
     playback::WarningInfo,
     project as project_error,
     workspace::{
@@ -30,7 +29,7 @@ use workspace::store::{
 };
 use workspace::{
     Content, Entry, Environment, LiveVideoContent, SeekableVideoContent, Source, Workspace,
-    WorkspaceItem, metadata_fields, playlist_label,
+    WorkspaceItem, intake::NewLive, metadata_fields, playlist_label,
 };
 
 /// The audience of a seat: it learns the host's details when its standing may. The one rule for what a seat is shown
@@ -360,10 +359,10 @@ fn item_recipe(label: &str, source: &Source, audience: Audience) -> Option<ItemR
 
 /// The request that would make a live item again, for an audience with host details. It is made from the stored
 /// recipe, so a `$NAME` reference stays one and a literal password is left out.
-fn live_recipe(label: &str, source: &Source, audience: Audience) -> Option<Box<NewLiveWire>> {
+fn live_recipe(label: &str, source: &Source, audience: Audience) -> Option<Box<NewLive>> {
     match source {
         Source::Live(recipe) if audience.host_details => {
-            let mut wire = NewLiveWire::from(recipe);
+            let mut wire = NewLive::from(recipe);
             wire.label = Some(label.to_owned()).filter(|label| !label.is_empty());
             Some(Box::new(wire))
         }
@@ -378,7 +377,7 @@ fn content_info(
     content: &Content,
     generation: ContentGen,
     label: &str,
-    recipe: Option<Box<NewLiveWire>>,
+    recipe: Option<Box<NewLive>>,
     audience: Audience,
 ) -> ContentInfo {
     let id = content.id().to_string();
@@ -438,7 +437,7 @@ fn content_info(
                 generation,
                 display_name: label.to_owned(),
                 slot: slot.clone(),
-                overlay: LiveOverlayKind::from(overlay),
+                overlay: overlay.mode(),
                 // The overlay's lane is named by its transport; a video without one has a plain lane.
                 lanes: vec![
                     overlay
