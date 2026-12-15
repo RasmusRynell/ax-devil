@@ -371,7 +371,7 @@ fn a_derived_lane_with_an_image_sequence_rebuilds_when_one_image_changes() {
         LaneSource::Derived {
             lanes: vec![("input".into(), file("BASE", &input))],
             video: Some(VideoRef::ImageSequence(ImageSequence {
-                pattern: images.join("%06d.jpg"),
+                pattern: images.join("%6d.jpg"),
                 start_number: 1,
                 frame_rate: FrameRate::new(30, 1).expect("a rate"),
                 width: 1,
