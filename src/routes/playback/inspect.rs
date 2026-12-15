@@ -9,8 +9,9 @@ use api_types::{
         MAX_INSPECTION_ENTITY_BYTES, MAX_INSPECTION_QUERY_PATH_BYTES, MAX_INSPECTION_QUERY_PATHS,
         ObjectItemsWire,
     },
-    playback::ServerMessage,
+    playback::{ClientMessage, ServerMessage},
 };
+#[cfg(test)]
 use overlays::ViewerOverlays;
 use scene::{
     Scene,
@@ -108,8 +109,52 @@ impl Inspections {
         allowed
     }
 
+    /// Handles an inspection client message using `resolve` to look up the target sample.
+    ///
+    /// Non-inspection messages are returned untouched.
+    pub(super) fn handle(
+        &mut self,
+        message: ClientMessage,
+        resolve: impl FnOnce(u16, u32, u32) -> Option<Target>,
+    ) -> Option<ClientMessage> {
+        match message {
+            ClientMessage::Inspect {
+                request,
+                source,
+                data_revision,
+                sample,
+                entity,
+            } => {
+                let target = resolve(source, data_revision, sample);
+                self.ask_target(request, source, data_revision, sample, entity, target);
+                None
+            }
+            ClientMessage::InspectRelease(identity) => {
+                self.release_read(&identity);
+                None
+            }
+            ClientMessage::InspectContinue(read) => {
+                self.continue_read(read, resolve);
+                None
+            }
+            ClientMessage::InspectFields {
+                request,
+                source,
+                data_revision,
+                sample,
+                paths,
+            } => {
+                let target = resolve(source, data_revision, sample);
+                self.ask_fields_target(request, source, data_revision, sample, paths, target);
+                None
+            }
+            other => Some(other),
+        }
+    }
+
     /// Takes a request for an object's fields, replacing one that has not started. Whether the viewer holds the sample
     /// is judged now.
+    #[cfg(test)]
     pub(super) fn ask(
         &mut self,
         overlays: &ViewerOverlays,
@@ -235,6 +280,7 @@ impl Inspections {
     }
 
     /// Takes a request for the leaves of every object at `paths`, replacing one that has not started.
+    #[cfg(test)]
     pub(super) fn ask_fields(
         &mut self,
         overlays: &ViewerOverlays,

@@ -203,51 +203,18 @@ impl<I: Incoming> Playing<'_, I> {
                 self.catalogs.ask(id);
                 Ok(())
             }
-            Some(Ok(ClientMessage::Inspect {
-                request,
-                source,
-                data_revision,
-                sample,
-                entity,
-            })) => {
-                self.inspections.ask(
-                    self.lanes.overlays(),
-                    request,
-                    source,
-                    data_revision,
-                    sample,
-                    entity,
-                );
-                Ok(())
-            }
-            Some(Ok(ClientMessage::InspectRelease(identity))) => {
-                self.inspections.release_read(&identity);
-                Ok(())
-            }
-            Some(Ok(ClientMessage::InspectContinue(read))) => {
+            Some(Ok(
+                message @ (ClientMessage::Inspect { .. }
+                | ClientMessage::InspectRelease(_)
+                | ClientMessage::InspectContinue(_)
+                | ClientMessage::InspectFields { .. }),
+            )) => {
                 self.inspections
-                    .continue_read(read, |source, revision, sample| {
+                    .handle(message, |source, revision, sample| {
                         self.lanes
                             .overlays()
                             .inspect_target(source, revision, u64::from(sample))
                     });
-                Ok(())
-            }
-            Some(Ok(ClientMessage::InspectFields {
-                request,
-                source,
-                data_revision,
-                sample,
-                paths,
-            })) => {
-                self.inspections.ask_fields(
-                    self.lanes.overlays(),
-                    request,
-                    source,
-                    data_revision,
-                    sample,
-                    paths,
-                );
                 Ok(())
             }
             Some(Ok(ClientMessage::Open { .. })) => Err(End::Failed(UserError::new(
