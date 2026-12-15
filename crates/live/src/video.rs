@@ -187,9 +187,9 @@ impl VideoTask {
         }
     }
 
-    /// What the overlay has decided, while a frame should wait for it: a frame waits for any overlay the feed has.
+    /// What the overlay has decided, while a frame should wait for it: a frame waits for the primary overlay.
     fn decided(&self) -> Option<Arc<TrackSnapshot>> {
-        self.shared.track.as_ref().map(|track| track.snapshot())
+        self.shared.primary_track().map(|track| track.snapshot())
     }
 
     /// Publishes the unit's place in time with the picture it decodes to, if any. Every unit is published, so the
@@ -205,7 +205,7 @@ impl VideoTask {
         }
         // A frame the overlay has not decided (it waited out the deadline) still draws the sample that is open for
         // it, which only the next timestamp or the session's end would publish.
-        let snapshot = self.shared.track.as_ref().map(|track| {
+        let snapshot = self.shared.primary_track().map(|track| {
             let snapshot = track.snapshot();
             if snapshot.decides(id, MatchBasis::Time) {
                 snapshot

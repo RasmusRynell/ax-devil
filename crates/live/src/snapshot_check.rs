@@ -15,11 +15,9 @@ pub(super) fn check_object_snapshots(
     shared: &Arc<Shared>,
     mut stop: watch::Receiver<bool>,
 ) -> Option<tokio::task::JoinHandle<()>> {
-    let wants = is_object_snapshot_overlay(&shared.overlay)
-        || shared
-            .extra_sessions
-            .iter()
-            .any(|(overlay, _)| is_object_snapshot_overlay(overlay));
+    let wants = shared
+        .overlays()
+        .any(|overlay| is_object_snapshot_overlay(&overlay.config));
     if !wants {
         return None;
     }

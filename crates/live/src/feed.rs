@@ -106,6 +106,62 @@ impl GapLog {
     }
 }
 
+/// One started overlay on a feed: its configuration, live track, and decoder session source.
+pub(super) struct Overlay {
+    pub(super) config: LiveOverlay,
+    pub(super) track: Arc<LiveTrack>,
+    pub(super) sessions: Sessions,
+    // Kept so the track's weak reference to its listener stays valid.
+    _listener: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl Overlay {
+    fn start(
+        config: LiveOverlay,
+        decoder: Arc<dyn Decoder>,
+        wake: Option<Arc<Notify>>,
+        snapshot_rev: &watch::Sender<u64>,
+    ) -> Result<Self, UserError> {
+        let values = decoder.spec().options.validate(&Settings::new())?;
+        let (sessions, feed) = sessions();
+        let label = if wake.is_some() {
+            "live"
+        } else {
+            "secondary live"
+        };
+        let track =
+            LiveTrack::start(decoder, values, Box::new(feed), TRACK_SAMPLES).map_err(|e| {
+                UserError::new(
+                    ErrorCode::Internal,
+                    format!("The {label} overlay could not start: {e}"),
+                )
+            })?;
+        let (rev_tx, seen, track_ref) = (
+            snapshot_rev.clone(),
+            AtomicU64::new(0),
+            Arc::downgrade(&track),
+        );
+        let listener: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+            if let Some(wake) = &wake {
+                wake.notify_one();
+            }
+            if let Some(track) = track_ref.upgrade() {
+                let rev = track.entity_snapshot_rev();
+                if rev != seen.swap(rev, Ordering::AcqRel) {
+                    rev_tx.send_modify(|n| *n = n.wrapping_add(1));
+                }
+            }
+        });
+        track.on_change(Arc::downgrade(&listener));
+        Ok(Self {
+            config,
+            track,
+            sessions,
+            _listener: listener,
+        })
+    }
+}
+
 /// What a feed's tasks and viewers share.
 pub struct Shared {
     pub(super) clock: Clock,
@@ -118,23 +174,17 @@ pub struct Shared {
     pub(super) gaps: watch::Sender<GapLog>,
     pub(super) connector: Arc<dyn Connector>,
     pub(super) camera: workspace::ResolvedCamera,
-    pub(super) overlay: LiveOverlay,
-    pub(super) track: Option<Arc<LiveTrack>>,
-    pub(super) extra_tracks: Vec<Arc<LiveTrack>>,
-    /// The overlay task's way to start decoder sessions.
-    pub(super) sessions: Option<Sessions>,
-    pub(super) extra_sessions: Vec<(LiveOverlay, Sessions)>,
+    pub(super) primary: Option<Overlay>,
+    pub(super) extras: Vec<Overlay>,
     /// Bumped whenever any track on this feed indexes a new entity picture.
     pub(super) snapshot_rev: watch::Sender<u64>,
-    /// Woken after every publication of the track, so a held frame its overlay settled may leave.
+    /// Woken after every publication of the primary track, so a held frame its overlay settled may leave.
     pub(super) published: Arc<Notify>,
     /// Viewers that are not paused. With none, the video is read and dropped, not decoded.
     pub(super) watching: AtomicUsize,
     /// The capture time of the newest video unit, microseconds, or `i64::MIN` before the first: the video clock
     /// where an overlay document has no time of its own.
     video_us: AtomicI64,
-    // Kept so the tracks' weak references to their listeners stay valid.
-    _listeners: Vec<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl Shared {
@@ -153,18 +203,29 @@ impl Shared {
         Some(self.video_us.load(Ordering::Acquire)).filter(|time| *time != i64::MIN)
     }
 
-    /// The track as a reader.
-    pub(super) fn track_read(&self) -> Option<Arc<dyn TrackRead>> {
-        self.track.clone().map(|track| track as Arc<dyn TrackRead>)
+    /// All started overlays in order: primary first when present, followed by secondary overlays.
+    pub(super) fn overlays(&self) -> impl DoubleEndedIterator<Item = &Overlay> {
+        self.primary.iter().chain(&self.extras)
     }
 
-    /// The newest stored picture for `entity` across this feed's primary and extra overlay tracks.
+    /// The primary overlay's live track, if the stream has one.
+    pub(super) fn primary_track(&self) -> Option<&Arc<LiveTrack>> {
+        self.primary.as_ref().map(|overlay| &overlay.track)
+    }
+
+    /// The primary track as a reader.
+    pub(super) fn track_read(&self) -> Option<Arc<dyn TrackRead>> {
+        self.primary_track()
+            .cloned()
+            .map(|track| track as Arc<dyn TrackRead>)
+    }
+
+    /// The newest stored picture for `entity` across this feed's overlay tracks.
     pub(super) fn entity_snapshot(&self, entity: &str) -> Option<scene::Image> {
         let cancel = foundation::CancelToken::new();
-        self.extra_tracks
-            .iter()
-            .chain(self.track.iter())
-            .filter_map(|track| track.entity_snapshot(entity, &cancel).ok().flatten())
+        self.overlays()
+            .rev()
+            .filter_map(|o| o.track.entity_snapshot(entity, &cancel).ok().flatten())
             .max_by_key(|image| image.timestamp)
     }
 }
@@ -219,66 +280,20 @@ impl Feed {
         };
         let published = Arc::new(Notify::new());
         let (snapshot_rev, _) = watch::channel(0u64);
-        let mut listeners: Vec<Arc<dyn Fn() + Send + Sync>> = Vec::new();
-        let (track, sessions) = match decoder {
-            Some(decoder) => {
-                let values = decoder.spec().options.validate(&Settings::new())?;
-                let (sessions, feed) = sessions();
-                let track = LiveTrack::start(decoder, values, Box::new(feed), TRACK_SAMPLES)
-                    .map_err(|error| {
-                        UserError::new(
-                            ErrorCode::Internal,
-                            format!("The live overlay could not start: {error}"),
-                        )
-                    })?;
-                let wake = Arc::clone(&published);
-                let rev_tx = snapshot_rev.clone();
-                let seen = AtomicU64::new(0);
-                let track_ref = Arc::downgrade(&track);
-                let listener: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
-                    wake.notify_one();
-                    if let Some(track) = track_ref.upgrade() {
-                        let rev = track.entity_snapshot_rev();
-                        if rev != seen.swap(rev, Ordering::AcqRel) {
-                            rev_tx.send_modify(|n| *n = n.wrapping_add(1));
-                        }
-                    }
-                });
-                track.on_change(Arc::downgrade(&listener));
-                listeners.push(listener);
-                (Some(track), Some(sessions))
-            }
-            None => (None, None),
-        };
-        let mut extra_tracks = Vec::with_capacity(extra_decoders.len());
-        let mut extra_sessions = Vec::with_capacity(extra_decoders.len());
-        for (extra_overlay, decoder) in extra_decoders {
-            let values = decoder.spec().options.validate(&Settings::new())?;
-            let (extra_session, feed) = super::bridge::sessions();
-            let track = LiveTrack::start(decoder, values, Box::new(feed), TRACK_SAMPLES).map_err(
-                |error| {
-                    UserError::new(
-                        ErrorCode::Internal,
-                        format!("The secondary live overlay could not start: {error}"),
-                    )
-                },
-            )?;
-            let rev_tx = snapshot_rev.clone();
-            let seen = AtomicU64::new(0);
-            let track_ref = Arc::downgrade(&track);
-            let listener: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
-                if let Some(track) = track_ref.upgrade() {
-                    let rev = track.entity_snapshot_rev();
-                    if rev != seen.swap(rev, Ordering::AcqRel) {
-                        rev_tx.send_modify(|n| *n = n.wrapping_add(1));
-                    }
-                }
-            });
-            track.on_change(Arc::downgrade(&listener));
-            listeners.push(listener);
-            extra_tracks.push(track);
-            extra_sessions.push((extra_overlay, extra_session));
-        }
+        let primary = decoder
+            .map(|d| {
+                Overlay::start(
+                    spec.overlay.clone(),
+                    d,
+                    Some(Arc::clone(&published)),
+                    &snapshot_rev,
+                )
+            })
+            .transpose()?;
+        let extras = extra_decoders
+            .into_iter()
+            .map(|(cfg, d)| Overlay::start(cfg, d, None, &snapshot_rev))
+            .collect::<Result<Vec<_>, _>>()?;
         let shared = Arc::new(Shared {
             clock,
             next_sequence: AtomicU64::new(1),
@@ -288,16 +303,12 @@ impl Feed {
             gaps: watch::channel(GapLog::default()).0,
             connector,
             camera: spec.camera.clone(),
-            overlay: spec.overlay.clone(),
-            track,
-            extra_tracks,
-            sessions,
-            extra_sessions,
+            primary,
+            extras,
             snapshot_rev,
             published,
             watching: AtomicUsize::new(0),
             video_us: AtomicI64::new(i64::MIN),
-            _listeners: listeners,
         });
         let run = Self::connect(&shared, 0);
         Ok(Arc::new(Self {
@@ -316,40 +327,16 @@ impl Feed {
         let (stop, stopped) = watch::channel(false);
         let mut tasks = Vec::new();
         let mut closers = Vec::new();
-        let (video, closer) = match &shared.overlay {
-            LiveOverlay::Rtsp { .. } => shared.connector.video(&shared.camera, true),
-            _ => shared.connector.video(&shared.camera, false),
-        }
-        .split();
+        let embedded_meta = shared
+            .primary
+            .as_ref()
+            .is_some_and(|o| matches!(o.config, LiveOverlay::Rtsp { .. }));
+        let (video, closer) = shared
+            .connector
+            .video(&shared.camera, embedded_meta)
+            .split();
         closers.push(closer);
-        let embedded = video.docs;
-        let separate = match &shared.overlay {
-            LiveOverlay::Mqtt {
-                broker_host,
-                broker_port,
-                broker_user,
-                broker_pass,
-                source_key,
-                ..
-            } => {
-                let login = (!broker_user.is_empty() || !broker_pass.is_empty()).then(|| {
-                    workspace::Login {
-                        user: broker_user.clone(),
-                        password: broker_pass.clone(),
-                    }
-                });
-                let broker = super::connector::Broker {
-                    host: broker_host.clone(),
-                    port: *broker_port,
-                    login,
-                };
-                Some(shared.connector.mqtt(&shared.camera, &broker, source_key))
-            }
-            LiveOverlay::DataHub { topic, channel, .. } => {
-                Some(shared.connector.datahub(&shared.camera, topic, *channel))
-            }
-            LiveOverlay::None | LiveOverlay::Rtsp { .. } => None,
-        };
+        let mut embedded = video.docs;
         tasks.push(tokio::spawn(
             VideoTask::new(
                 Arc::clone(shared),
@@ -360,32 +347,63 @@ impl Feed {
             )
             .run(),
         ));
-        let overlay = match separate {
-            Some(transport) => {
-                let (inputs, closer) = transport.split();
-                closers.push(closer);
-                Some((inputs.docs, Some(inputs.status)))
-            }
-            None => embedded.map(|docs| (Some(docs), None)),
-        };
-        if let Some((docs, link)) = overlay {
-            tasks.push(tokio::spawn(
-                OverlayTask::new(Arc::clone(shared), docs, link, stopped.clone()).run(),
-            ));
-        }
-        for (extra, sessions) in &shared.extra_sessions {
-            let LiveOverlay::DataHub { topic, channel, .. } = extra else {
-                continue;
+        for (primary, overlay) in shared
+            .primary
+            .iter()
+            .map(|o| (true, o))
+            .chain(shared.extras.iter().map(|o| (false, o)))
+        {
+            let (docs, link) = match (primary, &overlay.config) {
+                (true, LiveOverlay::Rtsp { .. }) => match embedded.take() {
+                    Some(docs) => (Some(docs), None),
+                    None => continue,
+                },
+                (
+                    true,
+                    LiveOverlay::Mqtt {
+                        broker_host,
+                        broker_port,
+                        broker_user,
+                        broker_pass,
+                        source_key,
+                        ..
+                    },
+                ) => {
+                    let login = (!broker_user.is_empty() || !broker_pass.is_empty()).then(|| {
+                        workspace::Login {
+                            user: broker_user.clone(),
+                            password: broker_pass.clone(),
+                        }
+                    });
+                    let broker = super::connector::Broker {
+                        host: broker_host.clone(),
+                        port: *broker_port,
+                        login,
+                    };
+                    let (inputs, closer) = shared
+                        .connector
+                        .mqtt(&shared.camera, &broker, source_key)
+                        .split();
+                    closers.push(closer);
+                    (inputs.docs, Some(inputs.status))
+                }
+                (_, LiveOverlay::DataHub { topic, channel, .. }) => {
+                    let (inputs, closer) = shared
+                        .connector
+                        .datahub(&shared.camera, topic, *channel)
+                        .split();
+                    closers.push(closer);
+                    (inputs.docs, Some(inputs.status))
+                }
+                _ => continue,
             };
-            let transport = shared.connector.datahub(&shared.camera, topic, *channel);
-            let (inputs, closer) = transport.split();
-            closers.push(closer);
             tasks.push(tokio::spawn(
-                OverlayTask::secondary(
+                OverlayTask::new(
                     Arc::clone(shared),
-                    sessions.clone(),
-                    inputs.docs,
-                    inputs.status,
+                    primary,
+                    overlay.sessions.clone(),
+                    docs,
+                    link,
                     stopped.clone(),
                 )
                 .run(),
