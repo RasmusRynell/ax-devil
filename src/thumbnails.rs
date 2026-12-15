@@ -17,16 +17,15 @@ mod flights;
 use bytes::Bytes;
 use flights::Flights;
 use foundation::{CancelToken, ErrorCode, Interrupt, UserError};
-use media::{MAX_JPEG_BYTES, VideoInput, first_frame, first_frame_identity, whole_jpeg};
+use media::{
+    MAX_JPEG_BYTES, VideoInput, first_frame, first_frame_identity, whole_jpeg, write_atomic,
+};
 use std::{
     collections::VecDeque,
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
     path::{Path, PathBuf},
-    sync::{
-        Mutex, MutexGuard, PoisonError,
-        atomic::{AtomicU64, Ordering},
-    },
+    sync::{Mutex, MutexGuard, PoisonError},
     time::SystemTime,
 };
 use tokio::task::spawn_blocking;
@@ -190,25 +189,7 @@ fn renew(path: &Path) {
 /// Writes `jpeg` to `path` so that readers see the whole picture or none: to a private temporary file beside it,
 /// which replaces `path` once complete.
 fn store(path: &Path, jpeg: &[u8]) -> io::Result<()> {
-    let Some(dir) = path.parent() else {
-        return Err(io::Error::other("the thumbnail path has no folder"));
-    };
-    create_private_dir(dir)?;
-    static WRITES: AtomicU64 = AtomicU64::new(0);
-    let unique = WRITES.fetch_add(1, Ordering::Relaxed);
-    let temporary = path.with_extension(format!("{}-{unique}.tmp", std::process::id()));
-    let result = (|| {
-        let mut file = private_file(&temporary)?;
-        file.write_all(jpeg)?;
-        file.sync_all()?;
-        drop(file);
-        fs::rename(&temporary, path)
-    })();
-    if result.is_err() {
-        // Best effort: a leftover temporary file is not a picture and is never read.
-        let _ = fs::remove_file(&temporary);
-    }
-    result
+    write_atomic(path, |file| file.write_all(jpeg))
 }
 
 /// Removes all but the newest `keep` pictures of `dir` by modification time. Best effort.
@@ -228,40 +209,6 @@ fn prune(dir: &Path, keep: usize) {
             tracing::warn!("The thumbnail {} was not removed: {error}", path.display());
         }
     }
-}
-
-#[cfg(unix)]
-fn create_private_dir(path: &Path) -> io::Result<()> {
-    use std::os::unix::fs::DirBuilderExt;
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(path)
-}
-
-#[cfg(not(unix))]
-fn create_private_dir(path: &Path) -> io::Result<()> {
-    fs::create_dir_all(path)
-}
-
-#[cfg(unix)]
-fn private_file(path: &Path) -> io::Result<File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(path)
-}
-
-#[cfg(not(unix))]
-fn private_file(path: &Path) -> io::Result<File> {
-    OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .open(path)
 }
 
 #[cfg(test)]
