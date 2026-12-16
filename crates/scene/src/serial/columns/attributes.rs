@@ -47,9 +47,9 @@ struct Colour<'a> {
     name: Option<&'a str>,
 }
 
-/// One attribute column: the name and its set cells.
-pub(super) struct Column<'a> {
-    pub(super) name: &'a str,
+/// One attribute column: the interned name and its set cells.
+pub(super) struct Column {
+    pub(super) name_id: u32,
     pub(super) kind: Kind,
     cells: Cells,
 }
@@ -63,7 +63,7 @@ fn dense<T: Copy>(rows: usize, missing: T, set: &[(usize, T)]) -> Vec<T> {
     cells
 }
 
-impl Column<'_> {
+impl Column {
     /// Appends the column's cell for each of `rows` rows.
     pub(super) fn write(&self, rows: usize, out: &mut Vec<u8>) {
         match &self.cells {
@@ -100,7 +100,7 @@ fn cell(value: &Value) -> Option<(Kind, Cell<'_>)> {
 
 /// The attribute columns of the primary classifications, and the strings and colours they use.
 pub(super) struct Attributes<'a> {
-    pub(super) columns: Vec<Column<'a>>,
+    pub(super) columns: Vec<Column>,
     by_kind: HashMap<(&'a str, Kind), usize>,
     pub(super) rgba: Vec<u32>,
     pub(super) score: Vec<f64>,
@@ -138,14 +138,18 @@ impl<'a> Attributes<'a> {
             };
             let name: &'a str = name;
             let at = *self.by_kind.entry((name, kind)).or_insert_with(|| {
-                strings.intern(name);
+                let name_id = strings.intern(name);
                 let cells = match kind {
                     Kind::Bool => Cells::Bool(Vec::new()),
                     Kind::Number => Cells::Number(Vec::new()),
                     Kind::Str => Cells::Str(Vec::new()),
                     Kind::Colors => Cells::Colors(Vec::new()),
                 };
-                self.columns.push(Column { name, kind, cells });
+                self.columns.push(Column {
+                    name_id,
+                    kind,
+                    cells,
+                });
                 self.columns.len() - 1
             });
             match (&mut self.columns[at].cells, parsed) {

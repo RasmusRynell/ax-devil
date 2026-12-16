@@ -265,11 +265,27 @@ impl Scene {
     /// Observation clocks are independent of the Scene key and are never synthesized.
     ///
     /// An id given twice keeps the position of its first entity and the value of its last.
-    pub fn with_entities(mut self, entities: Vec<Entity>) -> Result<Self, SceneError> {
+    pub fn with_entities(mut self, mut entities: Vec<Entity>) -> Result<Self, SceneError> {
+        for entity in &mut entities {
+            crate::order::order(&mut entity.observations);
+        }
+        if entities.len() <= 1 {
+            self.entities = entities;
+            return Ok(self);
+        }
+        let has_duplicates = {
+            let mut seen: HashSet<&str> = HashSet::with_capacity(entities.len());
+            !entities
+                .iter()
+                .all(|entity| seen.insert(entity.id.as_str()))
+        };
+        if !has_duplicates {
+            self.entities = entities;
+            return Ok(self);
+        }
         let mut slots: HashMap<EntityId, usize> = HashMap::with_capacity(entities.len());
         let mut unique: Vec<Entity> = Vec::with_capacity(entities.len());
-        for mut entity in entities {
-            crate::order::order(&mut entity.observations);
+        for entity in entities {
             match slots.entry(entity.id.clone()) {
                 Entry::Occupied(slot) => unique[*slot.get()] = entity,
                 Entry::Vacant(slot) => {

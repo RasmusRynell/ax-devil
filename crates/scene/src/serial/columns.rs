@@ -128,36 +128,6 @@ struct Row<'a> {
     primary: Option<&'a Classification>,
 }
 
-/// Distinct strings in the order they were first seen, after the motion states.
-struct Strings<'a> {
-    index: HashMap<&'a str, u32>,
-    list: Vec<&'a str>,
-}
-
-impl<'a> Strings<'a> {
-    fn new() -> Self {
-        let mut strings = Self {
-            index: HashMap::new(),
-            list: Vec::new(),
-        };
-        for (_, name) in MOTION_STATES {
-            strings.intern(name);
-        }
-        strings
-    }
-
-    fn intern(&mut self, text: &'a str) -> u32 {
-        if let Some(&id) = self.index.get(text) {
-            return id;
-        }
-        // More than u32::MAX strings fail the length check at the end.
-        let id = u32::try_from(self.list.len()).unwrap_or(NO_ID);
-        self.index.insert(text, id);
-        self.list.push(text);
-        id
-    }
-}
-
 /// The words of a row's class mask: bit `i % 32` of word `i / 32` set when option `i` of `policy` selects the entity
 /// by any class of its latest observation.
 fn class_mask(policy: &FilterPolicy, observation: &Observation) -> impl Iterator<Item = u32> {
@@ -270,17 +240,28 @@ pub fn encode_sample_item(scene: &Scene, policy: &FilterPolicy) -> Result<Vec<u8
         .map(|relation| strings.intern(relation.kind()))
         .collect();
     let vocab = count(strings.list.len())?;
+    strings.list.reserve(rows.len());
     let entity_ids: Vec<u32> = rows
         .iter()
-        .map(|row| strings.intern(row.entity.id().as_str()))
+        .map(|row| strings.intern_entity(row.entity.id().as_str()))
         .collect();
-    let row_of: HashMap<&str, u32> = rows
-        .iter()
-        .enumerate()
-        .map(|(row, entry)| (entry.entity.id().as_str(), count(row).unwrap_or(NO_ID)))
-        .collect();
+    let row_of: HashMap<&str, u32> = if relations.is_empty() {
+        HashMap::new()
+    } else {
+        rows.iter()
+            .enumerate()
+            .map(|(row, entry)| (entry.entity.id().as_str(), count(row).unwrap_or(NO_ID)))
+            .collect()
+    };
     let endpoint = |id: &str| row_of.get(id).copied().unwrap_or(NO_ID);
 
+    let total_points: usize = rows.iter().map(|row| polygon(row).len()).sum();
+    let points_count = count(total_points)?;
+    let mut end = 0_u32;
+    for text in &strings.list {
+        end = end.saturating_add(count(text.len())?);
+    }
+    let mask_words = policy.options.len().div_ceil(32);
     let mut item = Item {
         bytes: vec![0; HEADER_BYTES],
         offsets: [0; SECTIONS],
@@ -289,27 +270,28 @@ pub fn encode_sample_item(scene: &Scene, policy: &FilterPolicy) -> Result<Vec<u8
     for column in &attributes.columns {
         let at = item.align()?;
         column.write(rows.len(), &mut item.bytes);
-        attribute_index.extend([strings.intern(column.name), column.kind as u32, at]);
+        attribute_index.extend([column.name_id, column.kind as u32, at]);
     }
 
     let bounds = |row: &Row| {
         let bounds = row.observation.geometry.bounds();
         [bounds.left(), bounds.top(), bounds.right(), bounds.bottom()]
     };
-    let mut first = 0_usize;
-    let mut spans = Vec::with_capacity(rows.len() * 2);
-    for row in &rows {
-        let points = polygon(row).len();
-        spans.extend([count(first)?, count(points)?]);
-        first += points;
-    }
     item.section(Section::EntityId, |out| {
         u32s(out, entity_ids.iter().copied())
     })?;
     item.section(Section::Box, |out| {
         f32s(out, rows.iter().flat_map(bounds).map(|edge| edge as f32));
     })?;
-    item.section(Section::PolyIndex, |out| u32s(out, spans.iter().copied()))?;
+    item.section(Section::PolyIndex, |out| {
+        let mut first = 0_u32;
+        for row in &rows {
+            let points = polygon(row).len() as u32;
+            out.extend_from_slice(&first.to_le_bytes());
+            out.extend_from_slice(&points.to_le_bytes());
+            first += points;
+        }
+    })?;
     item.section(Section::PolyPoints, |out| {
         let points = rows.iter().flat_map(polygon);
         f32s(out, points.flat_map(|p| [p.x() as f32, p.y() as f32]));
@@ -356,11 +338,29 @@ pub fn encode_sample_item(scene: &Scene, policy: &FilterPolicy) -> Result<Vec<u8
             number(|c| c.confidence.map(|confidence| confidence.value())),
         );
     })?;
-    item.section(Section::ClassMask, |out| {
-        let masks = rows
-            .iter()
-            .flat_map(|row| class_mask(policy, row.observation));
-        u32s(out, masks);
+    item.section(Section::ClassMask, |out| match mask_words {
+        0 => {}
+        1 => {
+            let mut by_id: Vec<Option<u32>> = vec![None; vocab as usize];
+            for (row, &class_id) in rows.iter().zip(&classes) {
+                let word = if row.observation.classifications.len() == 1
+                    && let Some(slot) = by_id.get_mut(class_id as usize)
+                {
+                    *slot.get_or_insert_with(|| {
+                        class_mask(policy, row.observation).next().unwrap_or(0)
+                    })
+                } else {
+                    class_mask(policy, row.observation).next().unwrap_or(0)
+                };
+                out.extend_from_slice(&word.to_le_bytes());
+            }
+        }
+        _ => {
+            let masks = rows
+                .iter()
+                .flat_map(|row| class_mask(policy, row.observation));
+            u32s(out, masks);
+        }
     })?;
     item.section(Section::AttrIndex, |out| u32s(out, attribute_index))?;
     item.section(Section::ColorRgba, |out| {
@@ -379,14 +379,14 @@ pub fn encode_sample_item(scene: &Scene, policy: &FilterPolicy) -> Result<Vec<u8
     item.section(Section::RelTarget, |out| {
         u32s(out, relations.iter().map(|r| endpoint(r.target().as_str())));
     })?;
-    let mut end = 0_u32;
-    let mut string_offsets = Vec::with_capacity(strings.list.len() + 1);
-    for text in &strings.list {
-        string_offsets.push(end);
-        end = end.saturating_add(count(text.len())?);
-    }
-    string_offsets.push(end);
-    item.section(Section::StringOffsets, |out| u32s(out, string_offsets))?;
+    item.section(Section::StringOffsets, |out| {
+        let mut offset = 0_u32;
+        for text in &strings.list {
+            out.extend_from_slice(&offset.to_le_bytes());
+            offset = offset.saturating_add(text.len() as u32);
+        }
+        out.extend_from_slice(&offset.to_le_bytes());
+    })?;
     item.section(Section::StringBytes, |out| {
         strings
             .list
@@ -400,10 +400,10 @@ pub fn encode_sample_item(scene: &Scene, policy: &FilterPolicy) -> Result<Vec<u8
         VERSION,
         count(rows.len())?,
         count(relations.len())?,
-        count(first)?,
+        points_count,
         count(attributes.rgba.len())?,
         count(attributes.columns.len())?,
-        count(policy.options.len().div_ceil(32))?,
+        count(mask_words)?,
         count(strings.list.len())?,
         count(MOTION_STATES.len())?,
         vocab,
@@ -418,5 +418,7 @@ pub fn encode_sample_item(scene: &Scene, policy: &FilterPolicy) -> Result<Vec<u8
 }
 
 mod attributes;
+mod strings;
+use strings::Strings;
 #[cfg(test)]
 mod tests;
