@@ -147,10 +147,10 @@ export function ObjectsList({
   const searchBar = useRef<{ focus(): void }>(null);
   const { wire } = useMemo(() => parseSearch(applied), [applied]);
   const frame = source.shown(lane);
-  const objects = useMemo(() => frameObjects(frame), [frame]);
+  const inFile = scope === "file";
+  const objects = useMemo(() => (inFile ? NO_OBJECTS : frameObjects(frame)), [inFile, frame]);
   // What is in the frame on screen, whatever the lane's toggles and filter hide; File scope dims the rest, and nothing
   // while no frame is on screen.
-  const inFile = scope === "file";
   const onScreen = view.shown !== undefined;
   const drawn = useMemo(
     () => (inFile && onScreen ? drawnIds(frame) : null),
@@ -166,7 +166,7 @@ export function ObjectsList({
   useEffect(() => {
     source.fields.ask(frame, paths, inspectable);
   }, [source, frame, paths, leaves, inspectable]);
-  const ready = leaves.state === "ready" ? leaves.leaves : null;
+  const ready = !inFile && leaves.state === "ready" ? leaves.leaves : null;
   const matched = useMemo(
     () =>
       ready === null
