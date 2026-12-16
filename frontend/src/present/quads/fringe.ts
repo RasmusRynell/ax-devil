@@ -32,7 +32,7 @@ export function cornerOffsets(xy: ArrayLike<number>, count: number, out: Float64
     const next = (edge + 1) % count;
     const dx = xy[next * 2] - xy[edge * 2];
     const dy = xy[next * 2 + 1] - xy[edge * 2 + 1];
-    const length = Math.max(Math.hypot(dx, dy), 1e-12);
+    const length = Math.max(Math.sqrt(dx * dx + dy * dy), 1e-12);
     let nx = dy / length;
     let ny = -dx / length;
     const px = xy[edge * 2] + dx / 2 - nx * PROBE;
@@ -60,7 +60,7 @@ export function cornerOffsets(xy: ArrayLike<number>, count: number, out: Float64
     const ny = normals[corner * 2 + 1];
     let dx = normals[before * 2] + nx;
     let dy = normals[before * 2 + 1] + ny;
-    const length = Math.max(Math.hypot(dx, dy), 1e-12);
+    const length = Math.max(Math.sqrt(dx * dx + dy * dy), 1e-12);
     dx /= length;
     dy /= length;
     const scale = 1 / Math.max(dx * nx + dy * ny, 1 / MITER_LIMIT);
@@ -96,7 +96,9 @@ export function cornerOffsets(xy: ArrayLike<number>, count: number, out: Float64
     gaps[corner * 2] = nearest;
   }
   for (let corner = 0; corner < count; corner++) {
-    const reach = Math.hypot(out[corner * CORNER_FLOATS], out[corner * CORNER_FLOATS + 1]);
+    const dx = out[corner * CORNER_FLOATS];
+    const dy = out[corner * CORNER_FLOATS + 1];
+    const reach = Math.sqrt(dx * dx + dy * dy);
     out[corner * CORNER_FLOATS + 2] =
       GAP_SHARE *
       Math.min(Math.sqrt(gaps[corner * 2]) / Math.max(reach, 1), Math.sqrt(gaps[corner * 2 + 1]));

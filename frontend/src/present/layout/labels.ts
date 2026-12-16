@@ -127,17 +127,13 @@ export class Labels {
   }
 
   /**
-   * Lay out the text or label of the record at `base`, its reference rect (`l`, `t`, `r`, `b`) in target pixels.
+   * Lay out the text or label of the current record in its reference rect.
    * False when its lengths do not work. A label with nothing to show, or no candidate placement, draws nothing.
    */
   draw(
     plan: MarkPlan,
     marks: MarkBuffer,
     record: number,
-    l: number,
-    t: number,
-    r: number,
-    b: number,
     view: LayoutView,
     sink: PrimitiveSink,
   ): boolean {
@@ -201,7 +197,7 @@ export class Labels {
       }
     }
     if (!box.size(padX, padY, gap, dpr, inkOnly)) return true;
-    if (!this.choose(plan, marks, base, l, t, r, b, view)) return true;
+    if (!this.choose(plan, marks, base, view)) return true;
     const placed = plan.place[this.chosen];
     if (plain) sink.text(record, this.x, this.y, placed, size);
     else sink.label(record, this.x, this.y, placed, size, padX, padY, radius, gap);
@@ -218,36 +214,20 @@ export class Labels {
    * The first candidate whose box stays inside the image on every side where it puts the box outside the reference
    * rect, else the last candidate. Leaves the box placed there. False when no candidate applies.
    */
-  private choose(
-    plan: MarkPlan,
-    marks: MarkBuffer,
-    base: number,
-    l: number,
-    t: number,
-    r: number,
-    b: number,
-    view: LayoutView,
-  ): boolean {
+  private choose(plan: MarkPlan, marks: MarkBuffer, base: number, view: LayoutView): boolean {
     const mask = (marks.words[base + Rec.Flags] >>> 8) & 0xff;
     let last = -1;
     for (let i = 0; i < plan.place.length; i++) {
       if ((mask & (1 << i)) === 0) continue;
       last = i;
-      if (this.tryPlace(plan, i, l, t, r, b, view) && this.fits(plan, i, view)) return true;
+      if (this.tryPlace(plan, i, view) && this.fits(plan, i, view)) return true;
     }
     if (last < 0) return false;
-    return this.tryPlace(plan, last, l, t, r, b, view);
+    return this.tryPlace(plan, last, view);
   }
 
-  private tryPlace(
-    plan: MarkPlan,
-    i: number,
-    l: number,
-    t: number,
-    r: number,
-    b: number,
-    view: LayoutView,
-  ): boolean {
+  private tryPlace(plan: MarkPlan, i: number, view: LayoutView): boolean {
+    const { l, t, r, b } = this.sizes;
     const entry = plan.place[i];
     const dx = this.sizes.ofPlace(plan, i, 0);
     const dy = this.sizes.ofPlace(plan, i, 1);

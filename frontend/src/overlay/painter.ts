@@ -1,15 +1,23 @@
 /**
  * Draws each lane's quads with WebGL2 on the video's own context, one lane cell at a time. A lane keeps its quads and
  * polygon fills in GPU buffers, uploaded again only when its layout changed. Layers draw in order, each layer's polygon
- * fills (through the stencil) and then its quads, which sample the atlas page. The quads are laid out in CSS pixels of
- * the displayed picture and are stretched onto the picture and clipped to the cell.
+ * fills (triangles directly, others through the stencil) and then its quads, which sample the atlas page. Quads use
+ * CSS pixels of the displayed picture and are stretched onto the picture and clipped to the cell.
  */
 
 import type { LaneQuads } from "../present";
 import type { TextAtlas } from "./atlas";
-import { FILL_HEADER_FLOATS, FILL_VERTEX_FLOATS, QUAD_FLOATS } from "./quads";
+import { FILL_HEADER_FLOATS, FILL_VERTEX_FLOATS, QUAD_FLOATS, TRIANGLE_FLOATS } from "./quads";
 import { FadeLayer } from "./layer";
-import { FILL_FRAGMENT, FILL_VERTEX, QUAD_FRAGMENT, QUAD_VERTEX, compileProgram } from "./shaders";
+import {
+  FILL_FRAGMENT,
+  FILL_VERTEX,
+  QUAD_FRAGMENT,
+  QUAD_VERTEX,
+  TRIANGLE_VERTEX,
+  TRIANGLE_FRAGMENT,
+  compileProgram,
+} from "./shaders";
 
 /** A rectangle of the canvas in device pixels, from its top-left corner. */
 export type CellRect = { x: number; y: number; width: number; height: number };
@@ -52,13 +60,16 @@ export class OverlayPainter {
   readonly #gl: WebGL2RenderingContext;
   readonly #quads: Placed;
   readonly #fills: Placed;
+  readonly #triangles: Placed;
   readonly #uniforms: {
     atlas: WebGLUniformLocation | null;
     fill: WebGLUniformLocation | null;
     edge: WebGLUniformLocation | null;
+    fringe: WebGLUniformLocation | null;
   };
   readonly #quadArray: WebGLVertexArrayObject;
   readonly #fillArray: WebGLVertexArrayObject;
+  readonly #triangleArray: WebGLVertexArrayObject;
   readonly #lanes = new Map<number, LaneBuffers>();
   readonly #fade = new FadeLayer();
   #page: WebGLTexture | undefined;
@@ -69,10 +80,12 @@ export class OverlayPainter {
     this.#gl = gl;
     this.#quads = placed(gl, compileProgram(gl, QUAD_VERTEX, QUAD_FRAGMENT));
     this.#fills = placed(gl, compileProgram(gl, FILL_VERTEX, FILL_FRAGMENT));
+    this.#triangles = placed(gl, compileProgram(gl, TRIANGLE_VERTEX, TRIANGLE_FRAGMENT));
     this.#uniforms = {
       atlas: gl.getUniformLocation(this.#quads.program, "atlas"),
       fill: gl.getUniformLocation(this.#fills.program, "fill"),
       edge: gl.getUniformLocation(this.#fills.program, "edge"),
+      fringe: gl.getUniformLocation(this.#triangles.program, "fringe"),
     };
     gl.useProgram(this.#quads.program);
     gl.uniform1i(gl.getUniformLocation(this.#quads.program, "page"), ATLAS_UNIT);
@@ -80,6 +93,12 @@ export class OverlayPainter {
     this.#quadArray = gl.createVertexArray();
     gl.bindVertexArray(this.#quadArray);
     for (let location = 0; location < 7; location++) {
+      gl.enableVertexAttribArray(location);
+      gl.vertexAttribDivisor(location, 1);
+    }
+    this.#triangleArray = gl.createVertexArray();
+    gl.bindVertexArray(this.#triangleArray);
+    for (let location = 0; location < 6; location++) {
       gl.enableVertexAttribArray(location);
       gl.vertexAttribDivisor(location, 1);
     }
@@ -148,7 +167,8 @@ export class OverlayPainter {
     try {
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       if (faded) this.#fade.begin(gl);
-      for (const target of [this.#fills, this.#quads]) {
+      for (const target of [this.#fills, this.#triangles, this.#quads]) {
+        if (target !== this.#quads && quads.fills.length === 0) continue;
         gl.useProgram(target.program);
         gl.uniform2f(target.canvas, canvasWidth, canvasHeight);
         gl.uniform2f(target.offset, picture.x, picture.y);
@@ -192,8 +212,10 @@ export class OverlayPainter {
     this.#fade.dispose(gl);
     gl.deleteProgram(this.#quads.program);
     gl.deleteProgram(this.#fills.program);
+    gl.deleteProgram(this.#triangles.program);
     gl.deleteVertexArray(this.#quadArray);
     gl.deleteVertexArray(this.#fillArray);
+    gl.deleteVertexArray(this.#triangleArray);
     if (this.#page) gl.deleteTexture(this.#page);
   }
 
@@ -233,22 +255,25 @@ export class OverlayPainter {
     gl.bindBuffer(gl.ARRAY_BUFFER, buffers.quads);
     // Instanced attributes ignore the draw call's first vertex, so the layer's start is the pointers' offset.
     const base = from * QUAD_STRIDE;
-    for (let location = 0; location < 5; location++)
+    for (let location = 0; location < 4; location++)
       gl.vertexAttribPointer(location, 2, gl.FLOAT, false, QUAD_STRIDE, base + location * 8);
-    for (const location of [5, 6])
+    for (const location of [4, 5])
       gl.vertexAttribPointer(
         location,
         4,
         gl.UNSIGNED_BYTE,
         true,
         QUAD_STRIDE,
-        base + 40 + (location - 5) * 4,
+        base + 32 + (location - 4) * 4,
       );
+    // Same word as the pen, interpreted as a float only for lines.
+    gl.vertexAttribPointer(6, 1, gl.FLOAT, false, QUAD_STRIDE, base + 36);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, to - from);
   }
 
   /**
-   * Odd-even fills: each polygon's fan inverts the stencil, then the fan again paints where it is odd and clears it.
+   * Only polygons with more than three corners need odd-even fills: the fan inverts the stencil, then paints where
+   * it is odd and clears it.
    * The fan is the polygon pulled in by half a device pixel and the ring around it fades out half a device pixel
    * beyond the true edge, so the edge is antialiased; a polygon thinner than that band keeps its own edge as the fan.
    */
@@ -264,13 +289,25 @@ export class OverlayPainter {
     const gl = this.#gl;
     const blocks = fills.view();
     const words = new Uint32Array(blocks.buffer, blocks.byteOffset, blocks.length);
-    gl.useProgram(this.#fills.program);
-    gl.bindVertexArray(this.#fillArray);
     gl.bindBuffer(gl.ARRAY_BUFFER, buffers.fills);
+    const fringe = pixel / 2;
+    let stencil = false;
     for (let at = from; at < to;) {
       const corners = blocks[at];
+      if (corners === 3) {
+        const start = at;
+        do at += TRIANGLE_FLOATS;
+        while (at < to && blocks[at] === 3);
+        this.#drawTriangles(start, (at - start) / TRIANGLE_FLOATS, fringe);
+        stencil = false;
+        continue;
+      }
+      if (!stencil) {
+        gl.useProgram(this.#fills.program);
+        gl.bindVertexArray(this.#fillArray);
+        stencil = true;
+      }
       const color = words[at + 1];
-      const fringe = pixel / 2;
       gl.uniform2f(this.#uniforms.edge, fringe, blocks[at + 2] < fringe ? 0 : fringe);
       const base = (at + FILL_HEADER_FLOATS) * 4;
       gl.vertexAttribPointer(0, 2, gl.FLOAT, false, FILL_STRIDE, base);
@@ -296,5 +333,21 @@ export class OverlayPainter {
       gl.drawArrays(gl.TRIANGLE_STRIP, corners, 2 * corners + 2);
       at += FILL_HEADER_FLOATS + (3 * corners + 2) * FILL_VERTEX_FLOATS;
     }
+  }
+
+  /** Consecutive triangles stay in paint order, including the fringe of each before the next interior. */
+  #drawTriangles(start: number, count: number, fringe: number): void {
+    const gl = this.#gl;
+    gl.useProgram(this.#triangles.program);
+    gl.uniform1f(this.#uniforms.fringe, fringe);
+    gl.bindVertexArray(this.#triangleArray);
+    const stride = TRIANGLE_FLOATS * 4;
+    const corners = (start + FILL_HEADER_FLOATS) * 4;
+    for (let i = 0; i < 3; i++)
+      gl.vertexAttribPointer(i, 4, gl.FLOAT, false, stride, corners + i * 16);
+    gl.vertexAttribPointer(3, 3, gl.FLOAT, false, stride, corners + 48);
+    gl.vertexAttribPointer(4, 1, gl.FLOAT, false, stride, start * 4 + 8);
+    gl.vertexAttribPointer(5, 4, gl.UNSIGNED_BYTE, true, stride, start * 4 + 4);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, 21, count);
   }
 }

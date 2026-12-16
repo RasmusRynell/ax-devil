@@ -17,12 +17,12 @@ vec4 place(vec2 position) {
 /** One instanced quad per shape, glyph or label part (layout in quads.ts). */
 export const QUAD_VERTEX = `#version 300 es
 layout(location = 0) in vec2 origin;
-layout(location = 1) in vec2 axis;
-layout(location = 2) in vec2 size;
-layout(location = 3) in vec2 radiusStroke;
-layout(location = 4) in vec2 dashKind;
-layout(location = 5) in vec4 fill;
-layout(location = 6) in vec4 pen;
+layout(location = 1) in vec2 size;
+layout(location = 2) in vec2 radiusStroke;
+layout(location = 3) in vec2 dashKind;
+layout(location = 4) in vec4 fill;
+layout(location = 5) in vec4 pen;
+layout(location = 6) in float phase;
 out vec2 vUv;
 out vec2 vSize;
 out vec2 vRadiusStroke;
@@ -43,8 +43,10 @@ void main() {
     vUv = local;
   }
   vSize = size;
-  vRadiusStroke = radiusStroke;
-  vDashKind = dashKind;
+  bool line = dashKind.y == 2. || dashKind.y == 4.;
+  vec2 axis = line ? radiusStroke : vec2(1., 0.);
+  vRadiusStroke = line ? vec2(dashKind.y == 4. ? size.y * .5 : 0., phase) : radiusStroke;
+  vDashKind = line ? vec2(dashKind.x, 2.) : dashKind;
   vFill = fill;
   vPen = pen;
   gl_Position = place(origin + axis * local.x + vec2(-axis.y, axis.x) * local.y);
@@ -160,6 +162,38 @@ uniform vec4 fill;
 in float vCoverage;
 out vec4 color;
 void main() { color = fill * vCoverage; }`;
+
+/** One instance per triangle. Draw the inner triangle then the same six triangles as the fill fringe strip. */
+export const TRIANGLE_VERTEX = `#version 300 es
+layout(location = 0) in vec4 a;
+layout(location = 1) in vec4 b;
+layout(location = 2) in vec4 c;
+layout(location = 3) in vec3 room;
+layout(location = 4) in float measure;
+layout(location = 5) in vec4 fill;
+uniform float fringe;
+flat out vec4 vColor;
+out float vCoverage;
+${PLACE}
+void main() {
+  // Even indices are faded vertices, odd indices their filled neighbours.
+  const int indices[21] = int[21](1,3,5, 0,1,2, 2,1,3, 2,3,4, 4,3,5, 4,5,0, 0,5,1);
+  int index = indices[gl_VertexID];
+  int i = index >> 1;
+  vec4 vertex = i == 0 ? a : (i == 1 ? b : c);
+  float inset = measure < fringe ? 0. : min(fringe, room[i]);
+  bool inner = (index & 1) != 0;
+  gl_Position = place(vertex.xy + vertex.zw * (inner ? -inset : fringe));
+  vColor = fill;
+  vCoverage = inner ? 1. : 0.;
+}`;
+
+export const TRIANGLE_FRAGMENT = `#version 300 es
+precision mediump float;
+flat in vec4 vColor;
+in float vCoverage;
+out vec4 color;
+void main() { color = vColor * vCoverage; }`;
 
 /** One triangle over the whole target, with no vertex data. */
 export const COMPOSITE_VERTEX = `#version 300 es

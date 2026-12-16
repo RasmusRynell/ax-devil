@@ -2,21 +2,21 @@
  * The overlay quad: one instanced quad per shape, glyph or label part, in target CSS pixels, and the writer that
  * collects them. The fragment shader (painter shaders) turns each into antialiased ink by its kind.
  *
- * A quad's twelve 4-byte fields: x, y (top-left before padding), ux, uy (unit u axis; a line's direction), w, h (shape
- * size), radius (corner or cap radius; a glyph's atlas u texel), stroke (inward stroke width; a line's dash phase; a
- * glyph's atlas v texel), dash (dash period, 0 solid), kind, fill and pen (premultiplied RGBA bytes). Quads hold the
+ * A quad's ten 4-byte fields: x, y (top-left before padding), w, h, radius and stroke (atlas u, v for glyphs),
+ * dash period (0 solid), kind, fill and pen (premultiplied RGBA bytes). Only lines rotate: they use the radius and
+ * stroke fields for their unit axis and the unused pen for their dash phase. Quads hold the
  * shape itself; the vertex shader pads shape quads by `PAD` on every side for the edge antialiasing, glyphs not.
  */
 
 /** Floats per quad. */
-export const QUAD_FLOATS = 12;
+export const QUAD_FLOATS = 10;
 /** Shape quads extend this many target pixels beyond the shape so the shader can antialias its edge. */
 export const PAD = 1;
 /** The dash period in stroke widths: a dash and a gap of three widths each. */
 export const DASH_PERIOD = 6;
 
 /** What a quad draws, read by the fragment shader. */
-export const Kind = { rect: 0, ellipse: 1, line: 2, glyph: 3 } as const;
+export const Kind = { rect: 0, ellipse: 1, line: 2, glyph: 3, roundLine: 4 } as const;
 /** One of `Kind`. */
 export type Kind = (typeof Kind)[keyof typeof Kind];
 
@@ -58,37 +58,66 @@ export class QuadWriter {
     kind: Kind,
     x: number,
     y: number,
-    ux: number,
-    uy: number,
     w: number,
     h: number,
     radius: number,
     stroke: number,
     dash: number,
     fill: number,
-    pen: number,
+    penOrPhase: number,
   ): void {
-    if (this.#length + QUAD_FLOATS > this.#f32.length) {
-      const grown = new Float32Array(this.#f32.length * 2);
-      grown.set(this.#f32);
-      this.#f32 = grown;
-      this.#u32 = new Uint32Array(grown.buffer);
-    }
+    if (this.#length + QUAD_FLOATS > this.#f32.length) this.#grow(this.#length + QUAD_FLOATS);
     const f = this.#f32;
     const at = this.#length;
     f[at] = x;
     f[at + 1] = y;
-    f[at + 2] = ux;
-    f[at + 3] = uy;
-    f[at + 4] = w;
-    f[at + 5] = h;
-    f[at + 6] = radius;
-    f[at + 7] = stroke;
-    f[at + 8] = dash;
-    f[at + 9] = kind;
-    this.#u32[at + 10] = fill;
-    this.#u32[at + 11] = pen;
+    f[at + 2] = w;
+    f[at + 3] = h;
+    f[at + 4] = radius;
+    f[at + 5] = stroke;
+    f[at + 6] = dash;
+    f[at + 7] = kind;
+    this.#u32[at + 8] = fill;
+    if (kind === Kind.line || kind === Kind.roundLine) f[at + 9] = penOrPhase;
+    else this.#u32[at + 9] = penOrPhase;
     this.#length = at + QUAD_FLOATS;
+  }
+
+  #grow(needed: number): void {
+    const grown = new Float32Array(Math.max(needed, this.#f32.length * 2));
+    grown.set(this.#f32);
+    this.#f32 = grown;
+    this.#u32 = new Uint32Array(grown.buffer);
+  }
+
+  /** Stamp a run's cached origin-relative (x, y, w, h, u, v) glyphs in one reservation. */
+  glyphs(
+    pool: Float64Array,
+    first: number,
+    end: number,
+    x: number,
+    y: number,
+    inverse: number,
+    fill: number,
+  ): void {
+    const needed = this.#length + (end - first) * QUAD_FLOATS;
+    if (needed > this.#f32.length) this.#grow(needed);
+    const f = this.#f32;
+    let at = this.#length;
+    for (let i = first * 6; i < end * 6; i += 6) {
+      f[at] = (x + pool[i]) * inverse;
+      f[at + 1] = (y + pool[i + 1]) * inverse;
+      f[at + 2] = pool[i + 2] * inverse;
+      f[at + 3] = pool[i + 3] * inverse;
+      f[at + 4] = pool[i + 4];
+      f[at + 5] = pool[i + 5];
+      f[at + 6] = 0;
+      f[at + 7] = Kind.glyph;
+      this.#u32[at + 8] = fill;
+      this.#u32[at + 9] = 0;
+      at += QUAD_FLOATS;
+    }
+    this.#length = needed;
   }
 
   /** A filled rounded rectangle without stroke, padded for antialiasing (label backgrounds and bars). */
@@ -100,7 +129,7 @@ export class QuadWriter {
     radius: number,
     fill: number,
   ): void {
-    this.push(Kind.rect, left, top, 1, 0, width, height, radius, 0, 0, fill, 0);
+    this.push(Kind.rect, left, top, width, height, radius, 0, 0, fill, 0);
   }
 
   /** The quads written since `from`, copied into an array of their own that can be transferred. */
@@ -144,8 +173,6 @@ export function outlined(
     kind,
     left - half,
     top - half,
-    1,
-    0,
     width + stroke,
     height + stroke,
     radius,
@@ -163,8 +190,8 @@ export function square(out: QuadWriter, cx: number, cy: number, size: number, co
 }
 
 /**
- * A stroke from (x1, y1) to (x2, y2) as a rotated rectangle. `cap` is the cap radius (0 square, half the stroke
- * round) and `phase` how far along the dash pattern the line starts. Returns the segment's length.
+ * A stroke from (x1, y1) to (x2, y2) as a rotated rectangle. `round` selects round rather than square caps;
+ * `phase` is how far along the dash pattern the line starts. Returns the segment's length.
  */
 export function segment(
   out: QuadWriter,
@@ -173,7 +200,7 @@ export function segment(
   x2: number,
   y2: number,
   stroke: number,
-  cap: number,
+  round: boolean,
   phase: number,
   dash: number,
   color: number,
@@ -189,18 +216,16 @@ export function segment(
   // The quad's u axis runs along the line and its v axis across; its origin is half a stroke behind the start and
   // half a stroke to the left.
   out.push(
-    Kind.line,
+    round ? Kind.roundLine : Kind.line,
     x1 - half * (ux - uy),
     y1 - half * (uy + ux),
-    ux,
-    uy,
     length + stroke,
     stroke,
-    cap,
-    phase - half,
+    ux,
+    uy,
     dash,
     color,
-    color,
+    phase - half,
   );
   return length;
 }
@@ -234,7 +259,7 @@ export function path(
       points[to] * width,
       points[to + 1] * height,
       stroke,
-      stroke / 2,
+      true,
       travelled,
       dash,
       color,
@@ -249,3 +274,5 @@ export function path(
 export const FILL_VERTEX_FLOATS = 6;
 /** Floats before a fill block's vertices: the corner count, the premultiplied RGBA word and the measure. */
 export const FILL_HEADER_FLOATS = 3;
+/** A triangle carries the same fill header, three (x, y, dx, dy) corners and their three inset limits. */
+export const TRIANGLE_FLOATS = FILL_HEADER_FLOATS + 15;

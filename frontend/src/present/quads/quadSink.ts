@@ -9,7 +9,7 @@ import {
   square,
 } from "../../overlay/quads";
 import type { PrimitiveSink } from "../layout/sink";
-import { GLYPH, type RunCache } from "../text/runCache";
+import type { RunCache } from "../text/runCache";
 import type { LaneQuads } from "./lane";
 
 /** The colours seen lately and their words: a frame uses a handful, over and over. */
@@ -121,7 +121,7 @@ export class QuadSink implements PrimitiveSink {
         x2,
         y2,
         strokeWidth,
-        0,
+        false,
         0,
         dashed ? strokeWidth * DASH_PERIOD : 0,
         pen,
@@ -181,26 +181,14 @@ export class QuadSink implements PrimitiveSink {
     dpr: number,
     color: number,
   ): void {
-    const word = premultipliedWord(color);
-    const quads = this.out.quads;
-    const inverse = 1 / dpr;
-    const pool = runs.glyphs;
-    const end = runs.glyphEnd[entry] * GLYPH;
-    for (let at = runs.glyphFirst[entry] * GLYPH; at < end; at += GLYPH) {
-      quads.push(
-        Kind.glyph,
-        (originX + pool[at]) * inverse,
-        (originY + pool[at + 1]) * inverse,
-        1,
-        0,
-        pool[at + 2] * inverse,
-        pool[at + 3] * inverse,
-        pool[at + 4],
-        pool[at + 5],
-        0,
-        word,
-        0,
-      );
-    }
+    this.out.quads.glyphs(
+      runs.glyphs,
+      runs.glyphFirst[entry],
+      runs.glyphEnd[entry],
+      originX,
+      originY,
+      1 / dpr,
+      premultipliedWord(color),
+    );
   }
 }

@@ -7,9 +7,8 @@ export share it.
 - Pure: no DOM and no GL, so it runs in Node tests and the export page. Painting and the glyph atlas stay in
   `../overlay/`.
 - The per-frame path retains nothing but the caches below and the text run cache of each atlas page: typed arrays are
-  reused per lane, strings compare by id, closures are made at compile time. It does make short-lived garbage, about
-  140-300 B per row for a whole catalog, because V8 boxes the numbers closures return; the cost to judge is GC pause time in the benchmark, not
-  allocation count.
+  reused per lane, strings compare by id, closures are made at compile time. V8 can still box numbers passed between
+  functions. Judge short-lived garbage by layout and GC times in `make bench-present`, not allocation count alone.
 - Marks carry lengths tagged in pixels or image units, so zoom and resize only lay out again. `LayoutView.zoom` is the
   page zoom: pixel lengths are divided by it, so overlays keep their size on screen.
 - The backend never interprets a Lane Style; export carries it frozen.

@@ -142,9 +142,7 @@ export class Layouter {
     const t = f32[base + Rec.Geometry + 1] * height;
     const r = f32[base + Rec.Geometry + 2] * width;
     const b = f32[base + Rec.Geometry + 3] * height;
-    // A line has no reference rect; its bounding box stands in for the gate and for `box.*` lengths.
-    if (plan.kind === Kind.Line) sizes.box(Math.abs(r - l), Math.abs(b - t));
-    else sizes.box(r - l, b - t);
+    sizes.box(l, t, r, b, plan.kind === Kind.Line);
     if (plan.len[Len.MinSize].present && !(sizes.boxMin > sizes.of(plan, Len.MinSize))) return;
     const visible = view.visible;
     // A mark outside the window is still checked, so a row's failure does not depend on what is on screen.
@@ -153,27 +151,25 @@ export class Layouter {
     let ok: boolean;
     switch (plan.kind) {
       case Kind.Box:
-        ok = this.box(plan, marks, base, l, t, r, b, out);
+        ok = this.box(plan, marks, base, out);
         break;
       case Kind.Circle:
-        ok = this.circle(plan, marks, base, l, t, r, b, out);
+        ok = this.circle(plan, marks, base, out);
         break;
       case Kind.Bar:
-        ok = this.bar(plan, marks, base, l, t, r, b, out);
+        ok = this.bar(plan, marks, base, out);
         break;
       case Kind.Line:
-        ok = this.line(plan, marks, base, l, t, r, b, out);
+        ok = this.line(plan, marks, base, out);
         break;
       case Kind.Arrow:
-        ok = this.arrow(plan, marks, base, l, t, r, b, view, out);
+        ok = this.arrow(plan, marks, base, view, out);
         break;
       case Kind.Polygon:
         ok = this.polygon(plan, marks, base, cols, view, out);
         break;
       default:
-        ok = culled
-          ? this.labels.usable(plan)
-          : this.labels.draw(plan, marks, record, l, t, r, b, view, sink);
+        ok = culled ? this.labels.usable(plan) : this.labels.draw(plan, marks, record, view, sink);
         break;
     }
     if (ok) return;
@@ -225,15 +221,9 @@ export class Layouter {
   }
 
   /** The mark's rect, pinned inside the reference rect or the reference rect grown by its outset; false if lengths are unusable. */
-  private place(
-    plan: MarkPlan,
-    l: number,
-    t: number,
-    r: number,
-    b: number,
-    circle: number,
-  ): boolean {
+  private place(plan: MarkPlan, circle: number): boolean {
     const sizes = this.sizes;
+    const { l, t, r, b } = sizes;
     const len = plan.len;
     const dx = sizes.of(plan, Len.Dx);
     const dy = sizes.of(plan, Len.Dy);
@@ -304,17 +294,8 @@ export class Layouter {
     return (flags & Flag.Stroke) !== 0 ? width : 0;
   }
 
-  private box(
-    plan: MarkPlan,
-    marks: MarkBuffer,
-    base: number,
-    l: number,
-    t: number,
-    r: number,
-    b: number,
-    sink: PrimitiveSink,
-  ): boolean {
-    if (!this.place(plan, l, t, r, b, 0)) return false;
+  private box(plan: MarkPlan, marks: MarkBuffer, base: number, sink: PrimitiveSink): boolean {
+    if (!this.place(plan, 0)) return false;
     const width = this.stroke(plan, marks, base);
     const radius = this.sizes.of(plan, Len.Radius);
     if (!(width >= 0 && radius >= 0)) return false;
@@ -336,19 +317,10 @@ export class Layouter {
     return true;
   }
 
-  private circle(
-    plan: MarkPlan,
-    marks: MarkBuffer,
-    base: number,
-    l: number,
-    t: number,
-    r: number,
-    b: number,
-    sink: PrimitiveSink,
-  ): boolean {
+  private circle(plan: MarkPlan, marks: MarkBuffer, base: number, sink: PrimitiveSink): boolean {
     const radius = this.sizes.of(plan, Len.R);
     const width = this.stroke(plan, marks, base);
-    if (!(radius >= 0 && width >= 0) || !this.place(plan, l, t, r, b, radius)) return false;
+    if (!(radius >= 0 && width >= 0) || !this.place(plan, radius)) return false;
     if (!(radius > 0)) return true;
     const words = marks.words;
     const flags = words[base + Rec.Flags];
@@ -365,21 +337,12 @@ export class Layouter {
     return true;
   }
 
-  private bar(
-    plan: MarkPlan,
-    marks: MarkBuffer,
-    base: number,
-    l: number,
-    t: number,
-    r: number,
-    b: number,
-    sink: PrimitiveSink,
-  ): boolean {
-    if (!this.place(plan, l, t, r, b, 0)) return false;
+  private bar(plan: MarkPlan, marks: MarkBuffer, base: number, sink: PrimitiveSink): boolean {
+    if (!this.place(plan, 0)) return false;
     const { x, y, w, h } = this.rect;
     const value = marks.f32[base + Rec.A];
     const filled = h * Math.min(1, Math.max(0, value));
-    if (!(r - l > 0 && b - t > 0 && w > 0 && filled > 0)) return true;
+    if (!(this.sizes.boxMin > 0 && w > 0 && filled > 0)) return true;
     const flags = marks.words[base + Rec.Flags];
     sink.box(
       x,
@@ -395,27 +358,16 @@ export class Layouter {
     return true;
   }
 
-  private line(
-    plan: MarkPlan,
-    marks: MarkBuffer,
-    base: number,
-    _l: number,
-    _t: number,
-    _r: number,
-    _b: number,
-    sink: PrimitiveSink,
-  ): boolean {
+  private line(plan: MarkPlan, marks: MarkBuffer, base: number, sink: PrimitiveSink): boolean {
     const width = this.stroke(plan, marks, base);
     if (!(width >= 0)) return false;
     const flags = marks.words[base + Rec.Flags];
-    const f32 = marks.f32;
-    const w = this.sizes.imageW;
-    const h = this.sizes.imageH;
+    const { l, t, r, b } = this.sizes;
     sink.line(
-      f32[base + Rec.Geometry] * w,
-      f32[base + Rec.Geometry + 1] * h,
-      f32[base + Rec.Geometry + 2] * w,
-      f32[base + Rec.Geometry + 3] * h,
+      l,
+      t,
+      r,
+      b,
       width > 0 ? marks.words[base + Rec.Stroke] : 0,
       width,
       width > 0 && (flags & Flag.Dash) !== 0,
@@ -454,10 +406,6 @@ export class Layouter {
     plan: MarkPlan,
     marks: MarkBuffer,
     base: number,
-    l: number,
-    t: number,
-    r: number,
-    b: number,
     view: LayoutView,
     sink: PrimitiveSink,
   ): boolean {
@@ -483,6 +431,7 @@ export class Layouter {
     const ux = dx / magnitude;
     const uy = dy / magnitude;
     const shaft = Math.min(magnitude, maximum);
+    const { l, t, r, b } = sizes;
     const ox = (l + r) / 2;
     const oy = (t + b) / 2;
     const ex = ox + ux * shaft;
