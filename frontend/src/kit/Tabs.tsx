@@ -16,7 +16,7 @@ interface Props<T extends string> {
   onChange: (tab: T) => void;
   /** The `id` of the panel the selected tab shows. */
   panelId: string;
-  /** Tabs whose controls are active, independently of selection: an accent dot after the name says so. */
+  /** Tabs whose controls are active, independently of selection: an accent dot at the tab's corner says so. */
   active?: Partial<Record<T, boolean>>;
   /** How many a tab holds, shown after its name. */
   counts?: Partial<Record<T, number>>;
@@ -121,11 +121,11 @@ export function Tabs<T extends string>({
             onKeyDown(event, at);
           }}
           onKeyUp={keys}
-          className={`${QUIET} ${scrolls ? "shrink-0 whitespace-nowrap" : "-mb-hairline"} ${column ? "@pages:-ml-hairline @pages:border-b-0 @pages:border-l-edge" : ""} border-b-edge border-transparent focus-ring-inset aria-selected:border-accent aria-selected:font-medium`}
+          className={`${QUIET} ${scrolls ? "shrink-0 whitespace-nowrap" : "-mb-hairline"} ${column ? "@pages:-ml-hairline @pages:border-b-0 @pages:border-l-edge" : ""} relative border-b-edge border-transparent focus-ring-inset aria-selected:border-accent aria-selected:font-medium`}
         >
           {name}
           {active[name] && (
-            <span aria-hidden className="inline-block size-m shrink-0 rounded-pill bg-accent" />
+            <span aria-hidden className="absolute top-xs right-xs size-s rounded-pill bg-accent" />
           )}
           {counts[name] !== undefined && (
             <>

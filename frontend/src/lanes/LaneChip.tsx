@@ -122,7 +122,7 @@ export function LaneChip({
                 <Icon name="triangle-alert" />
               </span>
             }
-            className="size-row justify-center"
+            className="size-target justify-center"
           >
             <div className="flex flex-col items-start gap-m">
               <NoticeList notices={notices} />
@@ -139,7 +139,7 @@ export function LaneChip({
             onCanvas
             label={`${lane.label}: settings`}
             trigger={<Icon name="sliders-horizontal" />}
-            className="size-row justify-center"
+            className="size-target justify-center"
           >
             {(close) => (
               <LaneMenu

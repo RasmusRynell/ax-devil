@@ -23,7 +23,7 @@ export interface TransportTools {
   onToggle: () => void;
 }
 
-const BUTTON = "size-row rounded-control";
+const BUTTON = "size-target rounded-control";
 // The video area (`@container/video`, see FrameDisplay) narrows the bar part by part, so it never wraps over the picture.
 const STEPS = "@max-transport-steps/video:hidden";
 const READOUT = "@max-transport/video:hidden";

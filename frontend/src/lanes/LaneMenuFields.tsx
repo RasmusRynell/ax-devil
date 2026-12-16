@@ -4,7 +4,6 @@ import { reasonOf } from "../client/errors";
 import type { SettingsState } from "../generated/api";
 import type { SettingKey } from "../generated/settings";
 import { Button } from "../kit/Button";
-import { Chip } from "../kit/Chips";
 import { Icon } from "../kit/Icon";
 import { FormRow } from "../kit/Form";
 import { FIELD } from "../kit/look";
@@ -100,7 +99,7 @@ export function Group({ label, children }: { label: string; children: ReactNode 
 
 /**
  * Saves the lane's `value` as the Personal setting new views start with. While the lane already has the saved
- * default a check chip says so instead; a refusal shows beside the button. `usable` is false when the lane's value cannot be a
+ * default a check mark says so instead; a refusal shows beside the button. `usable` is false when the lane's value cannot be a
  * default.
  */
 export function MakeDefault({
@@ -122,12 +121,10 @@ export function MakeDefault({
   return (
     <div className="col-span-full flex flex-col items-start gap-s">
       {isDefault ? (
-        <Chip tone="success">
-          <span className="inline-flex items-center gap-xs">
-            <Icon name="check" />
-            Default for new views
-          </span>
-        </Chip>
+        <span className="flex min-h-row items-center gap-xs text-success">
+          <Icon name="check" />
+          Default for new views
+        </span>
       ) : (
         <Button
           disabled={!usable}

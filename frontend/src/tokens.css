@@ -141,9 +141,9 @@
   --tracking-caption: 0.08em;
 
   --spacing-icon: calc(var(--text-body) * 1.2);
-  --spacing-row: calc(
-    var(--text-body) + 10px
-  ); /* 24px at the system size: the WCAG 2.2 AA least target */
+  --spacing-row: calc(var(--text-body) + 8px);
+  /* An icon button alone over the video: never below the WCAG 2.2 AA 24px target, while rows stay compact. */
+  --spacing-target: max(24px, var(--spacing-row));
   --spacing-header: calc(var(--text-body) + 12px);
   --spacing-bar: calc(var(--text-body) + 16px);
   --spacing-segment: calc(var(--spacing-row) - 2 * (var(--spacing-xs) + var(--spacing-hairline)));
@@ -168,10 +168,11 @@
   --spacing-label: 22ch; /* the most a form's label column takes; a longer label wraps */
   --spacing-nav: 16ch; /* the vertical list of pages, wide enough for "Stream defaults" */
   /* A video narrower than these drops its time and speed readouts, then its step buttons, then its controls, so its
-     transport bar stays one row instead of stacking over the picture. */
-  --container-transport: 48ch;
-  --container-transport-steps: 32ch;
-  --container-transport-least: 18ch;
+     transport bar does not stack over the picture of a small split pane. All stay below the window minimum at 200%
+     zoom (320px), where every control shows. */
+  --container-transport: 36ch;
+  --container-transport-steps: 26ch;
+  --container-transport-least: 16ch;
   --container-pages: 64ch; /* the room a list of pages needs beside its page; in less it runs along the top */
   --spacing-panel: 48ch;
   --spacing-popover: 44ch; /* the content of the lane settings popover, inside the 48ch a popover may take */
