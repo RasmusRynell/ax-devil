@@ -95,19 +95,44 @@ export function recordOf(object: FrameObject, leaves?: FrameLeaves | null): Sear
 /** Ids order with digit runs by value, so `id9` comes before `id10`. */
 const byId = new Intl.Collator(undefined, { numeric: true }).compare;
 
-const idOf = (object: FrameObject): string => object.id;
+const isDigit = (code: number): boolean => code >= 48 && code <= 57;
 
-/** What Frame scope sorts by for each key but `id`; a missing number is the lowest. */
-const FRAME_KEYS: Partial<Record<SortKey, (object: FrameObject) => string | number>> = {
-  class: (object) => object.className.toLowerCase(),
-  score: (object) => object.score ?? -Infinity,
-  confidence: (object) => object.confidence ?? -Infinity,
-  motion: (object) => object.motion,
-};
+/**
+ * Fast path for `byId` on ASCII strings sharing a prefix and ending in distinct safe-integer digit suffixes; every
+ * other pair (non-ASCII, non-digit suffix, equal value, or >15 digits) falls back to `Intl.Collator`.
+ */
+function compareIds(a: string, b: string): number {
+  if (a === b) return 0;
+  const aLen = a.length;
+  const bLen = b.length;
+  const minLen = aLen < bLen ? aLen : bLen;
+  let i = 0;
+  while (i < minLen) {
+    const ca = a.charCodeAt(i);
+    if (ca >= 128) return byId(a, b);
+    if (ca !== b.charCodeAt(i)) break;
+    i++;
+  }
+  while (i > 0 && isDigit(a.charCodeAt(i - 1))) i--;
+  if (i >= aLen || i >= bLen || aLen - i > 15 || bLen - i > 15) return byId(a, b);
+  let na = 0;
+  for (let ia = i; ia < aLen; ia++) {
+    const c = a.charCodeAt(ia);
+    if (!isDigit(c)) return byId(a, b);
+    na = na * 10 + (c - 48);
+  }
+  let nb = 0;
+  for (let ib = i; ib < bLen; ib++) {
+    const c = b.charCodeAt(ib);
+    if (!isDigit(c)) return byId(a, b);
+    nb = nb * 10 + (c - 48);
+  }
+  return na === nb ? byId(a, b) : na < nb ? -1 : 1;
+}
 
-/** An object with the key it sorts by. */
+/** An object with the lower-cased class name it sorts by. */
 interface Keyed {
-  key: string | number;
+  label: string;
   object: FrameObject;
 }
 
@@ -116,14 +141,38 @@ export function sortObjects(
   objects: readonly FrameObject[],
   { key, descending }: Sort,
 ): FrameObject[] {
-  // Each key is computed once, not on every comparison.
-  const keyOf = key === "id" ? idOf : (FRAME_KEYS[key] ?? idOf);
-  const rows: Keyed[] = objects.map((object) => ({ key: keyOf(object), object }));
   const flip = descending ? -1 : 1;
-  const byKey =
-    key === "id"
-      ? (a: Keyed, b: Keyed) => byId(a.object.id, b.object.id)
-      : (a: Keyed, b: Keyed) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
-  rows.sort((a, b) => byKey(a, b) * flip || byId(a.object.id, b.object.id));
-  return rows.map((row) => row.object);
+  if (key === "class") {
+    const rows: Keyed[] = objects.map((object) => ({
+      label: object.className.toLowerCase(),
+      object,
+    }));
+    rows.sort((a, b) =>
+      a.label < b.label ? -flip : a.label > b.label ? flip : compareIds(a.object.id, b.object.id),
+    );
+    return rows.map((row) => row.object);
+  }
+  const out = [...objects];
+  if (key === "id") {
+    out.sort((a, b) => compareIds(a.id, b.id) * flip);
+  } else if (key === "score") {
+    out.sort((a, b) => {
+      const ka = a.score ?? -Infinity;
+      const kb = b.score ?? -Infinity;
+      return ka < kb ? -flip : ka > kb ? flip : compareIds(a.id, b.id);
+    });
+  } else if (key === "confidence") {
+    out.sort((a, b) => {
+      const ka = a.confidence ?? -Infinity;
+      const kb = b.confidence ?? -Infinity;
+      return ka < kb ? -flip : ka > kb ? flip : compareIds(a.id, b.id);
+    });
+  } else if (key === "motion") {
+    out.sort((a, b) =>
+      a.motion < b.motion ? -flip : a.motion > b.motion ? flip : compareIds(a.id, b.id),
+    );
+  } else {
+    out.sort((a, b) => (a.id < b.id ? -flip : a.id > b.id ? flip : 0));
+  }
+  return out;
 }

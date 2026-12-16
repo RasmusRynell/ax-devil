@@ -167,16 +167,17 @@ export function ObjectsList({
     source.fields.ask(frame, paths, inspectable);
   }, [source, frame, paths, leaves, inspectable]);
   const ready = !inFile && leaves.state === "ready" ? leaves.leaves : null;
-  const matched = useMemo(
-    () =>
-      ready === null
-        ? []
-        : sortObjects(
-            objects.filter((object) => matches(wire, recordOf(object, ready))),
-            sorts.frame,
-          ),
-    [objects, wire, ready, sorts.frame],
+  const hasSearch = wire.groups.length > 0;
+  const records = useMemo(
+    () => (ready === null || !hasSearch ? null : objects.map((object) => recordOf(object, ready))),
+    [objects, hasSearch, ready],
   );
+  const matched = useMemo(() => {
+    if (ready === null) return NO_OBJECTS;
+    const kept =
+      records === null ? objects : objects.filter((_, index) => matches(wire, records[index]));
+    return sortObjects(kept, sorts.frame);
+  }, [objects, records, wire, ready, sorts.frame]);
   // While the leaves of the sample on screen are awaited, the last completed result of the same search stays for a
   // brief grace window; another search, an unavailable search, or a slow reply drops it.
   const settledFrame = useHeldWhileLoading(
@@ -187,14 +188,8 @@ export function ObjectsList({
   const found = settledFrame.value ?? NO_OBJECTS;
   const foundAt = useMemo(() => new Map(found.map(({ id }, index) => [id, index])), [found]);
   const missing = useMemo(
-    () =>
-      ready === null
-        ? []
-        : missingPaths(
-            wire,
-            objects.map((object) => recordOf(object, ready)),
-          ),
-    [objects, wire, ready],
+    () => (records === null ? NO_PATHS : missingPaths(wire, records)),
+    [wire, records],
   );
   const notice = useMemo(() => noticeOf(inFile, wire, missing), [inFile, wire, missing]);
   const files = useSyncExternalStore(source.files.subscribe, () => source.files.view(lane));
