@@ -24,7 +24,7 @@ export class FillWriter {
   private f32 = new Float32Array(1024);
   private u32 = new Uint32Array(this.f32.buffer);
   private offsets = new Float64Array(0);
-  private corners: number[] = [];
+  private corners = new Float64Array(0);
   /** Floats written. */
   length = 0;
   /** What is left of the layout's budget for corner offsets, in squared corner counts. */
@@ -49,8 +49,8 @@ export class FillWriter {
     height: number,
     color: number,
   ): void {
+    if (this.corners.length < count * 2) this.corners = new Float64Array(count * 2);
     const xy = this.corners;
-    xy.length = count * 2;
     let left = Infinity;
     let top = Infinity;
     let right = -Infinity;
@@ -112,7 +112,7 @@ export class FillWriter {
     this.expand(xy, count, out);
   }
 
-  private expand(xy: number[], count: number, out: number): void {
+  private expand(xy: Float64Array, count: number, out: number): void {
     const f32 = this.f32;
     const vertex = (corner: number, side: number) => {
       f32[out] = xy[corner * 2];

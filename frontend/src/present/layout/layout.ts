@@ -424,8 +424,8 @@ export class Layouter {
     const vy = marks.f32[base + Rec.B];
     const dx = vx * view.width * gain;
     const dy = vy * view.height * gain;
-    const magnitude = Math.hypot(dx, dy);
-    if (Math.hypot(vx, vy) <= threshold || gain === 0 || maximum === 0) return true;
+    const magnitude = Math.sqrt(dx * dx + dy * dy);
+    if (Math.sqrt(vx * vx + vy * vy) <= threshold || gain === 0 || maximum === 0) return true;
     if (!Number.isFinite(magnitude)) return false;
     if (magnitude === 0) return true;
     const ux = dx / magnitude;

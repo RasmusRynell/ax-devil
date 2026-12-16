@@ -71,24 +71,28 @@ export class LabelBox {
   size(padX: number, padY: number, gap: number, dpr: number, inkOnly: boolean): boolean {
     if (this.shownRuns === 0) return false;
     const runs = this.runs;
+    const count = this.count;
     let running = 0;
-    for (let run = 0; run < this.count; run++) {
-      runs[run * 6 + 5] = running;
-      if (runs[run * 6] === runs[run * 6]) running += runs[run * 6] + gap;
-    }
-    const ascent = inkOnly ? 0 : this.ascent;
     let left = 0;
-    let right = running - gap;
-    let top = -ascent;
+    let inkRight = -Infinity;
+    let top = inkOnly ? 0 : -this.ascent;
     let bottom = inkOnly ? 0 : this.descent;
-    for (let run = 0; run < this.count; run++) {
+    for (let run = 0; run < count; run++) {
       const at = run * 6;
-      if (runs[at] !== runs[at]) continue;
-      left = Math.min(left, runs[at + 5] + runs[at + 1]);
-      top = Math.min(top, runs[at + 2]);
-      right = Math.max(right, runs[at + 5] + runs[at + 3]);
-      bottom = Math.max(bottom, runs[at + 4]);
+      runs[at + 5] = running;
+      const adv = runs[at];
+      if (adv !== adv) continue;
+      const rLeft = running + runs[at + 1];
+      const rTop = runs[at + 2];
+      const rRight = running + runs[at + 3];
+      const rBottom = runs[at + 4];
+      if (rLeft < left) left = rLeft;
+      if (rTop < top) top = rTop;
+      if (rRight > inkRight) inkRight = rRight;
+      if (rBottom > bottom) bottom = rBottom;
+      running += adv + gap;
     }
+    const right = Math.max(running - gap, inkRight);
     // Device pixels covered, rounded up; a hair of tolerance keeps float noise from adding a pixel.
     const width = Math.ceil((right - left + 2 * padX) * dpr - 1e-3) / dpr;
     const height = Math.ceil((bottom - top + 2 * padY) * dpr - 1e-3) / dpr;

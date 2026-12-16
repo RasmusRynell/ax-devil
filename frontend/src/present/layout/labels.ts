@@ -153,35 +153,41 @@ export class Labels {
     const pixels = devicePixels(size, dpr);
     const first = words[base + Rec.A];
     const count = words[base + Rec.B];
+    const runs = marks.runs;
+    const runBars = marks.runBars;
     box.clear();
     if (this.runEntry.length < count) this.runEntry = new Uint32Array(count * 2);
+    let hasBars = false;
     for (let k = 0; k < count; k++) {
       const at = (first + k) * RUN_WORDS;
-      const font = this.fontFor(plan, marks.runs[at + 3], pixels);
+      const weight = runs[at + 3];
+      const font = this.fontFor(plan, weight, pixels);
       this.runFont[k] = font;
       const { ascent, descent, capHeight } = font.metrics;
-      if (Number.isNaN(marks.runBars[first + k])) {
+      if (Number.isNaN(runBars[first + k])) {
         const entry = cache.run(
           this.text,
           font,
-          this.fontIds[plan.index * 4 + marks.runs[at + 3]],
+          this.fontIds[plan.index * 4 + weight],
           marks.cps,
-          marks.runs[at],
-          marks.runs[at] + marks.runs[at + 1],
+          runs[at],
+          runs[at] + runs[at + 1],
         );
         this.runEntry[k] = entry;
         const ink = cache.ink;
+        const iBase = entry * INK;
         box.add(
           true,
-          ink[entry * INK + 4] / dpr,
-          ink[entry * INK] / dpr,
-          ink[entry * INK + 1] / dpr,
-          ink[entry * INK + 2] / dpr,
-          ink[entry * INK + 3] / dpr,
+          ink[iBase + 4] / dpr,
+          ink[iBase] / dpr,
+          ink[iBase + 1] / dpr,
+          ink[iBase + 2] / dpr,
+          ink[iBase + 3] / dpr,
           ascent / dpr,
           descent / dpr,
         );
       } else {
+        hasBars = true;
         const middle = -capHeight / dpr / 2;
         const half = Math.max(BAR_MIN, size * BAR_THICKNESS) / 2;
         box.add(
@@ -201,7 +207,7 @@ export class Labels {
     const placed = plan.place[this.chosen];
     if (plain) sink.text(record, this.x, this.y, placed, size);
     else sink.label(record, this.x, this.y, placed, size, padX, padY, radius, gap);
-    this.emit(marks, base, first, count, size, radius, dpr, plain, sink);
+    this.emit(marks, base, first, count, size, radius, dpr, plain, hasBars, sink);
     return true;
   }
 
@@ -260,9 +266,10 @@ export class Labels {
     radius: number,
     dpr: number,
     plain: boolean,
+    hasBars: boolean,
     sink: PrimitiveSink,
   ): void {
-    const { box } = this;
+    const { box, cache, runEntry } = this;
     const flags = marks.words[base + Rec.Flags];
     const background = marks.words[base + Rec.Fill];
     if (!plain && (flags & Flag.Fill) !== 0 && (background & 0xff) > 0)
@@ -274,25 +281,30 @@ export class Labels {
         Math.min(radius, Math.min(box.width, box.height) / 2),
         background,
       );
-    const thickness = Math.max(BAR_MIN, size * BAR_THICKNESS);
-    for (let k = 0; k < count; k++) {
-      const bar = marks.runBars[first + k];
-      if (Number.isNaN(bar)) continue;
-      const color = marks.runs[(first + k) * RUN_WORDS + 2];
-      const left = box.innerX + box.offset(k);
-      const top = box.baseline - this.runFont[k].metrics.capHeight / dpr / 2 - thickness / 2;
+    const runs = marks.runs;
+    const runBars = marks.runBars;
+    const innerX = box.innerX;
+    const originY = Math.round(box.baseline * dpr);
+    if (hasBars) {
+      const thickness = Math.max(BAR_MIN, size * BAR_THICKNESS);
       const length = size * BAR_LENGTH;
-      const track = (color & 0xffff_ff00) | Math.round((BAR_TRACK_ALPHA * (color & 0xff)) / 255);
-      sink.rect(left, top, length, thickness, thickness / 2, track >>> 0);
-      if (bar > 0)
-        sink.rect(left, top, Math.max(thickness, length * bar), thickness, thickness / 2, color);
+      for (let k = 0; k < count; k++) {
+        const bar = runBars[first + k];
+        if (Number.isNaN(bar)) continue;
+        const color = runs[(first + k) * RUN_WORDS + 2];
+        const left = innerX + box.offset(k);
+        const top = box.baseline - this.runFont[k].metrics.capHeight / dpr / 2 - thickness / 2;
+        const track = (color & 0xffff_ff00) | Math.round((BAR_TRACK_ALPHA * (color & 0xff)) / 255);
+        sink.rect(left, top, length, thickness, thickness / 2, track >>> 0);
+        if (bar > 0)
+          sink.rect(left, top, Math.max(thickness, length * bar), thickness, thickness / 2, color);
+      }
     }
     for (let k = 0; k < count; k++) {
-      if (!Number.isNaN(marks.runBars[first + k])) continue;
-      const color = marks.runs[(first + k) * RUN_WORDS + 2];
-      const originX = Math.round((box.innerX + box.offset(k)) * dpr);
-      const originY = Math.round(box.baseline * dpr);
-      sink.glyphs(this.cache, this.runEntry[k], originX, originY, dpr, color);
+      if (hasBars && !Number.isNaN(runBars[first + k])) continue;
+      const color = runs[(first + k) * RUN_WORDS + 2];
+      const originX = Math.round((innerX + box.offset(k)) * dpr);
+      sink.glyphs(cache, runEntry[k], originX, originY, dpr, color);
     }
   }
 }
