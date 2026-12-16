@@ -93,28 +93,35 @@ export class RunCache {
     end: number,
   ): number {
     const data = cps.data;
-    let hash = Math.imul(fontId + 1, 0x9e3779b1) ^ (end - start);
+    const len = end - start;
+    let hash = Math.imul(fontId + 1, 0x9e3779b1) ^ len;
     for (let i = start; i < end; i++) hash = Math.imul(hash ^ data[i], 0x01000193);
     hash >>>= 0;
-    const mask = this.table.length - 1;
+    const table = this.table;
+    const hashes = this.hash;
+    const fonts = this.font;
+    const cpFirst = this.cpFirst;
+    const cpEnd = this.cpEnd;
+    const stored = this.cps;
+    const mask = table.length - 1;
     let slot = hash & mask;
-    for (let entry = this.table[slot]; entry >= 0; entry = this.table[slot]) {
-      if (
-        this.hash[entry] === hash &&
-        this.font[entry] === fontId &&
-        this.same(entry, data, start, end)
-      )
-        return entry;
+    for (let entry = table[slot]; entry >= 0; entry = table[slot]) {
+      if (hashes[entry] === hash && fonts[entry] === fontId) {
+        const first = cpFirst[entry];
+        if (cpEnd[entry] - first === len) {
+          let eq = true;
+          for (let i = 0; i < len; i++) {
+            if (stored[first + i] !== data[start + i]) {
+              eq = false;
+              break;
+            }
+          }
+          if (eq) return entry;
+        }
+      }
       slot = (slot + 1) & mask;
     }
     return this.measure(text, font, fontId, cps, start, end, hash, slot);
-  }
-
-  private same(entry: number, data: Uint32Array, start: number, end: number): boolean {
-    const first = this.cpFirst[entry];
-    if (this.cpEnd[entry] - first !== end - start) return false;
-    for (let i = start; i < end; i++) if (this.cps[first + i - start] !== data[i]) return false;
-    return true;
   }
 
   private measure(

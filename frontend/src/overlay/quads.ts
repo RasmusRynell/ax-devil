@@ -103,8 +103,10 @@ export class QuadWriter {
     const needed = this.#length + (end - first) * QUAD_FLOATS;
     if (needed > this.#f32.length) this.#grow(needed);
     const f = this.#f32;
+    const u = this.#u32;
+    const last = end * 6;
     let at = this.#length;
-    for (let i = first * 6; i < end * 6; i += 6) {
+    for (let i = first * 6; i < last; i += 6) {
       f[at] = (x + pool[i]) * inverse;
       f[at + 1] = (y + pool[i + 1]) * inverse;
       f[at + 2] = pool[i + 2] * inverse;
@@ -113,8 +115,8 @@ export class QuadWriter {
       f[at + 5] = pool[i + 5];
       f[at + 6] = 0;
       f[at + 7] = Kind.glyph;
-      this.#u32[at + 8] = fill;
-      this.#u32[at + 9] = 0;
+      u[at + 8] = fill;
+      u[at + 9] = 0;
       at += QUAD_FLOATS;
     }
     this.#length = needed;

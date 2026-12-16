@@ -28,31 +28,57 @@ export function cornerOffsets(xy: ArrayLike<number>, count: number, out: Float64
   if (scratch.length < count * 2) scratch = new Float64Array(count * 2);
   if (gaps.length < count * 2) gaps = new Float64Array(count * 2);
   const normals = scratch;
-  for (let edge = 0; edge < count; edge++) {
-    const next = (edge + 1) % count;
-    const dx = xy[next * 2] - xy[edge * 2];
-    const dy = xy[next * 2 + 1] - xy[edge * 2 + 1];
-    const length = Math.max(Math.sqrt(dx * dx + dy * dy), 1e-12);
-    let nx = dy / length;
-    let ny = -dx / length;
-    const px = xy[edge * 2] + dx / 2 - nx * PROBE;
-    const py = xy[edge * 2 + 1] + dy / 2 - ny * PROBE;
-    let crossings = 0;
-    for (let other = 0; other < count; other++) {
-      const after = (other + 1) % count;
-      const y0 = xy[other * 2 + 1];
-      const y1 = xy[after * 2 + 1];
-      if (y0 > py === y1 > py) continue;
-      const x0 = xy[other * 2];
-      if (x0 + ((py - y0) * (xy[after * 2] - x0)) / (y1 - y0) > px) crossings++;
+  // For a nondegenerate triangle whose mid-edge probes stay strictly on one side, signed area alone orients every normal.
+  let oriented = false;
+  if (count === 3) {
+    const dx0 = xy[2] - xy[0];
+    const dy0 = xy[3] - xy[1];
+    const dx1 = xy[4] - xy[2];
+    const dy1 = xy[5] - xy[3];
+    const dx2 = xy[0] - xy[4];
+    const dy2 = xy[1] - xy[5];
+    const l0 = Math.sqrt(dx0 * dx0 + dy0 * dy0);
+    const l1 = Math.sqrt(dx1 * dx1 + dy1 * dy1);
+    const l2 = Math.sqrt(dx2 * dx2 + dy2 * dy2);
+    const area2 = dx0 * (xy[5] - xy[1]) - dy0 * (xy[4] - xy[0]);
+    if (Math.abs(area2) > 4 * PROBE * Math.max(l0, l1, l2)) {
+      const sign = area2 < 0 ? -1 : 1;
+      normals[0] = (dy0 * sign) / l0;
+      normals[1] = (-dx0 * sign) / l0;
+      normals[2] = (dy1 * sign) / l1;
+      normals[3] = (-dx1 * sign) / l1;
+      normals[4] = (dy2 * sign) / l2;
+      normals[5] = (-dx2 * sign) / l2;
+      oriented = true;
     }
-    // The probe is on the filled side when the crossings are odd, so the normal points out the other way.
-    if (crossings % 2 === 0) {
-      nx = -nx;
-      ny = -ny;
+  }
+  if (!oriented) {
+    for (let edge = 0; edge < count; edge++) {
+      const next = (edge + 1) % count;
+      const dx = xy[next * 2] - xy[edge * 2];
+      const dy = xy[next * 2 + 1] - xy[edge * 2 + 1];
+      const length = Math.max(Math.sqrt(dx * dx + dy * dy), 1e-12);
+      let nx = dy / length;
+      let ny = -dx / length;
+      const px = xy[edge * 2] + dx / 2 - nx * PROBE;
+      const py = xy[edge * 2 + 1] + dy / 2 - ny * PROBE;
+      let crossings = 0;
+      for (let other = 0; other < count; other++) {
+        const after = (other + 1) % count;
+        const y0 = xy[other * 2 + 1];
+        const y1 = xy[after * 2 + 1];
+        if (y0 > py === y1 > py) continue;
+        const x0 = xy[other * 2];
+        if (x0 + ((py - y0) * (xy[after * 2] - x0)) / (y1 - y0) > px) crossings++;
+      }
+      // The probe is on the filled side when the crossings are odd, so the normal points out the other way.
+      if (crossings % 2 === 0) {
+        nx = -nx;
+        ny = -ny;
+      }
+      normals[edge * 2] = nx;
+      normals[edge * 2 + 1] = ny;
     }
-    normals[edge * 2] = nx;
-    normals[edge * 2 + 1] = ny;
   }
   for (let corner = 0; corner < count; corner++) {
     const before = (corner + count - 1) % count;

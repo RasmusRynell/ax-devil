@@ -65,6 +65,21 @@ describe("cornerOffsets", () => {
     // Without the room the moved bridge turns inside out, as it did when only the whole polygon's thickness counted.
     expect(crosses(moved(() => fringe))).toBe(true);
   });
+
+  it("moves triangle edges outward regardless of winding, including thin triangles", () => {
+    const cw = [0, 0, 10, 0, 4, 8];
+    const ccw = [4, 8, 10, 0, 0, 0];
+    const cwOut = offsets(cw);
+    const ccwOut = offsets(ccw);
+    // Reversing vertex order keeps the same offset and room at each vertex.
+    expect(ccwOut.slice(0, 3)).toEqual(cwOut.slice(6, 9));
+    expect(ccwOut.slice(3, 6)).toEqual(cwOut.slice(3, 6));
+    expect(ccwOut.slice(6, 9)).toEqual(cwOut.slice(0, 3));
+    // A thin triangle below the signed-area shortcut still produces finite offsets and near-zero room.
+    const thin = offsets([0, 0, 100, 0, 50, 1e-4]);
+    expect(thin.every(Number.isFinite)).toBe(true);
+    expect(thin[2]).toBeLessThan(1e-3);
+  });
 });
 
 describe("FillWriter", () => {
