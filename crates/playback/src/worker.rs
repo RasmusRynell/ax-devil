@@ -158,11 +158,11 @@ impl Source {
             if expected > end {
                 break;
             }
-            let result = if expected < start {
+            let result = if expected < start || self.cache.contains(expected) {
                 match decoder.skip_frame() {
                     Ok(true) => {
-                        // A later want may widen the claim back over preroll. It needs a fresh pass, not a
-                        // missing-frame failure or a cache hit. Recheck the claim before skipping another.
+                        // Preroll or an already-cached frame needs no pixel packing. A later want that widens
+                        // back over preroll, or an eviction before delivery, gets a fresh pass on refresh.
                         attempted.insert(expected);
                         continue;
                     }

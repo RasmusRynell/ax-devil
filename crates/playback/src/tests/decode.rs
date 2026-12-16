@@ -215,6 +215,27 @@ fn a_viewer_moving_back_into_preroll_gets_the_frames_the_worker_skipped() {
 }
 
 #[test]
+fn a_span_bridging_cached_frames_in_one_group_skips_packing_them() {
+    // Group size 20, budget 12: two sessions each get a 6-frame window.
+    let mut fx = Fixture::new(120, 20, 12);
+    let first = fx.session();
+    let second = fx.session();
+    first.want(want(6, 1, 0, Forward));
+    second.want(want(6, 1, 0, Forward));
+    fx.drain();
+    assert_eq!(*crate::lock(&fx.log.packed), [6, 7, 8, 9, 10, 11]);
+
+    // Windows 4..=9 and 10..=15 keep all of 6..=11 cached; the merged span 4..=15 must skip packing them.
+    first.want(want(4, 1, 0, Forward));
+    second.want(want(10, 1, 0, Forward));
+    fx.drain();
+    assert_eq!(
+        *crate::lock(&fx.log.packed),
+        [6, 7, 8, 9, 10, 11, 4, 5, 12, 13, 14, 15]
+    );
+}
+
+#[test]
 fn a_want_that_widens_the_running_span_as_it_ends_fails_none_of_the_new_frames() {
     // A cache of five frames: playhead 2 keeps 2..=6, then the want moves to 4 and the span gains 7..=8 just as
     // its last frame is decoded.
