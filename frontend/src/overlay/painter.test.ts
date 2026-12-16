@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { OverlayPainter, type LaneDrawing } from "./painter";
-import { FILL_HEADER_FLOATS, FILL_VERTEX_FLOATS } from "./quads";
+import { LaneQuads } from "../present";
 
 /**
  * A context that accepts every call and records it, with the capabilities switched on and the framebuffer bound at
@@ -40,25 +40,39 @@ function recordingContext() {
   return { gl, calls, throws, nothing, enabled, bound };
 }
 
-const quads = {
-  quads: { count: 1, subarray: () => new Float32Array(12) },
-  fills: { length: 0, view: () => new Float32Array(0) },
-  layerCount: 0,
-};
-/** One triangle's fill: the header and three corners with their ring. */
-const fill = new Float32Array(FILL_HEADER_FLOATS + 11 * FILL_VERTEX_FLOATS);
-fill[0] = 3;
-const drawn = (parts: object) =>
-  ({
-    lane: 0,
-    version: 1,
-    view: { width: 100, height: 100, dpr: 1 },
-    opacity: 0.5,
-    quads: { ...quads, ...parts },
-  }) as unknown as LaneDrawing;
+const quad = new LaneQuads();
+quad.quads.rect(0, 0, 10, 10, 0, 0xffffffff);
+const mask = (lane: LaneQuads) =>
+  lane.fills.add(new Float32Array([0, 0, 1, 1, 0, 1, 1, 0]), 0, 4, 100, 100, 0x80008000);
+const polygon = new LaneQuads();
+mask(polygon);
+const drawn = (quads: LaneQuads): LaneDrawing => ({
+  lane: 0,
+  version: 1,
+  view: { width: 100, height: 100, dpr: 1 },
+  opacity: 0.5,
+  quads,
+});
 const cell = { x: 0, y: 0, width: 100, height: 100 };
 
 describe("OverlayPainter", () => {
+  it("batches overlapping triangles without sharing a stencil or crossing a mask or layer", () => {
+    const { gl, calls } = recordingContext();
+    const painter = new OverlayPainter(gl);
+    const lane = new LaneQuads();
+    const triangle = new Float32Array([0, 0, 1, 0, 0, 1]);
+    const add = () => lane.fills.add(triangle, 0, 3, 100, 100, 0x80800000);
+    add();
+    add();
+    mask(lane);
+    add();
+    lane.endLayer(0);
+    add();
+    painter.draw({ ...drawn(lane), opacity: 1 }, cell, cell);
+    const draws = calls.filter(([name]) => name.startsWith("drawArrays"));
+    expect(draws.map((call) => call[4] ?? "mask")).toEqual([2, "mask", "mask", "mask", 1, 1]);
+  });
+
   it.each([
     ["a shader cannot be made", "nothing", "createShader"],
     ["a framebuffer cannot be made", "nothing", "createFramebuffer"],
@@ -68,19 +82,15 @@ describe("OverlayPainter", () => {
     const painter = new OverlayPainter(context.gl);
     context.calls.length = 0;
     context[kind].add(call);
-    expect(() => painter.draw(drawn({}), cell, cell)).toThrow();
+    expect(() => painter.draw(drawn(quad), cell, cell)).toThrow();
     expect(context.enabled.size).toBe(0);
     expect(context.calls.map(([name]) => name)).not.toContain("viewport");
     expect(context.bound.framebuffer).toBeNull();
   });
 
   it.each([
-    ["a quad", "drawArraysInstanced", {}],
-    [
-      "a polygon's stencil pass",
-      "drawArrays",
-      { fills: { length: fill.length, view: () => fill } },
-    ],
+    ["a quad", "drawArraysInstanced", quad],
+    ["a polygon's stencil pass", "drawArrays", polygon],
   ] as const)(
     "leaves the canvas bound and the state off when drawing %s fails",
     (_, call, parts) => {

@@ -10,6 +10,11 @@ export class Resolver {
   base = 0;
   /** 1 divided by the UI zoom. */
   unzoom = 1;
+  /** Scaled geometry of the current record, shared by sizing and placement without boxing four coordinates per call. */
+  l = 0;
+  t = 0;
+  r = 0;
+  b = 0;
   boxW = 0;
   boxH = 0;
   boxMin = 0;
@@ -54,11 +59,15 @@ export class Resolver {
     return this.length(axis === 0 ? entry.dx : entry.dy);
   }
 
-  /** The reference rect's size, which `box.*` lengths of the next record are relative to. */
-  box(width: number, height: number): void {
-    this.boxW = width;
-    this.boxH = height;
-    this.boxMin = Math.min(width, height);
+  /** Keep the original endpoints; for lines only, `box.*` lengths use the bounding box instead. */
+  box(l: number, t: number, r: number, b: number, line: boolean): void {
+    this.l = l;
+    this.t = t;
+    this.r = r;
+    this.b = b;
+    this.boxW = line ? Math.abs(r - l) : r - l;
+    this.boxH = line ? Math.abs(b - t) : b - t;
+    this.boxMin = Math.min(this.boxW, this.boxH);
   }
 
   /** `clamp(px + k * basis, lo, hi)` with the absolute parts divided by the zoom. NaN when a part is NaN. */

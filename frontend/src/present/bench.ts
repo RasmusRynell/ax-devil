@@ -44,8 +44,10 @@ export interface BenchResult {
   /** Median share of a lane frame in filter and evaluate, and in layout. */
   evalP50: number;
   layoutP50: number;
+  layoutP95: number;
   lanes4: { p50: number; p95: number };
   quadBytesPerObject: number;
+  fillBytesPerObject: number;
   garbageKbPerObject: number;
   minorGcs: number;
   minorGcMs: number;
@@ -131,8 +133,7 @@ export async function scenario(name: string, count: number, mode: Mode): Promise
     garbage = Math.max(garbage, getHeapStatistics().used_heap_size - start);
   }
   for (const key of ["e", "l", "t", "all"] as const) times[key].sort((a, b) => a - b);
-  const quadCount =
-    presenters.length > 0 ? presenters[0].quads.quads.count : lanes[0].quads.quads.count;
+  const drawing = presenters.length > 0 ? presenters[0].quads : lanes[0].quads;
   return {
     catalog: name,
     count,
@@ -140,8 +141,10 @@ export async function scenario(name: string, count: number, mode: Mode): Promise
     lane: { p50: percentile(times.t, 0.5), p95: percentile(times.t, 0.95) },
     evalP50: percentile(times.e, 0.5) || 0,
     layoutP50: percentile(times.l, 0.5) || 0,
+    layoutP95: percentile(times.l, 0.95) || 0,
     lanes4: { p50: percentile(times.all, 0.5), p95: percentile(times.all, 0.95) },
-    quadBytesPerObject: (quadCount * 48) / count,
+    quadBytesPerObject: drawing.quads.subarray().byteLength / count,
+    fillBytesPerObject: drawing.fills.view().byteLength / count,
     garbageKbPerObject: garbage / 1024 / LANES / count,
     minorGcs: minors,
     minorGcMs: pause,

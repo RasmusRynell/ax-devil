@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vite-plus/test";
+import { QUAD_FLOATS, Kind } from "../../overlay/quads";
 import { compileCatalogDocument } from "../catalog/compile";
 import type { CompiledCatalog } from "../catalog/types";
 import { ORACLE_VIEW, builtIn, renderSample } from "../canonical/render";
@@ -221,16 +222,16 @@ describe("primitive quads", () => {
     const f = lane.quads.subarray();
     const u = new Uint32Array(f.buffer, f.byteOffset, f.length);
     return Array.from({ length: lane.quads.count }, (_, i) => ({
-      x: f[i * 12],
-      y: f[i * 12 + 1],
-      w: f[i * 12 + 4],
-      h: f[i * 12 + 5],
-      radius: f[i * 12 + 6],
-      stroke: f[i * 12 + 7],
-      dash: f[i * 12 + 8],
-      kind: f[i * 12 + 9],
-      fill: u[i * 12 + 10],
-      pen: u[i * 12 + 11],
+      x: f[i * QUAD_FLOATS],
+      y: f[i * QUAD_FLOATS + 1],
+      w: f[i * QUAD_FLOATS + 2],
+      h: f[i * QUAD_FLOATS + 3],
+      radius: f[i * QUAD_FLOATS + 4],
+      stroke: f[i * QUAD_FLOATS + 5],
+      dash: f[i * QUAD_FLOATS + 6],
+      kind: f[i * QUAD_FLOATS + 7],
+      fill: u[i * QUAD_FLOATS + 8],
+      pen: u[i * QUAD_FLOATS + 9],
     }));
   };
   const RED = 0xff0000ff;
@@ -410,9 +411,9 @@ describe("culling", () => {
       const window: Region = { left: 1920, top: 1080, right: 3200, bottom: 1800 };
       const all = quadsOf(catalog, null);
       const culled = quadsOf(catalog, window);
-      const key = (quads: Float32Array, i: number) => quads.slice(i * 12, i * 12 + 12).join(",");
-      const shown = (quads: Float32Array, i: number) => {
-        const [x, y, , , w, h] = quads.slice(i * 12, i * 12 + 6);
+      const key = (quads: Float32Array, at: number) => quads.slice(at, at + QUAD_FLOATS).join(",");
+      const shown = (quads: Float32Array, at: number) => {
+        const [x, y, w, h] = quads.slice(at, at + 4);
         return (
           x + w + 1 >= window.left &&
           x - 1 <= window.right &&
@@ -421,11 +422,12 @@ describe("culling", () => {
         );
       };
       const kept = new Set<string>();
-      for (let i = 0; i < culled.length / 12; i++) kept.add(key(culled, i));
+      for (let i = 0; i < culled.length; i += QUAD_FLOATS) kept.add(key(culled, i));
       let inside = 0;
-      for (let i = 0; i < all.length / 12; i++) {
+      for (let i = 0; i < all.length; i += QUAD_FLOATS) {
         // Line quads are rotated; their corners are not x, y, w, h.
-        if (all[i * 12 + 9] === 2 || !shown(all, i)) continue;
+        const kind = all[i + 7];
+        if (kind === Kind.line || kind === Kind.roundLine || !shown(all, i)) continue;
         inside++;
         expect(kept.has(key(all, i))).toBe(true);
       }

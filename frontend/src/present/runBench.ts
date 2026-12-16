@@ -14,14 +14,14 @@ const catalogs = (process.env.AX_BENCH_CATALOGS ?? "standard,classic,glass").spl
 const fixed = (value: number, digits = 2, width = 7): string =>
   value.toFixed(digits).padStart(width);
 const header =
-  "catalog   objects mode | 1 lane ms p50    p95 | 4 lanes ms p50    p95 | eval  layout | quad B/obj garbage KB/obj | minor GC n   ms";
+  "catalog   objects mode | 1 lane ms p50    p95 | 4 lanes ms p50    p95 | eval  layout p50/p95 | quad/fill B/obj garbage KB/obj | minor GC n   ms";
 const line = (r: BenchResult): string =>
   [
     `${r.catalog.padEnd(9)} ${String(r.count).padStart(7)} ${r.mode}`,
     `${fixed(r.lane.p50, 3)} ${fixed(r.lane.p95, 3)}`,
     `${fixed(r.lanes4.p50, 3)} ${fixed(r.lanes4.p95, 3)}`,
-    `${fixed(r.evalP50, 3)} ${fixed(r.layoutP50, 3)}`,
-    `${fixed(r.quadBytesPerObject, 0, 8)} ${fixed(r.garbageKbPerObject, 2, 11)}`,
+    `${fixed(r.evalP50, 3)} ${fixed(r.layoutP50, 3)} ${fixed(r.layoutP95, 3)}`,
+    `${fixed(r.quadBytesPerObject, 0, 8)} ${fixed(r.fillBytesPerObject, 0)} ${fixed(r.garbageKbPerObject, 2, 11)}`,
     `${String(r.minorGcs).padStart(9)} ${fixed(r.minorGcMs, 1)}`,
   ].join(" | ");
 

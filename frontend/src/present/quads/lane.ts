@@ -1,4 +1,9 @@
-import { FILL_HEADER_FLOATS, FILL_VERTEX_FLOATS, QuadWriter } from "../../overlay/quads";
+import {
+  FILL_HEADER_FLOATS,
+  FILL_VERTEX_FLOATS,
+  QuadWriter,
+  TRIANGLE_FLOATS,
+} from "../../overlay/quads";
 import { CORNER_FLOATS, cornerOffsets } from "./fringe";
 
 /**
@@ -8,8 +13,9 @@ import { CORNER_FLOATS, cornerOffsets } from "./fringe";
 export const FRINGE_BUDGET = 1_000_000;
 
 /**
- * Polygon fills of a lane as blocks the painter fills through the stencil: corner count, fill (premultiplied RGBA
- * word), the measure (area over perimeter, the polygon's thickness in target pixels), then the vertices. The first
+ * Polygon fills of a lane as blocks: corner count, fill (premultiplied RGBA word), the measure (area over perimeter,
+ * the polygon's thickness in target pixels), then the vertices. Triangles are instances: their shader expands the
+ * three corners to the same interior and fringe as the general case. For all other polygons the first
  * `count` vertices are the corners, which fan out for the stencil; the next `2 * count + 2` run around the polygon as
  * a strip of the faded ring, each corner's faded vertex followed by its filled one. The painter moves a vertex by its
  * offset vector times a distance that depends on the device pixel ratio, which the layout does not know.
@@ -66,7 +72,9 @@ export class FillWriter {
     for (let corner = 0; corner < count; corner++) {
       const next = (corner + 1) % count;
       area += xy[corner * 2] * xy[next * 2 + 1] - xy[next * 2] * xy[corner * 2 + 1];
-      perimeter += Math.hypot(xy[next * 2] - xy[corner * 2], xy[next * 2 + 1] - xy[corner * 2 + 1]);
+      const dx = xy[next * 2] - xy[corner * 2];
+      const dy = xy[next * 2 + 1] - xy[corner * 2 + 1];
+      perimeter += Math.sqrt(dx * dx + dy * dy);
     }
     if (this.offsets.length < count * CORNER_FLOATS)
       this.offsets = new Float64Array(count * CORNER_FLOATS);
@@ -75,7 +83,9 @@ export class FillWriter {
       this.budget -= count * count;
       cornerOffsets(xy, count, this.offsets);
     } else this.offsets.fill(0, 0, count * CORNER_FLOATS);
-    const needed = this.length + FILL_HEADER_FLOATS + (3 * count + 2) * FILL_VERTEX_FLOATS;
+    const needed =
+      this.length +
+      (count === 3 ? TRIANGLE_FLOATS : FILL_HEADER_FLOATS + (3 * count + 2) * FILL_VERTEX_FLOATS);
     if (needed > this.f32.length) {
       const grown = new Float32Array(Math.max(needed, this.f32.length * 2));
       grown.set(this.f32.subarray(0, this.length));
@@ -84,10 +94,26 @@ export class FillWriter {
     }
     const f32 = this.f32;
     const at = this.length;
+    this.length = needed;
     f32[at] = count;
     this.u32[at + 1] = color;
     f32[at + 2] = Math.abs(area) / 2 / perimeter;
     let out = at + FILL_HEADER_FLOATS;
+    if (count === 3) {
+      for (let i = 0; i < 3; i++) {
+        f32[out++] = xy[i * 2];
+        f32[out++] = xy[i * 2 + 1];
+        f32[out++] = this.offsets[i * CORNER_FLOATS];
+        f32[out++] = this.offsets[i * CORNER_FLOATS + 1];
+        f32[needed - 3 + i] = this.offsets[i * CORNER_FLOATS + 2];
+      }
+      return;
+    }
+    this.expand(xy, count, out);
+  }
+
+  private expand(xy: number[], count: number, out: number): void {
+    const f32 = this.f32;
     const vertex = (corner: number, side: number) => {
       f32[out] = xy[corner * 2];
       f32[out + 1] = xy[corner * 2 + 1];
@@ -102,7 +128,6 @@ export class FillWriter {
       vertex(corner % count, 1);
       vertex(corner % count, 0);
     }
-    this.length = needed;
   }
 }
 

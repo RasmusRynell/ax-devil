@@ -136,8 +136,7 @@ export class RunCache {
     this.hash[entry] = hash;
     this.font[entry] = fontId;
     this.cpFirst[entry] = this.cpLength;
-    this.cps.set(cps.data.subarray(start, end), this.cpLength);
-    this.cpLength += end - start;
+    for (let i = start; i < end; i++) this.cps[this.cpLength++] = cps.data[i];
     this.cpEnd[entry] = this.cpLength;
     const ink = this.ink;
     ink[entry * INK] = scratch.left;
