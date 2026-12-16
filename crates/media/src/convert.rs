@@ -201,6 +201,10 @@ fn pack(frame: &Video, layout: &FrameLayout, data: &mut Vec<u8>) -> Result<(), S
                 "plane {index} of the frame is smaller than expected"
             ));
         }
+        if stride == row_bytes {
+            data.extend_from_slice(&source[..plane.len as usize]);
+            continue;
+        }
         for row in 0..rows {
             let start = row * stride;
             data.extend_from_slice(&source[start..start + row_bytes]);
@@ -265,8 +269,8 @@ mod tests {
     }
 
     #[test]
-    fn eight_bit_420_is_copied_tightly_at_widths_16_and_18_whatever_the_padding_of_the_source() {
-        for (width, height) in [(16u32, 16u32), (18, 16), (17, 15)] {
+    fn eight_bit_420_is_copied_tightly_whatever_the_padding_of_the_source() {
+        for (width, height) in [(16u32, 16u32), (18, 16), (17, 15), (64, 15)] {
             let (cw, ch) = (width.div_ceil(2) as usize, height.div_ceil(2) as usize);
             let source = frame(Pixel::YUV420P, width, height, 1, pattern);
             assert!(

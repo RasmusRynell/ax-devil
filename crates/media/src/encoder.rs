@@ -278,6 +278,10 @@ pub(crate) fn copy_plane(
     }
     let target_stride = target.stride(index);
     let destination = target.data_mut(index);
+    if stride == row_len && target_stride == row_len {
+        destination[..needed].copy_from_slice(&source[..needed]);
+        return Ok(());
+    }
     for row in 0..rows {
         destination[row * target_stride..][..row_len]
             .copy_from_slice(&source[row * stride..][..row_len]);

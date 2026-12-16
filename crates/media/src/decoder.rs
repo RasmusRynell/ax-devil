@@ -177,6 +177,19 @@ impl Decoder {
     /// packet the codec rejects, a frame it never produced (the tail of a truncated file), a damaged frame, or one
     /// that cannot be converted. The decoder stays usable.
     pub fn next_frame(&mut self) -> Result<Option<VideoFrame>, FrameFailure> {
+        let Some((next, frame)) = self.decode_next()? else {
+            return Ok(None);
+        };
+        self.deliver(next, &frame).map(Some)
+    }
+
+    /// Decodes one preroll frame without converting or packing its pixels. Reports decode failures just like
+    /// [`Self::next_frame`] and returns `false` at end of stream.
+    pub fn skip_frame(&mut self) -> Result<bool, FrameFailure> {
+        Ok(self.decode_next()?.is_some())
+    }
+
+    fn decode_next(&mut self) -> Result<Option<Decoded>, FrameFailure> {
         loop {
             if self.cancel.is_cancelled() {
                 self.position = None;
@@ -198,7 +211,14 @@ impl Decoder {
                     self.held = Some((sequence_id, frame));
                     return Err(self.failure(next, "the decoder did not produce it"));
                 }
-                Some((_, frame)) => return self.deliver(next, &frame).map(Some),
+                Some((_, frame)) => {
+                    if frame.is_corrupt() || frame.has_decode_errors() {
+                        return Err(self.failure(next, "its data is damaged"));
+                    }
+                    self.position = Some(next + 1);
+                    self.last_error = None;
+                    return Ok(Some((next, frame)));
+                }
                 None if self.feed == Feed::Drained => {
                     return Err(self.failure(next, "the file ends early or is damaged"));
                 }
@@ -288,12 +308,8 @@ impl Decoder {
         }
     }
 
-    /// Converts frame `next`, which the codec produced, to a transport frame and moves past it.
+    /// Converts frame `next`, which the codec produced, to a transport frame.
     fn deliver(&mut self, next: u64, frame: &Video) -> Result<VideoFrame, FrameFailure> {
-        self.position = Some(next + 1);
-        if frame.is_corrupt() || frame.has_decode_errors() {
-            return Err(self.failure(next, "its data is damaged"));
-        }
         let (Some(id), keyframe) = (
             self.index.timeline().frame(next),
             self.index
@@ -305,10 +321,7 @@ impl Decoder {
             return Err(self.failure(next, "it is not in the index"));
         };
         match self.converter.convert(frame, id, keyframe) {
-            Ok(delivered) => {
-                self.last_error = None;
-                Ok(delivered.with_duration(self.duration_of(frame)))
-            }
+            Ok(delivered) => Ok(delivered.with_duration(self.duration_of(frame))),
             Err(reason) => Err(self.failure(next, &reason)),
         }
     }

@@ -145,7 +145,7 @@ impl Source {
             return;
         }
         let first = decoder.position().unwrap_or(0);
-        let mut produced = FrameSet::new();
+        let mut attempted = FrameSet::new();
         loop {
             if self.stopping(shared) {
                 return;
@@ -158,10 +158,24 @@ impl Source {
             if expected > end {
                 break;
             }
-            match decoder.next_frame() {
+            let result = if expected < start {
+                match decoder.skip_frame() {
+                    Ok(true) => {
+                        // A later want may widen the claim back over preroll. It needs a fresh pass, not a
+                        // missing-frame failure or a cache hit. Recheck the claim before skipping another.
+                        attempted.insert(expected);
+                        continue;
+                    }
+                    Ok(false) => break,
+                    Err(failure) => Err(failure),
+                }
+            } else {
+                decoder.next_frame()
+            };
+            match result {
                 Ok(Some(frame)) => {
                     let id = frame.id().sequence_id;
-                    produced.insert(id);
+                    attempted.insert(id);
                     if (start..=end).contains(&id) {
                         self.store(frame.into(), shared);
                     }
@@ -172,7 +186,7 @@ impl Source {
                 Ok(None) => break,
                 Err(failure) => {
                     let id = failure.sequence_id;
-                    produced.insert(id);
+                    attempted.insert(id);
                     if (start..=end).contains(&id) {
                         self.record_failure(id, &failure);
                     }
@@ -187,7 +201,7 @@ impl Source {
         }
         // Frames the decoder never produced, such as the tail of a truncated file, are failures.
         let wanted = (*covered.start()).max(first)..=*covered.end();
-        for gap in produced.gaps_in(wanted) {
+        for gap in attempted.gaps_in(wanted) {
             self.fail_range(
                 gap,
                 &UserError::new(ErrorCode::DecodeFailed, "the file ends early or is damaged")

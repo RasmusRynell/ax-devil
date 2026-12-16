@@ -30,6 +30,10 @@ impl SpanDecoder for MediaDecoder {
     fn next_frame(&mut self) -> Result<Option<VideoFrame>, FrameFailure> {
         self.0.next_frame()
     }
+
+    fn skip_frame(&mut self) -> Result<bool, FrameFailure> {
+        self.0.skip_frame()
+    }
 }
 
 fn decoder_factory(

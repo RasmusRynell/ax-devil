@@ -28,14 +28,17 @@ pub(super) fn build(
     cancel: &CancelToken,
     progress: &mut dyn FnMut(f32),
 ) -> Result<(ScanKind, Scanned), Interrupt<UserError>> {
+    let start = std::time::Instant::now();
     progress(0.0);
     if let Some(scanned) = packet_scan(opened, path, file_size, cancel, progress)? {
+        debug!(elapsed = ?start.elapsed(), frames = scanned.pts.len(), "indexed video by packet");
         return Ok((ScanKind::Packet, scanned));
     }
     debug!(path = %path.display(), "packets lack unique timestamps; decoding to build the index");
     let mut again = source::open(path, cancel)?;
     progress(0.0);
     let scanned = decode_scan(&mut again, path, file_size, cancel, progress)?;
+    debug!(elapsed = ?start.elapsed(), frames = scanned.pts.len(), "indexed video by decoding");
     Ok((ScanKind::Decode, scanned))
 }
 
@@ -141,6 +144,10 @@ pub(super) fn decode_scan(
     progress: &mut dyn FnMut(f32),
 ) -> Result<Scanned, Interrupt<UserError>> {
     let mut decoder = source::open_decoder(opened, 0, path).map_err(Interrupt::Failed)?;
+    debug!(
+        threads = decoder.threading().count,
+        "opened video index decoder"
+    );
     let mut reporter = Reporter {
         progress,
         file_size,
