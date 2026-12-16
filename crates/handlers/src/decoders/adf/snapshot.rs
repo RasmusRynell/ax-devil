@@ -5,7 +5,7 @@ use scene::{Entity, Geometry, Observation, Scene, SceneTime, TimeSlice};
 
 use super::{
     Notes,
-    parse::{Object, entity_id, image, object, present, v1_classification},
+    parse::{Object, entity_id, image_fields, object, present, v1_classification},
 };
 
 /// A v1 object snapshot record, which may be wrapped as `{"object_snapshot": {...}}` or `{"snapshot": {...}}`.
@@ -16,7 +16,7 @@ pub(super) fn read_v1(record: &Object, _notes: &mut Notes) -> Result<Vec<Scene>,
             None => record,
         };
     let id = entity_id(payload.get("object_track_id"), "object_track_id")?;
-    let picture = image(&serde_json::Value::Object(payload.clone()), true)?;
+    let picture = image_fields(payload, true)?;
     let at = TimeSlice::at(SceneTime::Timestamp(picture.timestamp));
     let mut observation = Observation::new(at.start(), Geometry::Box(picture.bounding_box));
     if let Some(class) = present(payload.get("class")) {

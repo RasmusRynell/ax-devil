@@ -229,7 +229,10 @@ pub(super) fn measurements(measurements: Measurements) -> Option<Box<Measurement
 /// A picture with its time, box and base64 data. `crop_box` says whether a `crop_box` stands in for a missing
 /// `bounding_box`.
 pub(super) fn image(value: &Json, crop_box: bool) -> Result<Image, String> {
-    let fields = object(value, "image")?;
+    image_fields(object(value, "image")?, crop_box)
+}
+
+pub(super) fn image_fields(fields: &Object, crop_box: bool) -> Result<Image, String> {
     let data = fields
         .get("data")
         .and_then(Json::as_str)

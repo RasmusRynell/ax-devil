@@ -11,7 +11,7 @@ use handler_api::{
     DecodeError, DecodeSummary, Decoder, Header, Input, InputMode, SceneSink, Spec, Values, shorten,
 };
 use scene::{Coverage, Fields, FilterPolicy, MatchBasis};
-use serde_json::json;
+use serde::Serialize;
 
 use crate::{
     manifest::DecoderHandler,
@@ -182,12 +182,27 @@ impl PluginDecoder {
 /// A record as the plugin gets it: its text, trimmed of whitespace, when it is UTF-8, otherwise its bytes in base64.
 /// `None` for text that is blank.
 fn record_line(bytes: &[u8]) -> Option<String> {
+    #[derive(Serialize)]
+    struct Line<'a> {
+        record: Payload<'a>,
+    }
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "lowercase")]
+    enum Payload<'a> {
+        Text(&'a str),
+        Base64(String),
+    }
+
     let record = match std::str::from_utf8(bytes) {
-        Ok(text) if text.trim().is_empty() => return None,
-        Ok(text) => json!({ "text": text.trim() }),
-        Err(_) => json!({ "base64": STANDARD.encode(bytes) }),
+        Ok(text) => match text.trim() {
+            "" => return None,
+            text => Payload::Text(text),
+        },
+        Err(_) => Payload::Base64(STANDARD.encode(bytes)),
     };
-    Some(json!({ "record": record }).to_string())
+    // The envelope contains only string fields and serializes into memory.
+    Some(serde_json::to_string(&Line { record }).expect("strings are valid JSON values"))
 }
 
 impl Decoder for PluginDecoder {
