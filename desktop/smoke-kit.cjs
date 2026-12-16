@@ -114,90 +114,12 @@ async function setView(window, target, zoom) {
   );
 }
 
-// Records the pointer events the page sees, for the report when the controls do not fade.
-const recordPointer = (window) =>
-  page(window).js(`(() => {
-    if (!window.smokePointer) {
-      window.smokePointer = [];
-      for (const type of ["pointerover", "pointerenter", "pointerleave", "pointermove"])
-        document.addEventListener(type, (e) => {
-          const t = e.target;
-          const where = t.closest?.("[data-chrome-idle]") ? "video" : t.closest?.("[data-keeps-chrome]") ? "controls" : t.localName;
-          window.smokePointer.push(type + "@" + e.clientX + "," + e.clientY + ":" + where);
-        }, true);
-    }
-    window.smokePointer.length = 0;
-  })()`);
-
-// What decides whether the controls over the video are shown, as one line for a failure report.
-async function chromeState(win) {
-  const state = await page(win).js(`(() => {
-    const t = document.querySelector("[data-keeps-chrome=transport]");
-    const pane = document.querySelector("[data-chrome-idle]")?.closest("[tabindex]");
-    const style = t && getComputedStyle(t);
-    const tag = (e) => (e ? e.outerHTML.slice(0, 100) : null);
-    return {
-      visibility: document.visibilityState,
-      pageFocused: document.hasFocus(),
-      paneChrome: pane?.dataset.chrome ?? "unset",
-      opacity: style?.opacity,
-      pointerEvents: style?.pointerEvents,
-      transition: style ? style.transitionProperty + " " + style.transitionDuration + " " + style.transitionDelay : null,
-      animations: t?.getAnimations().map((a) => a.playState + "@" + a.currentTime) ?? [],
-      focusInTransport: tag(t?.querySelector(":focus-visible")),
-      active: tag(document.activeElement),
-      atCorner: tag(document.elementFromPoint(4, 4)),
-      playing: !!document.querySelector("[aria-label=Pause]"),
-      frame: document.querySelector("input[aria-label=Frame]")?.value,
-      reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches,
-      page: [innerWidth, innerHeight, devicePixelRatio],
-      pointer: window.smokePointer ?? [],
-    };
-  })()`);
-  const shell = {
-    focused: win.isFocused(),
-    visible: win.isVisible(),
-    bounds: win.getBounds(),
-    zoom: win.webContents.getZoomFactor(),
-  };
-  return JSON.stringify({ ...state, shell });
-}
-
-// The transport lies over the bottom of the picture until the pointer has rested: waits until it has faded out, first
-// crossing the video with the pointer and leaving it when the controls were never hidden.
+// The transport is docked below the video and stays visible; hideChrome just waits a frame for layout to settle.
 async function hideChrome(window) {
-  const { js } = page(window);
-  const opacity = () =>
-    js(
-      "(() => { const t = document.querySelector('[data-keeps-chrome=transport]'); return t ? Number(getComputedStyle(t).opacity) : 0; })()",
-    );
-  if ((await opacity()) === 0) return;
-  const video = await js(
-    "(() => { const r = document.querySelector('[data-chrome-idle]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()",
-  );
-  await recordPointer(window);
-  // Moves sent together reach the page as one, and a pointer that never entered the video cannot leave it: the
-  // pointer leaves only once the page has seen it on the video.
-  await moveTo(window, video.x, video.y);
-  try {
-    await until(
-      () =>
-        js(
-          "document.querySelector('[data-chrome-idle]').closest('[tabindex]').dataset.chrome === 'shown'",
-        ),
-      "the pointer reaches the video",
-    );
-    await moveTo(window, 4, 4);
-    await until(async () => (await opacity()) === 0, "the transport fades out");
-  } catch (error) {
-    error.message += `\n${await chromeState(window)}`;
-    throw error;
-  }
+  await frames(page(window));
 }
 
-// A faded transport takes no pointer, so a check that hit-tests its controls brings it back first: the pointer rests
-// over the video, and the transport is shown until it has rested for the idle time. Does nothing when no picture is on
-// screen: with no video open, or with a side panel filling a small window over it.
+// The docked transport is always visible and interactive; verify it is present when a video pane is shown.
 async function showChrome(window) {
   const { js } = page(window);
   const video = await js(
@@ -206,17 +128,9 @@ async function showChrome(window) {
   if (!video) return;
   const shown = () =>
     js(
-      "(() => { const t = document.querySelector('[data-keeps-chrome=transport]'); return document.querySelector('[data-chrome-idle]').closest('[data-chrome]')?.dataset.chrome === 'shown' && !!t && Number(getComputedStyle(t).opacity) === 1 && getComputedStyle(t).pointerEvents !== 'none'; })()",
+      "(() => { const t = document.querySelector('[data-keeps-chrome=transport]'); return !!t && Number(getComputedStyle(t).opacity) === 1 && getComputedStyle(t).pointerEvents !== 'none'; })()",
     );
-  await moveTo(window, video.x, video.y);
   await until(shown, "the transport is shown");
-  // Resting over the transport holds the controls shown, so the idle timer cannot hide them during the check.
-  const controls = await js(
-    "(() => { const r = document.querySelector('[data-keeps-chrome=transport]').getBoundingClientRect(); return r.width > 0 && r.height > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; })()",
-  );
-  if (!controls) return;
-  await moveTo(window, controls.x, controls.y);
-  await until(shown, "the transport is held shown");
   await frames({ js });
 }
 

@@ -82,7 +82,7 @@ export function ShareControl({ onStartSharing }: { onStartSharing: () => void })
       {!owner && presenter && (
         <span
           data-cursor-id="share:presenter"
-          className="whitespace-nowrap text-muted max-sm:hidden"
+          className="whitespace-nowrap text-muted max-md:hidden"
         >
           Presenting: <span className="text-fg">{presenter.name}</span>
         </span>

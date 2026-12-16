@@ -59,7 +59,7 @@ module.exports.run = async ({ window }) => {
         await openAddVideo(window);
         await wait("document.querySelector('dialog[open] input')");
         // The local window may browse for the video and for the blank overlay row's file. The blank form shows no
-        // failure and still fits the smallest window at 200% zoom.
+        // failure and still fits the smallest window at 150% zoom.
         await wait(
           "document.querySelector('dialog[open] [aria-label=\"Choose overlay file\"]') && document.querySelector('dialog[open] [aria-label=\"Choose video file\"]')",
         );
@@ -68,11 +68,11 @@ module.exports.run = async ({ window }) => {
           ["dark", 2],
         ]) {
           await setTheme(window, shown);
-          await setView(window, [640, 480], zoom);
+          await setView(window, [960, 600], zoom);
           assert.deepEqual(
             await js(`(${fit.dialog.toString()})()`),
             [],
-            `The local Add video dialog must fit the 640x480 window at ${zoom * 100}% zoom`,
+            `The local Add video dialog must fit the 960x600 window at ${zoom * 100}% zoom`,
           );
         }
         await setView(window, [1100, 720], 1);

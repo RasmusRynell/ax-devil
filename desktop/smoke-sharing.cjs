@@ -42,15 +42,15 @@ module.exports.run = async ({ window, shell, ownerCsp }) => {
   const shootBoth = async (name, windows) => {
     for (const theme of ["light", "dark"]) await shoot(name, theme, windows);
   };
-  // The page must fit the smallest window at 200% zoom in this state; the picture is kept for review.
+  // The page must fit the smallest window at 150% zoom in this state; the picture is kept for review.
   const fitsAtMinimum = async (win, driver, name) => {
     const bounds = win.getBounds();
-    await setView(win, [640, 480], 2);
+    await setView(win, [960, 600], 1.5);
     await showChrome(win);
     assert.deepEqual(
       await driver.js(`(${fit.page.toString()})()`),
       [],
-      `${name} must fit at 200% zoom`,
+      `${name} must fit at 150% zoom`,
     );
     await shootBoth(`${name}-200`, [["", win, driver]]);
     await setView(win, bounds, 1);
@@ -74,7 +74,7 @@ module.exports.run = async ({ window, shell, ownerCsp }) => {
   const other = await shell.showRemote(link);
   const second = page(other);
   await second.wait("document.querySelector('h1')?.textContent === 'ax-devil'");
-  await setView(other, { x: 40, y: 40, width: 760, height: 560 }, 1);
+  await setView(other, { x: 40, y: 40, width: 960, height: 600 }, 1);
   // The guest shows the owner's view: the Sessions view with both of them in it, and the owner's open video.
   const participants = `${GUEST}.length`;
   await second.wait(sidebarTitle("Sessions"));
@@ -202,7 +202,7 @@ module.exports.run = async ({ window, shell, ownerCsp }) => {
   const third = await shell.showLocal();
   const listing = page(third);
   await listing.wait("document.querySelector('h1')?.textContent === 'ax-devil'");
-  await setView(third, { x: 80, y: 80, width: 760, height: 560 }, 1);
+  await setView(third, { x: 80, y: 80, width: 960, height: 600 }, 1);
   await listing.js("document.querySelector('[aria-label=Sessions]').click()");
   await listing.wait("document.querySelector('aside [aria-label=\"Other sessions\"] button')");
   assert.equal(

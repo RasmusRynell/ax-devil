@@ -7,7 +7,7 @@ const TITLE = "document.querySelector('[data-cursor-id=\"title:drag\"]')";
 
 module.exports.run = async ({ window }) => {
   const driver = page(window);
-  await setView(window, [800, 600], 1);
+  await setView(window, [960, 600], 1);
   window.setPosition(180, 180);
   await until(() => window.getBounds().x === 180, "initial window placement");
   await frames(driver);
@@ -17,7 +17,7 @@ module.exports.run = async ({ window }) => {
     () => window.getBounds().x > 180 && window.getBounds().y > 180,
     "native title drag to move the window",
   );
-  assert.deepEqual(window.getSize(), [800, 600], "moving keeps the normal size");
+  assert.deepEqual(window.getSize(), [960, 600], "moving keeps the normal size");
 
   // Real clicks must retain their title/button target while the maximized fallback captures a pointer.
   const click = async (target, selector, action = "click") => {
@@ -80,7 +80,7 @@ module.exports.run = async ({ window }) => {
 
   window.unmaximize();
   await until(() => !window.isMaximized(), "normal state before double-click setup");
-  await setView(window, [800, 600], 1);
+  await setView(window, [960, 600], 1);
   window.maximize();
   await until(() => window.isMaximized(), "maximized before native double-click");
   await driver.wait("document.querySelector('[aria-label=Restore]')");
@@ -104,7 +104,7 @@ module.exports.run = async ({ window }) => {
   // Each independent gesture starts with a known normal size, also after WM-controlled double-clicks.
   window.unmaximize();
   await until(() => !window.isMaximized(), "normal state before restore-drag setup");
-  await setView(window, [800, 600], 1);
+  await setView(window, [960, 600], 1);
   window.maximize();
   await until(() => window.isMaximized(), "maximized window before restore-drag");
   await driver.wait("document.querySelector('[aria-label=Restore]')");
@@ -136,7 +136,7 @@ module.exports.run = async ({ window }) => {
   } finally {
     await input("up");
   }
-  assert.deepEqual(window.getSize(), [800, 600], "restore drag recovers the normal size");
+  assert.deepEqual(window.getSize(), [960, 600], "restore drag recovers the normal size");
   const restored = window.getBounds();
   await input("move", 1200, 950);
   await frames(driver);
@@ -209,8 +209,8 @@ module.exports.run = async ({ window }) => {
   }
   for (const theme of ["light", "dark"]) {
     await setTheme(window, theme);
-    for (const zoom of [1, 2]) {
-      await setView(window, [800, 600], zoom);
+    for (const zoom of [1, 1.5]) {
+      await setView(window, [960, 600], zoom);
       await frames(driver);
       assert.deepEqual(
         await driver.js(`(${fit.page.toString()})()`),
@@ -220,5 +220,5 @@ module.exports.run = async ({ window }) => {
       await saveScreenshot(window, `native-window-${theme}-${zoom}.webp`);
     }
   }
-  await setView(window, [800, 600], 1);
+  await setView(window, [960, 600], 1);
 };

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type {
   HandlersInfo,
   LiveExpansions,
@@ -8,6 +8,7 @@ import type {
 import { SETTINGS, type SettingKey } from "../generated/settings";
 import type { Asked } from "../live/discovery";
 import { referenceIn, SET_PASSWORD, viaText } from "../live/expansions";
+import { SectionCaption } from "../kit/SectionCaption";
 import { Button } from "../kit/Button";
 import { FormCombo, FormInput, FormSection, FormSelect, FormStack } from "../kit/Form";
 import {
@@ -162,7 +163,17 @@ function resolutionStatus(
     : "Resolutions not read yet";
 }
 
-/** The rows of the camera and its stream, down to the stream address of its own. */
+const ADVANCED = [
+  "protocol",
+  "port",
+  "head",
+  "rtsp_route",
+  "rtsp_port",
+  "resolution",
+  "url",
+] as const;
+
+/** The rows of the camera and its stream, with essential connection fields up front and advanced options folded. */
 export function ConnectionRows({
   resolutions,
   sizes,
@@ -174,67 +185,93 @@ export function ConnectionRows({
   hostUsable: boolean;
 }) {
   const { form, set, settings } = props;
+  const [expanded, setExpanded] = useState(() =>
+    ADVANCED.some(
+      (field) => form[field] !== (field === "head" ? textOf(settings["camera.head"]) : ""),
+    ),
+  );
+  const invalid = ADVANCED.some((field) => props.errors[field]);
+  if (invalid && !expanded) setExpanded(true);
   const status = resolutionStatus(resolutions, hostUsable, sizes);
   // The web API carries the stream, so the RTSP port is not used.
   const viaWebApi = (form.rtsp_route || textOf(settings["camera.rtsp_route"])) === "web_api";
   return (
     <>
-      {input(props, "label", "Name", {
-        placeholder: nameHint(props),
-        selectOnOpen: props.hidden !== null,
-      })}
-      {input(props, "host", "Host", {
-        placeholder: hint(props, "host") ?? (hostUsable ? undefined : "Required"),
-      })}
-      {input(props, "username", "Username")}
-      {input(props, "password", "Password", { masked: true })}
-      <FormSelect
-        label="Protocol"
-        {...rowState(props, "protocol")}
-        value={form.protocol}
-        options={[
-          ["", `Default (${nameOf("camera.protocol", textOf(settings["camera.protocol"]))})`],
-          ...(optionsOf("camera.protocol") as readonly (readonly [LiveForm["protocol"], string])[]),
-        ]}
-        onChange={(value) => set("protocol", value)}
-      />
-      {number(props, "port", "Port", 65535, { placeholder: "Standard" })}
-      {number(props, "head", "Camera head", 9999)}
-      <FormSelect
-        label="RTSP route"
-        {...rowState(props, "rtsp_route")}
-        value={form.rtsp_route}
-        options={[
-          ["", `Default (${nameOf("camera.rtsp_route", textOf(settings["camera.rtsp_route"]))})`],
-          ...(optionsOf("camera.rtsp_route") as readonly (readonly [
-            LiveForm["rtsp_route"],
-            string,
-          ])[]),
-        ]}
-        onChange={(value) => set("rtsp_route", value)}
-      />
-      {number(props, "rtsp_port", "RTSP port", 65535, { disabled: viaWebApi })}
-      <FormCombo
-        label="Resolution"
-        {...rowState(props, "resolution")}
-        value={form.resolution}
-        placeholder="Camera default"
-        options={[
-          { value: "", label: "Camera default" },
-          ...(sizes.length
-            ? sizes.map((size) => ({ value: size, label: size }))
-            : [{ value: status, label: status, disabled: true }]),
-        ]}
-        onChange={(value) => set("resolution", value)}
-        onOpen={() => {
-          // An answer with no parameters, or none at all, is read again when the list is opened; one the camera gave
-          // for the connection is kept, even when the head in it lists no sizes.
-          const { state } = resolutions;
-          const kept = state.phase === "ready" && state.value.listed;
-          if (!kept && ["idle", "failed", "ready"].includes(state.phase)) resolutions.reload();
-        }}
-      />
-      {input(props, "url", "Custom stream URL")}
+      <FormSection heading="Connection">
+        {input(props, "label", "Name", {
+          placeholder: nameHint(props),
+          selectOnOpen: props.hidden !== null,
+        })}
+        {input(props, "host", "Host", {
+          placeholder: hint(props, "host") ?? (hostUsable ? undefined : "Required"),
+        })}
+        {input(props, "username", "Username")}
+        {input(props, "password", "Password", { masked: true })}
+      </FormSection>
+      <div className="col-span-full -ml-m">
+        <SectionCaption
+          plain
+          heading="Advanced connection"
+          fold={{ open: expanded, onToggle: () => setExpanded(!expanded) }}
+        />
+      </div>
+      {expanded && (
+        <>
+          <FormSelect
+            label="Protocol"
+            {...rowState(props, "protocol")}
+            value={form.protocol}
+            options={[
+              ["", `Default (${nameOf("camera.protocol", textOf(settings["camera.protocol"]))})`],
+              ...(optionsOf("camera.protocol") as readonly (readonly [
+                LiveForm["protocol"],
+                string,
+              ])[]),
+            ]}
+            onChange={(value) => set("protocol", value)}
+          />
+          {number(props, "port", "Port", 65535, { placeholder: "Standard" })}
+          {number(props, "head", "Camera head", 9999)}
+          <FormSelect
+            label="RTSP route"
+            {...rowState(props, "rtsp_route")}
+            value={form.rtsp_route}
+            options={[
+              [
+                "",
+                `Default (${nameOf("camera.rtsp_route", textOf(settings["camera.rtsp_route"]))})`,
+              ],
+              ...(optionsOf("camera.rtsp_route") as readonly (readonly [
+                LiveForm["rtsp_route"],
+                string,
+              ])[]),
+            ]}
+            onChange={(value) => set("rtsp_route", value)}
+          />
+          {number(props, "rtsp_port", "RTSP port", 65535, { disabled: viaWebApi })}
+          <FormCombo
+            label="Resolution"
+            {...rowState(props, "resolution")}
+            value={form.resolution}
+            placeholder="Camera default"
+            options={[
+              { value: "", label: "Camera default" },
+              ...(sizes.length
+                ? sizes.map((size) => ({ value: size, label: size }))
+                : [{ value: status, label: status, disabled: true }]),
+            ]}
+            onChange={(value) => set("resolution", value)}
+            onOpen={() => {
+              // An answer with no parameters, or none at all, is read again when the list is opened; one the camera gave
+              // for the connection is kept, even when the head in it lists no sizes.
+              const { state } = resolutions;
+              const kept = state.phase === "ready" && state.value.listed;
+              if (!kept && ["idle", "failed", "ready"].includes(state.phase)) resolutions.reload();
+            }}
+          />
+          {input(props, "url", "Custom stream URL")}
+        </>
+      )}
     </>
   );
 }

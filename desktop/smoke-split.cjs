@@ -43,12 +43,12 @@ module.exports.run = async ({ window }) =>
     const small = async (name) => {
       await sidebar(false);
       // An odd size, so the area is a half pixel short of a whole one, which it must not scroll sideways for.
-      await setView(window, [641, 481], 2);
+      await setView(window, [961, 601], 1.5);
       await both(name, async () => {
         assert.deepEqual(
           await js(`(${fit.split.toString()})()`),
           [],
-          `${name} must fit at 200% zoom`,
+          `${name} must fit at 150% zoom`,
         );
         assert.equal(
           await js(
@@ -196,23 +196,23 @@ module.exports.run = async ({ window }) =>
     assert.ok(low > 100 && high > 100, `Neither pane collapses: ${low} and ${high}`);
     await shoot("split-resized.webp");
 
-    // More panes than the smallest window holds at 200% scroll instead of squeezing: four panes in a row, the area
+    // More panes than the smallest window holds at 150% scroll instead of squeezing: six panes in a row, the area
     // wider than the window, and the last pane's buttons within reach once it is scrolled to its end.
-    for (const count of [3, 4]) {
+    for (const count of [3, 4, 5, 6]) {
       await js(
         `${row}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, ctrlKey: true }))`,
       );
       await wait(`${PANES}.length === ${count}`);
     }
     await sidebar(false);
-    await setView(window, [640, 480], 2);
+    await setView(window, [960, 600], 1.5);
     const area = "document.querySelector('main > div')";
     assert.equal(await js(`${area}.scrollWidth > ${area}.clientWidth`), true, "The area scrolls");
     await both("split-many-small", async () => {
       for (const end of [0, 1e6]) {
         await js(`${area}.scrollTo(${end}, 0)`);
         await frames({ js });
-        assert.deepEqual(await js(`(${fit.split.toString()})()`), [], "Four panes fit at 200%");
+        assert.deepEqual(await js(`(${fit.split.toString()})()`), [], "Six panes fit at 150%");
       }
       await js(`${area}.scrollTo(0, 0)`);
     });
@@ -221,7 +221,7 @@ module.exports.run = async ({ window }) =>
 
     // A window holds eight panes: Open to the Side from a header with all taken fails, and the header says so in its own
     // pane, above the viewer, until dismissed.
-    for (let count = 5; count <= 8; count++) {
+    for (let count = 7; count <= 8; count++) {
       await js(
         `${row}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, ctrlKey: true }))`,
       );

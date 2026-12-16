@@ -232,6 +232,12 @@ function Ranges({
   );
 }
 
+const EXPRESSION_EXAMPLES = [
+  "score >= 0.5",
+  'class == "person"',
+  'class == "vehicle" && score >= 0.6',
+] as const;
+
 /**
  * The expression that keeps an object when it is true, such as `score >= 0.4`. It is checked at every keystroke and
  * applied on Enter or when the field is left, and only if it compiles together with the ranges: a lane never runs
@@ -249,12 +255,15 @@ function Expression({
   const [draft, setDraft] = useState<string | null>(null);
   const text = draft ?? expression;
   const found = problems(text, ranges);
-  const apply = () => {
-    if (draft === null || found.length > 0) return;
+  const apply = (next?: string) => {
+    const candidate = next ?? draft;
+    if (candidate === null) return;
+    if (problems(candidate, ranges).length > 0) return;
     setDraft(null);
-    if (draft !== expression) onChange({ expression: draft });
+    if (candidate !== expression) onChange({ expression: candidate });
   };
   const id = useId();
+  const hintId = useId();
   return (
     <Group label="Filter expression">
       <FormRow label="Filter expression" id={id}>
@@ -262,15 +271,37 @@ function Expression({
           id={id}
           type="text"
           value={text}
+          placeholder='e.g. score >= 0.5 && class == "person"'
+          aria-describedby={hintId}
           autoComplete="off"
           spellCheck={false}
           aria-invalid={found.length > 0}
           onChange={(event) => setDraft(event.target.value)}
-          onBlur={apply}
+          onBlur={() => apply()}
           onKeyDown={(event) => event.key === "Enter" && apply()}
-          className={`${FIELD} min-w-0 flex-1`}
+          className={`${FIELD} min-w-0 flex-1 font-mono`}
         />
       </FormRow>
+      <p id={hintId} className="col-span-full m-0 text-small text-muted">
+        Fields: <code className="font-mono">score</code>,{" "}
+        <code className="font-mono">confidence</code>, <code className="font-mono">class</code>,{" "}
+        <code className="font-mono">id</code>, <code className="font-mono">box.w</code>,{" "}
+        <code className="font-mono">attr.&lt;name&gt;</code> · Ops:{" "}
+        <code className="font-mono">== != &gt;= &lt;= &amp;&amp; || !</code>
+      </p>
+      <div className="col-span-full flex flex-wrap items-center gap-xs">
+        <span className="text-small text-muted">Examples:</span>
+        {EXPRESSION_EXAMPLES.map((sample) => (
+          <button
+            key={sample}
+            type="button"
+            onClick={() => apply(sample)}
+            className="cursor-pointer rounded-control border border-line bg-control px-s py-0.5 font-mono text-small text-fg hover:bg-hover focus-ring"
+          >
+            {sample}
+          </button>
+        ))}
+      </div>
       <Alerts found={found} />
     </Group>
   );

@@ -68,12 +68,12 @@ module.exports.run = async ({ window }) =>
         ["light", 2, "system"],
         ["dark", 2, "system"],
       ]) {
-        await setView(window, [640, 480], zoom);
+        await setView(window, [960, 600], zoom);
         await js(`document.documentElement.dataset.textSize = ${JSON.stringify(size)}`);
         await setTheme(window, shown);
         await wait("document.querySelector('dialog[open]').getBoundingClientRect().height > 0");
         await frames({ js });
-        const where = `640x480 at ${zoom * 100}% zoom, ${size} text, ${shown}, ${state}`;
+        const where = `960x600 at ${zoom * 100}% zoom, ${size} text, ${shown}, ${state}`;
         assert.deepEqual(
           await js(`(${fit.dialog.toString()})()`),
           [],
@@ -86,7 +86,7 @@ module.exports.run = async ({ window }) =>
         );
         await saveScreenshot(
           window,
-          `export${suffix}-${shown}${zoom === 1 ? "" : "-200"}${size === "larger" ? "-larger" : ""}.webp`,
+          `export${suffix}-${shown}${zoom === 1 ? "" : "-150"}${size === "larger" ? "-larger" : ""}.webp`,
         );
       }
       await js('document.documentElement.dataset.textSize = "system"');

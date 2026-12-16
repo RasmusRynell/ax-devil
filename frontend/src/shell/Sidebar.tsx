@@ -2,7 +2,7 @@ import { useMemo, type CSSProperties } from "react";
 import { BookmarksView } from "../bookmarks/BookmarksView";
 import { countOf } from "../bookmarks/groups";
 import { command, scopeOf } from "../client/commands";
-import type { SidebarView } from "../generated/api";
+import type { RecentWorkspace, SidebarView } from "../generated/api";
 import type { CommandId } from "../generated/settings";
 import type { AddSeed } from "../live/cameras";
 import { MenuButton } from "../kit/Button";
@@ -68,10 +68,15 @@ export const LISTED_VIEWS = Object.keys(LISTINGS) as BuiltinView[];
  */
 export function Sidebar({
   view: asked,
+  recents = [],
+  canAddBookmark = false,
   onRun,
   onAddLive,
 }: {
   view: SidebarView;
+  recents?: readonly RecentWorkspace[];
+  /** True when the active playback viewer can record a bookmark at the current frame. */
+  canAddBookmark?: boolean;
   onRun: (id: string) => void;
   onAddLive: (seed: AddSeed) => void;
 }) {
@@ -176,12 +181,14 @@ export function Sidebar({
           >
             {starting && (
               <div className="min-h-0 flex-1 overflow-y-auto">
-                <StartPanel onRun={onRun} />
+                <StartPanel recents={recents} onRun={onRun} />
               </div>
             )}
             {listing && !starting && <WorkspaceTree key={view} view={view} {...listing} />}
             {view === "offline" && <OfflineAdd onRun={onRun} />}
-            {view === "bookmarks" && <BookmarksView />}
+            {view === "bookmarks" && (
+              <BookmarksView onAdd={canAddBookmark ? () => onRun("add-bookmark") : undefined} />
+            )}
             {view === "sessions" && <SessionsView />}
             {view === "plugins" && <PluginsView />}
           </div>

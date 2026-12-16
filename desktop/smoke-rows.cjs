@@ -123,7 +123,7 @@ module.exports.run = async ({ window }) =>
     );
     const lane = row("RTSP Embedded");
     await wait(`!!${lane}`);
-    for (const zoom of [1, 2]) {
+    for (const zoom of [1, 1.5]) {
       await setView(window, zoom === 1 ? [1100, 720] : [1500, 1500], zoom);
       for (const shown of ["light", "dark"]) {
         await setTheme(window, shown);

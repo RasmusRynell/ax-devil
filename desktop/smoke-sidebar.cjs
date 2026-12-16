@@ -138,7 +138,7 @@ module.exports.run = async ({ window }) => {
 
       for (const { zoom, view, suffix } of [
         { zoom: 1, view: [1200, 800], suffix: "" },
-        { zoom: 2, view: [1500, 1500], suffix: "-200" },
+        { zoom: 1.5, view: [1500, 1500], suffix: "-150" },
       ]) {
         await setView(window, view, zoom);
         for (const shown of ["light", "dark"]) {
@@ -181,7 +181,7 @@ module.exports.run = async ({ window }) => {
       await wait("!document.querySelector('dialog')");
       for (const { zoom, view, suffix } of [
         { zoom: 1, view: [1200, 800], suffix: "" },
-        { zoom: 2, view: [640, 480], suffix: "-200" },
+        { zoom: 1.5, view: [960, 600], suffix: "-150" },
       ]) {
         await setView(window, view, zoom);
         for (const shown of ["light", "dark"]) {

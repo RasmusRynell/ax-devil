@@ -81,14 +81,14 @@ module.exports.run = async ({ window }) =>
       ["light", 2],
       ["dark", 2],
     ]) {
-      const suffix = zoom === 1 ? "" : "-200";
+      const suffix = zoom === 1 ? "" : "-150";
       const where = `at ${zoom * 100}% zoom in the ${shown} theme`;
-      await setView(window, [640, 480], zoom);
+      await setView(window, [960, 600], zoom);
       await setTheme(window, shown);
       assert.deepEqual(
         await js(`(${fit.page.toString()})()`),
         [],
-        `The Live view must fit the 640x480 window ${where}`,
+        `The Live view must fit the 960x600 window ${where}`,
       );
       assert.equal(
         await js(`(() => {
@@ -127,7 +127,7 @@ module.exports.run = async ({ window }) =>
         assert.deepEqual(
           await js(`(${fit.dialog.toString()})()`),
           [],
-          `The Add Live Stream dialog in the ${mode} mode must fit the 640x480 window ${where}`,
+          `The Add Live Stream dialog in the ${mode} mode must fit the 960x600 window ${where}`,
         );
         await shoot(`live-add-${mode}-${shown}${suffix}.webp`);
       }

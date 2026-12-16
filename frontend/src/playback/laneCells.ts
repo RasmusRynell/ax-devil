@@ -27,21 +27,61 @@ export function columnsFor(count: number): number {
   return count <= 2 ? count : Math.ceil(Math.sqrt(count));
 }
 
+/**
+ * Picks the column count that maximizes the rendered picture area for `count` lanes of aspect ratio `aspect`
+ * inside a `width` × `height` box with `gap` gutters (and optional `header` strip reserved per cell).
+ * Ties prefer fewer empty trailing cells, then wider rows.
+ */
+export function columnsForFit(
+  count: number,
+  width: number,
+  height: number,
+  gap: number,
+  aspect: number,
+  header = 0,
+): number {
+  if (count <= 1) return count;
+  if (width <= 0 || height <= 0 || aspect <= 0) return columnsFor(count);
+  let bestCols = columnsFor(count);
+  let bestArea = -1;
+  let bestWaste = Infinity;
+  for (let cols = 1; cols <= count; cols++) {
+    const rows = Math.ceil(count / cols);
+    const cellW = Math.max(0, (width - gap * (cols - 1)) / cols);
+    const cellH = Math.max(0, (height - gap * (rows - 1)) / rows - header);
+    const scale = Math.min(cellW / aspect, cellH);
+    const area = scale > 0 ? scale * scale * aspect : 0;
+    const waste = cols * rows - count;
+    if (area > bestArea + 0.5 || (Math.abs(area - bestArea) <= 0.5 && waste < bestWaste)) {
+      bestArea = area;
+      bestWaste = waste;
+      bestCols = cols;
+    }
+  }
+  return bestCols;
+}
+
 /** The gutter between lanes in CSS pixels (`--spacing-xs`; spacing is fixed pixels), as the reference's lane grid had. */
 export const LANE_GAP = 2;
 
 /**
  * Where each of `lanes` (lane indices) goes in a grid filling `width` by `height` CSS pixels, left to right and top to
- * bottom, `gap` pixels apart. Every row has the same column widths, so a last row with fewer lanes leaves the rest of
- * its width empty. Edges are whole pixels; the gaps are exactly `gap` wide, or the cells shrink to nothing.
+ * bottom, `gap` pixels apart. When `aspect` (picture width / height) is given, chooses the column count that maximizes
+ * the fitted picture area; otherwise falls back to `columnsFor`. Edges are whole pixels; the gaps are exactly `gap`
+ * wide, or the cells shrink to nothing.
  */
 export function layoutLanes(
   lanes: readonly number[],
   width: number,
   height: number,
   gap: number,
+  aspect?: number,
+  header = 0,
 ): LaneCell[] {
-  const columns = columnsFor(lanes.length);
+  const columns =
+    aspect && aspect > 0
+      ? columnsForFit(lanes.length, width, height, gap, aspect, header)
+      : columnsFor(lanes.length);
   if (columns === 0) return [];
   const rows = Math.ceil(lanes.length / columns);
   const pitch = { x: (width + gap) / columns, y: (height + gap) / rows };

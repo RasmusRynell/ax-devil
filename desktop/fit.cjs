@@ -119,6 +119,8 @@ function page(only) {
       const range = document.createRange();
       range.selectNodeContents(node);
       let { left, right, top, bottom } = range.getBoundingClientRect();
+      // Text inside a display:none ancestor has a zero box at (0, 0), not a clipped box.
+      if (right - left <= 0 || bottom - top <= 0) continue;
       const clips = clippers(node.parentElement, container);
       for (const clip of clips) {
         if (elided.has(node.parentElement)) {

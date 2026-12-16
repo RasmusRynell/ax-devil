@@ -107,8 +107,8 @@ module.exports.run = async ({ window }) => {
   await restoreTheme(async () => {
     for (const theme of ["light", "dark"]) {
       await setTheme(window, theme);
-      for (const zoom of [1, 2]) {
-        await setView(window, [640, 480], zoom);
+      for (const zoom of [1, 1.5]) {
+        await setView(window, [960, 600], zoom);
         await js(`${settings}.scrollIntoView({ block: 'center' })`);
         assert.deepEqual(
           await js(`(${fit.dialog.toString()})()`),

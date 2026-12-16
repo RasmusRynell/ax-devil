@@ -118,10 +118,16 @@ const listed = () => waitFor(() => expect(waits(ok())).toBe(false));
 const commands = () => FakeSocket.latest.received.filter((message) => message.type === "command");
 
 describe("add live stream dialog", () => {
-  it("is one page in the Python app's order, with Add waiting for a host and no error before anything is wrong", async () => {
+  it("shows essential connection fields up front and reveals advanced options on demand", async () => {
     await open(() => {}, NO_HOST);
-    const labels = [...document.querySelectorAll("form label")].map((label) => label.textContent);
-    expect(labels.slice(0, 11)).toEqual([
+    const essential = [...document.querySelectorAll("form label")].map(
+      (label) => label.textContent,
+    );
+    expect(essential.slice(0, 4)).toEqual(["Name", "Host", "Username", "Password"]);
+    expect(screen.queryByLabelText("Protocol")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Advanced connection" }));
+    const expanded = [...document.querySelectorAll("form label")].map((label) => label.textContent);
+    expect(expanded.slice(0, 11)).toEqual([
       "Name",
       "Host",
       "Username",
@@ -210,6 +216,7 @@ describe("add live stream dialog", () => {
 
   it("lists the sizes of the chosen head from one answer for the connection, and asks again only for an empty answer", async () => {
     await open();
+    fireEvent.click(screen.getByRole("button", { name: "Advanced connection" }));
     let box = screen.getByLabelText("Resolution");
     const sizesOf = () => {
       fireEvent.keyDown(box, { key: "ArrowDown" });
@@ -237,6 +244,7 @@ describe("add live stream dialog", () => {
     cleanup();
     sizes = { listed: false, common: [], heads: [] };
     await open();
+    fireEvent.click(screen.getByRole("button", { name: "Advanced connection" }));
     box = screen.getByLabelText("Resolution");
     await waitFor(() => expect(sizeAsks).toBe(2), { timeout: 2000 });
     await new Promise((resolve) => setTimeout(resolve, 100));
@@ -249,6 +257,7 @@ describe("add live stream dialog", () => {
     let release = () => {};
     sizeGate = new Promise((resolve) => (release = resolve));
     await open();
+    fireEvent.click(screen.getByRole("button", { name: "Advanced connection" }));
     await waitFor(() => expect(sizeAsks).toBe(1), { timeout: 2000 });
     const box = screen.getByLabelText("Resolution") as HTMLInputElement;
     type("Resolution", "123x456");

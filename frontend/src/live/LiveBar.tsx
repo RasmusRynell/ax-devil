@@ -87,13 +87,6 @@ export function LiveBar({
   return (
     <TransportBar
       label="Live"
-      pinned={
-        paused && (
-          <Chip onCanvas tone="danger">
-            PAUSED
-          </Chip>
-        )
-      }
       alert={
         problems.length > 0 && (
           <div className="min-w-0 flex-1 text-small select-text" title={problems.join("\n")}>
@@ -113,6 +106,11 @@ export function LiveBar({
       }}
       left={
         <>
+          {paused && (
+            <Chip onCanvas tone="danger">
+              PAUSED
+            </Chip>
+          )}
           <FeedChip name="Video" status={video} />
           {overlay && (
             <FeedChip name="Overlay" status={overlay} behind={behind} waiting={waiting} />
@@ -131,7 +129,7 @@ export function LiveBar({
           <output
             aria-label="Time"
             style={{ "--chars": "15" } as CSSProperties}
-            className="chars-wide border border-transparent px-xs text-right font-mono text-on-canvas-muted tabular-nums"
+            className="chars-wide ml-m hidden border border-transparent px-xs text-right font-mono text-on-canvas-muted tabular-nums @deck:block"
           >
             {shown ? utcTime(shown.timestampUs) : "…"}
           </output>

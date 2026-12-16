@@ -10,24 +10,13 @@ import { VideoPluginMountHost } from "../plugins/mounts";
 import { usePluginRegistry } from "../plugins/registry";
 import type { OverlayViewer } from "../plugins/types";
 import { allHidden, LANE_GAP, laneAt, layoutLanes, shownLanes } from "./laneCells";
-import type { CellRect } from "../overlay/painter";
 import type { Geometry } from "./renderer";
 import type { PlaybackView } from "./view";
 import { VideoCanvas } from "./VideoCanvas";
-import { FIT, intersection, pictureRect } from "./viewport";
-
-/** The visible part of the video's picture inside `cell`, which is the cell itself until the video has a size. */
-function pictureIn(cell: CellRect, view: PlaybackView, viewport: Viewport): CellRect {
-  return view.width > 0
-    ? (intersection(
-        pictureRect(cell, { width: view.width, height: view.height }, viewport),
-        cell,
-      ) ?? cell)
-    : cell;
-}
+import { FIT, pictureRect } from "./viewport";
 
 /** The size of an element's content box in CSS pixels, kept current. */
-function useSize(): [React.RefObject<HTMLDivElement | null>, { width: number; height: number }] {
+function useSize() {
   const element = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   useEffect(() => {
@@ -39,12 +28,13 @@ function useSize(): [React.RefObject<HTMLDivElement | null>, { width: number; he
     observer.observe(box);
     return () => observer.disconnect();
   }, []);
-  return [element, size];
+  return [element, size] as const;
 }
 
 /**
- * The picture in a grid of lane cells, each with its name tag (and the info HUD, when asked for). Lanes the user hid leave the grid and stop being sent.
- * With `only` the grid lays out that lane alone and the others keep being sent, so they play on out of sight.
+ * The picture in a grid of lane cells, each with its out-of-frame header (and the info HUD, when asked for). Lanes
+ * the user hid leave the grid and stop being sent. With `only` the grid lays out that lane alone and the others keep
+ * being sent, so they play on out of sight.
  */
 export function LaneGrid({
   stream,
@@ -108,6 +98,7 @@ export function LaneGrid({
   onDrawn?: (geometry: Geometry) => void;
 }) {
   const [box, size] = useSize();
+  const [measure, row] = useSize();
   const { lanes } = view;
   // Store deviations from mount defaults so late plugin registration works too.
   const { video } = usePluginRegistry();
@@ -125,19 +116,34 @@ export function LaneGrid({
     );
   const { owner } = useAccess();
   const shown = useMemo(() => shownLanes(lanes, hidden, entry), [lanes, hidden, entry]);
-  const cells = useMemo(
+  const single = lanes[shown[0]];
+  const hideName = !laneNames || info || (shown.length === 1 && single.label === title);
+  const header = shown.length === 1 && hideName && single.source === null ? 0 : row.height;
+  const aspect = view.width > 0 && view.height > 0 ? view.width / view.height : undefined;
+  const slots = useMemo(
     () =>
       layoutLanes(
         only !== null && shown.includes(only) ? [only] : shown,
         size.width,
         size.height,
         LANE_GAP,
+        aspect,
+        header,
       ),
-    [shown, only, size],
+    [shown, only, size, aspect, header],
+  );
+  // Inset once, before device-pixel conversion. Drawing, picking, outlines, plugins and remote pointers share these cells.
+  const cells = useMemo(
+    () =>
+      slots.map(({ lane, rect }) => {
+        const inset = Math.min(header, rect.height);
+        return { lane, rect: { ...rect, y: rect.y + inset, height: rect.height - inset } };
+      }),
+    [slots, header],
   );
   const laneOf = (event: { clientX: number; clientY: number }) => {
     const at = (box.current as HTMLDivElement).getBoundingClientRect();
-    return laneAt(cells, event.clientX - at.left, event.clientY - at.top);
+    return laneAt(slots, event.clientX - at.left, event.clientY - at.top);
   };
   useEffect(() => {
     lanes.forEach((lane, index) => {
@@ -156,6 +162,7 @@ export function LaneGrid({
         if (lane !== null) onPick?.(lane);
       }}
     >
+      <span ref={measure} aria-hidden className="invisible absolute h-row" />
       <VideoCanvas
         stream={stream}
         label={name}
@@ -200,63 +207,60 @@ export function LaneGrid({
             </div>
           ));
         })}
-      {cells.map(({ lane: index, rect: cell }) => {
-        // The tag starts at the corner of the visible picture, not of the cell around it, and may run over the bars.
-        const rect = pictureIn(cell, view, viewport ?? FIT);
-        return (
+      {slots.map(({ lane: index, rect: cell }) => (
+        <div
+          key={lanes[index].label}
+          className="pointer-events-none absolute flex flex-col items-start overflow-hidden"
+          style={{ left: cell.x, top: cell.y, width: cell.width, height: cell.height }}
+        >
           <div
-            key={lanes[index].label}
-            className="pointer-events-none absolute flex flex-col items-start gap-s p-inset"
-            style={{
-              left: rect.x,
-              top: rect.y,
-              maxWidth: cell.x + cell.width - rect.x,
-              maxHeight: cell.y + cell.height - rect.y,
-            }}
+            data-lane-header={index}
+            className="pointer-events-auto w-full shrink-0 overflow-hidden"
+            style={{ height: Math.min(header, cell.height) }}
           >
-            <div className="pointer-events-auto max-w-full">
-              <LaneViewsContext
-                value={
-                  bound && videoViews.length > 0
-                    ? {
-                        views: videoViews,
-                        shown: new Set(viewsOn(lanes[index].label).map((plugin) => plugin.fullId)),
-                        toggle: (name) => toggleLayer(`${lanes[index].label}|${name}`),
-                      }
-                    : null
-                }
-              >
-                <LaneChip
-                  lane={lanes[index]}
-                  catalogs={view.catalogs}
-                  cadence={view.cadence}
-                  hideName={
-                    !laneNames || info || (shown.length === 1 && lanes[index].label === title)
-                  }
-                  live={live}
-                  stage={{ position: shown.indexOf(index) + 1, count: shown.length }}
-                  onChange={(change) => stream.setLane(index, change)}
-                  onApplyAll={
-                    lanes.filter((lane) => lane.source !== null).length > 1
-                      ? () => void stream.applyToAll(index, owner)
-                      : undefined
-                  }
-                  onReload={() => stream.reloadCatalog(index)}
-                  onDismissCatalogAction={() => stream.dismissCatalogAction(index)}
-                  onHide={onHide && (() => onHide(lanes[index].label))}
-                  onExport={
-                    onExport && {
-                      run: () => onExport(index),
-                      waits: !!choicesOf(lanes).find((choice) => choice.lane === index)?.cold,
+            <LaneViewsContext
+              value={
+                bound && videoViews.length > 0
+                  ? {
+                      views: videoViews,
+                      shown: new Set(viewsOn(lanes[index].label).map((plugin) => plugin.fullId)),
+                      toggle: (name) => toggleLayer(`${lanes[index].label}|${name}`),
                     }
+                  : null
+              }
+            >
+              <LaneChip
+                lane={lanes[index]}
+                catalogs={view.catalogs}
+                cadence={view.cadence}
+                hideName={hideName}
+                live={live}
+                stage={{ position: shown.indexOf(index) + 1, count: shown.length }}
+                onChange={(change) => stream.setLane(index, change)}
+                onApplyAll={
+                  lanes.filter((lane) => lane.source !== null).length > 1
+                    ? () => void stream.applyToAll(index, owner)
+                    : undefined
+                }
+                onReload={() => stream.reloadCatalog(index)}
+                onDismissCatalogAction={() => stream.dismissCatalogAction(index)}
+                onHide={onHide && (() => onHide(lanes[index].label))}
+                onExport={
+                  onExport && {
+                    run: () => onExport(index),
+                    waits: !!choicesOf(lanes).find((choice) => choice.lane === index)?.cold,
                   }
-                />
-              </LaneViewsContext>
-            </div>
-            {info && <InfoHud stream={stream} view={view} lane={index} />}
+                }
+              />
+            </LaneViewsContext>
           </div>
-        );
-      })}
+          {info && (
+            <div className="flex min-h-0 max-w-full flex-col p-inset">
+              <InfoHud stream={stream} view={view} lane={index} />
+            </div>
+          )}
+        </div>
+      ))}
       {allHidden(lanes, shown) && (
         <p role="status" className="m-auto text-on-canvas-muted">
           All lanes are hidden

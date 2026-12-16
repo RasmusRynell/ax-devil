@@ -55,16 +55,16 @@ async function start({ window, ownerCsp }) {
     ["light", 2],
     ["dark", 2],
   ]) {
-    await setView(window, [640, 480], zoom);
+    await setView(window, [960, 600], zoom);
     nativeTheme.themeSource = theme;
     await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
     await frame();
     assert.deepEqual(
       await js(`(${fit.dialog.toString()})()`),
       [],
-      `Quick Setup must fit the 640x480 window at ${zoom * 100}% zoom`,
+      `Quick Setup must fit the 960x600 window at ${zoom * 100}% zoom`,
     );
-    await shoot(`quick-setup-${theme}${zoom === 1 ? "" : "-200"}.webp`);
+    await shoot(`quick-setup-${theme}${zoom === 1 ? "" : "-150"}.webp`);
     if (zoom === 1) {
       // The largest text size previews live and the dialog still fits; System goes back before Done stores it.
       const textSize = async (value) => {
@@ -76,7 +76,7 @@ async function start({ window, ownerCsp }) {
       assert.deepEqual(
         await js(`(${fit.dialog.toString()})()`),
         [],
-        "Quick Setup must fit the 640x480 window at the largest text size",
+        "Quick Setup must fit the 960x600 window at the largest text size",
       );
       await shoot(`quick-setup-larger-${theme}.webp`);
       await textSize("system");

@@ -5,6 +5,7 @@ import type {
   BookmarkInfo,
   BookmarkKind,
 } from "../generated/api";
+import { Button } from "../kit/Button";
 import { ChoiceChips } from "../kit/Chips";
 import { SearchField } from "../kit/Fields";
 import { IconButton } from "../kit/IconButton";
@@ -31,11 +32,11 @@ const NONE: readonly BookmarkGroupInfo[] = [];
 const NO_FOLDED: ReadonlySet<string> = new Set();
 
 /**
- * The bookmarks of the workspace's videos and playlist entries, a group for each. Above them Search, a filter by kind
- * and Export CSV, which writes every bookmark whatever the search and filter show. With no bookmark there is no
- * search, filter or export, only "No bookmarks"; with some but none matching, "No matches".
+ * The bookmarks of the workspace's videos and playlist entries, a group for each. Above them Search, Add bookmark,
+ * a filter by kind and Export CSV, which writes every bookmark whatever the search and filter show. With no bookmark
+ * there is an empty state with an Add bookmark action when a recording is open; with some but none matching, "No matches".
  */
-export function BookmarksView() {
+export function BookmarksView({ onAdd }: { onAdd?: () => void } = {}) {
   const workspace = useDoc()?.workspace;
   const groups = workspace?.bookmarks ?? NONE;
   const command = useCommand();
@@ -100,12 +101,15 @@ export function BookmarksView() {
     <section aria-label="Bookmarks" className="flex min-h-0 flex-1 flex-col gap-xs">
       {total > 0 && (
         <div className="flex shrink-0 flex-col gap-s px-m">
-          <div className="flex items-center gap-s">
+          <div className="flex items-center gap-xs">
             <SearchField
               placeholder="Search bookmarks"
               query={{ value: query, onChange: setQuery }}
               className="min-w-search-least flex-1"
             />
+            {mayEdit && (
+              <IconButton icon="plus" label="Add bookmark" disabled={!onAdd} onClick={onAdd} />
+            )}
             <IconButton icon="download" label="Export CSV" onClick={exportCsv} />
           </div>
           <ChoiceChips label="Kind" options={FILTERS} value={filter} onChange={setFilter} />
@@ -117,7 +121,20 @@ export function BookmarksView() {
         </div>
       )}
       {groups.length === 0 ? (
-        <p className="m-0 px-m text-muted">No bookmarks</p>
+        <div className="flex flex-col items-start gap-m px-m py-s">
+          <p className="m-0 text-muted">No bookmarks</p>
+          {mayEdit &&
+            (onAdd ? (
+              <Button primary size="small" onClick={onAdd}>
+                Add bookmark
+              </Button>
+            ) : (
+              <p className="m-0 text-small text-muted">
+                Open a recording to bookmark frames from the transport bar or with the bookmark
+                shortcut.
+              </p>
+            ))}
+        </div>
       ) : shown.length === 0 ? (
         <p className="m-0 px-m text-small text-muted">No matches</p>
       ) : (

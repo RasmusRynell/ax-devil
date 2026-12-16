@@ -1,7 +1,7 @@
 // The smoke test's media tools: the Objects list of a lane of MINI-01 (lanes DPM, GT, FRCNN, boxes on frame 0 and none on
 // frame 5), opened with its shortcut. Frame scope lists the frame's objects, File scope the file's, where a click on an
 // object that is not in the frame goes to its first frame and opens its page over the list. Shown in both themes, then at
-// the smallest window at 200% zoom, where the list must fit.
+// the smallest window at 150% zoom, where the list must fit.
 const { pressShortcut } = require("./shortcut-input.cjs");
 const assert = require("node:assert/strict");
 const fit = require("./fit.cjs");
@@ -172,13 +172,13 @@ module.exports.objects = async (window, { setTheme, shoot }) => {
   );
 
   // The smallest window at 200%: the panel fits and nothing sticks out or is cut off.
-  await setView(window, [640, 480], 2);
+  await setView(window, [960, 600], 1.5);
   await js("document.querySelector('[aria-label=Workspace]').click()");
   await wait("!document.querySelector('[aria-label=\"Workspace items\"]')");
   for (const theme of THEMES) {
     await setTheme(theme);
     await delay(100);
-    await fits(`The media tools must fit the 640x480 window at 200% zoom, ${theme}`);
+    await fits(`The media tools must fit the 960x600 window at 150% zoom, ${theme}`);
     await shoot(`objects-${theme}-200.webp`);
   }
   await setView(window, [1100, 720], 1);

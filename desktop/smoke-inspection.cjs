@@ -111,8 +111,8 @@ module.exports.run = async () => {
           await shoot(`inspection-${theme}.webp`);
         }
         await js("document.querySelector('[aria-label=Workspace]').click()");
-        for (const zoom of [1, 2]) {
-          await setView(window, [640, 480], zoom);
+        for (const zoom of [1, 1.5]) {
+          await setView(window, [960, 600], zoom);
           for (const theme of ["light", "dark"]) {
             await setTheme(window, theme);
             await shoot(`inspection-min-${zoom * 100}-${theme}.webp`);
@@ -157,7 +157,7 @@ module.exports.run = async () => {
           `document.querySelector('${INSPECTOR} [aria-label="Unpin debug.cvat.shape.extra.field4999"]').click()`,
         );
         await wait(`!document.querySelector('${INSPECTOR} [aria-label=Pinned]')`);
-        await setView(window, [640, 480], 2);
+        await setView(window, [960, 600], 1.5);
         await js(`document.querySelector('${INSPECTOR} .overflow-y-auto').scrollTo(0, 0)`);
         // Scroll just enough to reveal the first source value; the position comes from measured row height.
         await js(
@@ -213,7 +213,7 @@ module.exports.run = async () => {
           await shot(window, `inspection-raw-${theme}.webp`);
         }
         await js("document.querySelector('[aria-label=Workspace]').click()");
-        await setView(window, [640, 480], 2);
+        await setView(window, [960, 600], 1.5);
         await js(
           `document.querySelector('${INSPECTOR} [aria-label="Copy Raw"]').scrollIntoView({block: "center"})`,
         );

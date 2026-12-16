@@ -5,7 +5,8 @@ description: Build or change ax-devil's interface (windows, dialogs, panels, lis
 
 # Writing ax-devil UI
 
-One compact, restrained interface, one theme, readable in light and dark at any browser zoom up to 200%. A button is
+One compact, restrained interface, one theme, readable in light and dark at browser zoom from 80% to 150% at the
+960×600 minimum window size. A button is
 a button: every control gets its look from the shared kit, never from classes written in feature code. Requirements:
 [06](../../../docs/rebuild/06-ui-ux.md). Components project backend state and never own it or do file, network or
 decode work ([UI Lifecycle](../../../docs/domain/app-invariants.md#ui-lifecycle)).
@@ -63,7 +64,7 @@ A control that handles keys the shortcuts also use (Space, Enter, arrows) wraps 
   button, tooltip or placeholder.
 - **Keyboard first.** Every action is reachable by keyboard; Escape closes, Enter runs the default. Global shortcuts yield to focused text-editing inputs, native range sliders and focused buttons (`shortcutTarget.ts`). Interactive scrubbers (`PresenceStrip`) expose `role="slider"` keyboard control.
 - **Fit.** Size from content with flex and grid. Each page opens without scrolling, a horizontal scroll bar or a
-  squeezed field at the window minimum and 200% zoom. If it does not fit, restructure (own page, tab or group) when
+  squeezed field at the 960×600 window minimum and 150% zoom. If it does not fit, restructure (own page, tab or group) when
   the window is dense, enlarge through content sizing when it has room. Scroll only content that grows with the
   user's data; long lists (sidebar trees, Objects, Events) are virtualized.
 - **Pointer sharing.** Give an element that others should see the pointer on a stable `data-cursor-id` inside a
@@ -76,6 +77,6 @@ A control that handles keys the shortcuts also use (Space, Enter, arrows) wraps 
 
 Run in isolation per [testing](../../../docs/runbooks/testing.md#desktop-suite-and-screenshots). `make test-desktop`
 writes `artifacts/screenshots/` in both themes; add your surface as a scenario (`desktop/smoke-<name>.cjs`, listed in `desktop/smoke-groups.cjs`) or to the Gallery and its fit
-check at the window minimum and 200%. Open the screenshots (`.webp`): nothing clipped, overlapping or unreadable, and the new UI
+check at the 960×600 window minimum and 150% zoom. Open the screenshots (`.webp`): nothing clipped, overlapping or unreadable, and the new UI
 matches its neighbours. Test behaviour and cut-offs, not fonts, colours or paddings. Report
 which screenshots you looked at and what a virtual display cannot show.

@@ -59,8 +59,8 @@ module.exports.run = async (window) => {
     // Capture ordinary sizes first; then prove the minimum window at both zoom levels in both themes.
     for (const [width, height, zoom] of [
       [1100, 720, 1],
-      [640, 480, 1],
-      [640, 480, 2],
+      [960, 600, 1],
+      [960, 600, 1.5],
     ]) {
       await setView(window, [width, height], zoom);
       for (const theme of ["light", "dark"]) {

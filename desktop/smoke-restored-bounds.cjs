@@ -26,7 +26,7 @@ module.exports.run = async ({ window }) => {
       },
     });
     try {
-      restored.webContents.setZoomFactor(2);
+      restored.webContents.setZoomFactor(1.5);
       const driver = page(restored);
       await driver.wait("document.querySelector('[aria-label=Close]')");
       for (const label of ["Minimize", "Maximize", "Close"]) {

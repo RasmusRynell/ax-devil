@@ -29,7 +29,7 @@ import { probeWebgl2 } from "../playback/webgl2Missing";
 import { GraphicsBanner, GraphicsDialog } from "./GraphicsAlert";
 import { TitleBar } from "./TitleBar";
 import { QuickSetupDialog } from "./QuickSetupDialog";
-import { RECENT_ID } from "../client/recents";
+import { RECENT_ID, useRecents } from "../client/recents";
 import { SettingsDialog } from "./SettingsDialog";
 import { ShortcutsDialog } from "./ShortcutsDialog";
 import { KeptStateProvider } from "../kit/keptState";
@@ -106,6 +106,9 @@ function ShellBody({ version }: { version: string }) {
   const allowed = useAllowed();
   const command = useCommand();
   const workspace = useDoc()?.workspace;
+  const recents = useRecents(
+    viewers.length === 0 || (sidebar.open && sidebar.view === "workspace"),
+  );
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const [notice, setNotice] = useState<string | null>(null);
   const [graphicsError] = useState(() => probeWebgl2());
@@ -367,7 +370,15 @@ function ShellBody({ version }: { version: string }) {
               activeMain={main.activeIds}
               onSelect={activate}
             />
-            {sidebar.open && <Sidebar view={sidebar.view} onRun={run} onAddLive={addLive} />}
+            {sidebar.open && (
+              <Sidebar
+                view={sidebar.view}
+                recents={recents}
+                canAddBookmark={Boolean(find("add-bookmark"))}
+                onRun={run}
+                onAddLive={addLive}
+              />
+            )}
             <main
               data-cursor-region="main"
               className={`flex min-h-0 min-w-0 flex-1 overflow-auto ${sidebar.open ? "max-sm:hidden" : ""}`}
@@ -375,7 +386,7 @@ function ShellBody({ version }: { version: string }) {
               {viewers.length > 0 || main.views.length > 0 ? (
                 <SplitArea onClosePlugin={main.close} />
               ) : (
-                <Welcome onRun={run} />
+                <Welcome recents={recents} onRun={run} />
               )}
             </main>
           </div>

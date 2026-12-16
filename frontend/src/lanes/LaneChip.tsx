@@ -90,8 +90,12 @@ export function LaneChip({
       ? "Loading…"
       : null;
   return (
-    <div className="flex w-fit max-w-full items-center rounded-control bg-canvas-scrim text-on-canvas">
-      {showName && !named && <span className="min-w-0 truncate px-m">{lane.label}</span>}
+    <div className="flex h-row min-w-0 items-center border-b border-canvas-line/60 bg-canvas-chip text-aside text-on-canvas">
+      {showName && !named && (
+        <span title={lane.label} className="min-w-0 truncate px-s font-medium">
+          {lane.label}
+        </span>
+      )}
       {status && (
         <span
           role="status"
@@ -102,15 +106,16 @@ export function LaneChip({
         </span>
       )}
       {/* The buttons keep their size while a long name or message truncates. */}
-      <div className="flex shrink-0 items-center">
+      <div className="ml-auto flex shrink-0 items-center">
         {filters > 0 && (
           <span
             role="img"
             aria-label={filtered}
             title={filtered}
-            className={`flex text-canvas-accent ${showName || status ? "" : "pl-s"}`}
+            className="inline-flex items-center gap-xs rounded-control bg-canvas-accent/25 px-s text-small text-on-canvas"
           >
             <Icon name="funnel" />
+            {filters}
           </span>
         )}
         {notices.length > 0 && (
@@ -122,7 +127,7 @@ export function LaneChip({
                 <Icon name="triangle-alert" />
               </span>
             }
-            className="size-target justify-center"
+            className="size-row justify-center"
           >
             <div className="flex flex-col items-start gap-m">
               <NoticeList notices={notices} />
@@ -139,7 +144,7 @@ export function LaneChip({
             onCanvas
             label={`${lane.label}: settings`}
             trigger={<Icon name="sliders-horizontal" />}
-            className="size-target justify-center"
+            className="size-row justify-center"
           >
             {(close) => (
               <LaneMenu

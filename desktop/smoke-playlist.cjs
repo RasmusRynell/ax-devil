@@ -130,15 +130,15 @@ module.exports.run = async ({ window }) => {
     ["Folder Pair", "add-playlist-pair"],
   ]) {
     for (const [theme, zoom] of THEMES_AND_ZOOMS) {
-      await setView(window, [640, 480], zoom);
+      await setView(window, [960, 600], zoom);
       await setTheme(theme);
       await openAddPlaylist(resolver);
-      await shoot(`${name}-${theme}${zoom === 1 ? "" : "-200"}.webp`);
+      await shoot(`${name}-${theme}${zoom === 1 ? "" : "-150"}.webp`);
       // A folder box scrolls its own long path, which the check reports as text cut off with no name.
       assert.deepEqual(
         (await js(`(${fit.dialog.toString()})()`)).filter((problem) => problem !== 'cut off: ""'),
         [],
-        `The Add Playlist dialog (${resolver}) must fit the 640x480 window at ${zoom * 100}% zoom`,
+        `The Add Playlist dialog (${resolver}) must fit the 960x600 window at ${zoom * 100}% zoom`,
       );
       await clickButton("Cancel");
       await wait("!document.querySelector('dialog')");
@@ -225,18 +225,18 @@ module.exports.run = async ({ window }) => {
   }
 
   // The smallest window, at normal zoom and 200%, with the sidebar closed: the lanes still fit and still draw.
-  await setView(window, [640, 480], 1);
+  await setView(window, [960, 600], 1);
   await js("document.querySelector('[aria-label=Workspace]').click()");
   // The transport takes two seconds to fade each time it has been shown, and the picture is captured without it: draw
   // and shoot every view first, then show it and check the fit in every view.
   for (const [theme, zoom] of THEMES_AND_ZOOMS) {
-    await setView(window, [640, 480], zoom);
+    await setView(window, [960, 600], zoom);
     await setTheme(theme);
     await expectOverlays(entries[1].lanes);
-    await shoot(`playlist-min-${theme}${zoom === 1 ? "" : "-200"}.webp`);
+    await shoot(`playlist-min-${theme}${zoom === 1 ? "" : "-150"}.webp`);
   }
   for (const [theme, zoom] of THEMES_AND_ZOOMS) {
-    await setView(window, [640, 480], zoom);
+    await setView(window, [960, 600], zoom);
     await setTheme(theme);
     await js(
       "(() => { const h = document.querySelector('[role=group] [draggable]'); const r = h.getBoundingClientRect(); h.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: r.left + 8, clientY: r.top + 8 })); })()",
@@ -255,7 +255,7 @@ module.exports.run = async ({ window }) => {
     assert.deepEqual(
       await js(`(${fit.dialog.toString()})()`),
       [],
-      `Information must fit the 640x480 window at ${zoom * 100}% zoom`,
+      `Information must fit the 960x600 window at ${zoom * 100}% zoom`,
     );
     await shoot(`playlist-information-${theme}-${zoom}.webp`);
     await clickButton("Close");
@@ -263,7 +263,7 @@ module.exports.run = async ({ window }) => {
     assert.deepEqual(
       await js(`(${fit.page.toString()})()`),
       [],
-      `The playlist viewer must fit the 640x480 window at ${zoom * 100}% zoom`,
+      `The playlist viewer must fit the 960x600 window at ${zoom * 100}% zoom`,
     );
     // The transport and entry controls wrap onto further lines when the width runs out, and none leaves the window.
     const { missing, outside, lines } = await js(`(() => {
@@ -282,7 +282,7 @@ module.exports.run = async ({ window }) => {
       [[], []],
       "Every transport and entry control is reachable",
     );
-    if (zoom === 2)
+    if (zoom > 1)
       assert.ok(
         lines >= 2,
         `The entry controls and the transport must be on lines of their own: ${lines}`,
