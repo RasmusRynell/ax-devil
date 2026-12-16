@@ -1,6 +1,6 @@
 // Generated from crates/api-types by make; do not edit.
 
-import type { AppInfo, CacheCleared, CheckFilesRequest, Choice, CopiedCatalog, CopyCatalogRequest, CreateGrantRequest, DeleteCatalogRequest, ExpansionsRequest, FileCheck, FolderListing, FreshCatalog, GrantInfo, GrantListing, HandlersInfo, InstallRequest, LensRequest, ListGrantRequest, ListGrantsRequest, LiveCheckRequest, LiveConnection, LiveExpansions, LiveOptics, LiveResolutions, NetworkRow, PageError, PathExists, PathQuery, PluginGrants, PluginsInfo, RecentWorkspace, ReloadCatalogRequest, RemoteAccessRequest, RemoteAccessState, RemoveRequest, ResolutionsRequest, ResolveRequest, ResolvedInfo, ScanRequest, ScanRequestWire, ScanStarted, SessionSummary, SettingsPatch, SettingsRequest, SettingsState, SourcesAnswer, SourcesRequest, UpdateRequest } from "./api";
+import type { AppInfo, CacheCleared, CheckFilesRequest, Choice, CopiedCatalog, CopyCatalogRequest, CreateGrantRequest, DeleteCatalogRequest, ExpansionsRequest, FileCheck, FolderListing, FreshCatalog, GrantInfo, GrantListing, HandlersInfo, InstallRequest, LensRequest, ListGrantRequest, ListGrantsRequest, LiveCheckRequest, LiveConnection, LiveExpansions, LiveOptics, LiveResolutions, NetworkRow, OfflineChange, OfflineSetup, PageError, PathExists, PathQuery, PluginGrants, PluginsInfo, RecentWorkspace, ReloadCatalogRequest, RemoteAccessRequest, RemoteAccessState, RemoveRequest, ResolutionsRequest, ResolveRequest, ResolvedInfo, ScanRequest, ScanRequestWire, ScanStarted, SessionSummary, SettingsPatch, SettingsRequest, SettingsState, SourcesAnswer, SourcesRequest, UpdateRequest } from "./api";
 
 /** Every JSON route by `"METHOD /path"`: what it takes (a GET's request is its query), what it answers (`null` for a 204) and its path parameters. */
 export interface Routes {
@@ -35,6 +35,8 @@ export interface Routes {
   "POST /api/network/scan": { request: ScanRequestWire; response: ScanStarted; params: null };
   "POST /api/network/cancel": { request: null; response: null; params: null };
   "GET /api/workspaces/recent": { request: null; response: Array<RecentWorkspace>; params: null };
+  "GET /api/offline": { request: null; response: Array<OfflineSetup>; params: null };
+  "POST /api/offline": { request: OfflineChange; response: Array<OfflineSetup>; params: null };
   "GET /api/sessions": { request: null; response: Array<SessionSummary>; params: null };
   "GET /api/remote-access": { request: null; response: RemoteAccessState; params: null };
   "POST /api/remote-access": { request: RemoteAccessRequest; response: RemoteAccessState; params: null };

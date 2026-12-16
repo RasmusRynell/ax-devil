@@ -1,6 +1,7 @@
 //! The recent workspaces list: a small lenient JSON file shared by every window and backend of the user.
 
 use crate::{disk::write_file, document::normalize};
+use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::{
     fs::{self, OpenOptions},
@@ -127,19 +128,36 @@ impl Recents {
         self.update(|list| list.retain(|recent| recent.path != path))
     }
 
+    /// The owner's offline setups, kept beside recent workspaces. A damaged file must not be
+    /// treated as empty: the next automatic recording would erase the user's favorites.
+    pub fn offline<T: DeserializeOwned>(&self) -> io::Result<Vec<T>> {
+        match fs::read(self.offline_file()) {
+            Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Changes the offline setups under the same locking and replacement rules as recent workspaces.
+    pub fn update_offline<T: Serialize + DeserializeOwned>(
+        &self,
+        change: impl FnOnce(&mut Vec<T>) -> io::Result<()>,
+    ) -> io::Result<Vec<T>> {
+        let path = self.offline_file();
+        let _lock = lock_file(&path)?;
+        let mut setups = self.offline()?;
+        change(&mut setups)?;
+        write_file(&path, &serde_json::to_value(&setups)?)?;
+        Ok(setups)
+    }
+
+    fn offline_file(&self) -> PathBuf {
+        self.file.with_file_name("offline-setups.json")
+    }
+
     /// Applies `change` to the list under a lock on `<file>.lock`, so concurrent changes of any process all land.
     fn update(&self, change: impl FnOnce(&mut Vec<Recent>)) -> io::Result<()> {
-        if let Some(folder) = self.file.parent() {
-            fs::create_dir_all(folder)?;
-        }
-        let mut lock = self.file.as_os_str().to_owned();
-        lock.push(".lock");
-        let lock = OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(false)
-            .open(lock)?;
-        lock.lock()?;
+        let _lock = lock_file(&self.file)?;
         let mut list = self.stored();
         change(&mut list);
         let entries: Vec<Value> = list
@@ -155,6 +173,21 @@ impl Recents {
             .collect();
         write_file(&self.file, &Value::Array(entries))
     }
+}
+
+fn lock_file(path: &Path) -> io::Result<fs::File> {
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    let mut lock = path.as_os_str().to_owned();
+    lock.push(".lock");
+    let file = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(lock)?;
+    file.lock()?;
+    Ok(file)
 }
 
 /// Which entries are saved files whose recovery copy is listed before them, so newer: a file used after its copy was

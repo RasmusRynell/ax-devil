@@ -154,7 +154,7 @@ pub struct ReloadFailure {
 
 /// What an item was made from, as stored: a `$NAME` reference stays one and a literal password is left out. The name
 /// is the one the user gave, absent for the default.
-#[derive(Serialize, Deserialize, TS)]
+#[derive(PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "type")]
 pub enum ItemRecipe {
     /// A video file with its overlay files.
@@ -178,6 +178,49 @@ pub enum ItemRecipe {
     },
     /// A camera's live stream.
     Live(Box<NewLive>),
+}
+
+/// A recent or favorite offline setup. Live streams never enter this list.
+#[derive(Serialize, Deserialize, TS)]
+pub struct OfflineSetup {
+    /// Stable across edits and subsequent uses.
+    pub id: String,
+    /// The label, or the file name or resolver id when unnamed.
+    pub name: String,
+    /// Kept outside the recent limit.
+    pub favorite: bool,
+    /// A video or playlist to add again.
+    pub recipe: ItemRecipe,
+}
+
+/// One change to the owner's offline setups.
+#[derive(Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum OfflineChange {
+    /// Keep a setup or return it to the recent list.
+    Favorite {
+        /// The setup.
+        id: String,
+        /// Whether to keep it.
+        favorite: bool,
+    },
+    /// Replace a setup in place.
+    Edit {
+        /// The setup.
+        id: String,
+        /// The new video or playlist.
+        recipe: ItemRecipe,
+    },
+    /// Keep a separate favorite, even if another setup uses the same files.
+    Duplicate {
+        /// The new video or playlist.
+        recipe: ItemRecipe,
+    },
+    /// Forget a setup.
+    Remove {
+        /// The setup.
+        id: String,
+    },
 }
 
 /// A lane computed by a handler from other lanes of every entry, set on an item with `SetDerivedLane`.

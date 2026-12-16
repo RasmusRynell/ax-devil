@@ -8,7 +8,7 @@ import {
   type RefObject,
 } from "react";
 import { reasonOf } from "../client/errors";
-import type { HandlersInfo, ResolverInfo } from "../generated/api";
+import type { HandlersInfo, ItemRecipe, ResolverInfo } from "../generated/api";
 import { Dialog, DialogBody } from "../kit/Dialog";
 import { useDelayedLoading } from "../kit/delayedLoading";
 import { Form, FormInput, FormSelect, FormStack } from "../kit/Form";
@@ -21,6 +21,7 @@ import { useCommand, useSession } from "../session/session";
 
 /** Stands for no resolver while none is chosen. */
 const NONE: ResolverInfo = { id: "", display_name: "", description: "", fields: [] };
+type SaveSetup = (recipe: Extract<ItemRecipe, { type: "Playlist" }>) => Promise<void>;
 
 /** What the form starts with: a source, its settings and the playlist's name, as an item holds them. */
 export interface PlaylistDraft {
@@ -59,10 +60,12 @@ interface Actions {
 export function AddPlaylistDialog({
   initial,
   editing,
+  saveSetup,
   onClose,
 }: {
   initial?: PlaylistDraft;
   editing?: string;
+  saveSetup?: SaveSetup;
   onClose: () => void;
 }) {
   const { handlers, failure, retry } = useHandlers();
@@ -99,8 +102,8 @@ export function AddPlaylistDialog({
   const actions = useRef<Actions | null>(null);
   return (
     <Dialog
-      title={editing ? "Edit Playlist" : "Add Playlist"}
-      okLabel={editing ? "Save" : "Add"}
+      title={saveSetup ? "Playlist setup" : editing ? "Edit Playlist" : "Add Playlist"}
+      okLabel={editing || saveSetup ? "Save" : "Add"}
       onOk={controls && !controls.lost ? () => void actions.current?.add() : undefined}
       busy={!controls || controls.busy}
       incomplete={controls?.incomplete}
@@ -110,7 +113,7 @@ export function AddPlaylistDialog({
     >
       {handlers ? (
         <PlaylistForm
-          {...{ handlers, initial, editing, request, closed, close, report, actions }}
+          {...{ handlers, initial, editing, saveSetup, request, closed, close, report, actions }}
         />
       ) : failure ? (
         <HandlersFailure failure={failure} retry={retry} />
@@ -127,6 +130,7 @@ function PlaylistForm({
   handlers,
   initial,
   editing,
+  saveSetup,
   request,
   closed,
   close,
@@ -136,6 +140,7 @@ function PlaylistForm({
   handlers: HandlersInfo;
   initial?: PlaylistDraft;
   editing?: string;
+  saveSetup?: SaveSetup;
   request: RefObject<AbortController | null>;
   closed: RefObject<boolean>;
   close: () => void;
@@ -152,7 +157,8 @@ function PlaylistForm({
   // The name at the moment the resolve succeeds, which may have been edited since it started.
   const latestName = useRef(name);
   // An edited playlist's source that this installation does not have, which nothing can restore.
-  const lost = editing !== undefined && resolver.id === "" ? initial?.resolver : undefined;
+  const fixed = editing !== undefined || saveSetup !== undefined;
+  const lost = fixed && resolver.id === "" ? initial?.resolver : undefined;
   const [resolving, setResolving] = useState(false);
   // Add was pressed with something missing: the empty required fields say so.
   const [tried, setTried] = useState(false);
@@ -183,6 +189,17 @@ function PlaylistForm({
       const loadable = form.settingsAfterScan ? await form.settingsAfterScan() : settings;
       if (!loadable || controller.signal.aborted) {
         if (request.current === controller) request.current = null;
+        return;
+      }
+      if (saveSetup) {
+        setResolving(true);
+        await saveSetup({
+          type: "Playlist",
+          resolver: resolver.id,
+          settings: loadable,
+          label: latestName.current.trim() || null,
+        });
+        close();
         return;
       }
       // The same settings are the same playlists: a new name alone, or nothing, is all there is to save.
@@ -268,7 +285,7 @@ function PlaylistForm({
                 value={resolver.id}
                 required
                 error={tried && resolver.id === "" && !lost ? "Required" : undefined}
-                disabled={editing !== undefined}
+                disabled={fixed}
                 options={[
                   ["", "Select a source"],
                   ...resolvers.map((candidate) => [candidate.id, candidate.display_name] as const),
