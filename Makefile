@@ -13,7 +13,7 @@ ROOT_FILES := desktop/*.cjs scripts/*.cjs shared/*.mjs shared/*.d.mts vite.confi
 FFMPEG_LOADER := $(if $(FFMPEG_DIR),LD_LIBRARY_PATH="$(FFMPEG_DIR)/lib$${LD_LIBRARY_PATH:+:$$LD_LIBRARY_PATH}" DYLD_LIBRARY_PATH="$(FFMPEG_DIR)/lib$${DYLD_LIBRARY_PATH:+:$$DYLD_LIBRARY_PATH}" PATH="$$(cygpath -u '$(FFMPEG_DIR)/bin' 2>/dev/null || echo '$(FFMPEG_DIR)/bin'):$$PATH")
 .PHONY: help web desktop build app cli check check-fast format package install smoke-packaged verify-release-version test \
 	test-frontend test-backend test-integration test-desktop test-camera audit bench bench-export bench-present bench-tables bench-browser \
-	bench-browser-smoke _check _types _frontend-build _static _clippy _clippy-no-default _licenses _dev _dev-rust
+	bench-browser-smoke bench-playback _check _types _frontend-build _static _clippy _clippy-no-default _licenses _dev _dev-rust
 
 help:
 	@printf '%s\n' \
@@ -32,10 +32,11 @@ help:
 	  '  check       The gate: every static check, all test suites, and a check that they left no generated file changed' \
 	  '  audit       Check the locked dependencies for known vulnerabilities (needs the network); not part of check, CI runs it weekly' \
 	  '  bench       Run the Rust benchmarks (sample item encode); numbers on stdout' \
+	  '  bench-playback  Time local WebSocket delivery of video and overlays at 1080p and 4K' \
 	  '  bench-export  Time export (1080p, 4K) through the real render page, on SwiftShader and the GPU when it can render there' \
 	  '  bench-present  Time the frontend presentation path in plain Node (AX_BENCH_SIZES, _CATALOGS, _MODES, _REPEAT)' \
 	  '  bench-tables  Time the per-frame work of the objects list (filter, search, sort, column fit) in plain Node (AX_BENCH_SIZES, _RUNS)' \
-	  '  bench-browser  Time the real renderer in Electron (SwiftShader; BENCH_DISPLAY=real for the local GPU; BENCH_* narrow it; BENCH_SUITE=tables times the objects list)' \
+	  '  bench-browser  Time the Electron renderer (SwiftShader; BENCH_DISPLAY=real for GPU; BENCH_SUITE=tables for objects, media for codecs and readback)' \
 	  '  bench-browser-smoke  One second per bench-browser mode, to keep it working; not part of check' \
 	  '  check-fast  Run the static checks, file-size check on changed files only; no tests' \
 	  '  format      Format Rust and TypeScript/JavaScript, and apply lint fixes' \
@@ -170,6 +171,9 @@ test: test-frontend test-backend test-integration $(if $(SKIP_DESKTOP),,test-des
 # Timed with std::time::Instant; numbers go to stdout, nothing is asserted.
 bench:
 	$(ISOLATED) $(CARGO) bench --locked -p overlays
+
+bench-playback:
+	AX_BENCH_PLAYBACK=1 $(ISOLATED) $(CARGO) bench --locked --no-default-features -p ax-devil --bench export
 
 # Export through the real render page: first frame, then frames per second, SwiftShader and (if the card can render in the hidden page) GPU.
 bench-export: _frontend-build desktop/node_modules/.electron-ready

@@ -89,22 +89,19 @@ type Pass = {
 export class Readback {
   readonly #gl: WebGL2RenderingContext;
   readonly #message: PixelsMessage;
-  readonly #rgba: boolean;
   readonly #width: number;
   readonly #height: number;
   #pass: Pass | null = null;
-  /** A still's rows as the framebuffer holds them, bottom row first. */
-  #flipped: Uint8Array | null = null;
+  readonly #row: Uint8Array | null;
 
   constructor(gl: WebGL2RenderingContext, output: OutputWire, width: number, height: number) {
     this.#gl = gl;
-    this.#rgba = output === "Rgba";
     this.#width = width;
     this.#height = height;
     this.#message = new PixelsMessage(planesOf(output, width, height));
     gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
-    if (this.#rgba) this.#flipped = new Uint8Array(this.#message.layout.bytes);
-    else this.#pass = this.#prepare();
+    this.#row = output === "Rgba" ? new Uint8Array(width * 4) : null;
+    if (!this.#row) this.#pass = this.#prepare();
   }
 
   #prepare(): Pass {
@@ -155,18 +152,24 @@ export class Readback {
     const width = this.#width;
     const height = this.#height;
     const pass = this.#pass;
-    if (!pass) {
-      const rows = this.#flipped as Uint8Array;
+    if (this.#row) {
+      const rows = this.#message.planes;
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
       gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, rows);
       const stride = width * 4;
-      for (let row = 0; row < height; row++)
-        this.#message.planes.set(
-          rows.subarray((height - 1 - row) * stride, (height - row) * stride),
-          row * stride,
-        );
+      // WebGL returns the bottom row first. Swap in place rather than holding a second picture.
+      for (
+        let top = 0, bottom = rows.length - stride;
+        top < bottom;
+        top += stride, bottom -= stride
+      ) {
+        this.#row.set(rows.subarray(top, top + stride));
+        rows.copyWithin(top, bottom, bottom + stride);
+        rows.set(this.#row, bottom);
+      }
       return this.#message.answer(seq);
     }
+    if (!pass) throw new Error("The I420 readback pass has been disposed");
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
     gl.activeTexture(gl.TEXTURE0 + PICTURE_UNIT);
     gl.bindTexture(gl.TEXTURE_2D, pass.picture);

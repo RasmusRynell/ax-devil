@@ -102,7 +102,10 @@ export async function runScenario(scenario: Scenario): Promise<Result> {
     const step = (k: number): void => {
       if (scenario.mode === "play") renderer.present(videos[k % 2], ring[k % RING]);
       else if (scenario.mode === "paused") renderer.present(videos[0], ring[0]);
-      else zoomStep();
+      else if (scenario.mode === "resize") {
+        const w = width - (k % 2) * 32;
+        renderer.resize(w, height, grid(scenario.lanes, w, height));
+      } else zoomStep();
     };
 
     // Warm up: the glyph atlas learns its glyphs, textures and buffers are allocated, the JIT settles.

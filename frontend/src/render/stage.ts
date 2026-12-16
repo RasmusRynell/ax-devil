@@ -27,9 +27,8 @@ export class GlStage implements Stage {
     const renderer = new VideoRenderer(canvas, 1, OUTPUT_FIELD);
     // The renderer made the context; asking the canvas again returns it.
     const gl = canvas.getContext("webgl2") as WebGL2RenderingContext;
-    renderer.setCells(size.cells);
     renderer.setNames(names, size.nameSize);
-    renderer.resize(size.width, size.height);
+    renderer.resize(size.width, size.height, size.cells);
     if (gl.drawingBufferWidth !== size.width || gl.drawingBufferHeight !== size.height) {
       renderer.dispose();
       throw new Error(`This renderer cannot draw ${size.width}x${size.height} pictures`);

@@ -53,7 +53,10 @@ export function RunDialog({
   onClose: () => void;
 }) {
   const send = useCommand();
-  const { lanes } = useSyncExternalStore(target.stream.subscribe, target.stream.getSnapshot);
+  const lanes = useSyncExternalStore(
+    target.stream.subscribe,
+    () => target.stream.getSnapshot().lanes,
+  );
   const [picks, setPicks] = useState<Record<string, string>>(() =>
     Object.fromEntries(
       reader.lanes.map(([key, label], at) => [
