@@ -160,18 +160,20 @@ impl<'a> Strings<'a> {
 
 /// The words of a row's class mask: bit `i % 32` of word `i / 32` set when option `i` of `policy` selects the entity
 /// by any class of its latest observation.
-fn class_mask(policy: &FilterPolicy, observation: &Observation) -> Vec<u32> {
-    let mut words = vec![0; policy.options.len().div_ceil(32)];
-    for (index, option) in policy.options.iter().enumerate() {
-        let names = observation
-            .classifications
-            .iter()
-            .map(|classification| classification.class_type.as_str());
-        if option.rule.matches(names) {
-            words[index / 32] |= 1 << (index % 32);
+fn class_mask(policy: &FilterPolicy, observation: &Observation) -> impl Iterator<Item = u32> {
+    policy.options.chunks(32).map(move |options| {
+        let mut word = 0;
+        for (bit, option) in options.iter().enumerate() {
+            let names = observation
+                .classifications
+                .iter()
+                .map(|classification| classification.class_type.as_str());
+            if option.rule.matches(names) {
+                word |= 1 << bit;
+            }
         }
-    }
-    words
+        word
+    })
 }
 
 /// The outline of a row's polygon; a box has none.
