@@ -19,7 +19,7 @@ export function header(environment: Environment): string {
     "Times are ms per step over all lanes, p50/p95/max. present: the whole step (renderer.present or, in zoom mode,",
     "zoomAt+setViewport) on frames without GL probes. marks: filter+evaluate+layout+quad write. The GL stages come",
     "from every 4th frame, which times each GL call. Modes: play (new sample every frame), paused (cache hits),",
-    "zoom (wheel zoom every frame on a paused sample). drop%: frames of the 30 fps cadence never shown.",
+    "zoom (wheel zoom), resize (alternate canvas widths on a paused sample). drop%: missed 30 fps frames.",
   ].join("\n");
 }
 

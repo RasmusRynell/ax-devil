@@ -101,6 +101,12 @@ async function run() {
     platform: `${os.platform()} ${os.release()}`,
     cpu: os.cpus()[0]?.model,
   };
+  if (process.env.BENCH_SUITE === "media") {
+    const results = await js("benchApi.media()");
+    console.log(JSON.stringify({ machine, environment, results }));
+    server.close();
+    return 0;
+  }
   if (process.env.BENCH_SUITE === "tables") {
     await runTables(js, environment, machine);
     server.close();

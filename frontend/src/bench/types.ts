@@ -1,6 +1,6 @@
 /** Shared shapes of the browser bench: what to run, what each run measured, and the machine it ran on. */
 
-export type Mode = "play" | "paused" | "zoom";
+export type Mode = "play" | "paused" | "zoom" | "resize";
 export type Resolution = "small" | "1080p" | "4k";
 
 /** One cell of the matrix: a viewer of `lanes` lanes with `objects` objects each, run for `seconds` at 30 fps. */
@@ -30,6 +30,7 @@ export interface Stat {
   n: number;
   p50: number;
   p95: number;
+  p99: number;
   max: number;
 }
 

@@ -175,11 +175,11 @@ export class VideoRenderer {
     this.redraw();
   }
 
-  /** Sets the canvas to this many device pixels and draws the picture again. */
-  resize(width: number, height: number): void {
+  /** Applies the canvas size and its device-pixel cells before drawing once. */
+  resize(width: number, height: number, cells = this.#cells): void {
     if (this.#canvas.width !== width) this.#canvas.width = width;
     if (this.#canvas.height !== height) this.#canvas.height = height;
-    this.redraw();
+    this.setCells(cells);
   }
 
   /**

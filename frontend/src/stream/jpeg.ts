@@ -7,7 +7,12 @@ let context: OffscreenCanvasRenderingContext2D | null = null;
 /** The RGBA frame `frame` decodes to. JPEG is full-range BT.601, which the browser's decoder already applied. */
 export async function decodeJpeg(frame: JpegFrame): Promise<VideoFrame> {
   const { jpeg, width, height, ...identity } = frame;
-  const bitmap = await createImageBitmap(new Blob([jpeg.slice()], { type: "image/jpeg" }), {
+  // WebSocket frames already have an ArrayBuffer. Blob copies the view's exact range.
+  const bytes =
+    jpeg.buffer instanceof ArrayBuffer
+      ? new Uint8Array(jpeg.buffer, jpeg.byteOffset, jpeg.byteLength)
+      : jpeg.slice();
+  const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/jpeg" }), {
     colorSpaceConversion: "none",
     premultiplyAlpha: "none",
   });

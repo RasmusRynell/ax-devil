@@ -60,10 +60,12 @@ function devicePixels(entry: ResizeObserverEntry): [number, number] {
 function deviceCells(
   cells: readonly LaneLayout[] | undefined,
   canvas: HTMLCanvasElement,
+  width = canvas.width,
+  height = canvas.height,
 ): LaneCell[] | null {
   if (!cells) return null;
-  const across = canvas.width / Math.max(1, canvas.clientWidth);
-  const down = canvas.height / Math.max(1, canvas.clientHeight);
+  const across = width / Math.max(1, canvas.clientWidth);
+  const down = height / Math.max(1, canvas.clientHeight);
   return cells.map(({ lane, rect }) => {
     const x = Math.round(rect.x * across);
     const y = Math.round(rect.y * down);
@@ -273,8 +275,7 @@ export function VideoCanvas({
     const observer = new ResizeObserver(([entry]) => {
       const [width, height] = devicePixels(entry);
       drop();
-      current.resize(width, height);
-      current.setCells(deviceCells(layout.current, element));
+      current.resize(width, height, deviceCells(layout.current, element, width, height));
     });
     observer.observe(element, { box: "device-pixel-content-box" });
     // Page zoom changes the pixel density without always changing the canvas's device size; overlays follow it.
