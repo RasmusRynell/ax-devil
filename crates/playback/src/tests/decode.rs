@@ -49,6 +49,7 @@ fn a_decoder_seeks_only_to_a_later_group_and_otherwise_reads_on() {
     assert_eq!(log.decoded(), (10..=25).collect::<Vec<_>>());
     jump_to(45);
     assert_eq!(log.seeks(), [10, 40], "a later group is sought");
+    assert_eq!(*crate::lock(&log.packed), [10, 15, 25, 45]);
 }
 
 #[test]
@@ -192,6 +193,25 @@ fn forward_prefetch_in_a_group_longer_than_the_budget_decodes_to_the_playhead_on
     assert_eq!(fx.cached(), FrameSet::from(149..=158));
     assert_eq!(fx.log.seeks(), [100]);
     assert!(sorted_unique(&fx.log.decoded()));
+}
+
+#[test]
+fn a_viewer_moving_back_into_preroll_gets_the_frames_the_worker_skipped() {
+    let mut fx = Fixture::new(120, 10, 5);
+    let mut session = Arc::new(fx.session());
+    let moved = Arc::clone(&session);
+    fx.log.on_frame(move |id| {
+        if id == 3 {
+            moved.want(want(2, 4, 0, Forward));
+        }
+    });
+    session.want(want(5, 4, 0, Forward));
+    fx.drain();
+    *crate::lock(&fx.log.hook) = None;
+    assert_eq!(
+        crate::testing::deliveries(Arc::get_mut(&mut session).unwrap()),
+        (2..=6).map(|id| (id, false)).collect::<Vec<_>>(),
+    );
 }
 
 #[test]

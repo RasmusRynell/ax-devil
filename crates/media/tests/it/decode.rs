@@ -439,12 +439,16 @@ fn repeated_pts_with_b_frames_keep_their_own_times_and_seek_to_the_first_frame()
     // A repeated PTS cannot be a seek target, so only the first frame is one.
     assert_eq!(index.keyframes().as_slice(), [0]);
     let mut decoder = open(&path, &index, 1);
-    for _ in 0..2 {
+    for start in [0, 5] {
         decoder
             .seek_to_keyframe(index.keyframes().at_or_before(5))
             .unwrap();
-        for sequence_id in 0..12 {
+        for _ in 0..start {
+            assert!(decoder.skip_frame().unwrap());
+        }
+        for sequence_id in start..12 {
             let frame = decoder.next_frame().unwrap().unwrap();
+            assert_eq!(frame.id().sequence_id, sequence_id);
             assert_eq!(flat_luma(&frame), expected_luma(sequence_id));
         }
     }

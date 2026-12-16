@@ -14,6 +14,9 @@ pub trait SpanDecoder: Send + 'static {
     /// The next frame in presentation order, `Ok(None)` at the end of the stream. A failed frame is an `Err`
     /// carrying its sequence id when known; the decoder stays usable and moves past that frame.
     fn next_frame(&mut self) -> Result<Option<VideoFrame>, FrameFailure>;
+
+    /// Advances past one preroll frame without needing its pixels. Returns `false` at the end of the stream.
+    fn skip_frame(&mut self) -> Result<bool, FrameFailure>;
 }
 
 /// Opens one more decoder on the same video. Called on a decode worker, never on a UI or async thread.

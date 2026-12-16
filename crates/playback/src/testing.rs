@@ -24,6 +24,7 @@ type Hook = Box<dyn FnMut(u64) + Send>;
 #[derive(Default)]
 pub(crate) struct Log {
     pub(crate) decoded: Mutex<Vec<u64>>,
+    pub(crate) packed: Mutex<Vec<u64>>,
     pub(crate) seeks: Mutex<Vec<u64>>,
     pub(crate) failing: Mutex<BTreeMap<u64, UserError>>,
     pub(crate) panic_at: Mutex<Option<u64>>,
@@ -93,9 +94,20 @@ impl SpanDecoder for FakeDecoder {
         let Some(id) = self.position else {
             return Ok(None);
         };
+        if !self.skip_frame()? {
+            return Ok(None);
+        }
+        crate::lock(&self.log.packed).push(id);
+        Ok(Some(video_frame(id, FRAME_BYTES)))
+    }
+
+    fn skip_frame(&mut self) -> Result<bool, FrameFailure> {
+        let Some(id) = self.position else {
+            return Ok(false);
+        };
         if id >= self.frames {
             self.position = None;
-            return Ok(None);
+            return Ok(false);
         }
         crate::lock(&self.log.decoded).push(id);
         if let Some(hook) = crate::lock(&self.log.hook).as_mut() {
@@ -114,7 +126,7 @@ impl SpanDecoder for FakeDecoder {
                 error: error.clone(),
             });
         }
-        Ok(Some(video_frame(id, FRAME_BYTES)))
+        Ok(true)
     }
 }
 
