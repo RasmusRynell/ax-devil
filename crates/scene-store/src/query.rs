@@ -3,7 +3,11 @@
 //! The search is the reference Objects page's: a parsed [`Search`] of groups (all must match) of terms (any may). The
 //! text is parsed by the client; this module only evaluates what it sends.
 
-use std::{borrow::Cow, cmp::Ordering};
+use std::{
+    borrow::Cow,
+    cmp::Ordering,
+    sync::{Mutex, PoisonError},
+};
 
 use foundation::{CancelToken, Cancelled};
 use scene::{OperationKind, inspection::path_names};
@@ -120,12 +124,20 @@ pub struct Matches {
     total: u64,
     /// Entity indices in listing order.
     order: Vec<u32>,
+    /// Paging repeats the current cursor, including one the listing filters out.
+    cursor: Mutex<Option<(Box<str>, Option<u32>)>>,
 }
 
 impl Matches {
     /// About how much memory the listing holds, in bytes.
     pub fn bytes(&self) -> usize {
         size_of_val(self.order.as_slice())
+            + self
+                .cursor
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+                .map_or(0, |(id, _)| id.len())
     }
 
     /// How many objects the video shows that the class toggles keep.
@@ -141,9 +153,23 @@ impl Matches {
     /// Where the object `id` is in the listing, as the index of its row; `None` when the file has no such object or
     /// the class toggles, the search or the video's frames leave it out. `history` is the one the query ran over.
     pub fn row_of(&self, history: &History, id: &str) -> Option<u32> {
-        let entity = history.find(id)?;
-        let row = self.order.iter().position(|&listed| listed == entity)?;
-        Some(row as u32)
+        let cursor = || self.cursor.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((last, row)) = cursor().as_ref()
+            && last.as_ref() == id
+        {
+            return *row;
+        }
+        let row = history.find(id).and_then(|entity| {
+            self.order
+                .iter()
+                .position(|&listed| listed == entity)
+                .map(|row| row as u32)
+        });
+        // A request can name an arbitrary string. Never retain a large one for a lookup hint.
+        if id.len() <= 256 {
+            *cursor() = Some((id.into(), row));
+        }
+        row
     }
 
     /// Rows `offset..offset + limit` of the listing. `history` and `placement` are those the query ran over.
@@ -218,6 +244,7 @@ impl Query {
         Ok(Matches {
             total,
             order: self.sort.order(history, found, cancel)?,
+            cursor: Mutex::default(),
         })
     }
 }

@@ -11,9 +11,6 @@ use crate::{
     state::{Load, Shared, describe},
 };
 
-/// How many evenly spaced samples the load encodes to learn the mean item size (and to warm the track's cache).
-const MEAN_SAMPLES: usize = 8;
-
 /// Closes the viewer when its thread panics, so a consumer waiting in `next_event` is released. A viewer still open
 /// then fails its sources first: the thread died, and their items will not come.
 struct CloseOnPanic<'a>(&'a Shared);
@@ -55,7 +52,7 @@ pub(crate) fn run(
         Arc::new(move || published(&shared, source, &*track))
     };
     opened.on_change(Arc::downgrade(&listener));
-    let mean = mean_item_bytes(shared, &*opened);
+    let mean = opened.mean_item_bytes(&shared.cancel);
     shared.update(|state| state.finish_load(source, Ok((opened.clone(), mean)), &shared.timeline));
     shared.align();
     encode(shared, source, &*opened);
@@ -68,34 +65,9 @@ fn published(shared: &Shared, source: usize, track: &dyn TrackRead) {
         return;
     }
     let measure = shared.lock().remeasure(source, &track.snapshot());
-    let mean = measure.then(|| mean_item_bytes(shared, track));
+    let mean = measure.then(|| track.mean_item_bytes(&shared.cancel));
     shared.update(|state| state.track_changed(source, mean, &shared.timeline));
     shared.align();
-}
-
-/// The mean size of the items of up to `MEAN_SAMPLES` evenly spaced samples; samples that cannot be read do not
-/// count.
-fn mean_item_bytes(shared: &Shared, track: &dyn TrackRead) -> u32 {
-    let count = track.snapshot().keys.len();
-    if count == 0 {
-        return 0;
-    }
-    let mut picked: Vec<usize> = (0..MEAN_SAMPLES)
-        .map(|k| k * (count - 1) / (MEAN_SAMPLES - 1))
-        .collect();
-    picked.dedup();
-    let mut total = 0_usize;
-    let mut read = 0_usize;
-    for index in picked {
-        if shared.cancel.is_cancelled() {
-            break;
-        }
-        if let Ok(item) = track.item(index) {
-            total += item.len();
-            read += 1;
-        }
-    }
-    u32::try_from(total.checked_div(read).unwrap_or(0)).unwrap_or(u32::MAX)
 }
 
 /// The encoder loop of one source: the most urgent unclaimed sample of its window, until the viewer closes. A

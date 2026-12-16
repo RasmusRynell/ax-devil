@@ -170,6 +170,8 @@ fn class_toggles_judge_every_class_an_object_was_recorded_with() {
                     ("bus", &["bus"]),
                     ("odd", &["zebra"]),
                     ("none", &[]),
+                    ("van", &["bus"]),
+                    ("taxi", &["car"]),
                 ],
             ),
             scene_of(1, &[("both", &["bus"])]),
@@ -185,10 +187,13 @@ fn class_toggles_judge_every_class_an_object_was_recorded_with() {
         )
     };
 
-    assert_eq!(kept(&[0b11]), ids(&["both", "bus", "car", "none", "odd"]));
+    assert_eq!(
+        kept(&[0b11]),
+        ids(&["both", "bus", "car", "none", "odd", "taxi", "van"])
+    );
     // Car then bus is judged as both: it stays under either; a class no option knows stays while any is on.
-    assert_eq!(kept(&[0b01]), ids(&["both", "car", "none", "odd"]));
-    assert_eq!(kept(&[0b10]), ids(&["both", "bus", "none", "odd"]));
+    assert_eq!(kept(&[0b01]), ids(&["both", "car", "none", "odd", "taxi"]));
+    assert_eq!(kept(&[0b10]), ids(&["both", "bus", "none", "odd", "van"]));
     assert!(kept(&[0]).is_empty(), "everything off shows nothing");
     assert!(kept(&[]).is_empty());
     // Bits past the options name nothing.
@@ -199,7 +204,7 @@ fn class_toggles_judge_every_class_an_object_was_recorded_with() {
         .expect("not cancelled");
     assert_eq!(
         (matches.total(), matches.matched()),
-        (4, 2),
+        (5, 3),
         "total is what the toggles keep"
     );
 }
@@ -220,20 +225,22 @@ fn an_object_is_located_in_the_listing_the_toggles_and_the_sort_make() {
         &policy,
     );
     let placement = one_to_one(1);
-    let row_of = |enabled: &[u32], descending, id: &str| {
+    let listing = |enabled: &[u32], descending| {
         query(enabled, Search::default(), SortKey::Id, descending)
             .run(&history, &placement, &CancelToken::new())
             .expect("not cancelled")
-            .row_of(&history, id)
     };
 
-    assert_eq!(row_of(&[0b11], false, "d"), Some(3));
+    let all = listing(&[0b11], false);
+    assert_eq!(all.row_of(&history, "d"), Some(3));
     // Hiding the buses removes the rows before it, and a reversed sort turns the order around.
-    assert_eq!(row_of(&[0b01], false, "d"), Some(1));
-    assert_eq!(row_of(&[0b01], true, "d"), Some(0));
+    let cars = listing(&[0b01], false);
+    assert_eq!(cars.row_of(&history, "d"), Some(1));
+    assert_eq!(listing(&[0b01], true).row_of(&history, "d"), Some(0));
     // Hidden by the toggles, and absent from the file.
-    assert_eq!(row_of(&[0b01], false, "a"), None);
-    assert_eq!(row_of(&[0b11], false, "zz"), None);
+    assert_eq!(cars.row_of(&history, "a"), None);
+    assert_eq!(all.row_of(&history, "zz"), None);
+    assert_eq!(cars.row_of(&history, "c"), Some(0));
 }
 
 #[test]
