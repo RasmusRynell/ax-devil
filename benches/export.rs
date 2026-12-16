@@ -9,6 +9,8 @@
 
 #[path = "../tests/it/common/mod.rs"]
 mod common;
+#[path = "export/playback.rs"]
+mod playback;
 
 use api_types::playback::{
     CatalogRefWire, ClientMessage, ExportFormatWire, ExportLaneWire, ExportQualityWire,
@@ -204,6 +206,12 @@ async fn run(
 
 fn main() {
     let dir = tempfile::tempdir().expect("temp dir");
+    if std::env::var_os("AX_BENCH_PLAYBACK").is_some() {
+        tokio::runtime::Runtime::new()
+            .expect("a runtime")
+            .block_on(playback::run(dir.path()));
+        return;
+    }
     let desktop = Path::new(env!("CARGO_MANIFEST_DIR")).join("desktop");
     // SAFETY: nothing else runs yet: every runtime this bench starts is dropped before the environment is changed.
     unsafe { std::env::set_var("AX_DEVIL_DESKTOP", &desktop) };
