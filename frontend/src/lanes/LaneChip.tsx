@@ -161,6 +161,7 @@ export function LaneChip({
                   })
                 }
                 onReload={onReload}
+                onClose={close}
                 onExport={
                   onExport && {
                     waits: onExport.waits,

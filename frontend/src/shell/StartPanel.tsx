@@ -3,7 +3,7 @@ import { command, scopeOf } from "../client/commands";
 import type { CommandId } from "../generated/settings";
 import { IconButton } from "../kit/IconButton";
 import type { IconName } from "../kit/icons";
-import { KIND, type Kind } from "../kit/look";
+import { type Kind } from "../kit/look";
 import { RowList } from "../kit/RowList";
 import { useAllowed } from "../session/session";
 import { useSettings } from "../client/settings";
@@ -64,14 +64,14 @@ export function StartPanel({
         aria-label="Quick start"
         className="flex items-center gap-m border-b border-line px-s pb-s"
       >
-        {OPEN.map(([id, icon, kind]) => (
+        {OPEN.map(([id, icon]) => (
           <IconButton
             key={id}
             icon={icon}
             label={command(id).label}
             shortcut={shortcuts[id]}
             data-cursor-id={`sidebar:${id}`}
-            className={kind && allowed[scopeOf(id)] ? KIND[kind] : ""}
+            className="text-muted hover:text-fg"
             disabled={!allowed[scopeOf(id)]}
             onClick={() => onRun(id)}
           />

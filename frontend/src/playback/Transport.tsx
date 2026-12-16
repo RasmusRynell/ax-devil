@@ -173,7 +173,7 @@ function SpeedPicker({
 }) {
   const shown = <span className="px-s tabular-nums">{speed}×</span>;
   return (
-    <span data-cursor-id="transport:speed" className="hidden max-w-field @deck:flex">
+    <span data-cursor-id="transport:speed" className="hidden max-w-field @clock:flex">
       {disabled ? (
         <span className="flex h-row items-center text-on-canvas-muted">{shown}</span>
       ) : (

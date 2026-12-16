@@ -168,7 +168,7 @@ export function Pane({
           onMenu(event.clientX, event.clientY);
         }}
         className={`flex h-row shrink-0 items-center border-b-edge bg-panel ${
-          active ? "border-accent" : "border-line"
+          active ? "border-accent text-fg" : "border-line text-muted"
         }`}
       >
         {/* The details wrap below the title, out of the clipped row, when they do not fit beside it: the title wins. */}

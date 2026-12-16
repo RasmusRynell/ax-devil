@@ -375,13 +375,29 @@ function ShellBody({ version }: { version: string }) {
                 view={sidebar.view}
                 recents={recents}
                 canAddBookmark={Boolean(find("add-bookmark"))}
+                hideNarrow={
+                  sidebar.view === "workspace" &&
+                  (workspace?.items.length ?? 0) === 0 &&
+                  viewers.length === 0 &&
+                  main.views.length === 0
+                }
                 onRun={run}
                 onAddLive={addLive}
               />
             )}
             <main
               data-cursor-region="main"
-              className={`flex min-h-0 min-w-0 flex-1 overflow-auto ${sidebar.open ? "max-sm:hidden" : ""}`}
+              className={`flex min-h-0 min-w-0 flex-1 overflow-auto ${
+                sidebar.open &&
+                !(
+                  sidebar.view === "workspace" &&
+                  (workspace?.items.length ?? 0) === 0 &&
+                  viewers.length === 0 &&
+                  main.views.length === 0
+                )
+                  ? "max-sm:hidden"
+                  : ""
+              }`}
             >
               {viewers.length > 0 || main.views.length > 0 ? (
                 <SplitArea onClosePlugin={main.close} />

@@ -115,7 +115,11 @@ export function Popover({ label, trigger, children, onCanvas = false, className 
   useOutsidePress(() => root.current, close, open);
 
   useEffect(() => {
-    if (open) panel.current?.querySelector<HTMLElement>(FIRST_CONTROL)?.focus();
+    if (!open) return;
+    const selectedTab = panel.current?.querySelector<HTMLElement>(
+      '[role="tab"][aria-selected="true"]:not(:disabled)',
+    );
+    (selectedTab ?? panel.current?.querySelector<HTMLElement>(FIRST_CONTROL))?.focus();
   }, [open]);
 
   const onKey = (event: KeyboardEvent) => {

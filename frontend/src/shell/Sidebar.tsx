@@ -70,6 +70,7 @@ export function Sidebar({
   view: asked,
   recents = [],
   canAddBookmark = false,
+  hideNarrow = false,
   onRun,
   onAddLive,
 }: {
@@ -77,6 +78,8 @@ export function Sidebar({
   recents?: readonly RecentWorkspace[];
   /** True when the active playback viewer can record a bookmark at the current frame. */
   canAddBookmark?: boolean;
+  /** Hides an empty cold-start Workspace sidebar below `sm` so the main Workspace Hub remains visible. */
+  hideNarrow?: boolean;
   onRun: (id: string) => void;
   onAddLive: (seed: AddSeed) => void;
 }) {
@@ -150,7 +153,7 @@ export function Sidebar({
       aria-label="Sidebar"
       data-cursor-region="sidebar"
       style={width === null ? undefined : ({ "--sidebar-width": `${width}px` } as CSSProperties)}
-      className="relative flex shrink-0 flex-col max-sm:min-h-0 max-sm:w-full max-sm:flex-1 sm:w-[var(--sidebar-width,var(--spacing-sidebar))] sm:max-w-[calc((100%-var(--spacing-activity))/2)] sm:min-w-sidebar-least sm:border-r sm:border-line"
+      className={`relative flex shrink-0 flex-col max-sm:min-h-0 max-sm:w-full max-sm:flex-1 sm:w-[var(--sidebar-width,var(--spacing-sidebar))] sm:max-w-[calc((100%-var(--spacing-activity))/2)] sm:min-w-sidebar-least sm:border-r sm:border-line ${hideNarrow ? "max-sm:hidden" : ""}`}
     >
       <PanelDivider
         label="Resize sidebar"

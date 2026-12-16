@@ -212,7 +212,7 @@ export function FrameDisplay({
             data-chrome-idle=""
             className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${tools ? "@max-tools:hidden" : ""}`}
           >
-            <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
+            <div data-popover-bounds="" className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
               <ContextMenu
                 className="absolute inset-0"
                 entries={() => {
