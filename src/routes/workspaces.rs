@@ -7,12 +7,7 @@ use axum::{Json, extract::State, http::StatusCode};
 pub(super) async fn offline(
     State(state): State<AppState>,
 ) -> Result<Json<Vec<OfflineSetup>>, Failure> {
-    state
-        .files
-        .offline(None)
-        .await
-        .map(Json)
-        .map_err(offline_error)
+    state.files.offline().await.map(Json).map_err(offline_error)
 }
 
 pub(super) async fn change_offline(
@@ -21,7 +16,7 @@ pub(super) async fn change_offline(
 ) -> Result<Json<Vec<OfflineSetup>>, Failure> {
     state
         .files
-        .offline(Some(change))
+        .change_offline(change, state.plugins.handlers())
         .await
         .map(Json)
         .map_err(offline_error)

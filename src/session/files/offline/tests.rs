@@ -12,25 +12,32 @@ async fn offline_favorites_survive_recent_eviction_and_reopening_under_another_n
         }))
     };
     let files = window();
+    let handlers = Arc::new(Handlers::built_in());
     let playlist = |label: &str| ItemRecipe::Playlist {
-        resolver: "folders".into(),
-        settings: serde_json::from_value(json!({"folder":"/gate"})).unwrap(),
+        resolver: "mot_challenge".into(),
+        settings: serde_json::from_value(json!({"root":dir.path()})).unwrap(),
         label: Some(label.into()),
     };
     files.remember(vec![playlist("Gate")]).await;
-    let id = files.offline(None).await.unwrap().remove(0).id;
+    let id = files.offline().await.unwrap().remove(0).id;
     files
-        .offline(Some(OfflineChange::Favorite {
-            id: id.clone(),
-            favorite: true,
-        }))
+        .change_offline(
+            OfflineChange::Favorite {
+                id: id.clone(),
+                favorite: true,
+            },
+            handlers.clone(),
+        )
         .await
         .unwrap();
     files.remember(vec![playlist("Renamed")]).await;
     let list = window()
-        .offline(Some(OfflineChange::Duplicate {
-            recipe: playlist("Copy"),
-        }))
+        .change_offline(
+            OfflineChange::Duplicate {
+                recipe: playlist("Copy"),
+            },
+            handlers.clone(),
+        )
         .await
         .unwrap();
     assert_eq!(list.len(), 2);
@@ -46,7 +53,7 @@ async fn offline_favorites_survive_recent_eviction_and_reopening_under_another_n
                 .collect(),
         )
         .await;
-    let list = window().offline(None).await.unwrap();
+    let list = window().offline().await.unwrap();
     assert_eq!(list.len(), 22);
     assert!(
         list.iter()
@@ -59,14 +66,17 @@ async fn offline_favorites_survive_recent_eviction_and_reopening_under_another_n
     assert!(!list.iter().any(|entry| entry.name == "0.mp4"));
     for setup in list.into_iter().filter(|setup| setup.favorite) {
         files
-            .offline(Some(OfflineChange::Favorite {
-                id: setup.id,
-                favorite: false,
-            }))
+            .change_offline(
+                OfflineChange::Favorite {
+                    id: setup.id,
+                    favorite: false,
+                },
+                handlers.clone(),
+            )
             .await
             .unwrap();
     }
-    let recent = window().offline(None).await.unwrap();
+    let recent = window().offline().await.unwrap();
     assert_eq!(recent.len(), 20);
     assert_eq!(recent[1].name, "20.mp4", "the two names share one recent");
 }
@@ -85,15 +95,18 @@ async fn offline_rejects_live_edits_without_losing_the_original() {
             overlays: vec![],
         }])
         .await;
-    let id = files.offline(None).await.unwrap().remove(0).id;
+    let id = files.offline().await.unwrap().remove(0).id;
     assert!(
         files
-            .offline(Some(OfflineChange::Edit {
-                id,
-                recipe: ItemRecipe::Live(Box::default()),
-            }))
+            .change_offline(
+                OfflineChange::Edit {
+                    id,
+                    recipe: ItemRecipe::Live(Box::default()),
+                },
+                Arc::new(Handlers::built_in())
+            )
             .await
             .is_err()
     );
-    assert_eq!(files.offline(None).await.unwrap()[0].name, "clip.mp4");
+    assert_eq!(files.offline().await.unwrap()[0].name, "clip.mp4");
 }

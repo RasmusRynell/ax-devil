@@ -263,6 +263,35 @@ async fn save_as_replaces_another_file_only_when_allowed() {
 }
 
 #[tokio::test]
+async fn offline_setups_keep_the_same_files_after_the_working_directory_changes() {
+    let folder = tempfile::tempdir().unwrap();
+    let address = backend(folder.path(), None).await;
+    let duplicate = json!({"type":"duplicate","recipe":{
+        "type":"Video","path":"gate.mp4","label":"Gate",
+        "overlays":[{"path":"frames.jsonl","handler":"ADF_V1_FRAME"}]
+    }});
+    let list = session_client::post(&address, "/api/offline", &duplicate).await;
+    let read = || session_client::get(&address, "/api/offline", "");
+    let saved = read().await;
+    let recipe = &saved[0]["recipe"];
+    let cwd = std::env::current_dir().unwrap();
+    assert_eq!(recipe["path"], json!(cwd.join("gate.mp4")));
+    assert_eq!(
+        recipe["overlays"][0]["path"],
+        json!(cwd.join("frames.jsonl"))
+    );
+
+    let edit = json!({"type":"edit","id":list[0]["id"],"recipe":{
+        "type":"Playlist","resolver":"mot_challenge","settings":{"root":"train"}
+    }});
+    session_client::post(&address, "/api/offline", &edit).await;
+    assert_eq!(
+        read().await[0]["recipe"]["settings"]["root"],
+        json!(cwd.join("train"))
+    );
+}
+
+#[tokio::test]
 async fn a_launch_handed_to_the_running_backend_starts_the_next_window() {
     let folder = tempfile::tempdir().unwrap();
     let video = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/video/cfr_h264_gop10_bf2.mp4");

@@ -6,9 +6,10 @@ use api_types::{
     workspace::{ItemRecipe, OfflineChange, OfflineSetup},
 };
 use foundation::ItemId;
+use handlers::Handlers;
 use serde::{Deserialize, Serialize};
 use sessions::session::{Command, Handle, Refusal, Reply};
-use std::{io, path::Path};
+use std::{io, path::Path, sync::Arc};
 use workspace::{Source, WorkspaceItem, store::DocCommand};
 
 const MOST_RECENT: usize = 20;
@@ -108,7 +109,37 @@ fn record(list: &mut Vec<Setup>, recipe: ItemRecipe) {
     list.insert(0, setup);
 }
 
-fn change(list: &mut Vec<Setup>, change: OfflineChange) -> io::Result<()> {
+fn normalize(recipe: ItemRecipe, handlers: &Handlers) -> io::Result<ItemRecipe> {
+    validate(&recipe)?;
+    let (item, label) = match recipe {
+        ItemRecipe::Video {
+            path,
+            overlays,
+            label,
+        } => (
+            workspace::intake::video(Path::new(&path), &overlays, handlers),
+            label,
+        ),
+        ItemRecipe::Playlist {
+            resolver,
+            settings,
+            label,
+        } => (
+            workspace::intake::playlist(&resolver, settings, handlers),
+            label,
+        ),
+        ItemRecipe::Live(_) => return Err(invalid("Live streams are not offline setups.")),
+    };
+    let item = item.map_err(|error| invalid(&error.reason))?;
+    crate::session::project::item_recipe(
+        label.as_deref().unwrap_or_default(),
+        &item.recipe.source,
+        Audience::HOST,
+    )
+    .ok_or_else(|| invalid("Cannot save this offline setup."))
+}
+
+fn change(list: &mut Vec<Setup>, change: OfflineChange, handlers: &Handlers) -> io::Result<()> {
     let mut take = |id: &str| -> io::Result<Setup> {
         let at = list
             .iter()
@@ -117,17 +148,11 @@ fn change(list: &mut Vec<Setup>, change: OfflineChange) -> io::Result<()> {
         Ok(list.remove(at))
     };
     let setup = match change {
-        OfflineChange::Duplicate { recipe } => {
-            validate(&recipe)?;
-            Setup::new(recipe, true)
-        }
-        OfflineChange::Edit { id, recipe } => {
-            validate(&recipe)?;
-            Setup {
-                recipe,
-                ..take(&id)?
-            }
-        }
+        OfflineChange::Duplicate { recipe } => Setup::new(normalize(recipe, handlers)?, true),
+        OfflineChange::Edit { id, recipe } => Setup {
+            recipe: normalize(recipe, handlers)?,
+            ..take(&id)?
+        },
         OfflineChange::Favorite { id, favorite } => Setup {
             favorite,
             ..take(&id)?
@@ -190,19 +215,22 @@ impl WorkspaceFiles {
         }
     }
 
-    pub(crate) async fn offline(
+    pub(crate) async fn change_offline(
         &self,
-        edit: Option<OfflineChange>,
+        edit: OfflineChange,
+        handlers: Arc<Handlers>,
     ) -> io::Result<Vec<OfflineSetup>> {
-        let list = match edit {
-            Some(edit) => self.update(move |list| change(list, edit)).await?,
-            None => {
-                let Some(storage) = self.storage.clone() else {
-                    return Ok(Vec::new());
-                };
-                tokio::task::spawn_blocking(move || storage.recents.offline()).await??
-            }
+        let list = self
+            .update(move |list| change(list, edit, &handlers))
+            .await?;
+        list.into_iter().map(Setup::show).collect()
+    }
+
+    pub(crate) async fn offline(&self) -> io::Result<Vec<OfflineSetup>> {
+        let Some(storage) = self.storage.clone() else {
+            return Ok(Vec::new());
         };
+        let list = tokio::task::spawn_blocking(move || storage.recents.offline()).await??;
         list.into_iter().map(Setup::show).collect()
     }
 
