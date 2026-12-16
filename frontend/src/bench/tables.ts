@@ -88,6 +88,7 @@ export function plan(settings: Settings): TableScenario[] {
     scenario("resize", "File", Math.min(1, seconds)),
     scenario("playback closed", "Frame"),
     scenario("playback open", "Frame"),
+    scenario("playback open", "File"),
     scenario("inspector first rows", "Fields"),
     scenario("inspector scroll", "Fields"),
     scenario("inspector pin", "Fields"),
@@ -139,7 +140,9 @@ class Rig {
 
   /** The list state lives here, as in the viewer: choosing a scope or a sort re-renders the panel with it. */
   #render(): void {
-    const view = { ...this.#view, playhead: ++this.playhead };
+    const playhead = ++this.playhead;
+    const shown = { sequenceId: playhead, timestampUs: 0, periodUs: null };
+    const view = { ...this.#view, playhead, shown };
     const panel = createElement(MediaToolsPanel, {
       source: this.#source,
       view,
@@ -411,6 +414,10 @@ async function playback(scenario: TableScenario): Promise<TableResult> {
   const open = scenario.name === "playback open";
   const rig = new Rig(scenario);
   rig.show(open);
+  if (scenario.scope === "File") {
+    chooseFile(rig);
+    await until(rig, () => rig.loaded);
+  }
   await painted();
   const work: number[] = [];
   const intervals = await frames(scenario.seconds, (index) => {
