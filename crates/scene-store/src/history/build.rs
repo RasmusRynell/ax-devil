@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use foundation::{CancelToken, Cancelled};
-use scene::{FilterPolicy, Scene};
+use scene::{FilterOption, FilterPolicy, Scene};
 
 use super::{Built, EventRow, History, Strings, kind_index};
 
@@ -146,25 +146,12 @@ impl HistoryBuilder {
         }
         cancel.check()?;
         let mut file_mask = vec![0_u32; entities * mask_words];
-        let mut names = Vec::new();
-        for entity in 0..entities {
-            cancel.check()?;
-            let [first, count] = classes[entity];
-            names.clear();
-            for &word in &class_ids[first as usize..(first + count) as usize] {
-                cancel.check()?;
-                names.push(self.words.strings.get(word));
-            }
-            for (i, option) in options.iter().enumerate() {
-                cancel.check()?;
-                if option
-                    .rule
-                    .matches(names.iter().copied().take_while(|_| !cancel.is_cancelled()))
-                {
-                    file_mask[entity * mask_words + i / 32] |= 1 << (i % 32);
-                }
-            }
+        if mask_words != 0 {
+            self.words
+                .strings
+                .fill_masks(&classes, &class_ids, options, &mut file_mask, cancel)?;
         }
+
         cancel.check()?;
         Ok(Built::Ready(Box::new(History {
             ids: self.ids.strings,
@@ -180,6 +167,65 @@ impl HistoryBuilder {
             events: self.events,
             event_entities: self.event_entities,
         })))
+    }
+}
+
+impl Strings {
+    fn fill_masks(
+        &self,
+        classes: &[[u32; 2]],
+        class_ids: &[u32],
+        options: &[FilterOption],
+        masks: &mut [u32],
+        cancel: &CancelToken,
+    ) -> Result<(), Cancelled> {
+        let width = options.len().div_ceil(32);
+        let apply = |mask: &mut [u32], names: &[&str]| {
+            for (i, option) in options.iter().enumerate() {
+                cancel.check()?;
+                if option
+                    .rule
+                    .matches(names.iter().copied().take_while(|_| !cancel.is_cancelled()))
+                {
+                    mask[i / 32] |= 1 << (i % 32);
+                }
+            }
+            Ok::<_, Cancelled>(())
+        };
+        // Rules match any name, but no names is a separate case. Only build a table for
+        // a small, reused vocabulary (the string table also contains event labels).
+        let mut table = Vec::new();
+        if self.len() * 2 < classes.len() && (self.len() + 1) * width <= 16_384 {
+            table.resize((self.len() + 1) * width, 0);
+            apply(&mut table[..width], &[])?;
+            for (id, mask) in table[width..].chunks_exact_mut(width).enumerate() {
+                apply(mask, &[self.get(id as u32)])?;
+            }
+        }
+        let mut names = Vec::new();
+        for (&[first, count], mask) in classes.iter().zip(masks.chunks_exact_mut(width)) {
+            cancel.check()?;
+            let ids = &class_ids[first as usize..(first + count) as usize];
+            if table.is_empty() {
+                names.clear();
+                for &id in ids {
+                    cancel.check()?;
+                    names.push(self.get(id));
+                }
+                apply(mask, &names)?;
+            } else if ids.is_empty() {
+                mask.copy_from_slice(&table[..width]);
+            } else {
+                for &id in ids {
+                    cancel.check()?;
+                    let start = (id as usize + 1) * width;
+                    for (word, bits) in mask.iter_mut().zip(&table[start..]) {
+                        *word |= bits;
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 }
 

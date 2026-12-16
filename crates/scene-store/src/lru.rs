@@ -3,10 +3,62 @@
 use std::{
     collections::{BTreeMap, HashMap},
     mem::{size_of, size_of_val},
-    sync::Arc,
+    sync::{Arc, Mutex, OnceLock, PoisonError},
 };
 
+use foundation::UserError;
 use scene::{Fields, Scene, Value};
+
+/// A generation's readers share each miss, but never hold the cache lock over a read or encode.
+pub(crate) struct SharedCache<V>(Mutex<Shared<V>>);
+
+struct Shared<V> {
+    values: Lru<V>,
+    loading: HashMap<usize, Arc<OnceLock<Result<V, UserError>>>>,
+}
+
+impl<V: Clone> SharedCache<V> {
+    pub(crate) fn new(budget: usize) -> Self {
+        Self(Mutex::new(Shared {
+            values: Lru::new(budget),
+            loading: HashMap::new(),
+        }))
+    }
+
+    pub(crate) fn get_or_load(
+        &self,
+        index: usize,
+        load: impl FnOnce() -> Result<(V, usize), UserError>,
+    ) -> Result<V, UserError> {
+        let pending = {
+            let mut cache = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(value) = cache.values.get(index) {
+                return Ok(value);
+            }
+            Arc::clone(cache.loading.entry(index).or_default())
+        };
+        pending
+            .get_or_init(|| {
+                let result = load();
+                let mut cache = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+                cache.loading.remove(&index);
+                result.map(|(value, bytes)| {
+                    cache.values.insert(index, value.clone(), bytes);
+                    value
+                })
+            })
+            .clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn used(&self) -> usize {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .values
+            .used
+    }
+}
 
 /// Least recently used values by sample index, kept under a byte budget.
 pub(crate) struct Lru<V> {
@@ -17,9 +69,6 @@ pub(crate) struct Lru<V> {
     /// Entries by the tick they were last used, oldest first.
     recency: BTreeMap<u64, usize>,
 }
-
-/// Decoded Scenes, measured by [`footprint`].
-pub(crate) type SceneCache = Lru<Arc<Scene>>;
 
 /// Encoded Sample Items, measured by their length.
 pub(crate) type ItemCache = Lru<Arc<[u8]>>;
@@ -76,12 +125,6 @@ impl<V: Clone> Lru<V> {
             },
         );
         self.used += bytes;
-    }
-
-    /// How many bytes are held.
-    #[cfg(test)]
-    pub(crate) fn used(&self) -> usize {
-        self.used
     }
 }
 

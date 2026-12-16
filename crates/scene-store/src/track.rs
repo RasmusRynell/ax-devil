@@ -24,7 +24,7 @@ use crate::{
     ingest::TrackSpec,
     io::names_file,
     live::Samples,
-    lru::{ItemCache, SceneCache, footprint},
+    lru::{SharedCache, footprint},
     read::TrackRead,
     snapshots::SnapshotCache,
     source::SourceWatch,
@@ -209,8 +209,10 @@ impl Numbering {
 pub(crate) struct Generation {
     file: Arc<File>,
     records: RwLock<Records>,
-    cache: Mutex<SceneCache>,
-    items: Mutex<ItemCache>,
+    cache: SharedCache<Arc<Scene>>,
+    items: SharedCache<Arc<[u8]>>,
+    /// The final estimate outlives eviction of the sampled items.
+    pub(crate) mean_item_bytes: OnceLock<u32>,
 }
 
 impl Generation {
@@ -218,8 +220,9 @@ impl Generation {
         Self {
             file: Arc::new(file),
             records: RwLock::new(records),
-            cache: Mutex::new(SceneCache::new(cache_bytes)),
-            items: Mutex::new(ItemCache::new(ITEM_CACHE_BYTES)),
+            cache: SharedCache::new(cache_bytes),
+            items: SharedCache::new(ITEM_CACHE_BYTES),
+            mean_item_bytes: OnceLock::new(),
         }
     }
 
@@ -232,14 +235,6 @@ impl Generation {
 
     fn records(&self) -> RwLockReadGuard<'_, Records> {
         self.records.read().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn cache(&self) -> std::sync::MutexGuard<'_, SceneCache> {
-        self.cache.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn items(&self) -> std::sync::MutexGuard<'_, ItemCache> {
-        self.items.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -438,22 +433,18 @@ impl TrackRead for Track {
     /// Recent items are kept in a bounded cache; an item larger than the whole cache is encoded again on each call.
     fn item_in(&self, snapshot: &TrackSnapshot, index: usize) -> Result<Arc<[u8]>, UserError> {
         let generation = snapshot.numbering.artifact()?;
-        if let Some(item) = generation.items().get(index) {
-            return Ok(item);
-        }
-        // Encoded outside the lock; two threads missing the same item both encode it and one copy is kept.
-        let scene = self.read_scene(generation, index)?;
-        let encoded = encode_sample_item(&scene, &self.meta.filter).map_err(|error| {
-            UserError::new(
-                ErrorCode::FileUnreadable,
-                format!("Sample {index} of this overlay cannot be sent ({error})"),
-            )
-            .at(HostPath::new(&self.source))
-        })?;
-        let item: Arc<[u8]> = encoded.into();
-        let bytes = item.len();
-        generation.items().insert(index, item.clone(), bytes);
-        Ok(item)
+        generation.items.get_or_load(index, || {
+            let scene = self.read_scene(generation, index)?;
+            let encoded = encode_sample_item(&scene, &self.meta.filter).map_err(|error| {
+                UserError::new(
+                    ErrorCode::FileUnreadable,
+                    format!("Sample {index} of this overlay cannot be sent ({error})"),
+                )
+                .at(HostPath::new(&self.source))
+            })?;
+            let bytes = encoded.len();
+            Ok((encoded.into(), bytes))
+        })
     }
 
     fn entity_snapshot(
@@ -473,27 +464,24 @@ impl TrackRead for Track {
 
 impl Track {
     fn read_scene(&self, generation: &Generation, index: usize) -> Result<Arc<Scene>, UserError> {
-        if let Some(scene) = generation.cache().get(index) {
-            return Ok(scene);
-        }
-        if self.is_rewritten() {
-            return Err(UserError::new(
-                ErrorCode::FileChanged,
-                format!(
-                    "{} changed while open; no longer serving overlays from it",
-                    self.source
-                        .file_name()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                ),
-            )
-            .at(HostPath::new(&self.source)));
-        }
-        // Read and decode outside the lock; two threads missing the same Scene both read it and one copy is kept.
-        let scene = Arc::new(self.read(generation, index)?);
-        let bytes = footprint(&scene);
-        generation.cache().insert(index, scene.clone(), bytes);
-        Ok(scene)
+        generation.cache.get_or_load(index, || {
+            if self.is_rewritten() {
+                return Err(UserError::new(
+                    ErrorCode::FileChanged,
+                    format!(
+                        "{} changed while open; no longer serving overlays from it",
+                        self.source
+                            .file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                    ),
+                )
+                .at(HostPath::new(&self.source)));
+            }
+            let scene = Arc::new(self.read(generation, index)?);
+            let bytes = footprint(&scene);
+            Ok((scene, bytes))
+        })
     }
 
     /// Whether a new open may share this track: not once its artifact is damaged, its file was written in place or
@@ -521,7 +509,7 @@ impl Track {
         self.snapshot()
             .numbering
             .artifact()
-            .map_or(0, |generation| generation.cache().used())
+            .map_or(0, |generation| generation.cache.used())
     }
 
     /// Marks the artifact damaged and unlinks it, so the next open decodes the file again. Readers that hold the

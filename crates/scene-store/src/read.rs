@@ -10,7 +10,7 @@ use scene::{
     serial::columns::encode_sample_item,
 };
 
-use crate::{History, HistoryUnavailable, TrackSnapshot};
+use crate::{History, HistoryUnavailable, Ingest, TrackSnapshot, track::Numbering};
 
 /// A source of samples that can be read while it grows: a [`Track`](crate::Track) over an overlay file, or a
 /// [`LiveTrack`](crate::LiveTrack) over a feed.
@@ -77,6 +77,46 @@ pub trait TrackRead: Send + Sync {
     /// The encoded Sample Item of sample `index` of the current snapshot; see [`item_in`](Self::item_in).
     fn item(&self, index: usize) -> Result<Arc<[u8]>, UserError> {
         self.item_in(&self.snapshot(), index)
+    }
+
+    /// Estimate the encoded size from evenly spaced samples, ignoring unreadable ones.
+    /// Only a finished file with all probes successful can reuse its estimate across viewers.
+    fn mean_item_bytes(&self, cancel: &CancelToken) -> u32 {
+        const PROBES: usize = 8;
+        let snapshot = self.snapshot();
+        let count = snapshot.keys.len();
+        if count == 0 {
+            return 0;
+        }
+        let cached = match &snapshot.numbering {
+            Numbering::Artifact(generation) if snapshot.ingest != Ingest::Reading => {
+                Some(&generation.mean_item_bytes)
+            }
+            _ => None,
+        };
+        if let Some(&mean) = cached.and_then(std::sync::OnceLock::get) {
+            return mean;
+        }
+        let probes = PROBES.min(count);
+        let mut total = 0_u64;
+        let mut read = 0_u64;
+        for k in 0..probes {
+            if cancel.is_cancelled() {
+                break;
+            }
+            let index = k * (count - 1) / (probes - 1).max(1);
+            if let Ok(item) = self.item_in(&snapshot, index) {
+                total += item.len() as u64;
+                read += 1;
+            }
+        }
+        let mean = u32::try_from(total.checked_div(read).unwrap_or(0)).unwrap_or(u32::MAX);
+        if read == probes as u64
+            && let Some(cached) = cached
+        {
+            let _ = cached.set(mean);
+        }
+        mean
     }
 
     /// The newest stored picture for `entity` on this track, if any, stopping early if `cancel` is triggered.
