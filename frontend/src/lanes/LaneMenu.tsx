@@ -102,7 +102,11 @@ export function LaneMenu({
       {(onApplyAll || onHide || onExport) && (
         <div className="flex flex-wrap gap-s border-t border-line pt-m">
           {onApplyAll && (
-            <Button disabled={judgedRevision(lane, catalogs) === undefined} onClick={onApplyAll}>
+            <Button
+              disabled={judgedRevision(lane, catalogs) === undefined}
+              title="Copy these settings to the other lanes of this viewer; each keeps its visibility"
+              onClick={onApplyAll}
+            >
               Apply to all lanes
             </Button>
           )}

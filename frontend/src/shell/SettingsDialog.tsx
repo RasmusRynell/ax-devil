@@ -146,11 +146,14 @@ export function SettingsDialog({
             </FormRow>
           ))}
         {name === "General" && owner && (
-          <FormRow label="Keyboard shortcuts" id={shortcuts}>
-            <Button id={shortcuts} disabled={saving} onClick={() => setEditingShortcuts(true)}>
-              Edit
-            </Button>
-          </FormRow>
+          <>
+            <FormSection heading="Shortcuts" />
+            <FormRow label="Keyboard shortcuts" id={shortcuts}>
+              <Button id={shortcuts} disabled={saving} onClick={() => setEditingShortcuts(true)}>
+                Edit
+              </Button>
+            </FormRow>
+          </>
         )}
       </>
     );

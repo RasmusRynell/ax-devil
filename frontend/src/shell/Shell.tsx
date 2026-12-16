@@ -44,18 +44,7 @@ import { Welcome } from "./Welcome";
 import { viewId, viewOf, type ActivityItem } from "./views";
 import { toggleAppFullscreen, useAppFullscreen } from "../client/windowBridge";
 import { OPEN_WORKSPACE, saveWorkspace, usePickPath } from "../client/pickPath";
-
-const TEXT_INPUTS = new Set(["text", "search", "number", "email", "url", "tel", "password"]);
-
-/** Whether keys without Ctrl or Alt belong to the viewer: focus is on the page or the central area, and not in a text field. */
-function viewerOwnsPlainKeys(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return true;
-  const typing =
-    target.tagName === "TEXTAREA" ||
-    target.tagName === "SELECT" ||
-    (target instanceof HTMLInputElement && TEXT_INPUTS.has(target.type));
-  return !typing && (target === document.body || target.closest("main") !== null);
-}
+import { focusKeeps } from "./shortcutTarget";
 
 /** The View menu checks that are overlays of the Session's view, by command, and the setting each starts a Session from. */
 const OVERLAY_CHECKS = {
@@ -273,8 +262,8 @@ function ShellBody({ version }: { version: string }) {
         [...COMMANDS, ...plugins.map(({ id }) => ({ id, repeats: false }))].find(
           (item) => shortcuts[item.id] === pressed && find(item.id),
         );
-      const plain = !event.ctrlKey && !event.altKey && !event.metaKey;
-      return match && !(plain && !viewerOwnsPlainKeys(event.target)) ? match : undefined;
+      const modified = event.ctrlKey || event.altKey || event.metaKey;
+      return match && !focusKeeps(event.target, event.key, modified) ? match : undefined;
     };
     const onKeyDown = (event: KeyboardEvent) => {
       const match = handled(event);

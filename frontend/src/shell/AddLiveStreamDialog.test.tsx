@@ -306,7 +306,7 @@ describe("add live stream dialog", () => {
     await waitFor(() => expect(document.activeElement).toBe(name));
     expect([name.selectionStart, name.selectionEnd]).toEqual([0, 4]);
     expect((screen.getByLabelText("Password") as HTMLInputElement).value).toBe("");
-    const handler = screen.getByLabelText("Handler type") as HTMLInputElement;
+    const handler = screen.getByLabelText("Data handler") as HTMLInputElement;
     expect(handler.value).toBe("GONE_V1 (unavailable)");
     pick("Overlay mode", "None");
     expect(handler.disabled).toBe(true);
@@ -319,7 +319,7 @@ describe("add live stream dialog", () => {
     expect(asked.every((connection) => connection.like === live.ids.a)).toBe(true);
 
     // The backend accepts only a handler it has: the saved one is shown, and a Save needs another.
-    pick("Handler type", "ADF v1 Frame");
+    pick("Data handler", "ADF v1 Frame");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(commands()).toHaveLength(1));
     expect(commands()[0]).toMatchObject({

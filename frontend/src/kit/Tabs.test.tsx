@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Tabs } from "./Tabs";
 
@@ -45,6 +45,22 @@ describe("tabs", () => {
     expect(selected().textContent).toBe("Filter");
     fireEvent.keyDown(selected(), { key: "ArrowUp" });
     expect(selected().textContent).toBe("Look");
+  });
+
+  it("says it is vertical only while its tabs stand in a column", () => {
+    render(<Harness orientation="vertical" />);
+    // jsdom draws no styles: in a container too narrow for a column the strip runs along the top.
+    expect(screen.getByRole("tablist").getAttribute("aria-orientation")).toBeNull();
+    cleanup();
+    const style = getComputedStyle;
+    vi.spyOn(window, "getComputedStyle").mockImplementation((element) =>
+      element.getAttribute("role") === "tablist"
+        ? ({ flexDirection: "column" } as CSSStyleDeclaration)
+        : style(element),
+    );
+    render(<Harness orientation="vertical" />);
+    expect(screen.getByRole("tablist").getAttribute("aria-orientation")).toBe("vertical");
+    vi.restoreAllMocks();
   });
 
   it("keeps its own keys from the shell's shortcuts, but not Ctrl combinations", () => {

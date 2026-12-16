@@ -319,6 +319,8 @@ function Choice({
 /** The overlay: where it comes from, how it is read, and the page of what its transport needs. */
 export function OverlayGroup({
   handlers,
+  handlersFailure,
+  onRetryHandlers,
   lists,
   hostUsable,
   onMode,
@@ -326,6 +328,9 @@ export function OverlayGroup({
   ...props
 }: PanelProps & {
   handlers: HandlersInfo | null;
+  /** Why the decoders could not be listed, with a way to ask again; `null` while they are, or are being, listed. */
+  handlersFailure: string | null;
+  onRetryHandlers: () => void;
   lists: Record<Listed, Listing>;
   hostUsable: boolean;
   onMode: (mode: OverlayMode) => void;
@@ -383,12 +388,28 @@ export function OverlayGroup({
         onChange={onMode}
       />
       <FormSelect
-        label="Handler type"
+        label="Data handler"
         {...rowState(props, "handler")}
         value={form.handler}
         disabled={mode === "none"}
+        failed={handlersFailure !== null && mode !== "none"}
+        title={handlersFailure ?? undefined}
+        extra={
+          handlersFailure !== null && (
+            <Button className="shrink-0" onClick={onRetryHandlers}>
+              Retry
+            </Button>
+          )
+        }
         options={[
-          ["", mode === "none" ? "(None)" : "Required"],
+          [
+            "",
+            mode === "none"
+              ? "(None)"
+              : handlersFailure !== null
+                ? "Data handlers did not load"
+                : "Required",
+          ],
           ...decoders.map((decoder) => [decoder.handler, decoder.display_name] as const),
           ...(missing ? [[form.handler, `${form.handler} (unavailable)`] as const] : []),
         ]}

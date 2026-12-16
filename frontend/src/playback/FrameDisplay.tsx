@@ -216,7 +216,11 @@ export function FrameDisplay({
     >
       {ready ? (
         <div className="flex min-h-0 flex-1">
-          <div data-chrome-idle="" className="relative min-h-0 min-w-0 flex-1">
+          {/* The pictures clip what is drawn over them, so a bar or chip never spills over the pane's header. */}
+          <div
+            data-chrome-idle=""
+            className="relative min-h-0 min-w-0 flex-1 overflow-hidden @container/video"
+          >
             <ContextMenu
               className="absolute inset-0"
               entries={() => {

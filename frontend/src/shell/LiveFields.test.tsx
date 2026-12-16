@@ -80,6 +80,8 @@ describe("camera discovery failure reasons", () => {
           errors={{}}
           required={[]}
           handlers={null}
+          handlersFailure={null}
+          onRetryHandlers={vi.fn()}
           lists={{
             mqtt: {
               asked: { state: { phase: "failed", text: "Login rejected" }, reload: () => {} },

@@ -109,7 +109,7 @@ module.exports.run = async ({ window }) =>
       "RTSP Embedded",
     );
     // The initial shared handler arrives even when its discovery finishes after the mode edit.
-    const handler = `document.getElementById([...document.querySelectorAll('dialog[open] label')].find(l => l.textContent === 'Handler type').htmlFor)`;
+    const handler = `document.getElementById([...document.querySelectorAll('dialog[open] label')].find(l => l.textContent === 'Data handler').htmlFor)`;
     await wait(`${handler}?.value === 'ADF v1 Frame'`);
     const add =
       "[...document.querySelectorAll('dialog[open] button')].find((b) => b.textContent === 'Add')";

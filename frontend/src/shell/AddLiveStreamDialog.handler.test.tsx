@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vite-plus/test";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { DEFAULT_SETTINGS, FakeSettings } from "../client/fakeSettings";
 import { optionLabels, pickOption } from "../kit/dropdownTest";
 import { SessionProvider } from "../session/session";
@@ -53,7 +53,7 @@ const value = (label: string) => (screen.getByLabelText(label) as HTMLInputEleme
 const discovered = async () => {
   await act(async () => release());
   await waitFor(() =>
-    expect(optionLabels(screen.getByLabelText("Handler type"))).toContain("ADF v1 Frame"),
+    expect(optionLabels(screen.getByLabelText("Data handler"))).toContain("ADF v1 Frame"),
   );
 };
 
@@ -70,7 +70,7 @@ it.each(dialogs.flatMap((dialog) => orders.map((order) => ({ ...dialog, order })
     if (order === "discovery first") await discovered();
     if (order !== "no mode edit") pick("Overlay mode", "MQTT");
     if (order !== "discovery first") await discovered();
-    expect(value("Handler type")).toBe(handler);
+    expect(value("Data handler")).toBe(handler);
     expect(value("Overlay mode")).toBe(
       order === "no mode edit"
         ? saved === undefined
@@ -78,7 +78,7 @@ it.each(dialogs.flatMap((dialog) => orders.map((order) => ({ ...dialog, order })
           : "RTSP Embedded"
         : "MQTT",
     );
-    const handlerOptions = optionLabels(screen.getByLabelText("Handler type"));
+    const handlerOptions = optionLabels(screen.getByLabelText("Data handler"));
     if (handler === "GONE_V1 (unavailable)")
       expect(handlerOptions).toContain("GONE_V1 (unavailable)");
     expect(handlerOptions).not.toContain("File only");
@@ -90,10 +90,31 @@ it.each(["Required", "ONVIF XML"])(
   async (handler) => {
     await open();
     await discovered();
-    pick("Handler type", handler);
+    pick("Data handler", handler);
     pick("Overlay mode", "None");
-    expect((screen.getByLabelText("Handler type") as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText("Data handler") as HTMLInputElement).disabled).toBe(true);
     pick("Overlay mode", "RTSP Embedded");
-    expect(value("Handler type")).toBe(handler);
+    expect(value("Data handler")).toBe(handler);
   },
 );
+
+it("says the data handlers did not load, and lists them once Retry gets them", async () => {
+  let fail = true;
+  vi.stubGlobal("fetch", async (url: string) =>
+    url !== "/api/handlers"
+      ? Response.json({ listed: false, common: [], heads: [], topics: [], sources: [] })
+      : fail
+        ? Response.json({ code: "Internal", params: {}, reason: "Backend busy" }, { status: 500 })
+        : Response.json(HANDLERS),
+  );
+  await open();
+  pick("Overlay mode", "MQTT");
+  await waitFor(() => expect(value("Data handler")).toBe("Data handlers did not load"));
+  expect(screen.getByLabelText("Data handler").getAttribute("title")).toBe("Backend busy");
+  fail = false;
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  await waitFor(() =>
+    expect(optionLabels(screen.getByLabelText("Data handler"))).toContain("ADF v1 Frame"),
+  );
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+});

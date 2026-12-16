@@ -24,6 +24,9 @@ export interface TransportTools {
 }
 
 const BUTTON = "size-row rounded-control";
+// The video area (`@container/video`, see FrameDisplay) narrows the bar part by part, so it never wraps over the picture.
+const STEPS = "@max-transport-steps/video:hidden";
+const READOUT = "@max-transport/video:hidden";
 // Space and Enter activate the focused button, not the shell's play-pause.
 const BUTTON_KEYS = ownKeys(new Set([" ", "Enter"]));
 
@@ -34,6 +37,7 @@ const CONTROLS =
 /**
  * Bottom-overlaid transport chrome shared by viewers: optional pinned status and alert above the fading bar,
  * an optional rail above the controls, Play/Pause on the left, Media tools on the right, and slots in between.
+ * Inside a narrow `@container/video` its controls go part by part rather than wrap; the status and alert stay.
  */
 export function TransportBar({
   pinned,
@@ -95,7 +99,7 @@ export function TransportBar({
         role="toolbar"
         aria-label={label}
         data-keeps-chrome="transport"
-        className={`w-full ${CONTROLS}`}
+        className={`w-full @max-transport-least/video:hidden ${CONTROLS}`}
       >
         {rail}
         <div className="flex flex-wrap items-center gap-x-xs">
@@ -167,7 +171,7 @@ function SpeedPicker({
 }) {
   const shown = <span className="px-s tabular-nums">{speed}×</span>;
   return (
-    <span data-cursor-id="transport:speed" className="flex">
+    <span data-cursor-id="transport:speed" className={`flex ${READOUT}`}>
       {disabled ? (
         <span className="flex h-row items-center text-on-canvas-muted">{shown}</span>
       ) : (
@@ -325,7 +329,7 @@ export function Transport({ controls, view, disabled = false, tools }: Props) {
             data-cursor-id="transport:step-back"
             disabled={disabled}
             onClick={() => stepBy(-1)}
-            className={BUTTON}
+            className={`${BUTTON} ${STEPS}`}
           />
           <IconButton
             onCanvas
@@ -334,13 +338,13 @@ export function Transport({ controls, view, disabled = false, tools }: Props) {
             data-cursor-id="transport:step-forward"
             disabled={disabled}
             onClick={() => stepBy(1)}
-            className={BUTTON}
+            className={`${BUTTON} ${STEPS}`}
           />
         </>
       }
       right={
         <>
-          <span className="inline-flex shrink-0 items-center whitespace-nowrap">
+          <span className="inline-flex shrink-0 items-center gap-xs whitespace-nowrap">
             <FrameField
               shown={frame}
               last={last}
@@ -348,12 +352,12 @@ export function Transport({ controls, view, disabled = false, tools }: Props) {
               disabled={disabled}
               onSeek={seekTo}
             />
-            <span className="font-mono text-on-canvas-muted tabular-nums">/ {last}</span>
+            <span className={`font-mono text-on-canvas-muted tabular-nums ${STEPS}`}>/ {last}</span>
           </span>
           <output
             aria-label="Time"
             style={{ "--chars": timecode(view.durationUs).length } as CSSProperties}
-            className="chars-wide border border-transparent px-xs text-right font-mono tabular-nums text-on-canvas-muted"
+            className={`chars-wide ml-s border border-transparent border-l-canvas-line px-xs text-right font-mono tabular-nums text-on-canvas-muted ${READOUT}`}
           >
             {timeUs === undefined ? "…" : timecode(timeUs)}
           </output>

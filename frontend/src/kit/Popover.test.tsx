@@ -137,6 +137,14 @@ describe("popover placement", () => {
     expect(bottom).toBeLessThanOrEqual(area.bottom);
   });
 
+  it("keeps off the area's bottom edge when it is too tall for the room below its button", () => {
+    near = { left: 100, top: 250, right: 130, bottom: 280 };
+    content = 300;
+    const { top, bottom } = box(open());
+    expect(bottom).toBeLessThan(area.bottom);
+    expect(top).toBeGreaterThan(area.top);
+  });
+
   it("is placed again when its content grows", () => {
     const panel = open();
     const before = box(panel).top;

@@ -113,6 +113,9 @@ export function AddLiveStreamDialog({
   const like = editing ?? seed.like;
   const [form, setForm] = useState<LiveForm>(() => formFrom(values, start));
   const [handlers, setHandlers] = useState<HandlersInfo | null>(null);
+  // Why listing the decoders failed, and how many times the user asked again.
+  const [handlersFailure, setHandlersFailure] = useState<string | null>(null);
+  const [handlersAsked, setHandlersAsked] = useState(0);
   const [adding, setAdding] = useState(false);
   const [inspecting, setInspecting] = useState(false);
   const [refused, setRefused] = useState<Refused | null>(null);
@@ -174,14 +177,14 @@ export function AddLiveStreamDialog({
   const decoded = useRef(false);
   useEffect(() => {
     const request = new AbortController();
+    setHandlersFailure(null);
     fetchHandlers(request.signal).then(
-      (answer) => {
-        if (answer.ok) setHandlers(answer.value);
-      },
+      (answer) =>
+        answer.ok ? setHandlers(answer.value) : setHandlersFailure(reasonOf(answer.error)),
       () => undefined, // aborted: the dialog closed
     );
     return () => request.abort();
-  }, []);
+  }, [handlersAsked]);
   useEffect(() => {
     if (!handlers || decoded.current) return;
     decoded.current = true;
@@ -325,6 +328,8 @@ export function AddLiveStreamDialog({
               <OverlayGroup
                 {...props}
                 handlers={handlers}
+                handlersFailure={handlersFailure}
+                onRetryHandlers={() => setHandlersAsked((asked) => asked + 1)}
                 lists={lists}
                 hostUsable={hostUsable}
                 onMode={onMode}

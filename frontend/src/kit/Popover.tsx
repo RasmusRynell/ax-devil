@@ -31,11 +31,25 @@ function within(start: number, size: number, from: number, to: number): number {
   return Math.max(from, Math.min(start, to - size));
 }
 
+// How far a panel keeps from the top and bottom of its area when it can (the `spacing-m` token), so it does not sit
+// flush on a bar along that edge.
+const CLEARANCE = 8;
+
+/** Where between `top` and `bottom` a panel `natural` tall opens for a button at `at`, and the most it may grow to. */
+function vertical(at: DOMRect, natural: number, top: number, bottom: number) {
+  const height = Math.min(natural, bottom - top);
+  // Below the button; above it when it does not fit below and there is more room above.
+  const above = height > bottom - at.bottom && at.top - top > bottom - at.bottom;
+  const y = within(above ? at.top - height : at.bottom, height, top, bottom);
+  return { y, maxHeight: (above ? at.top : bottom) - y, covers: !above && y < at.bottom };
+}
+
 /**
  * Where a panel opens for its button: below it when it fits, else above it when there is more room there, kept inside
  * the nearest ancestor marked with `data-popover-bounds` (the window without one), and no larger than that area, so it
- * scrolls instead of leaving it. Its height is its content's, not the height it was last capped to, so a placement
- * made again for the same content comes out the same.
+ * scrolls instead of leaving it. It keeps clear of the area's top and bottom edges when it fits with room to spare,
+ * unless only that would make it cover its button. Its height is its content's, not the height it was last capped
+ * to, so a placement made again for the same content comes out the same.
  */
 function placement(button: HTMLElement, panel: HTMLElement): CSSProperties {
   const at = button.getBoundingClientRect();
@@ -48,10 +62,12 @@ function placement(button: HTMLElement, panel: HTMLElement): CSSProperties {
   };
   const width = Math.min(panel.offsetWidth, right - left);
   const natural = panel.scrollHeight + panel.offsetHeight - panel.clientHeight;
-  const height = Math.min(natural, bottom - top);
-  // Below the button; above it when it does not fit below and there is more room above.
-  const above = height > bottom - at.bottom && at.top - top > bottom - at.bottom;
-  const y = within(above ? at.top - height : at.bottom, height, top, bottom);
+  const flush = vertical(at, natural, top, bottom);
+  const clear =
+    natural + 2 * CLEARANCE <= bottom - top
+      ? vertical(at, natural, top + CLEARANCE, bottom - CLEARANCE)
+      : flush;
+  const { y, maxHeight } = clear.covers && !flush.covers ? flush : clear;
   const x = within(at.left, width, left, right);
   return {
     left: x,
@@ -59,7 +75,7 @@ function placement(button: HTMLElement, panel: HTMLElement): CSSProperties {
     // Only the room to the right of the panel's left edge, so a panel that grows after it was placed (a scrollbar
     // joins it once its height is capped) narrows instead of leaving the area.
     maxWidth: `min(48ch, ${right - x}px)`,
-    maxHeight: (above ? at.top : bottom) - y,
+    maxHeight,
   };
 }
 
