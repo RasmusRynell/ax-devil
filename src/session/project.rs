@@ -326,7 +326,7 @@ fn shown_hosts(source: &Source, audience: Audience, env: &Environment) -> Option
 
 /// What `source` was made from, for an audience with host details; it names the host's files, so nobody else gets it.
 /// A live stream's is [`live_recipe`]'s.
-fn item_recipe(label: &str, source: &Source, audience: Audience) -> Option<ItemRecipe> {
+pub(super) fn item_recipe(label: &str, source: &Source, audience: Audience) -> Option<ItemRecipe> {
     if !audience.host_details {
         return None;
     }

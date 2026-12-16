@@ -25,6 +25,7 @@ import { TreeList } from "./tree/TreeList";
 import { useTreeMenu } from "./tree/useTreeMenu";
 import type { BuiltinView } from "./views";
 import { placeWorkspace } from "./workspaceLook";
+import { OfflineLibrary, useOfflineLibrary } from "./OfflineLibrary";
 
 const NO_CLOSED: ReadonlySet<string> = new Set();
 const NO_FOLDED: ReadonlySet<SectionId> = new Set();
@@ -71,6 +72,7 @@ export function WorkspaceTree({
   // What the user set up in this view stays while the window shows another view or hides the sidebar.
   const [showHidden, setShowHidden] = useKept(`${view}:showHidden`, false);
   const [query, setQuery] = useKept(`${view}:query`, "");
+  const library = useOfflineLibrary(view === "offline", query);
   const [order, setOrder] = useKept<Order>(`${view}:order`, "workspace");
   const [held, setHeld] = useFolds(view);
   const { collapsed } = held;
@@ -154,7 +156,10 @@ export function WorkspaceTree({
     lost.current = null;
     const on = document.activeElement;
     // Only a tree itself follows; a control inside one, such as a warnings button, keeps the focus it took.
-    if (gone === null && !(on?.getAttribute("role") === "tree" && root.current?.contains(on)))
+    if (
+      gone === null &&
+      !(on?.matches('[data-section] [role="tree"]') && root.current?.contains(on))
+    )
       return;
     const next = walk.rows[at];
     const tree = next && inSection(next.id, '[role="tree"]');
@@ -235,64 +240,66 @@ export function WorkspaceTree({
           onChange={setShowHidden}
         />
       </div>
-      {noMatches && <p className="m-0 px-m text-small text-muted">No matches</p>}
+      {noMatches && !library.matches.length && (
+        <p className="m-0 px-m text-small text-muted">No matches</p>
+      )}
       {problem && (
         <div className="px-m">
           <Refusal reason={problem} />
         </div>
       )}
-      {sections.length === 0 ? (
-        <p className="m-0 px-m text-muted">{empty}</p>
-      ) : (
-        <div ref={scroller} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-          {sections.map(({ section, shown, out, unfolded }, index) => {
-            if (shown.length === 0 && out === 0) return null;
-            return (
-              <section key={section.id} data-section={section.id} aria-label={section.title}>
-                <SectionCaption
-                  heading={section.title}
-                  count={section.count}
-                  note={out ? `${out} filtered out` : undefined}
-                  mark={section.mark}
-                  fold={{ open: unfolded, onToggle: () => toggleFolded(section.id) }}
+      <div ref={scroller} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        {sections.length === 0 && !library.matches.length && (
+          <p className="m-0 px-m text-muted">{empty}</p>
+        )}
+        {sections.map(({ section, shown, out, unfolded }, index) => {
+          if (shown.length === 0 && out === 0) return null;
+          return (
+            <section key={section.id} data-section={section.id} aria-label={section.title}>
+              <SectionCaption
+                heading={section.title}
+                count={section.count}
+                note={out ? `${out} filtered out` : undefined}
+                mark={section.mark}
+                fold={{ open: unfolded, onToggle: () => toggleFolded(section.id) }}
+              />
+              {unfolded && shown.length > 0 && (
+                <TreeList
+                  label={section.title}
+                  prefix={`${prefix}-${section.id}`}
+                  rows={placed[index]}
+                  scroller={scroller}
+                  current={onRow}
+                  chords
+                  onCurrent={setCurrent}
+                  onMove={(to) => {
+                    const start = walk.starts.get(section.id) ?? 0;
+                    go(to === "first" ? 0 : to === "last" ? Number.MAX_SAFE_INTEGER : start + to);
+                  }}
+                  onFold={({ key }, collapse) => setCollapsedState(key, collapse)}
+                  onCommand={({ row }, command, { side, pointer }) => {
+                    if (command === "open") {
+                      if (pointer) reveal(row);
+                      void open(row, side);
+                    } else if (command === "edit") editRow(row);
+                    else if (command === "remove") removeRow(row);
+                  }}
+                  onButton={({ row }, id) => {
+                    if (id === "start") void open(row);
+                    else if (id === "stop") stop(row);
+                    else toggleHidden(row);
+                  }}
+                  onMenu={({ key }, x, y, from) => menu.open(key, x, y, from)}
+                  onGone={(focused) => {
+                    if (focused) lost.current = section.id;
+                  }}
                 />
-                {unfolded && shown.length > 0 && (
-                  <TreeList
-                    label={section.title}
-                    prefix={`${prefix}-${section.id}`}
-                    rows={placed[index]}
-                    scroller={scroller}
-                    current={onRow}
-                    chords
-                    onCurrent={setCurrent}
-                    onMove={(to) => {
-                      const start = walk.starts.get(section.id) ?? 0;
-                      go(to === "first" ? 0 : to === "last" ? Number.MAX_SAFE_INTEGER : start + to);
-                    }}
-                    onFold={({ key }, collapse) => setCollapsedState(key, collapse)}
-                    onCommand={({ row }, command, { side, pointer }) => {
-                      if (command === "open") {
-                        if (pointer) reveal(row);
-                        void open(row, side);
-                      } else if (command === "edit") editRow(row);
-                      else if (command === "remove") removeRow(row);
-                    }}
-                    onButton={({ row }, id) => {
-                      if (id === "start") void open(row);
-                      else if (id === "stop") stop(row);
-                      else toggleHidden(row);
-                    }}
-                    onMenu={({ key }, x, y, from) => menu.open(key, x, y, from)}
-                    onGone={(focused) => {
-                      if (focused) lost.current = section.id;
-                    }}
-                  />
-                )}
-              </section>
-            );
-          })}
-        </div>
-      )}
+              )}
+            </section>
+          );
+        })}
+        {library.enabled && <OfflineLibrary library={library} scroller={scroller} />}
+      </div>
       {dialogs}
       {menu.popup}
     </section>

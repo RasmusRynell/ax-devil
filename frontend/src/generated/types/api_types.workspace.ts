@@ -226,6 +226,56 @@ label?: string,
 overlays: Array<NewOverlayWire>, } | { "type": "Live" } & NewLiveWire;
 
 /**
+ * One change to the owner's offline setups.
+ */
+export type OfflineChange = { "type": "favorite", 
+/**
+ * The setup.
+ */
+id: string, 
+/**
+ * Whether to keep it.
+ */
+favorite: boolean, } | { "type": "edit", 
+/**
+ * The setup.
+ */
+id: string, 
+/**
+ * The new video or playlist.
+ */
+recipe: ItemRecipe, } | { "type": "duplicate", 
+/**
+ * The new video or playlist.
+ */
+recipe: ItemRecipe, } | { "type": "remove", 
+/**
+ * The setup.
+ */
+id: string, };
+
+/**
+ * A recent or favorite offline setup. Live streams never enter this list.
+ */
+export type OfflineSetup = { 
+/**
+ * Stable across edits and subsequent uses.
+ */
+id: string, 
+/**
+ * The label, or the file name or resolver id when unnamed.
+ */
+name: string, 
+/**
+ * Kept outside the recent limit.
+ */
+favorite: boolean, 
+/**
+ * A video or playlist to add again.
+ */
+recipe: ItemRecipe, };
+
+/**
  * What `GET /api/files/exists` answers: whether anything, hidden or not, is at a path on the backend's machine.
  */
 export type PathExists = { 

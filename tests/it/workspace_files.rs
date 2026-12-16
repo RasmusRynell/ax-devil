@@ -282,6 +282,14 @@ async fn a_launch_handed_to_the_running_backend_starts_the_next_window() {
     })
     .await;
     assert_eq!(started["modified"], true);
+    let library = || session_client::get(&address, "/api/offline", "");
+    let setups = library().await;
+    assert_eq!(setups[0]["recipe"]["path"], json!(video));
+    let forget = json!({"type": "remove", "id": setups[0]["id"]});
+    assert_eq!(
+        session_client::post(&address, "/api/offline", &forget).await,
+        json!([])
+    );
 
     // A workspace file is opened by the window that takes it.
     let saved = folder.path().join(format!("handed{SUFFIX}"));
@@ -305,4 +313,12 @@ async fn a_launch_handed_to_the_running_backend_starts_the_next_window() {
     })
     .await;
     assert_eq!(opened["modified"], false);
+    assert_eq!(
+        library().await,
+        json!([]),
+        "opening a workspace is not an add"
+    );
+    next.say(add_video(1)).await;
+    assert_eq!(ack(&mut next, 1).await, json!({"status": "ok"}));
+    assert_eq!(library().await[0]["recipe"]["path"], json!(video));
 }

@@ -279,7 +279,7 @@ async fn answer(
         // The link must point somewhere by the time the owner is told sharing is on.
         state.hosting.open().await;
     }
-    match handle.command(command) {
+    match state.files.command(handle, command).await {
         Ok(Reply::Done) => {
             // The item exists now: its files are watched from what they were when it was resolved.
             if let Some((item, watch)) = watch.map(|boxed| *boxed) {

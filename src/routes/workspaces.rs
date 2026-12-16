@@ -1,8 +1,40 @@
-//! The recent workspaces, for the Start panel and File > Open Recent.
+//! The owner's recent workspaces and offline setups.
 
-use crate::AppState;
-use api_types::workspace::RecentWorkspace;
-use axum::{Json, extract::State};
+use crate::{AppState, Failure, rejected};
+use api_types::workspace::{OfflineChange, OfflineSetup, RecentWorkspace};
+use axum::{Json, extract::State, http::StatusCode};
+
+pub(super) async fn offline(
+    State(state): State<AppState>,
+) -> Result<Json<Vec<OfflineSetup>>, Failure> {
+    state
+        .files
+        .offline(None)
+        .await
+        .map(Json)
+        .map_err(offline_error)
+}
+
+pub(super) async fn change_offline(
+    State(state): State<AppState>,
+    Json(change): Json<OfflineChange>,
+) -> Result<Json<Vec<OfflineSetup>>, Failure> {
+    state
+        .files
+        .offline(Some(change))
+        .await
+        .map(Json)
+        .map_err(offline_error)
+}
+
+fn offline_error(error: std::io::Error) -> Failure {
+    let status = if error.kind() == std::io::ErrorKind::InvalidInput {
+        StatusCode::BAD_REQUEST
+    } else {
+        StatusCode::INTERNAL_SERVER_ERROR
+    };
+    rejected(status, format!("Could not access offline setups: {error}"))
+}
 
 /// The workspace files opened or saved lately, newest first. They may no longer exist; opening one that is gone
 /// removes it from the list.
