@@ -253,6 +253,7 @@ function Expression({
   onChange: Change;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
+  const [showHelp, setShowHelp] = useState(false);
   const text = draft ?? expression;
   const found = problems(text, ranges);
   const apply = (next?: string) => {
@@ -272,7 +273,7 @@ function Expression({
           type="text"
           value={text}
           placeholder='e.g. score >= 0.5 && class == "person"'
-          aria-describedby={hintId}
+          aria-describedby={showHelp ? hintId : undefined}
           autoComplete="off"
           spellCheck={false}
           aria-invalid={found.length > 0}
@@ -282,26 +283,40 @@ function Expression({
           className={`${FIELD} min-w-0 flex-1 font-mono`}
         />
       </FormRow>
-      <p id={hintId} className="col-span-full m-0 text-small text-muted">
-        Fields: <code className="font-mono">score</code>,{" "}
-        <code className="font-mono">confidence</code>, <code className="font-mono">class</code>,{" "}
-        <code className="font-mono">id</code>, <code className="font-mono">box.w</code>,{" "}
-        <code className="font-mono">attr.&lt;name&gt;</code> · Ops:{" "}
-        <code className="font-mono">== != &gt;= &lt;= &amp;&amp; || !</code>
-      </p>
-      <div className="col-span-full flex flex-wrap items-center gap-xs">
-        <span className="text-small text-muted">Examples:</span>
-        {EXPRESSION_EXAMPLES.map((sample) => (
-          <button
-            key={sample}
-            type="button"
-            onClick={() => apply(sample)}
-            className="cursor-pointer rounded-control border border-line bg-control px-s py-0.5 font-mono text-small text-fg hover:bg-hover focus-ring"
-          >
-            {sample}
-          </button>
-        ))}
+      <div className="col-span-full flex items-center justify-between">
+        <button
+          type="button"
+          aria-expanded={showHelp}
+          onClick={() => setShowHelp((open) => !open)}
+          className="cursor-pointer rounded-control border-0 bg-transparent p-0 text-small text-muted hover:text-fg focus-ring"
+        >
+          {showHelp ? "Hide syntax & examples" : "Syntax & examples"}
+        </button>
       </div>
+      {showHelp && (
+        <>
+          <p id={hintId} className="col-span-full m-0 text-small text-muted">
+            Fields: <code className="font-mono">score</code>,{" "}
+            <code className="font-mono">confidence</code>, <code className="font-mono">class</code>,{" "}
+            <code className="font-mono">id</code>, <code className="font-mono">box.w</code>,{" "}
+            <code className="font-mono">attr.&lt;name&gt;</code> · Ops:{" "}
+            <code className="font-mono">== != &gt;= &lt;= &amp;&amp; || !</code>
+          </p>
+          <div className="col-span-full flex flex-wrap items-center gap-xs">
+            <span className="text-small text-muted">Examples:</span>
+            {EXPRESSION_EXAMPLES.map((sample) => (
+              <button
+                key={sample}
+                type="button"
+                onClick={() => apply(sample)}
+                className="cursor-pointer rounded-control border border-line bg-control px-s py-0.5 font-mono text-small text-fg hover:bg-hover focus-ring"
+              >
+                {sample}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       <Alerts found={found} />
     </Group>
   );
@@ -328,7 +343,7 @@ export function LaneMenuFilter({ lane, onChange }: { lane: LaneState; onChange: 
         onChange={onChange}
       />
       <Classes options={classOptions(lane)} filter={filter} onChange={onChange} />
-      <div className="col-span-full mt-s flex items-start justify-between gap-s">
+      <div className="sticky bottom-0 z-10 col-span-full mt-s flex items-start justify-between gap-s border-t border-line bg-popup pt-s">
         <MakeDefault
           setting={DEFAULT_OBJECT_FILTER}
           value={{ filter, ranges, expression }}

@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { Button } from "./Button";
+import { IconButton } from "./IconButton";
 import { Refusal } from "./Refusal";
 
 type ModalCloseFocusClaim = () => boolean;
@@ -31,6 +32,8 @@ interface FrameProps {
   footer: ReactNode;
   /** The browser's Escape request, which the dialog turns into its own answer. */
   onCancel: ReactEventHandler<HTMLDialogElement>;
+  /** Dismisses the dialog from its header close button. */
+  onDismiss?: () => void;
   onSubmit?: (event: FormEvent) => void;
   /** Opens with the submit button focused, for a dialog with nothing to fill in, so Enter confirms. */
   focusSubmit?: boolean;
@@ -44,6 +47,7 @@ export function DialogFrame({
   children,
   footer,
   onCancel,
+  onDismiss,
   onSubmit,
   focusSubmit = false,
   onClose,
@@ -91,16 +95,19 @@ export function DialogFrame({
       data-cursor-region="popup"
       onCancel={onCancel}
       onClose={onClose}
-      className="m-auto open:flex open:flex-col max-h-[calc(100%-2*var(--spacing-xl))] [@media(max-height:20rem)]:max-h-[calc(100%-2*var(--spacing-xs))] min-h-[min(12.5rem,100%)] min-w-[min(20rem,100%)] max-w-full overflow-auto rounded-popup border border-line-strong bg-popup p-0 text-fg backdrop:bg-scrim"
+      className="m-auto open:flex open:flex-col max-h-[calc(100%-2*var(--spacing-xl))] [@media(max-height:20rem)]:max-h-[calc(100%-2*var(--spacing-xs))] min-h-[min(12.5rem,100%)] min-w-[min(20rem,100%)] max-w-full overflow-auto rounded-popup border border-line-strong bg-popup p-0 text-fg shadow-popup backdrop:bg-scrim backdrop:backdrop-blur-[1px]"
     >
       {/* The footer (the form's last child) sits at the bottom of a dialog taller than its content, as in Python's base dialog. */}
       <form
         onSubmit={onSubmit}
         className="[&>:last-child]:mt-auto flex min-h-0 flex-1 flex-col gap-l p-xl [@media(max-height:20rem)]:gap-s [@media(max-height:20rem)]:p-m"
       >
-        <h2 id={titleId} className="m-0 text-heading font-semibold">
-          {title}
-        </h2>
+        <div className="flex items-center justify-between gap-m">
+          <h2 id={titleId} className="m-0 min-w-0 truncate text-heading font-semibold">
+            {title}
+          </h2>
+          {onDismiss && <IconButton icon="x" label="Dismiss" onClick={onDismiss} />}
+        </div>
         {children}
         {footer}
       </form>
@@ -214,6 +221,7 @@ export function Dialog({
         if (onCancel) onCancel();
         else if (!busy) onOk?.();
       }}
+      onDismiss={onCancel}
       footer={
         <div className="flex flex-wrap items-end gap-m">
           {error && <ErrorLine reason={error} alone={Boolean(footerStart)} />}

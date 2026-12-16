@@ -353,6 +353,8 @@ function Choice({
   );
 }
 
+const MQTT_ADVANCED = ["broker_user", "broker_pass", "broker_port"] as const;
+
 /** The overlay: where it comes from, how it is read, and the page of what its transport needs. */
 export function OverlayGroup({
   handlers,
@@ -373,7 +375,14 @@ export function OverlayGroup({
   onMode: (mode: OverlayMode) => void;
   onRefresh: (mode: Listed) => void;
 }) {
-  const { form, set } = props;
+  const { form, set, settings } = props;
+  const [mqttExpanded, setMqttExpanded] = useState(() =>
+    MQTT_ADVANCED.some(
+      (field) => form[field] !== (field === "broker_port" ? textOf(settings["broker.port"]) : ""),
+    ),
+  );
+  const mqttInvalid = MQTT_ADVANCED.some((field) => props.errors[field]);
+  if (mqttInvalid && !mqttExpanded) setMqttExpanded(true);
   const mode = form.overlay;
   // Only a decoder of streaming, timestamped records can decode a live stream.
   const decoders = (handlers?.decoders ?? []).filter((decoder) => decoder.live);
@@ -400,10 +409,21 @@ export function OverlayGroup({
     mqtt: (
       <>
         {input(props, "broker_host", "MQTT host")}
-        {input(props, "broker_user", "MQTT username")}
-        {input(props, "broker_pass", "MQTT password", { masked: true })}
-        {number(props, "broker_port", "MQTT port", 65535)}
         {choice("mqtt", "source_key", "Data source", "data sources")}
+        <div className="col-span-full -ml-m">
+          <SectionCaption
+            plain
+            heading="Advanced MQTT"
+            fold={{ open: mqttExpanded, onToggle: () => setMqttExpanded(!mqttExpanded) }}
+          />
+        </div>
+        {mqttExpanded && (
+          <>
+            {input(props, "broker_user", "MQTT username")}
+            {input(props, "broker_pass", "MQTT password", { masked: true })}
+            {number(props, "broker_port", "MQTT port", 65535)}
+          </>
+        )}
       </>
     ),
     datahub: (

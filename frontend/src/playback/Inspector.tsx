@@ -129,7 +129,7 @@ export function Inspector({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {(summarized || pill || truncated) && (
-        <div className="flex items-center gap-s border-b border-line py-xs pr-m pl-m">
+        <div className="flex items-center gap-s border-b border-line bg-surface/60 px-m py-s">
           {className !== null && (
             <span
               aria-hidden
@@ -137,9 +137,13 @@ export function Inspector({
             />
           )}
           <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-m">
-            {className !== null && <span className="font-semibold break-words">{className}</span>}
+            {className !== null && (
+              <span className="text-heading font-semibold break-words">{className}</span>
+            )}
             {summarized && !absent && detailOf(summarized) && (
-              <span className="text-small text-muted">{detailOf(summarized)}</span>
+              <span className="font-mono text-small text-muted tabular-nums">
+                {detailOf(summarized)}
+              </span>
             )}
           </div>
           {pill && <Chip>{pill}</Chip>}
@@ -160,7 +164,7 @@ export function Inspector({
         </div>
       )}
       {appearance && (
-        <div className="shrink-0 px-m py-s">
+        <div className="shrink-0 border-b border-line px-m py-s">
           <PresenceStrip
             spans={appearance.spans}
             frames={reach.frames}
@@ -169,6 +173,17 @@ export function Inspector({
             current={frame}
             onSeek={seek}
           />
+          {reach.frames > 0 && (
+            <div className="mt-xs flex items-center justify-between font-mono text-small text-muted tabular-nums">
+              <span>0</span>
+              {frame !== undefined && (
+                <span>
+                  Frame {frame} / {reach.frames - 1}
+                </span>
+              )}
+              <span>{reach.frames - 1}</span>
+            </div>
+          )}
         </div>
       )}
       <div aria-busy={loading} className="flex min-h-0 flex-1 flex-col">

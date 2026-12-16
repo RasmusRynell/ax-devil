@@ -115,13 +115,16 @@ export function Tabs<T extends string>({
           aria-selected={name === value}
           aria-controls={panelId}
           tabIndex={name === value ? 0 : -1}
-          onClick={() => onChange(name)}
+          onClick={() => {
+            onChange(name);
+            if (strip.current?.contains(document.activeElement)) buttons.current[at]?.focus();
+          }}
           onKeyDown={(event) => {
             keys(event);
             onKeyDown(event, at);
           }}
           onKeyUp={keys}
-          className={`${QUIET} ${scrolls ? "shrink-0 whitespace-nowrap" : "-mb-hairline"} ${column ? "@pages:-ml-hairline @pages:border-b-0 @pages:border-l-edge" : ""} relative border-b-edge border-transparent focus-ring-inset aria-selected:border-accent aria-selected:font-medium`}
+          className={`${QUIET} ${scrolls ? "shrink-0 whitespace-nowrap" : "-mb-hairline"} ${column ? "@pages:-ml-hairline @pages:border-b-0 @pages:border-l-edge" : ""} relative border-b-edge border-transparent focus-ring-inset aria-selected:border-accent aria-selected:bg-hover/60 aria-selected:font-medium`}
         >
           {name}
           {active[name] && (

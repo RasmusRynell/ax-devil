@@ -21,7 +21,7 @@ const {
 const MODES = [
   ["none", "None", null],
   ["rtsp", "RTSP Embedded", null],
-  ["mqtt", "MQTT", "MQTT port"],
+  ["mqtt", "MQTT", "MQTT host"],
   ["datahub", "DataHub WebSocket", "Topic channel"],
 ];
 

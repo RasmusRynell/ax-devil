@@ -29,7 +29,7 @@ const TONE_ON_CANVAS = {
 function chipTone(lane: LaneState): string {
   const ready = lane.status !== "plain" && lane.status.status === "Ready" ? lane.status : null;
   const tone = alignmentTone(ready?.alignment);
-  return tone ? TONE_ON_CANVAS[tone] : "";
+  return tone ? TONE_ON_CANVAS[tone] : TONE_ON_CANVAS.caution;
 }
 
 /**

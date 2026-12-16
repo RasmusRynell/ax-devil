@@ -6,7 +6,7 @@ import { choicesOf } from "../export/lanes";
 import { Icon } from "../kit/Icon";
 import { NoticeList } from "../kit/NoticeList";
 import { Popover } from "../kit/Popover";
-import { useAllowed, useSessionId } from "../session/session";
+import { useAllowed, useDoc, useSessionId } from "../session/session";
 import { useHeaderDetails } from "../viewer/actions";
 import { bindViewer, type BoundViewer } from "../viewer/bound";
 import { registerExport } from "../viewer/exportTargets";
@@ -82,6 +82,14 @@ export function Playback({
     [sessionId, entry, stream],
   );
   const addBookmark = useAddBookmark(stream, item, entry);
+  const bookmarkGroups = useDoc()?.workspace.bookmarks;
+  const bookmarkedFrames = useMemo(() => {
+    const match = bookmarkGroups?.find(
+      (group) =>
+        group.item === item && group.standing.status === "Open" && group.standing.entry === entry,
+    );
+    return match ? [...new Set(match.bookmarks.map((bookmark) => bookmark.frame))] : [];
+  }, [bookmarkGroups, item, entry]);
   useSeekRequest(stream, view.status, entry);
   const actions = useCallback(
     () => ({
@@ -121,6 +129,7 @@ export function Playback({
           tools={tools}
           onBookmark={allowed.content ? addBookmark : undefined}
           bookmarkShortcut={shortcuts["add-bookmark"] ?? null}
+          bookmarkedFrames={bookmarkedFrames}
           warnings={
             view.warnings.length > 0 && (
               <div data-keeps-chrome="warnings" className="flex shrink-0">

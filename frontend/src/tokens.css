@@ -11,10 +11,10 @@
   --color-panel: light-dark(var(--color-panel-light), var(--color-panel-dark));
   --color-popup: light-dark(#ffffff, #252627);
   --color-fg: light-dark(#263445, #cccccc);
-  --color-muted-light: #4b5b6e;
-  --color-muted-dark: #a3a7ad; /* 6.4:1 on the popup, 7.6:1 on the panel */
+  --color-muted-light: #435264;
+  --color-muted-dark: #b4b8be; /* >= 7.5:1 on the popup and panel */
   --color-muted: light-dark(var(--color-muted-light), var(--color-muted-dark));
-  --color-disabled: light-dark(#7c8794, #6e6e6e);
+  --color-disabled: light-dark(#526172, #969ba3);
   --color-line: light-dark(
     #d5dee8,
     #2f3134
@@ -33,7 +33,7 @@
   --color-accent-hover: light-dark(#1d5578, #66b6da);
   --color-accent-press: light-dark(#194a6a, #80c2e1);
   --color-hover: light-dark(#26344514, #cccccc14);
-  --color-scrim: light-dark(#f6f8fb99, #12131499);
+  --color-scrim: light-dark(#0f172a59, #0000008c);
   --color-loading-cover: light-dark(
     #f6f8fbc8,
     #121314c8
@@ -52,7 +52,7 @@
   /* The video surface and the controls over it look the same in both themes: near-black with white controls. */
   --color-canvas: #0e0f10;
   --color-on-canvas: #ffffff;
-  --color-on-canvas-muted: #c7cdd5;
+  --color-on-canvas-muted: #d5dbe3;
   --color-canvas-hover: #ffffff24;
   --color-canvas-scrim: #000000cc;
   --color-canvas-line: #ffffff2e;
@@ -79,7 +79,7 @@
   --color-dot-3: light-dark(#b02f5c, #e07f9d);
   --color-dot-4: light-dark(#117a7a, #4fc3c3);
   --color-dot-5: light-dark(#6f45c2, #b18cf0);
-  --color-dot-6: light-dark(#7d6a00, #d6c25a);
+  --color-dot-6: light-dark(#3b5bdb, #748ffc);
   --color-dot-7: light-dark(#b04125, #e5806b);
 
   /* Participant colors, indexed by the backend's color number modulo the count; text on them is --presence-fg. */

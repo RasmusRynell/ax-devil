@@ -79,7 +79,7 @@ export function TransportBar({
         role="toolbar"
         aria-label={label}
         data-keeps-chrome="transport"
-        className="flex min-w-0 items-center @compact:gap-xs @compact:px-s @deck:gap-s @deck:px-m @deck:py-xs"
+        className="flex min-w-0 flex-wrap items-center @compact:gap-x-xs @compact:px-s @deck:flex-nowrap @deck:gap-s @deck:px-m @deck:py-xs"
       >
         <IconButton
           onCanvas
@@ -91,7 +91,15 @@ export function TransportBar({
           className={BUTTON}
         />
         {left}
-        <div className="min-w-0 flex-1 @compact:mx-s">{rail}</div>
+        {rail && (
+          <div className="order-first min-w-0 basis-full @deck:order-none @deck:mx-s @deck:basis-0 @deck:flex-1">
+            {rail}
+          </div>
+        )}
+        <div
+          aria-hidden="true"
+          className={rail ? "min-w-0 flex-1 @deck:hidden" : "min-w-0 flex-1"}
+        />
         {right}
         {zoomed && (
           <IconButton
@@ -177,7 +185,12 @@ function SpeedPicker({
       {disabled ? (
         <span className="flex h-row items-center text-on-canvas-muted">{shown}</span>
       ) : (
-        <Popover onCanvas label="Speed" trigger={shown}>
+        <Popover
+          onCanvas
+          label="Speed"
+          trigger={shown}
+          className="border border-canvas-line/70 hover:border-on-canvas-muted"
+        >
           {(close) => (
             <div className="flex flex-col gap-s">
               <Menu
@@ -257,6 +270,8 @@ interface Props {
   /** Saves a bookmark at the current frame; omitted when bookmarks cannot be added. */
   onBookmark?: () => void;
   bookmarkShortcut?: string | null;
+  /** Frames of this entry that currently hold a bookmark, marked along the seek bar. */
+  bookmarkedFrames?: readonly number[];
 }
 
 /**
@@ -272,6 +287,7 @@ export function Transport({
   warnings,
   onBookmark,
   bookmarkShortcut,
+  bookmarkedFrames = [],
 }: Props) {
   const last = Math.max(0, view.frameCount - 1);
   const { shown, playing, frameError } = view;
@@ -289,6 +305,7 @@ export function Transport({
     scrub.clear();
     controls.step(delta);
   };
+  const bookmarked = frame !== undefined && bookmarkedFrames.includes(frame);
   return (
     <TransportBar
       label="Transport"
@@ -312,6 +329,15 @@ export function Transport({
                 />
               );
             })}
+            {last > 0 &&
+              bookmarkedFrames.map((mark) => (
+                <span
+                  key={mark}
+                  aria-hidden="true"
+                  style={{ left: `${(Math.min(Math.max(mark, 0), last) / last) * 100}%` }}
+                  className="pointer-events-none absolute inset-y-0 w-xs -translate-x-1/2 rounded-pill bg-on-canvas-caution"
+                />
+              ))}
           </div>
           <input
             type="range"
@@ -376,7 +402,7 @@ export function Transport({
           <output
             aria-label="Time"
             style={{ "--chars": timecode(view.durationUs).length } as CSSProperties}
-            className="chars-wide ml-m hidden border border-transparent px-xs text-right font-mono text-on-canvas-muted tabular-nums @clock:block"
+            className="chars-wide hidden border border-transparent px-xs text-right font-mono text-on-canvas-muted tabular-nums @clock:block @deck:ml-m"
           >
             {timeUs === undefined ? "…" : timecode(timeUs)}
           </output>
@@ -393,11 +419,12 @@ export function Transport({
               label="Add bookmark"
               shortcut={bookmarkShortcut}
               data-cursor-id="transport:bookmark"
+              aria-pressed={bookmarked || undefined}
               disabled={disabled}
               onClick={onBookmark}
               onKeyDown={BUTTON_KEYS}
               onKeyUp={BUTTON_KEYS}
-              className={`hidden @deck:inline-flex ${BUTTON}`}
+              className={`hidden @deck:inline-flex ${BUTTON} ${bookmarked ? "bg-canvas-accent/30 text-on-canvas-caution" : ""}`}
             />
           )}
         </>

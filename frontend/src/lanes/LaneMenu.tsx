@@ -69,6 +69,12 @@ export function LaneMenu({
   const names = TABS.map((name) => (name === "Filter" && changed > 0 ? `Filter ${changed}` : name));
   return (
     <div className="flex w-popover max-w-full flex-col gap-m">
+      <div className="flex items-center justify-between gap-s">
+        <span title={lane.label} className="min-w-0 truncate font-semibold text-fg">
+          {lane.label}
+        </span>
+        {onClose && <IconButton icon="x" label="Close" onClick={onClose} />}
+      </div>
       <Tabs
         label="Lane settings"
         tabs={names}
@@ -77,7 +83,6 @@ export function LaneMenu({
         value={names[TABS.indexOf(tab)]}
         onChange={(name) => setTab(TABS[names.indexOf(name)])}
         panelId={panel}
-        trailing={onClose && <IconButton icon="x" label="Close" onClick={onClose} />}
       />
       <div id={panel} role="tabpanel" aria-label={tab}>
         {tab === "Look" && (
