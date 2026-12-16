@@ -108,12 +108,11 @@ fn the_class_mask_applies_the_filter_policys_rule_with_bit_operations() {
         "mot/gt.scenes.json",
     ] {
         for scene in scenes(file) {
-            for entity in scene
-                .entities()
-                .iter()
-                .filter(|e| e.latest_observation().is_some())
-            {
-                let mask = class_mask(&policy, entity.latest_observation().expect("observed"));
+            for entity in scene.entities() {
+                let Some(observation) = entity.latest_observation() else {
+                    continue;
+                };
+                let mask: Vec<_> = class_mask(&policy, observation).collect();
                 for enabled in 0..1_u32 << count {
                     let choice = FilterChoice {
                         overrides: policy
@@ -142,7 +141,7 @@ fn the_class_mask_applies_the_filter_policys_rule_with_bit_operations() {
     let ranked = history
         .entity("ranked")
         .and_then(Entity::latest_observation);
-    assert_eq!(class_mask(&policy, ranked.expect("observed")), [0b00111]);
+    assert!(class_mask(&policy, ranked.expect("observed")).eq([0b00111]));
 }
 
 #[test]
