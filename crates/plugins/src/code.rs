@@ -43,42 +43,39 @@ pub(crate) fn collect(manifest: &Manifest, limits: Limits) -> Result<Vec<CodeFil
     let folder = manifest.folder();
     let mut files = BTreeMap::new();
     let mut bytes = 0_u64;
-    let mut add =
-        |path: PathBuf, files: &mut BTreeMap<String, CodeFile>| -> Result<(), ManifestError> {
-            if path == manifest.path {
-                return Ok(());
-            }
-            let relative = path.strip_prefix(folder).unwrap_or(&path);
-            let relative = relative
-                .components()
-                .map(|part| part.as_os_str().to_string_lossy())
-                .collect::<Vec<_>>()
-                .join("/");
-            let metadata = fs::metadata(&path)
-                .map_err(|error| refuse(format!("{}: {error}", path.display())))?;
-            if files.contains_key(&relative) {
-                return Ok(());
-            }
-            bytes += metadata.len();
-            if files.len() >= limits.files || bytes > limits.bytes {
-                return Err(refuse(format!(
-                    "names more than {} files or {} MiB of code",
-                    limits.files,
-                    limits.bytes >> 20
-                )));
-            }
-            let modified = metadata.modified().ok();
-            files.insert(
-                relative.clone(),
-                CodeFile {
-                    relative,
-                    path,
-                    size: metadata.len(),
-                    modified,
-                },
-            );
-            Ok(())
-        };
+    let mut add = |path: PathBuf, metadata: fs::Metadata| -> Result<(), ManifestError> {
+        if path == manifest.path {
+            return Ok(());
+        }
+        let relative = path.strip_prefix(folder).unwrap_or(&path);
+        let relative = relative
+            .components()
+            .map(|part| part.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/");
+        if files.contains_key(&relative) {
+            return Ok(());
+        }
+        bytes += metadata.len();
+        if files.len() >= limits.files || bytes > limits.bytes {
+            return Err(refuse(format!(
+                "names more than {} files or {} MiB of code",
+                limits.files,
+                limits.bytes >> 20
+            )));
+        }
+        let modified = metadata.modified().ok();
+        files.insert(
+            relative.clone(),
+            CodeFile {
+                relative,
+                path,
+                size: metadata.len(),
+                modified,
+            },
+        );
+        Ok(())
+    };
 
     for entry in &manifest.code {
         let named = Path::new(entry);
@@ -93,7 +90,7 @@ pub(crate) fn collect(manifest: &Manifest, limits: Limits) -> Result<Vec<CodeFil
             let metadata = fs::metadata(&path)
                 .map_err(|error| refuse(format!("{}: {error}", path.display())))?;
             if metadata.is_file() {
-                add(path, &mut files)?;
+                add(path, metadata)?;
             } else if metadata.is_dir() {
                 let entries = fs::read_dir(&path)
                     .map_err(|error| refuse(format!("{}: {error}", path.display())))?;
