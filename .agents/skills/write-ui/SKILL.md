@@ -53,15 +53,15 @@ A control that handles keys the shortcuts also use (Space, Enter, arrows) wraps 
   colours. Every colour is a light/dark pair; muted text has its own token, never reduced opacity. A fixed size comes
   from a text-size token so it grows with the zoom.
 - **Restrained.** Outlined or quiet, and the one filled accent button of a dialog, its Enter action: no heavier rings, shadows or extra decoration. Every control is one
-  row high with a visible keyboard-focus ring and a muted disabled state.
-- **Colour carries meaning, only:** accent marks chosen and checked controls, the current tab or row edge, a focused field and the primary action.
+  row high (`h-row`) with a visible keyboard-focus ring and a muted disabled state; standalone icon controls over video use `size-target` (24 px minimum). Never add `transition-colors` across `light-dark()` theme controls (live `color-scheme` switches animate out of sync with surfaces).
+- **Colour carries meaning, only:** accent marks chosen and checked controls, the current tab or row edge, a focused field and the primary action; active non-selected state (such as a filtered tab) uses a subtle corner indicator rather than tinting the whole tab background.
   Tones (`success`, `caution`, `danger`) mark status.
   Kind colours mark video, playlist, live and lane, the same on icons and caption marks everywhere. Video controls
   keep their white-on-scrim look; the canvas stays near-black in both themes.
 - **Terse copy.** No taglines, helper text or secondary labels; fix the layout instead. Icons, not glyphs (`×`, `⋯`);
   icon-only controls carry a label. An ellipsis `…` means work in progress (`Loading…`) and appears in no command,
   button, tooltip or placeholder.
-- **Keyboard first.** Every action is reachable by keyboard; Escape closes, Enter runs the default.
+- **Keyboard first.** Every action is reachable by keyboard; Escape closes, Enter runs the default. Global shortcuts yield to focused text-editing inputs, native range sliders and focused buttons (`shortcutTarget.ts`). Interactive scrubbers (`PresenceStrip`) expose `role="slider"` keyboard control.
 - **Fit.** Size from content with flex and grid. Each page opens without scrolling, a horizontal scroll bar or a
   squeezed field at the window minimum and 200% zoom. If it does not fit, restructure (own page, tab or group) when
   the window is dense, enlarge through content sizing when it has room. Scroll only content that grows with the
