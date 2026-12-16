@@ -205,12 +205,16 @@ fn a_policy_of_more_than_32_options_gets_several_mask_words_per_row_that_filter_
 
 #[test]
 fn strings_sit_in_three_regions_with_one_id_per_distinct_string() {
-    // An entity named like a motion state and one named like a class share the id of that string.
-    let mut moving = entity("moving", classes_of("car"));
+    // Entity ids colliding with a motion state, class, attribute name or string attribute value share that id.
+    let mut car = Classification::new(ClassType::from_static("car"));
+    car.attributes = vec![(crate::Name::Borrowed("make"), Value::Str("volvo".into()))];
+    let mut moving = entity("moving", vec![car]);
     moving.motion_state = Some(MotionState::Stationary);
     let scene = scene_of(vec![
         moving,
         entity("car", classes_of("car")),
+        entity("make", Vec::new()),
+        entity("volvo", Vec::new()),
         entity("p", Vec::new()),
     ]);
 
@@ -219,13 +223,78 @@ fn strings_sit_in_three_regions_with_one_id_per_distinct_string() {
     let (count, states, vocab) = (head[8] as usize, head[9] as usize, head[10] as usize);
     let table = strings(&item);
     assert_eq!(table[..states], ["moving", "stationary", "unknown"]);
-    assert_eq!(table[states..vocab], ["car"]);
+    assert_eq!(table[states..vocab], ["make", "volvo", "car"]);
     assert_eq!(table[vocab..], ["p"]);
     assert_eq!(count, table.len());
     assert_eq!(table.iter().collect::<HashSet<_>>().len(), count);
-    assert_eq!(section(&item, Section::EntityId, 3), [0, 3, 4]);
-    assert_eq!(section(&item, Section::Class, 3), [3, 3, u32::MAX]);
+    assert_eq!(section(&item, Section::EntityId, 5), [0, 5, 3, 4, 6]);
+    assert_eq!(
+        section(&item, Section::Class, 5),
+        [5, 5, u32::MAX, u32::MAX, u32::MAX]
+    );
     assert_eq!(item[head[COUNTS + Section::Motion as usize] as usize], 2);
+}
+
+#[test]
+fn single_word_class_masks_handle_single_multiple_empty_and_inverted_rules() {
+    let option = |id: &'static str, types: &[&'static str], include_empty: bool, exclude: bool| {
+        FilterOption {
+            id: id.into(),
+            label: id.into(),
+            default_enabled: true,
+            rule: ClassRule {
+                types: types.iter().map(|&name| name.into()).collect(),
+                include_empty,
+                exclude,
+            },
+        }
+    };
+    let policy = FilterPolicy {
+        name: "mixed",
+        options: vec![
+            option("cars", &["car"], false, false),
+            option("non_cars", &["car"], false, true),
+            option("non_cars_or_empty", &["car"], true, true),
+            option("empty", &[], true, false),
+        ],
+    };
+    let classes = |names: &[&str]| {
+        names
+            .iter()
+            .map(|name| Classification::new(ClassType::new((*name).to_owned()).expect("a class")))
+            .collect::<Vec<_>>()
+    };
+    let scene = scene_of(vec![
+        entity("car1", classes(&["car"])),
+        entity("car2", classes(&["car"])),
+        entity("truck", classes(&["truck"])),
+        entity("both", classes(&["car", "truck"])),
+        entity("none", Vec::new()),
+    ]);
+
+    let item = encode_sample_item(&scene, &policy).expect("encodes");
+    let masks = section(&item, Section::ClassMask, 5);
+    assert_eq!(masks, [0b0001, 0b0001, 0b0110, 0b0111, 0b1100]);
+
+    let count = policy.options.len();
+    for enabled in 0..1_u32 << count {
+        let choice = FilterChoice {
+            overrides: policy
+                .options
+                .iter()
+                .enumerate()
+                .map(|(bit, option)| (option.id.to_string(), enabled >> bit & 1 == 1))
+                .collect(),
+        };
+        for (row, entity) in scene.entities().iter().enumerate() {
+            assert_eq!(
+                keeps_by_words(&[masks[row]], &[enabled], count),
+                policy.keeps(&choice, entity),
+                "{} {enabled:b}",
+                entity.id()
+            );
+        }
+    }
 }
 
 #[test]

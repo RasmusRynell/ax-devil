@@ -56,13 +56,9 @@ impl ClassRule {
         if name.is_empty() {
             return false;
         }
-        let listed = |candidate: &str| self.types.iter().any(|t| t == candidate);
-        let key = if !listed(name) && name.starts_with(UNMAPPED_CLASS) {
-            UNMAPPED_CLASS
-        } else {
-            name
-        };
-        listed(key) != self.exclude
+        let listed = self.types.iter().any(|t| t == name)
+            || (name.starts_with(UNMAPPED_CLASS) && self.types.iter().any(|t| t == UNMAPPED_CLASS));
+        listed != self.exclude
     }
 }
 
