@@ -63,7 +63,7 @@ module.exports.run = async ({ window }) => {
   window.restore();
   await until(() => !window.isMinimized(), "return after minimizing");
   const closing = await openWindow(new URL(window.webContents.getURL()).origin, {
-    bounds: { width: 800, height: 600 },
+    bounds: { width: 960, height: 600 },
     fatal: (error) => {
       throw error;
     },
@@ -126,7 +126,7 @@ module.exports.run = async ({ window }) => {
       return (
         bounds.x ===
           Math.round(
-            maximized.x - 100 - (800 * (maximized.x - maximizedBounds.x)) / maximizedBounds.width,
+            maximized.x - 100 - (960 * (maximized.x - maximizedBounds.x)) / maximizedBounds.width,
           ) && bounds.y === Math.round(maximized.y + 160 - titleHeight / 2)
       );
     }, "continuing the same restore gesture to its pointer-relative position");
@@ -144,7 +144,7 @@ module.exports.run = async ({ window }) => {
   assert.equal(
     restored.x,
     Math.round(
-      maximized.x - 100 - (800 * (maximized.x - maximizedBounds.x)) / maximizedBounds.width,
+      maximized.x - 100 - (960 * (maximized.x - maximizedBounds.x)) / maximizedBounds.width,
     ),
     "restore keeps the horizontal pointer fraction",
   );
@@ -168,23 +168,23 @@ module.exports.run = async ({ window }) => {
     ["southwest", -1, 1],
     ["southeast", 1, 1],
   ]) {
-    window.setBounds({ x: 200, y: 200, width: 800, height: 600 });
+    window.setBounds({ x: 200, y: 200, width: 960, height: 600 });
     await until(
       () =>
         JSON.stringify(window.getBounds()) ===
-        JSON.stringify({ x: 200, y: 200, width: 800, height: 600 }),
+        JSON.stringify({ x: 200, y: 200, width: 960, height: 600 }),
       `${name} initial bounds`,
     );
     await frames(driver);
     const before = window.getBounds();
     const at = {
-      x: horizontal < 0 ? 201 : horizontal > 0 ? 998 : 600,
+      x: horizontal < 0 ? 201 : horizontal > 0 ? 1158 : 680,
       y: vertical < 0 ? 201 : vertical > 0 ? 798 : 500,
     };
     await drag(window, at, { x: at.x + horizontal * 40, y: at.y + vertical * 40 });
     await until(() => {
       const bounds = window.getBounds();
-      return (!horizontal || bounds.width > 800) && (!vertical || bounds.height > 600);
+      return (!horizontal || bounds.width > 960) && (!vertical || bounds.height > 600);
     }, `native ${name} resize`);
     const bounds = window.getBounds();
     if (horizontal < 0) {
@@ -203,7 +203,7 @@ module.exports.run = async ({ window }) => {
       assert.ok(bounds.y + bounds.height > before.y + before.height, `${name} moves down`);
       assert.equal(bounds.y, before.y, `${name} anchors top`);
     }
-    if (!horizontal) assert.equal(bounds.width, 800, `${name} keeps width`);
+    if (!horizontal) assert.equal(bounds.width, 960, `${name} keeps width`);
     if (!vertical) assert.equal(bounds.height, 600, `${name} keeps height`);
     assert.ok(window.isFocused(), `${name} keeps window focus`);
   }

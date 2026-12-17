@@ -62,9 +62,10 @@ module.exports.run = () =>
           return Math.abs(pane.getBoundingClientRect().width - area.clientWidth) <= 1;
         })()`);
         await wait(`(() => {
+          const headers = document.querySelectorAll('[data-lane-header]');
           const cells = document.querySelectorAll('[data-cursor-id^="frame:"]');
           const end = document.querySelector('canvas[role=img]').getBoundingClientRect().right;
-          return Math.abs(cells[cells.length - 1].getBoundingClientRect().right - end) <= 1;
+          return headers.length > 0 && cells.length === headers.length && Math.abs(headers[headers.length - 1].getBoundingClientRect().right - end) <= 1;
         })()`);
         const { x, y } = await settled(
           window,
