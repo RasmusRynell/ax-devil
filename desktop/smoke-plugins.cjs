@@ -49,8 +49,8 @@ async function checkFrontend(window) {
 
   await restoreTheme(async () => {
     try {
-      for (const zoom of [1, 2]) {
-        await setView(window, zoom === 1 ? [1200, 800] : [640, 480], zoom);
+      for (const zoom of [1, 1.5]) {
+        await setView(window, zoom === 1 ? [1200, 800] : [960, 600], zoom);
         for (const theme of THEMES) {
           await setTheme(window, theme);
           await frames({ js });
