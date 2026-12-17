@@ -5,7 +5,16 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const fit = require("./fit.cjs");
 const { inBackendWindow, VIDEO } = require("./smoke-twice.cjs");
-const { page, setTheme, setView, SHOWN, SMOKE_ROOT } = require("./smoke-kit.cjs");
+const {
+  frames,
+  page,
+  restoreTheme,
+  saveScreenshot,
+  setTheme,
+  setView,
+  SHOWN,
+  SMOKE_ROOT,
+} = require("./smoke-kit.cjs");
 
 const THEMES = ["light", "dark"];
 const DEMO = path.join(SMOKE_ROOT, "fixtures/plugins/derived-demo");
@@ -37,6 +46,28 @@ async function checkFrontend(window) {
     await js("document.querySelector('[data-testid=\"derived-demo-state\"]').textContent"),
   );
   assert.equal(state.plugin, "derived-demo", "The mounted plugin receives its context");
+
+  await restoreTheme(async () => {
+    try {
+      for (const zoom of [1, 2]) {
+        await setView(window, zoom === 1 ? [1200, 800] : [640, 480], zoom);
+        for (const theme of THEMES) {
+          await setTheme(window, theme);
+          await frames({ js });
+          await saveScreenshot(window, `plugin-activity-${theme}-${zoom}x.webp`);
+          assert.ok(
+            await js(`(() => {
+              const bar = document.querySelector('nav[aria-label=Activity]');
+              return bar.scrollWidth <= bar.clientWidth && bar.scrollHeight <= bar.clientHeight;
+            })()`),
+            `Activity bar with a plugin fits at ${zoom * 100}% zoom`,
+          );
+        }
+      }
+    } finally {
+      await setView(window, [1200, 800], 1);
+    }
+  });
 
   assert.ok(
     await post({ js }, "/api/plugins/remove", { target: "derived-demo" }),
