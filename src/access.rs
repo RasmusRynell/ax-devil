@@ -315,13 +315,20 @@ const CONTENT_SECURITY_POLICY: &str = "frame-ancestors 'none'; default-src 'self
 
 /// Adds the headers that keep any page from framing this backend and any injected script from loading code from
 /// elsewhere. Every response on every listener carries them, refusals included.
-pub async fn security_headers(request: Request, next: Next) -> Response {
+pub async fn security_headers(State(local): State<bool>, request: Request, next: Next) -> Response {
+    let local_page = local && matches!(request.uri().path(), "/" | "/index.html");
     let mut response = next.run(request).await;
+    let policy = if local_page && response.status().is_success() {
+        // Both parts are static printable ASCII, so parsing cannot fail.
+        HeaderValue::from_str(&format!(
+            "{CONTENT_SECURITY_POLICY}; connect-src 'self' ws://127.0.0.1:*/ax-devil-task/"
+        ))
+        .expect("valid static policy")
+    } else {
+        HeaderValue::from_static(CONTENT_SECURITY_POLICY)
+    };
     let headers = response.headers_mut();
-    headers.insert(
-        header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static(CONTENT_SECURITY_POLICY),
-    );
+    headers.insert(header::CONTENT_SECURITY_POLICY, policy);
     headers.insert(
         HeaderName::from_static("x-frame-options"),
         HeaderValue::from_static("DENY"),

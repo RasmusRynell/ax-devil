@@ -280,7 +280,10 @@ pub fn app(state: AppState) -> Router {
         router = router.layer(from_fn(access::local_guard));
     }
     // Outermost, so refusals carry the headers too.
-    router.layer(from_fn(access::security_headers))
+    router.layer(axum::middleware::from_fn_with_state(
+        local,
+        access::security_headers,
+    ))
 }
 
 /// What an Owner reads of `state`: every value, shortcut, and resolved reference.
