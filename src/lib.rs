@@ -331,6 +331,7 @@ pub(crate) async fn patch_settings(
         catalogs: library,
         log_file,
         plugins,
+        hosting,
         ..
     }): State<AppState>,
     Json(body): Json<SettingsPatch>,
@@ -345,6 +346,10 @@ pub(crate) async fn patch_settings(
             .into_iter()
             .collect(),
     };
+    let startup_changed = patch.set.contains_key(share::REMOTE_ENABLED_SETTING)
+        || patch.reset.contains(share::REMOTE_ENABLED_SETTING);
+    let password_changed = patch.set.contains_key(share::REMOTE_PASSWORD_SETTING)
+        || patch.reset.contains(share::REMOTE_PASSWORD_SETTING);
     let commands = shortcut_commands::of(&plugins);
     // The file write blocks, so it stays off the async workers.
     let saved = tokio::task::spawn_blocking(move || {
@@ -353,6 +358,7 @@ pub(crate) async fn patch_settings(
         settings
             .patch_if(&patch, &commands, |current| {
                 refuse_unscannable_range(&patch)?;
+                share::validate_settings_patch(current, &patch)?;
                 let stored = current.resolved(catalogs::DEFAULT_SETTING);
                 match routes::catalogs::default_refusal(
                     &library,
@@ -378,7 +384,7 @@ pub(crate) async fn patch_settings(
             error.to_string(),
         )
     })?;
-    saved.map(Json).map_err(|error| {
+    let view = saved.map_err(|error| {
         let status = if error.invalid {
             StatusCode::UNPROCESSABLE_ENTITY
         } else {
@@ -386,7 +392,11 @@ pub(crate) async fn patch_settings(
             StatusCode::INTERNAL_SERVER_ERROR
         };
         failure(status, &error.location, error.reason)
-    })
+    })?;
+    if startup_changed || password_changed {
+        hosting.reconcile_settings(startup_changed).await;
+    }
+    Ok(Json(view))
 }
 
 /// Refuses a patch whose `scan.range` could not be scanned. A `$NAME` reference is checked as the variable holds the

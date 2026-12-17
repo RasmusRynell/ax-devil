@@ -540,4 +540,30 @@ pub const TABLE: &[Setting] = &[
         scope: Scope::Global,
         ..BASE
     },
+    Setting {
+        key: "remote.enabled",
+        kind: Kind::Bool { default: false },
+        label: "Allow remote access on startup",
+        description: Some(
+            "Open the network listener automatically so another computer can connect as Owner with the configured password.",
+        ),
+        page: Some("Remote access"),
+        section: "",
+        env: false,
+        scope: Scope::Global,
+        ..BASE
+    },
+    Setting {
+        key: "remote.password",
+        kind: Kind::Text { default: "" },
+        label: "Owner password",
+        description: Some(
+            "Password for remote Owner access (printable ASCII without spaces, or a $NAME environment variable).",
+        ),
+        page: Some("Remote access"),
+        section: "",
+        secret: true,
+        scope: Scope::Global,
+        ..BASE
+    },
 ];
