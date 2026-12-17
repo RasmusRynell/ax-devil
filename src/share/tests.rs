@@ -193,8 +193,11 @@ fn configured_password_is_percent_encoded_in_owner_link() {
     let secret = Secret::chosen("pw%41#&?+".to_string()).unwrap();
     let hosting = Hosting::Server {
         base,
-        password: Arc::new(RwLock::new(Some(secret))),
-        configured: Arc::new(AtomicBool::new(false)),
+        password: Arc::new(RwLock::new(Some(OwnerPassword {
+            secret,
+            configured: false,
+        }))),
+        controller: None,
     };
     assert_eq!(
         hosting.remote_access().link.as_deref(),
@@ -254,7 +257,12 @@ async fn configured_remote_access_uses_settings_password_without_exposing_it() {
             .is_owner()
     );
 
-    // Turning off in Settings disables remote access and clears the password.
+    // Turning off through the shared listener's Hosting::Server forwards to the controlling ShareListener.
+    let remote_hosting = Hosting::Server {
+        base: LinkBase::parse_public("http://share.test").unwrap(),
+        password: Arc::new(RwLock::new(None)),
+        controller: Some(Arc::downgrade(&listener)),
+    };
     let off = settings::Patch {
         set: [(REMOTE_ENABLED_SETTING.to_owned(), serde_json::json!(false))]
             .into_iter()
@@ -262,7 +270,7 @@ async fn configured_remote_access_uses_settings_password_without_exposing_it() {
         ..Default::default()
     };
     let saved_off = app.state.settings.patch(&off).unwrap();
-    listener.apply_settings(&saved_off).await;
+    remote_hosting.apply_settings(&saved_off).await;
     let disabled = listener.remote_access_state();
     assert!(!disabled.enabled);
     assert!(!disabled.configured);
@@ -317,6 +325,28 @@ async fn settings_patch_validation_requires_valid_owner_password_when_enabling_r
         ..Default::default()
     };
     assert!(validate_settings_patch(&current, &ok).is_ok());
+
+    // Unrelated settings patches are not blocked even if remote.enabled is true with an unset $ENV_VAR password.
+    let unset_ref = settings::Patch {
+        set: [
+            (REMOTE_ENABLED_SETTING.to_owned(), serde_json::json!(true)),
+            (
+                REMOTE_PASSWORD_SETTING.to_owned(),
+                serde_json::json!("$AX_DEVIL_TEST_UNSET_REMOTE_PW"),
+            ),
+        ]
+        .into_iter()
+        .collect(),
+        ..Default::default()
+    };
+    let saved_with_unset = app.state.settings.patch(&unset_ref).unwrap();
+    let unrelated = settings::Patch {
+        set: [("theme".to_owned(), serde_json::json!("dark"))]
+            .into_iter()
+            .collect(),
+        ..Default::default()
+    };
+    assert!(validate_settings_patch(&saved_with_unset, &unrelated).is_ok());
 }
 
 #[tokio::test]

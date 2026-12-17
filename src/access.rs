@@ -24,6 +24,15 @@ use std::{
 };
 use workspace::ItemId;
 
+/// An active Owner password on a shared listener together with whether it came from Settings (and must stay hidden).
+#[derive(Clone)]
+pub struct OwnerPassword {
+    /// The secret accepted for remote Owner authentication.
+    pub secret: Secret,
+    /// Whether the secret comes from Settings and must stay hidden from `/api/remote-access`.
+    pub configured: bool,
+}
+
 /// How a listener decides who is asking.
 pub enum Policy {
     /// The desktop and development listener on loopback: whoever reaches it is the person at this machine, provided
@@ -34,7 +43,7 @@ pub enum Policy {
     Shared {
         /// The server password; without one nobody is an Owner here. Shared with the desktop's [`ShareListener`] so
         /// toggling Remote access takes effect immediately.
-        password: Arc<RwLock<Option<Secret>>>,
+        password: Arc<RwLock<Option<OwnerPassword>>>,
     },
 }
 
@@ -58,7 +67,10 @@ impl Policy {
     /// A shared policy with a fixed password (or none).
     pub fn shared(password: Option<Secret>) -> Self {
         Self::Shared {
-            password: Arc::new(RwLock::new(password)),
+            password: Arc::new(RwLock::new(password.map(|secret| OwnerPassword {
+                secret,
+                configured: false,
+            }))),
         }
     }
 
@@ -73,7 +85,7 @@ impl Policy {
             Self::Shared { password: current } => {
                 let guard = current.read().unwrap_or_else(PoisonError::into_inner);
                 match (&*guard, password) {
-                    (Some(secret), Some(candidate)) if secret.matches(candidate) => {
+                    (Some(owner), Some(candidate)) if owner.secret.matches(candidate) => {
                         Principal::Owner
                     }
                     _ => Principal::None,

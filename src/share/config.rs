@@ -15,6 +15,13 @@ pub(crate) fn validate_settings_patch(
     current: &settings::State,
     patch: &settings::Patch,
 ) -> Result<(), settings::Error> {
+    let touches_remote = patch.set.contains_key(REMOTE_ENABLED_SETTING)
+        || patch.reset.contains(REMOTE_ENABLED_SETTING)
+        || patch.set.contains_key(REMOTE_PASSWORD_SETTING)
+        || patch.reset.contains(REMOTE_PASSWORD_SETTING);
+    if !touches_remote {
+        return Ok(());
+    }
     let invalid = |reason: &str| settings::Error {
         location: REMOTE_PASSWORD_SETTING.to_owned(),
         reason: reason.to_owned(),

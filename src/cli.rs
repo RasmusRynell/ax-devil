@@ -466,7 +466,12 @@ async fn serve(
     } else {
         Limits::default()
     };
-    let password = Arc::new(std::sync::RwLock::new(Some(password)));
+    let password = Arc::new(std::sync::RwLock::new(Some(
+        ax_devil::access::OwnerPassword {
+            secret: password,
+            configured: false,
+        },
+    )));
     let state = services
         .state(Policy::Shared {
             password: Arc::clone(&password),
@@ -475,7 +480,7 @@ async fn serve(
         .with_hosting(Hosting::Server {
             base,
             password,
-            configured: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            controller: None,
         });
     services.serve(listener, app(state)).await?;
     Ok(ExitCode::SUCCESS)

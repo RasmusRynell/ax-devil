@@ -4,15 +4,16 @@ use super::{
     Hosting, LinkBase, REMOTE_ENABLED_SETTING, ShareError, config::configured_secret,
     password_link, refuse_development_build,
 };
-use crate::{AppState, access::Policy, app};
+use crate::{
+    AppState,
+    access::{OwnerPassword, Policy},
+    app,
+};
 use ::sessions::Secret;
 use api_types::RemoteAccessState;
 use std::{
     net::SocketAddr,
-    sync::{
-        Arc, Mutex, PoisonError, RwLock,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::{Arc, Mutex, PoisonError, RwLock},
     time::Duration,
 };
 use tokio::{sync::Mutex as AsyncMutex, task::JoinHandle};
@@ -30,9 +31,8 @@ pub(super) struct Open {
 pub struct ShareListener {
     address: SocketAddr,
     pub(super) state: AppState,
-    password: Arc<RwLock<Option<Secret>>>,
-    /// Whether the active password comes from Settings and must stay hidden from `/api/remote-access`.
-    configured: Arc<AtomicBool>,
+    /// Active Owner password and whether it came from Settings, updated atomically under one lock.
+    password: Arc<RwLock<Option<OwnerPassword>>>,
     open: Mutex<Option<Open>>,
     /// Held while opening or closing, so the two never overlap.
     changing: AsyncMutex<()>,
@@ -50,7 +50,6 @@ impl ShareListener {
                 password: Arc::clone(&password),
             }),
             password,
-            configured: Arc::new(AtomicBool::new(false)),
             open: Mutex::new(None),
             changing: AsyncMutex::new(()),
             problem: Mutex::new(None),
@@ -63,7 +62,7 @@ impl ShareListener {
         open.as_ref().map(|open| open.base.clone())
     }
 
-    fn current_password(&self) -> Option<Secret> {
+    fn current_password(&self) -> Option<OwnerPassword> {
         self.password
             .read()
             .unwrap_or_else(PoisonError::into_inner)
@@ -78,7 +77,11 @@ impl ShareListener {
     }
 
     fn is_configured(&self) -> bool {
-        self.configured.load(Ordering::Acquire)
+        self.password
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .is_some_and(|owner| owner.configured)
     }
 
     pub(super) fn any_session_shared(&self) -> bool {
@@ -87,13 +90,12 @@ impl ShareListener {
 
     /// Snapshot of the Owner remote-access state for the Sharing panel.
     pub fn remote_access_state(&self) -> RemoteAccessState {
-        let secret = self.current_password();
-        let configured = self.is_configured();
-        let link = secret.as_ref().zip(self.base()).map(|(secret, base)| {
-            if configured {
+        let active = self.current_password();
+        let link = active.as_ref().zip(self.base()).map(|(owner, base)| {
+            if owner.configured {
                 base.url().to_owned()
             } else {
-                password_link(&base, secret)
+                password_link(&base, &owner.secret)
             }
         });
         let problem = self
@@ -101,11 +103,11 @@ impl ShareListener {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
-        let enabled = secret.is_some() && link.is_some();
+        let enabled = active.is_some() && link.is_some();
         RemoteAccessState {
             enabled,
             controllable: true,
-            configured: configured && enabled,
+            configured: enabled && active.as_ref().is_some_and(|owner| owner.configured),
             link,
             problem,
         }
@@ -130,13 +132,19 @@ impl ShareListener {
                 let message =
                     "Set a valid owner password in Settings to allow remote access on startup.";
                 tracing::warn!("{message}");
-                let was_configured = self.configured.swap(false, Ordering::AcqRel);
-                if was_configured {
-                    let _changing = self.changing.lock().await;
-                    *self
+                let _changing = self.changing.lock().await;
+                let was_configured = {
+                    let mut guard = self
                         .password
                         .write()
-                        .unwrap_or_else(PoisonError::into_inner) = None;
+                        .unwrap_or_else(PoisonError::into_inner);
+                    let was = guard.as_ref().is_some_and(|owner| owner.configured);
+                    if was {
+                        *guard = None;
+                    }
+                    was
+                };
+                if was_configured {
                     self.state.sessions.revoke_remote_owners();
                     if !self.any_session_shared()
                         && let Some(open) = self.replace_open(None)
@@ -159,11 +167,13 @@ impl ShareListener {
                         .unwrap_or_else(PoisonError::into_inner);
                     let had_different = guard
                         .as_ref()
-                        .is_some_and(|existing| !existing.matches(&secret.to_string()));
-                    *guard = Some(secret);
+                        .is_some_and(|existing| !existing.secret.matches(&secret.to_string()));
+                    *guard = Some(OwnerPassword {
+                        secret,
+                        configured: true,
+                    });
                     had_different
                 };
-                self.configured.store(true, Ordering::Release);
                 *self.problem.lock().unwrap_or_else(PoisonError::into_inner) = None;
                 if changed {
                     self.state.sessions.revoke_remote_owners();
@@ -172,7 +182,6 @@ impl ShareListener {
             }
             Err(error) => {
                 tracing::warn!("Remote access could not be enabled: {error}");
-                self.configured.store(false, Ordering::Release);
                 *self
                     .password
                     .write()
@@ -198,11 +207,15 @@ impl ShareListener {
                     .write()
                     .unwrap_or_else(PoisonError::into_inner);
                 if let Some(secret) = configured {
-                    *guard = Some(secret);
-                    self.configured.store(true, Ordering::Release);
+                    *guard = Some(OwnerPassword {
+                        secret,
+                        configured: true,
+                    });
                 } else if guard.is_none() {
-                    *guard = Some(Secret::generate());
-                    self.configured.store(false, Ordering::Release);
+                    *guard = Some(OwnerPassword {
+                        secret: Secret::generate(),
+                        configured: false,
+                    });
                 }
                 drop(guard);
                 *self.problem.lock().unwrap_or_else(PoisonError::into_inner) = None;
@@ -210,7 +223,6 @@ impl ShareListener {
             }
             Err(error) => {
                 tracing::warn!("Remote access could not be enabled: {error}");
-                self.configured.store(false, Ordering::Release);
                 *self
                     .password
                     .write()
@@ -227,7 +239,6 @@ impl ShareListener {
     /// no session is shared.
     pub async fn disable(&self) -> RemoteAccessState {
         let _changing = self.changing.lock().await;
-        self.configured.store(false, Ordering::Release);
         *self
             .password
             .write()
@@ -251,15 +262,27 @@ impl ShareListener {
         if !self.is_remote_enabled() {
             return self.enable().await;
         }
-        if self.is_configured() {
-            return self.remote_access_state();
+        let regenerated = {
+            let mut guard = self
+                .password
+                .write()
+                .unwrap_or_else(PoisonError::into_inner);
+            match &*guard {
+                Some(owner) if owner.configured => false,
+                Some(_) => {
+                    *guard = Some(OwnerPassword {
+                        secret: Secret::generate(),
+                        configured: false,
+                    });
+                    true
+                }
+                None => false,
+            }
+        };
+        if regenerated {
+            self.state.sessions.revoke_remote_owners();
+            self.state.sessions.listing_changed();
         }
-        *self
-            .password
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = Some(Secret::generate());
-        self.state.sessions.revoke_remote_owners();
-        self.state.sessions.listing_changed();
         self.remote_access_state()
     }
 
@@ -287,7 +310,7 @@ impl ShareListener {
         let shared_state = self.state.clone().with_hosting(Hosting::Server {
             base: base.clone(),
             password: Arc::clone(&self.password),
-            configured: Arc::clone(&self.configured),
+            controller: Some(Arc::downgrade(self)),
         });
         let app = app(shared_state).into_make_service_with_connect_info::<SocketAddr>();
         let mut stopping = self.state.stopping.clone();

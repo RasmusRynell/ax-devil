@@ -11,17 +11,14 @@ pub use config::{REMOTE_ENABLED_SETTING, REMOTE_PASSWORD_SETTING};
 use listener::Open;
 pub use listener::ShareListener;
 
-use crate::AppState;
+use crate::{AppState, access::OwnerPassword};
 use ::sessions::{JoinLink, Secret};
 use api_types::{RemoteAccessAction, RemoteAccessRequest, RemoteAccessState};
 use axum::{Json, extract::State, http::Uri};
 use std::{
     fmt::{self, Write as _},
     net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket},
-    sync::{
-        Arc, PoisonError, RwLock,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::{Arc, PoisonError, RwLock, Weak},
 };
 
 /// The address other machines use to reach a listener, such as `http://192.168.1.20:7340`.
@@ -113,18 +110,28 @@ pub enum Hosting {
     Server {
         /// The origin other machines use.
         base: LinkBase,
-        /// The server password, used to build the Owner link when not hidden by Settings.
-        password: Arc<RwLock<Option<Secret>>>,
-        /// Whether the password comes from Settings and must stay hidden from `/api/remote-access`.
-        configured: Arc<AtomicBool>,
+        /// The server password and whether it came from Settings, read atomically under one lock.
+        password: Arc<RwLock<Option<OwnerPassword>>>,
+        /// The desktop listener that owns this server when it was opened by [`ShareListener`], so settings changes
+        /// saved by a remote Owner update the listener live.
+        controller: Option<Weak<ShareListener>>,
     },
 }
 
 impl Hosting {
     /// Applies the `remote.enabled` and `remote.password` settings when this backend controls its own LAN listener.
     pub(crate) async fn apply_settings(&self, settings: &settings::State) {
-        if let Self::Lan(listener) = self {
-            listener.apply_settings(settings).await;
+        match self {
+            Self::Lan(listener) => listener.apply_settings(settings).await,
+            Self::Server {
+                controller: Some(controller),
+                ..
+            } => {
+                if let Some(listener) = controller.upgrade() {
+                    listener.apply_settings(settings).await;
+                }
+            }
+            Self::None | Self::Server { .. } => {}
         }
     }
 
@@ -177,25 +184,20 @@ impl Hosting {
                 problem: None,
             },
             Self::Lan(listener) => listener.remote_access_state(),
-            Self::Server {
-                base,
-                password,
-                configured,
-            } => {
-                let secret = password
+            Self::Server { base, password, .. } => {
+                let active = password
                     .read()
                     .unwrap_or_else(PoisonError::into_inner)
                     .clone();
-                let is_configured = configured.load(Ordering::Acquire);
                 RemoteAccessState {
-                    enabled: secret.is_some(),
+                    enabled: active.is_some(),
                     controllable: false,
-                    configured: is_configured && secret.is_some(),
-                    link: secret.map(|secret| {
-                        if is_configured {
+                    configured: active.as_ref().is_some_and(|owner| owner.configured),
+                    link: active.map(|owner| {
+                        if owner.configured {
                             base.url().to_owned()
                         } else {
-                            password_link(base, &secret)
+                            password_link(base, &owner.secret)
                         }
                     }),
                     problem: None,
