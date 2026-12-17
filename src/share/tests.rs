@@ -226,8 +226,8 @@ async fn configured_remote_access_uses_settings_password_without_exposing_it() {
         .collect(),
         ..Default::default()
     };
-    let saved = app.state.settings.patch(&patch).unwrap();
-    listener.apply_settings(&saved).await;
+    app.state.settings.patch(&patch).unwrap();
+    listener.reconcile_settings(true).await;
 
     let state = listener.remote_access_state();
     assert!(state.enabled);
@@ -269,8 +269,8 @@ async fn configured_remote_access_uses_settings_password_without_exposing_it() {
             .collect(),
         ..Default::default()
     };
-    let saved_off = app.state.settings.patch(&off).unwrap();
-    remote_hosting.apply_settings(&saved_off).await;
+    app.state.settings.patch(&off).unwrap();
+    remote_hosting.reconcile_settings(true).await;
     let disabled = listener.remote_access_state();
     assert!(!disabled.enabled);
     assert!(!disabled.configured);
@@ -279,6 +279,54 @@ async fn configured_remote_access_uses_settings_password_without_exposing_it() {
             .state
             .policy
             .principal_for(Some("my-secret-pw"))
+            .is_owner()
+    );
+
+    // Setting a password while remote.enabled stays false still updates an active ad-hoc listener live.
+    let reset_pw = settings::Patch {
+        reset: [REMOTE_PASSWORD_SETTING.to_owned()].into_iter().collect(),
+        ..Default::default()
+    };
+    app.state.settings.patch(&reset_pw).unwrap();
+    listener.replace_open(Some(Open {
+        base: LinkBase::parse_public("http://share.test").unwrap(),
+        serving: tokio::spawn(async {}),
+    }));
+    let ad_hoc = listener.enable().await;
+    assert!(ad_hoc.enabled && !ad_hoc.configured);
+    let old_secret = ad_hoc
+        .link
+        .as_deref()
+        .unwrap()
+        .strip_prefix("http://share.test/#password=")
+        .unwrap()
+        .to_owned();
+    let set_pw_only = settings::Patch {
+        set: [(
+            REMOTE_PASSWORD_SETTING.to_owned(),
+            serde_json::json!("switched-pw"),
+        )]
+        .into_iter()
+        .collect(),
+        ..Default::default()
+    };
+    app.state.settings.patch(&set_pw_only).unwrap();
+    listener.reconcile_settings(false).await;
+    let updated = listener.remote_access_state();
+    assert!(updated.enabled && updated.configured);
+    assert_eq!(updated.link.as_deref(), Some("http://share.test"));
+    assert!(
+        listener
+            .state
+            .policy
+            .principal_for(Some("switched-pw"))
+            .is_owner()
+    );
+    assert!(
+        !listener
+            .state
+            .policy
+            .principal_for(Some(&old_secret))
             .is_owner()
     );
 }

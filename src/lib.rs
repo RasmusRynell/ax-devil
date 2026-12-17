@@ -346,9 +346,9 @@ pub(crate) async fn patch_settings(
             .into_iter()
             .collect(),
     };
-    let remote_changed = patch.set.contains_key(share::REMOTE_ENABLED_SETTING)
-        || patch.set.contains_key(share::REMOTE_PASSWORD_SETTING)
-        || patch.reset.contains(share::REMOTE_ENABLED_SETTING)
+    let startup_changed = patch.set.contains_key(share::REMOTE_ENABLED_SETTING)
+        || patch.reset.contains(share::REMOTE_ENABLED_SETTING);
+    let password_changed = patch.set.contains_key(share::REMOTE_PASSWORD_SETTING)
         || patch.reset.contains(share::REMOTE_PASSWORD_SETTING);
     let commands = shortcut_commands::of(&plugins);
     // The file write blocks, so it stays off the async workers.
@@ -374,10 +374,7 @@ pub(crate) async fn patch_settings(
                     None => Ok(()),
                 }
             })
-            .map(|state| {
-                let view = snapshot(&settings, log_file.as_deref(), &state, &commands);
-                (state, view)
-            })
+            .map(|state| snapshot(&settings, log_file.as_deref(), &state, &commands))
     })
     .await
     .map_err(|error| {
@@ -387,7 +384,7 @@ pub(crate) async fn patch_settings(
             error.to_string(),
         )
     })?;
-    let (state, view) = saved.map_err(|error| {
+    let view = saved.map_err(|error| {
         let status = if error.invalid {
             StatusCode::UNPROCESSABLE_ENTITY
         } else {
@@ -396,8 +393,8 @@ pub(crate) async fn patch_settings(
         };
         failure(status, &error.location, error.reason)
     })?;
-    if remote_changed {
-        hosting.apply_settings(&state).await;
+    if startup_changed || password_changed {
+        hosting.reconcile_settings(startup_changed).await;
     }
     Ok(Json(view))
 }

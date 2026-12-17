@@ -119,16 +119,17 @@ pub enum Hosting {
 }
 
 impl Hosting {
-    /// Applies the `remote.enabled` and `remote.password` settings when this backend controls its own LAN listener.
-    pub(crate) async fn apply_settings(&self, settings: &settings::State) {
+    /// Reconciles the controlling LAN listener with the latest persisted `remote.enabled` and `remote.password`
+    /// settings.
+    pub(crate) async fn reconcile_settings(&self, startup_changed: bool) {
         match self {
-            Self::Lan(listener) => listener.apply_settings(settings).await,
+            Self::Lan(listener) => listener.reconcile_settings(startup_changed).await,
             Self::Server {
                 controller: Some(controller),
                 ..
             } => {
                 if let Some(listener) = controller.upgrade() {
-                    listener.apply_settings(settings).await;
+                    listener.reconcile_settings(startup_changed).await;
                 }
             }
             Self::None | Self::Server { .. } => {}

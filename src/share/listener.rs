@@ -34,6 +34,8 @@ pub struct ShareListener {
     /// Active Owner password and whether it came from Settings, updated atomically under one lock.
     password: Arc<RwLock<Option<OwnerPassword>>>,
     open: Mutex<Option<Open>>,
+    /// Serializes settings reconciliation so concurrent saves always converge on the latest persisted settings.
+    reconciling: AsyncMutex<()>,
     /// Held while opening or closing, so the two never overlap.
     changing: AsyncMutex<()>,
     /// Why the last attempt to open failed; cleared by an attempt that succeeds.
@@ -51,6 +53,7 @@ impl ShareListener {
             }),
             password,
             open: Mutex::new(None),
+            reconciling: AsyncMutex::new(()),
             changing: AsyncMutex::new(()),
             problem: Mutex::new(None),
         })
@@ -113,20 +116,56 @@ impl ShareListener {
         }
     }
 
-    /// Applies `remote.enabled` and `remote.password` from `settings`: opens or updates remote access when enabled,
-    /// and disables configured remote access when turned off.
-    pub async fn apply_settings(self: &Arc<Self>, settings: &settings::State) {
+    /// Reconciles the listener with the latest persisted `remote.enabled` and `remote.password` settings under a
+    /// listener-owned lock so concurrent saves cannot apply a stale snapshot. When `startup_changed` is true and
+    /// `remote.enabled` is false, configured remote access is disabled; otherwise an already-active listener updates
+    /// its password live without requiring `remote.enabled` to be true.
+    pub async fn reconcile_settings(self: &Arc<Self>, startup_changed: bool) {
+        let _reconciling = self.reconciling.lock().await;
+        let settings = self.state.settings.state();
         let enabled = settings
             .resolved(REMOTE_ENABLED_SETTING)
             .and_then(|value| value.as_bool())
             .unwrap_or(false);
         if !enabled {
-            if self.is_configured() {
+            if startup_changed && self.is_configured() {
                 self.disable().await;
+                return;
+            }
+            if !self.is_remote_enabled() {
+                return;
+            }
+            match configured_secret(&settings) {
+                Ok(Some(secret)) => {
+                    let changed = {
+                        let mut guard = self
+                            .password
+                            .write()
+                            .unwrap_or_else(PoisonError::into_inner);
+                        let had_different = guard
+                            .as_ref()
+                            .is_some_and(|existing| !existing.secret.matches(&secret.to_string()));
+                        *guard = Some(OwnerPassword {
+                            secret,
+                            configured: true,
+                        });
+                        had_different
+                    };
+                    *self.problem.lock().unwrap_or_else(PoisonError::into_inner) = None;
+                    if changed {
+                        self.state.sessions.revoke_remote_owners();
+                    }
+                    self.state.sessions.listing_changed();
+                }
+                Ok(None) | Err(_) => {
+                    if self.is_configured() {
+                        self.disable().await;
+                    }
+                }
             }
             return;
         }
-        let secret = match configured_secret(settings) {
+        let secret = match configured_secret(&settings) {
             Ok(Some(secret)) => secret,
             Ok(None) | Err(_) => {
                 let message =
