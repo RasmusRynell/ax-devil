@@ -12,7 +12,7 @@
   --color-popup: light-dark(#ffffff, #252627);
   --color-fg: light-dark(#263445, #cccccc);
   --color-muted-light: #435264;
-  --color-muted-dark: #b4b8be; /* >= 7.5:1 on the popup and panel */
+  --color-muted-dark: #c2c6cc; /* >= 8.5:1 on the popup and panel */
   --color-muted: light-dark(var(--color-muted-light), var(--color-muted-dark));
   --color-disabled: light-dark(#526172, #969ba3);
   --color-line: light-dark(
@@ -52,7 +52,7 @@
   /* The video surface and the controls over it look the same in both themes: near-black with white controls. */
   --color-canvas: #0e0f10;
   --color-on-canvas: #ffffff;
-  --color-on-canvas-muted: #d5dbe3;
+  --color-on-canvas-muted: #dfe4ec;
   --color-canvas-hover: #ffffff24;
   --color-canvas-scrim: #000000cc;
   --color-canvas-line: #ffffff2e;

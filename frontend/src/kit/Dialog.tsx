@@ -173,6 +173,8 @@ interface Props {
   incomplete?: boolean;
   /** Shows what is missing, as a refusal at each empty required field; the dialog focuses the first one. */
   onIncomplete?: () => void;
+  /** Short muted explanation shown in the footer when `incomplete` is true and no error is shown yet. */
+  incompleteHint?: string;
   /** Why the dialog could not do what OK asked, over the buttons and outside the scrolling body. */
   error?: string | null;
 }
@@ -190,6 +192,7 @@ export function Dialog({
   busy = false,
   incomplete = false,
   onIncomplete,
+  incompleteHint,
   error,
 }: Props) {
   const form = useRef<HTMLFormElement | null>(null);
@@ -223,10 +226,13 @@ export function Dialog({
       }}
       onDismiss={onCancel}
       footer={
-        <div className="flex flex-wrap items-end gap-m">
+        <div className="flex flex-wrap items-center gap-m border-t border-line pt-m">
           {error && <ErrorLine reason={error} alone={Boolean(footerStart)} />}
           {footerStart}
-          <div className="ml-auto flex gap-m">
+          <div className="ml-auto flex items-center gap-m">
+            {incomplete && !error && incompleteHint && (
+              <span className="text-small text-muted">{incompleteHint}</span>
+            )}
             {onOk && (
               <Button type="submit" disabled={busy} aria-disabled={incomplete || undefined}>
                 {okLabel}

@@ -203,7 +203,8 @@ export function ConnectionRows({
           selectOnOpen: props.hidden !== null,
         })}
         {input(props, "host", "Host", {
-          placeholder: hint(props, "host") ?? (hostUsable ? undefined : "Required"),
+          placeholder:
+            hint(props, "host") ?? (hostUsable ? undefined : "e.g. 192.168.1.10 or camera.local"),
         })}
         {input(props, "username", "Username")}
         {input(props, "password", "Password", { masked: true })}

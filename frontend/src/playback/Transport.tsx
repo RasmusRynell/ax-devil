@@ -402,7 +402,7 @@ export function Transport({
           <output
             aria-label="Time"
             style={{ "--chars": timecode(view.durationUs).length } as CSSProperties}
-            className="chars-wide hidden border border-transparent px-xs text-right font-mono text-on-canvas-muted tabular-nums @clock:block @deck:ml-m"
+            className="chars-wide ml-s hidden border border-transparent px-xs text-right font-mono text-on-canvas-muted tabular-nums @clock:block @deck:ml-m"
           >
             {timeUs === undefined ? "…" : timecode(timeUs)}
           </output>
@@ -415,7 +415,7 @@ export function Transport({
           {onBookmark && (
             <IconButton
               onCanvas
-              icon="bookmark"
+              icon={bookmarked ? "bookmark-filled" : "bookmark"}
               label="Add bookmark"
               shortcut={bookmarkShortcut}
               data-cursor-id="transport:bookmark"

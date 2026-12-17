@@ -82,7 +82,7 @@ export function BookmarkGroup({
   const count = group.bookmarks.length;
   return (
     <section aria-label={title} className={`flex flex-col ${missing ? "opacity-60" : ""}`}>
-      <div className="flex min-h-row items-center gap-s px-m">
+      <div className="flex min-h-row items-center gap-s px-m py-xs">
         {count > 0 && (
           <IconButton
             icon={open ? "chevron-down" : "chevron-right"}

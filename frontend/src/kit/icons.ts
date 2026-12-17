@@ -1,5 +1,6 @@
 import arrowUpDown from "../../../assets/icons/arrow-up-down.svg";
 import bookmark from "../../../assets/icons/bookmark.svg";
+import bookmarkFilled from "../../../assets/icons/bookmark-filled.svg";
 import check from "../../../assets/icons/check.svg";
 import chevronDown from "../../../assets/icons/chevron-down.svg";
 import chevronLeft from "../../../assets/icons/chevron-left.svg";
@@ -56,6 +57,7 @@ import x from "../../../assets/icons/x.svg";
 export const ICONS = {
   "arrow-up-down": arrowUpDown,
   bookmark,
+  "bookmark-filled": bookmarkFilled,
   check,
   "chevron-down": chevronDown,
   "chevron-left": chevronLeft,

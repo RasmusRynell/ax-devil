@@ -313,6 +313,17 @@ export function AddLiveStreamDialog({
       busy={adding || blocked}
       incomplete={missing.length > 0}
       onIncomplete={() => setAttempted(true)}
+      incompleteHint={
+        missing.includes("host")
+          ? "Enter a host to continue"
+          : missing.includes("source_key")
+            ? "Select a data source"
+            : missing.includes("topic")
+              ? "Select a topic channel"
+              : missing.includes("handler")
+                ? "Select a data handler"
+                : undefined
+      }
       error={general}
     >
       <fieldset disabled={adding} className="contents">

@@ -141,7 +141,9 @@ describe("add live stream dialog", () => {
       "Custom stream URL",
     ]);
     expect(waits(ok())).toBe(true);
-    expect((screen.getByLabelText("Host") as HTMLInputElement).placeholder).toBe("Required");
+    expect((screen.getByLabelText("Host") as HTMLInputElement).placeholder).toBe(
+      "e.g. 192.168.1.10 or camera.local",
+    );
     expect(screen.queryByRole("alert")).toBeNull();
     type("Host", "10.0.0.7");
     // A changed host automatically reloads the active mode's topics after the debounce.
