@@ -20,6 +20,7 @@ import { IconButton } from "./IconButton";
 import { IconToggle } from "./IconToggle";
 import { FIELD, type Tone } from "./look";
 import { RowList } from "./RowList";
+import { RangeSlider, Slider } from "./Slider";
 import { Switch } from "./Switch";
 import { Tabs } from "./Tabs";
 import { Icon } from "./Icon";
@@ -110,6 +111,11 @@ export function Gallery() {
   const [page, setPage] = useState<(typeof PAGES)[number]>("General");
   const [ticked, setTicked] = useState(true);
   const [lanes, setLanes] = useState<ReadonlySet<string>>(new Set(["a"]));
+  const [opacity, setOpacity] = useState(0.75);
+  const [score, setScore] = useState<{ readonly min: number | null; readonly max: number | null }>({
+    min: 0.25,
+    max: 0.85,
+  });
   return (
     <main className="fixed inset-0 grid grid-cols-3 content-start items-start gap-xl overflow-y-auto p-xl">
       <Section title="Buttons">
@@ -273,6 +279,16 @@ export function Gallery() {
           onToggleAll={() => setLanes((now) => (now.size === 2 ? new Set() : new Set(["a", "b"])))}
         />
         <Switch label="A switch" checked={on} onChange={setOn} />
+        <Slider
+          label="Opacity"
+          min={0}
+          max={1}
+          step={0.05}
+          value={opacity}
+          format={(v) => `${Math.round(v * 100)}%`}
+          onChange={setOpacity}
+        />
+        <RangeSlider label="Score" min={0} max={1} step={0.01} value={score} onChange={setScore} />
         <Narrow>
           <TextField label="A label that is long" value={text} onChange={setText} />
           <Select

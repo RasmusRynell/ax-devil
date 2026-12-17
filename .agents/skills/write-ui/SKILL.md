@@ -36,6 +36,7 @@ decode work ([UI Lifecycle](../../../docs/domain/app-invariants.md#ui-lifecycle)
 | Captioned action rows | `RowList` |
 | Banner with actions | `Banner`, its `actions` slot |
 | Text input, drop-down, search | `TextField`, `Select`, `SearchField` |
+| Bounded value, min/max range | `Slider`, `RangeSlider` (prefer over numeric min/max text inputs) |
 | Checkbox, checkbox list, on/off applied at once | `Checkbox`, `CheckList`, `Switch` |
 | Labelled rows in a dialog, labels in one column | `Form`: `FormInput`, `FormPath`, `FormSelect`, `FormCombo`, `FormCheck`, `FormRow` (any other control), `FormSection`, `FormStack`; rows take `required` and `error` |
 | Modal with OK, then Cancel; OK while a required field is empty (`incomplete`, `onIncomplete`: OK looks off, still presses, and the form names the field) | `Dialog` |
@@ -59,6 +60,8 @@ A control that handles keys the shortcuts also use (Space, Enter, arrows) wraps 
   Tones (`success`, `caution`, `danger`) mark status.
   Kind colours mark video, playlist, live and lane, the same on icons and caption marks everywhere. Video controls
   keep their white-on-scrim look; the canvas stays near-black in both themes.
+- **Bounded values use sliders.** Prefer `Slider` (single value, e.g. opacity) and `RangeSlider` (min/max range, e.g. score/confidence) over raw numeric min/max text inputs whenever bounds are known. Show `tabular-nums` readouts, and include compact domain endpoints (`0`/`1`) on `RangeSlider` where an open bound reads `Any`.
+- **Clear interactive affordances & active summaries.** Inline expandable help or disclosures use an accent trigger with `chevron-right` / `chevron-down`, never muted plain text. When a tab or header badge counts active overrides that may scroll below the fold, surface a compact `Active:` summary with a direct `Clear` action at the top of the panel.
 - **Terse copy.** No taglines, helper text or secondary labels; fix the layout instead. Icons, not glyphs (`×`, `⋯`);
   icon-only controls carry a label. An ellipsis `…` means work in progress (`Loading…`) and appears in no command,
   button, tooltip or placeholder.

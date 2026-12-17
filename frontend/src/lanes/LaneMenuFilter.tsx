@@ -337,15 +337,28 @@ export function LaneMenuFilter({ lane, onChange }: { lane: LaneState; onChange: 
   // Resetting remounts the fields, which drops what was typed and not applied.
   const [round, setRound] = useState(0);
   const { values } = useSettings();
+  const reset = () => {
+    setRound(round + 1);
+    onChange({ filter: {}, ranges: OPEN_RANGES, expression: "" });
+  };
   return (
     <Form>
       {summary.length > 0 && (
         <div
           role="status"
-          className="col-span-full flex flex-wrap items-center gap-xs rounded-control bg-accent-soft px-s py-xs text-small text-fg"
+          className="col-span-full flex items-center justify-between gap-s rounded-control bg-accent-soft px-s py-0.5 text-small text-fg"
         >
-          <span className="font-medium text-accent">Active:</span>
-          <span>{summary.join(" · ")}</span>
+          <span className="min-w-0 truncate">
+            <span className="font-medium text-accent">Active: </span>
+            {summary.join(" · ")}
+          </span>
+          <button
+            type="button"
+            onClick={reset}
+            className="shrink-0 cursor-pointer rounded-control border-0 bg-transparent p-0 text-small font-medium text-accent hover:underline focus-ring"
+          >
+            Clear
+          </button>
         </div>
       )}
       <Ranges key={`ranges${round}`} expression={expression} ranges={ranges} onChange={onChange} />
@@ -362,13 +375,7 @@ export function LaneMenuFilter({ lane, onChange }: { lane: LaneState; onChange: 
           value={{ filter, ranges, expression }}
           isDefault={sameFilter(lane.settings, savedFilter(values))}
         />
-        <Button
-          disabled={!stored}
-          onClick={() => {
-            setRound(round + 1);
-            onChange({ filter: {}, ranges: OPEN_RANGES, expression: "" });
-          }}
-        >
+        <Button disabled={!stored} onClick={reset}>
           Reset
         </Button>
       </div>
