@@ -1,6 +1,8 @@
+import { useId } from "react";
 import { Checkbox } from "../kit/Fields";
-import { Form, FormSelect, STACKED_GAP } from "../kit/Form";
+import { Form, FormRow, FormSelect, STACKED_GAP } from "../kit/Form";
 import type { AlignmentWire, MatchBasis } from "../generated/api";
+import { Slider } from "../kit/Slider";
 import { Switch } from "../kit/Switch";
 import type { CadenceWire } from "../stream/protocol";
 import { useSettings } from "../client/settings";
@@ -115,6 +117,7 @@ export function LaneMenuTiming({
   const saved = savedTiming(values);
   const timeout = sticky.timeout_ms ?? settings.kept_timeout_ms;
   const limited = sticky.timeout_ms !== null;
+  const opacityId = useId();
   return (
     <Form>
       {ready && !live && <Alignment cadence={cadence} alignment={ready.alignment} />}
@@ -205,16 +208,20 @@ export function LaneMenuTiming({
             }
           />
         </div>
-        <NumberField
-          label="Reused overlay opacity"
-          help={SECTION_HELP.sticky}
-          value={sticky.opacity}
-          min={0}
-          max={1}
-          step={0.05}
-          disabled={!sticky.enabled}
-          onCommit={(opacity) => opacity !== null && onChange({ sticky: { ...sticky, opacity } })}
-        />
+        <FormRow label="Reused overlay opacity" id={opacityId}>
+          <Slider
+            id={opacityId}
+            label="Reused overlay opacity"
+            help={SECTION_HELP.sticky}
+            value={sticky.opacity}
+            min={0}
+            max={1}
+            step={0.05}
+            disabled={!sticky.enabled}
+            format={(v) => `${Math.round(v * 100)}%`}
+            onChange={(opacity) => onChange({ sticky: { ...sticky, opacity } })}
+          />
+        </FormRow>
         <MakeDefault
           setting={DEFAULT_STICKY}
           value={sticky}

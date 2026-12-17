@@ -76,9 +76,8 @@ describe("lane menu timing", () => {
       sticky: { ...sticky, timeout_ms: 500 },
       kept_timeout_ms: 500,
     });
-    const opacity = screen.getByRole("spinbutton", { name: "Reused overlay opacity" });
+    const opacity = screen.getByRole("slider", { name: "Reused overlay opacity" });
     fireEvent.change(opacity, { target: { value: "0.4" } });
-    fireEvent.keyDown(opacity, { key: "Enter" });
     expect(onChange).toHaveBeenLastCalledWith({ sticky: { ...sticky, opacity: 0.4 } });
   });
 
@@ -91,7 +90,7 @@ describe("lane menu timing", () => {
     const timeout = screen.getByRole("spinbutton", { name: "Timeout (ms)" }) as HTMLInputElement;
     expect(timeout.step).toBe("1");
     expect(
-      (screen.getByRole("spinbutton", { name: "Reused overlay opacity" }) as HTMLInputElement).step,
+      (screen.getByRole("slider", { name: "Reused overlay opacity" }) as HTMLInputElement).step,
     ).toBe("0.05");
     fireEvent.click(box("Expire after (ms)"));
     const unlimited = { ...state.settings, sticky: { ...sticky, timeout_ms: null } };
@@ -117,8 +116,7 @@ describe("lane menu timing", () => {
       (screen.getByRole("spinbutton", { name: "Timeout (ms)" }) as HTMLInputElement).disabled,
     ).toBe(true);
     expect(
-      (screen.getByRole("spinbutton", { name: "Reused overlay opacity" }) as HTMLInputElement)
-        .disabled,
+      (screen.getByRole("slider", { name: "Reused overlay opacity" }) as HTMLInputElement).disabled,
     ).toBe(true);
   });
 

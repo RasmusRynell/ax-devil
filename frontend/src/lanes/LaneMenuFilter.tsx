@@ -14,6 +14,7 @@ import { SearchField } from "../kit/Fields";
 import { Form, FormCheck, FormRow } from "../kit/Form";
 import { FIELD } from "../kit/look";
 import { Refusal } from "../kit/Refusal";
+import { RangeSlider } from "../kit/Slider";
 import { useSettings } from "../client/settings";
 import {
   DEFAULT_OBJECT_FILTER,
@@ -140,28 +141,12 @@ function Alerts({ found }: { found: readonly Diagnostic[] }) {
   ) : null;
 }
 
-/** The bound typed as text, `null` when empty, `undefined` when it is not a finite number. A comma is a decimal point. */
-function parseBound(text: string): number | null | undefined {
-  const trimmed = text.trim().replaceAll(",", ".");
-  if (trimmed === "") return null;
-  const value = Number(trimmed);
-  return Number.isFinite(value) ? value : undefined;
-}
-
-const ENDS = ["min", "max"] as const;
-
 const NAMES: Record<Measure, string> = { score: "Score", confidence: "Confidence" };
 
-/** What was typed in a range field, and the applied bound it was typed against: it shows only while that still holds. */
-interface Draft {
-  text: string;
-  base: number | null;
-}
-
 /**
- * The smallest and largest score and confidence to keep; an empty end is open. Each keystroke is applied when it is a
- * number (unfinished input opens the bound) and the lane's filter still compiles with it; otherwise the previous bound stays. An expression that does not compile on its own is the expression field's problem: it neither marks nor
- * refuses a bound.
+ * The smallest and largest score and confidence to keep; sliding a thumb to either end opens that bound. Each change
+ * is applied when the lane's filter still compiles with it; otherwise the previous bound stays and the refusal shows.
+ * An expression that does not compile on its own is the expression field's problem: it neither marks nor refuses a bound.
  */
 function Ranges({
   expression,
@@ -172,62 +157,50 @@ function Ranges({
   ranges: MeasureRanges;
   onChange: Change;
 }) {
-  const [drafts, setDrafts] = useState<Readonly<Record<string, Draft>>>({});
+  const [refused, setRefused] = useState<Partial<Record<Measure, readonly Diagnostic[]>>>({});
   const sound = compileFilter(expression).ok;
   const wrong = (next: MeasureRanges) => (sound ? problems(expression, next) : []);
-  const field = (measure: Measure, end: (typeof ENDS)[number]) => {
-    const name = `${measure}.${end}`;
-    const current = ranges[measure][end];
-    const draft = drafts[name];
-    const text = draft?.base === current ? draft.text : current === null ? "" : String(current);
-    const next = (value: number | null): MeasureRanges => ({
-      ...ranges,
-      [measure]: { ...ranges[measure], [end]: value },
-    });
-    const value = parseBound(text);
-    const found = value === undefined ? [] : wrong(next(value));
-    const edit = (typed: string) => {
-      const bound = parseBound(typed) ?? null;
-      const fits = wrong(next(bound)).length === 0;
-      if (fits && bound !== current) onChange({ ranges: next(bound) });
-      setDrafts({ ...drafts, [name]: { text: typed, base: fits ? bound : current } });
-    };
-    // A draft that differs from the applied bound was refused, and stays invalid even if it would fit later.
-    const unapplied = value !== undefined && value !== current;
-    return {
-      name,
-      text,
-      invalid: value === undefined || unapplied || found.length > 0,
-      found,
-      edit,
-    };
+
+  const update = (
+    measure: Measure,
+    bound: { readonly min: number | null; readonly max: number | null },
+  ) => {
+    const next: MeasureRanges = { ...ranges, [measure]: bound };
+    const found = wrong(next);
+    if (found.length > 0) {
+      setRefused((prev) => ({ ...prev, [measure]: found }));
+      return;
+    }
+    if (refused[measure]?.length) {
+      setRefused((prev) => {
+        const copy = { ...prev };
+        delete copy[measure];
+        return copy;
+      });
+    }
+    if (bound.min !== ranges[measure].min || bound.max !== ranges[measure].max) {
+      onChange({ ranges: next });
+    }
   };
-  const fields = MEASURES.map((measure) => ({
-    measure,
-    ends: ENDS.map((end) => field(measure, end)),
-  }));
+
+  const alerts = MEASURES.flatMap((measure) => refused[measure] ?? []);
+
   return (
     <Group label="Ranges">
-      {fields.map(({ measure, ends }) => (
+      {MEASURES.map((measure) => (
         <FormRow key={measure} label={NAMES[measure]}>
-          {ends.map(({ name, text, invalid, edit }, at) => (
-            <input
-              key={name}
-              type="text"
-              inputMode="decimal"
-              value={text}
-              placeholder={ENDS[at] === "min" ? "min (0.0)" : "max (1.0)"}
-              aria-label={`${NAMES[measure]} ${ENDS[at]}`}
-              aria-invalid={invalid}
-              autoComplete="off"
-              spellCheck={false}
-              onChange={(event) => edit(event.target.value)}
-              className={`${FIELD} min-w-0 flex-1 tabular-nums`}
-            />
-          ))}
+          <RangeSlider
+            label={NAMES[measure]}
+            min={0}
+            max={1}
+            step={0.01}
+            value={ranges[measure]}
+            invalid={(refused[measure]?.length ?? 0) > 0}
+            onChange={(bound) => update(measure, bound)}
+          />
         </FormRow>
       ))}
-      <Alerts found={fields.flatMap(({ ends }) => ends.flatMap(({ found }) => found))} />
+      <Alerts found={alerts} />
     </Group>
   );
 }
