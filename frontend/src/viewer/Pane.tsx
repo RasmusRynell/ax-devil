@@ -167,13 +167,16 @@ export function Pane({
           event.preventDefault();
           onMenu(event.clientX, event.clientY);
         }}
-        className={`flex h-row shrink-0 items-center border-b-edge bg-panel ${
-          active ? "border-accent" : "border-line"
+        className={`flex h-row shrink-0 items-center border-b-edge ${
+          active ? "border-accent bg-surface text-fg" : "border-line bg-panel text-muted"
         }`}
       >
         {/* The details wrap below the title, out of the clipped row, when they do not fit beside it: the title wins. */}
         <div className="flex h-row min-w-0 flex-1 flex-wrap content-start overflow-hidden">
-          <span className="flex h-row max-w-full items-center px-m">
+          <span className="flex h-row max-w-full items-center gap-s px-m">
+            {active && (
+              <span aria-hidden="true" className="size-s shrink-0 rounded-pill bg-accent" />
+            )}
             <span className={`truncate ${pinned ? "font-semibold" : "italic"}`}>{title}</span>
           </span>
           {details && (

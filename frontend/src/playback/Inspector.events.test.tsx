@@ -76,7 +76,7 @@ it("marks the object's events on its strip, lists them under its fields and open
         }),
       ),
     );
-    const strip = screen.getByRole("img", { name: "Presence" });
+    const strip = screen.getByRole("slider", { name: "Presence" });
     expect(
       [...strip.querySelectorAll("[data-tick]")].map((tick) => tick.getAttribute("data-tick")),
     ).toEqual(["10", "20"]);

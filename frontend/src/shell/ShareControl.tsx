@@ -41,7 +41,7 @@ export function ShareControl({ onStartSharing }: { onStartSharing: () => void })
     return sessions ? (
       <div className={wrap}>
         <button type="button" data-cursor-id="share" className={QUIET} onClick={onStartSharing}>
-          <Icon name="users" />
+          <Icon name="radio" />
           <span className="max-sm:sr-only">Start sharing</span>
         </button>
       </div>
@@ -82,7 +82,7 @@ export function ShareControl({ onStartSharing }: { onStartSharing: () => void })
       {!owner && presenter && (
         <span
           data-cursor-id="share:presenter"
-          className="whitespace-nowrap text-muted max-sm:hidden"
+          className="whitespace-nowrap text-muted max-md:hidden"
         >
           Presenting: <span className="text-fg">{presenter.name}</span>
         </span>

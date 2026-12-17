@@ -219,15 +219,15 @@ export function SplitArea({
                   }}
                   notice={
                     failure?.viewer === viewer.id && (
-                      // One line, the whole text its tooltip, within the area's visible width (so Dismiss is reachable in a
-                      // pane wider than the window) and above the viewer's own controls.
+                      // At most two lines, the whole text its tooltip, within the area's visible width (so Dismiss is
+                      // reachable in a pane wider than the window) and above the viewer's own controls.
                       <div
                         className="relative z-10 min-w-0 shrink-0"
                         style={{ maxWidth: size.w }}
                         title={failure.message}
                       >
                         <Banner role="alert" onDismiss={clear}>
-                          <span className="block truncate">{failure.message}</span>
+                          <span className="line-clamp-2 break-words">{failure.message}</span>
                         </Banner>
                       </div>
                     )

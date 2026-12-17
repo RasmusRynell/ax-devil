@@ -418,7 +418,7 @@ describe("inspector", () => {
     // An answer made under another source revision is not the object's.
     answer([[10, 20]], { data_revision: 2 });
     expect(screen.queryByText("Go to last seen")).toBeNull();
-    expect(screen.queryByRole("img", { name: "Presence" })).toBeNull();
+    expect(screen.queryByRole("slider", { name: "Presence" })).toBeNull();
 
     answer([
       [10, 20],
@@ -428,7 +428,7 @@ describe("inspector", () => {
     fireEvent.click(screen.getByText("Next appearance"));
     expect(seek.mock.calls).toEqual([[20], [40]]);
     // The strip below the header goes to the frame under a click.
-    const strip = screen.getByRole("img", { name: "Presence" });
+    const strip = screen.getByRole("slider", { name: "Presence" });
     vi.spyOn(strip, "getBoundingClientRect").mockReturnValue({ left: 10, width: 200 } as DOMRect);
     fireEvent.click(strip, { clientX: 110 });
     expect(seek.mock.calls.slice(2)).toEqual([[50]]);

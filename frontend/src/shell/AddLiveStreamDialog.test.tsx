@@ -118,10 +118,16 @@ const listed = () => waitFor(() => expect(waits(ok())).toBe(false));
 const commands = () => FakeSocket.latest.received.filter((message) => message.type === "command");
 
 describe("add live stream dialog", () => {
-  it("is one page in the Python app's order, with Add waiting for a host and no error before anything is wrong", async () => {
+  it("shows essential connection fields up front and reveals advanced options on demand", async () => {
     await open(() => {}, NO_HOST);
-    const labels = [...document.querySelectorAll("form label")].map((label) => label.textContent);
-    expect(labels.slice(0, 11)).toEqual([
+    const essential = [...document.querySelectorAll("form label")].map(
+      (label) => label.textContent,
+    );
+    expect(essential.slice(0, 4)).toEqual(["Name", "Host", "Username", "Password"]);
+    expect(screen.queryByLabelText("Protocol")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Advanced connection" }));
+    const expanded = [...document.querySelectorAll("form label")].map((label) => label.textContent);
+    expect(expanded.slice(0, 11)).toEqual([
       "Name",
       "Host",
       "Username",
@@ -135,7 +141,9 @@ describe("add live stream dialog", () => {
       "Custom stream URL",
     ]);
     expect(waits(ok())).toBe(true);
-    expect((screen.getByLabelText("Host") as HTMLInputElement).placeholder).toBe("Required");
+    expect((screen.getByLabelText("Host") as HTMLInputElement).placeholder).toBe(
+      "e.g. 192.168.1.10 or camera.local",
+    );
     expect(screen.queryByRole("alert")).toBeNull();
     type("Host", "10.0.0.7");
     // A changed host automatically reloads the active mode's topics after the debounce.
@@ -210,6 +218,7 @@ describe("add live stream dialog", () => {
 
   it("lists the sizes of the chosen head from one answer for the connection, and asks again only for an empty answer", async () => {
     await open();
+    fireEvent.click(screen.getByRole("button", { name: "Advanced connection" }));
     let box = screen.getByLabelText("Resolution");
     const sizesOf = () => {
       fireEvent.keyDown(box, { key: "ArrowDown" });
@@ -237,6 +246,7 @@ describe("add live stream dialog", () => {
     cleanup();
     sizes = { listed: false, common: [], heads: [] };
     await open();
+    fireEvent.click(screen.getByRole("button", { name: "Advanced connection" }));
     box = screen.getByLabelText("Resolution");
     await waitFor(() => expect(sizeAsks).toBe(2), { timeout: 2000 });
     await new Promise((resolve) => setTimeout(resolve, 100));
@@ -249,6 +259,7 @@ describe("add live stream dialog", () => {
     let release = () => {};
     sizeGate = new Promise((resolve) => (release = resolve));
     await open();
+    fireEvent.click(screen.getByRole("button", { name: "Advanced connection" }));
     await waitFor(() => expect(sizeAsks).toBe(1), { timeout: 2000 });
     const box = screen.getByLabelText("Resolution") as HTMLInputElement;
     type("Resolution", "123x456");
@@ -306,7 +317,7 @@ describe("add live stream dialog", () => {
     await waitFor(() => expect(document.activeElement).toBe(name));
     expect([name.selectionStart, name.selectionEnd]).toEqual([0, 4]);
     expect((screen.getByLabelText("Password") as HTMLInputElement).value).toBe("");
-    const handler = screen.getByLabelText("Handler type") as HTMLInputElement;
+    const handler = screen.getByLabelText("Data handler") as HTMLInputElement;
     expect(handler.value).toBe("GONE_V1 (unavailable)");
     pick("Overlay mode", "None");
     expect(handler.disabled).toBe(true);
@@ -319,7 +330,7 @@ describe("add live stream dialog", () => {
     expect(asked.every((connection) => connection.like === live.ids.a)).toBe(true);
 
     // The backend accepts only a handler it has: the saved one is shown, and a Save needs another.
-    pick("Handler type", "ADF v1 Frame");
+    pick("Data handler", "ADF v1 Frame");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(commands()).toHaveLength(1));
     expect(commands()[0]).toMatchObject({

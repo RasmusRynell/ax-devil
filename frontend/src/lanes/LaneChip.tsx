@@ -5,6 +5,7 @@ import { NoticeList } from "../kit/NoticeList";
 import { Popover } from "../kit/Popover";
 import { laneNotices } from "./laneNotices";
 import { LaneMenu } from "./LaneMenu";
+import { changedControls } from "./LaneMenuFilter";
 import { alignmentTone } from "./LaneMenuTiming";
 import type { LaneSettings, LaneState } from "./lanes";
 import type { CatalogInfoWire } from "../stream/protocol";
@@ -28,12 +29,13 @@ const TONE_ON_CANVAS = {
 function chipTone(lane: LaneState): string {
   const ready = lane.status !== "plain" && lane.status.status === "Ready" ? lane.status : null;
   const tone = alignmentTone(ready?.alignment);
-  return tone ? TONE_ON_CANVAS[tone] : "";
+  return tone ? TONE_ON_CANVAS[tone] : TONE_ON_CANVAS.caution;
 }
 
 /**
  * The name tag over a lane's top-left corner: its label, that it is loading, a button for what there is to report,
- * and the button that opens the lane's menu. A lane without a source has neither warnings nor settings.
+ * a funnel while its filter hides objects, and the button that opens the lane's menu. A lane without a source has
+ * neither warnings nor settings.
  * With `hideName` (Show Lane Names off, or the info HUD covering the picture), the label goes and the rest stays.
  * Without `onHide` the menu cannot hide the lane, without `onApplyAll` it cannot copy to the others.
  */
@@ -70,6 +72,8 @@ export function LaneChip({
   stage?: { position: number; count: number };
 }) {
   const showName = !hideName;
+  const filters = lane.source === null ? 0 : changedControls(lane);
+  const filtered = `${lane.label}: filtered (${filters} changed)`;
   const notices = laneNotices(lane);
   const loadingStatus = lane.status !== "plain" && lane.status.status === "Loading";
   // A file that is still being read has a Ready lane, but parsing goes on.
@@ -86,8 +90,12 @@ export function LaneChip({
       ? "Loading…"
       : null;
   return (
-    <div className="flex w-fit max-w-full items-center rounded-control bg-canvas-scrim text-on-canvas">
-      {showName && !named && <span className="min-w-0 truncate px-m">{lane.label}</span>}
+    <div className="flex h-row min-w-0 items-center border-b border-canvas-line/60 bg-canvas-chip text-aside text-on-canvas">
+      {showName && !named && (
+        <span title={lane.label} className="min-w-0 truncate px-s font-medium">
+          {lane.label}
+        </span>
+      )}
       {status && (
         <span
           role="status"
@@ -98,17 +106,31 @@ export function LaneChip({
         </span>
       )}
       {/* The buttons keep their size while a long name or message truncates. */}
-      <div className="flex shrink-0">
+      <div className="ml-auto flex shrink-0 items-center">
+        {filters > 0 && (
+          <span
+            role="img"
+            aria-label={filtered}
+            title={filtered}
+            className="inline-flex items-center gap-xs rounded-control bg-canvas-accent/25 px-s text-small text-on-canvas"
+          >
+            <Icon name="funnel" />
+            {filters}
+          </span>
+        )}
         {notices.length > 0 && (
           <Popover
             onCanvas
             label={`${lane.label}: warnings`}
             trigger={
-              <span className={`inline-flex ${chipTone(lane)}`}>
+              <span
+                className={`inline-flex items-center gap-xs text-small tabular-nums ${chipTone(lane)}`}
+              >
                 <Icon name="triangle-alert" />
+                {notices.length}
               </span>
             }
-            className="size-row justify-center"
+            className="h-row justify-center px-s"
           >
             <div className="flex flex-col items-start gap-m">
               <NoticeList notices={notices} />
@@ -142,6 +164,7 @@ export function LaneChip({
                   })
                 }
                 onReload={onReload}
+                onClose={close}
                 onExport={
                   onExport && {
                     waits: onExport.waits,

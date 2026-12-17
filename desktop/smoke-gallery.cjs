@@ -175,37 +175,37 @@ async function gallery(window) {
   }
 
   // The dialog's long message scrolls and its choices stay in view at the window minimum and 200% zoom.
-  await setView(window, [640, 480], 2);
+  await setView(window, [960, 600], 1.5);
   await clickButton("Open choice dialog");
   await wait("document.querySelector('dialog[open]')");
   await wait("document.activeElement?.textContent === 'Later'");
   await frames({ js });
-  assert.deepEqual(await js(`(${fit.dialog.toString()})()`), [], "the choice dialog at 200% zoom");
+  assert.deepEqual(await js(`(${fit.dialog.toString()})()`), [], "the choice dialog at 150% zoom");
   key(window, "Return");
   await wait("!document.querySelector('dialog[open]')");
   await clickButton("Open dialog with error");
   await wait("document.querySelector('dialog[open] [role=alert]')");
   await frames({ js });
-  assert.deepEqual(await js(`(${fit.dialog.toString()})()`), [], "the error dialog at 200% zoom");
+  assert.deepEqual(await js(`(${fit.dialog.toString()})()`), [], "the error dialog at 150% zoom");
   // Its three fields, one refused, and the buttons show whole; the long error scrolls in its own line.
   assert.deepEqual(
     await js(`(${fit.fixed.toString()})()`),
     [],
-    "the error dialog's fields and buttons at 200% zoom",
+    "the error dialog's fields and buttons at 150% zoom",
   );
   key(window, "Escape");
   await wait("!document.querySelector('dialog[open]')");
   // The path picker's list scrolls and its buttons stay in view at the same size.
   await openPicker();
-  await setView(window, [640, 480], 2);
+  await setView(window, [960, 600], 1.5);
   await frames({ js });
-  assert.deepEqual(await js(`(${fit.dialog.toString()})()`), [], "the path picker at 200% zoom");
+  assert.deepEqual(await js(`(${fit.dialog.toString()})()`), [], "the path picker at 150% zoom");
   await closePicker();
   for (const theme of ["light", "dark"]) {
     await setTheme(window, theme);
     await js("document.documentElement.dataset.textSize = 'larger'");
     await openPicker();
-    await setView(window, [640, 480], 2);
+    await setView(window, [960, 600], 1.5);
     await frames({ js });
     assert.deepEqual(
       await js(`(${fit.dialog.toString()})()`),

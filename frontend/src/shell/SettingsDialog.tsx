@@ -115,6 +115,9 @@ export function SettingsDialog({
                       }
                       note={
                         <>
+                          {row.kind.type === "bool" && row.description && (
+                            <p className="m-0 text-small text-muted">{row.description}</p>
+                          )}
                           {warning && <PlainTextNote id={note} reference={row.env} />}
                           {refusal?.location === row.key && <Refusal reason={reasonOf(refusal)} />}
                         </>
@@ -146,11 +149,14 @@ export function SettingsDialog({
             </FormRow>
           ))}
         {name === "General" && owner && (
-          <FormRow label="Keyboard shortcuts" id={shortcuts}>
-            <Button id={shortcuts} disabled={saving} onClick={() => setEditingShortcuts(true)}>
-              Edit
-            </Button>
-          </FormRow>
+          <>
+            <FormSection heading="Shortcuts" />
+            <FormRow label="Keyboard shortcuts" id={shortcuts}>
+              <Button id={shortcuts} disabled={saving} onClick={() => setEditingShortcuts(true)}>
+                Edit
+              </Button>
+            </FormRow>
+          </>
         )}
       </>
     );
@@ -167,14 +173,16 @@ export function SettingsDialog({
         {/* A list of pages beside the page, or above it where there is no room for both. */}
         <div className="@container flex min-h-0 w-form max-w-full min-w-0 flex-1 flex-col">
           <div className="flex min-h-0 flex-1 flex-col gap-m @pages:flex-row @pages:gap-xl">
-            <Tabs
-              label="Settings pages"
-              tabs={pages}
-              value={page}
-              onChange={setPage}
-              panelId={panel}
-              orientation="vertical"
-            />
+            <div className="shrink-0 @pages:border-r @pages:border-line @pages:pr-l">
+              <Tabs
+                label="Settings pages"
+                tabs={pages}
+                value={page}
+                onChange={setPage}
+                panelId={panel}
+                orientation="vertical"
+              />
+            </div>
             {/* Positioned, so the hidden radios of a toggle further down scroll with it instead of stretching the dialog. */}
             <div ref={scroller} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto">
               <Form>

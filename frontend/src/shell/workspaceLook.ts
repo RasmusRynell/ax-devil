@@ -88,6 +88,11 @@ export function placeWorkspace(
     session: string | null;
   },
 ): Placed<TreeRow>[] {
+  const openParents = new Set(
+    shown
+      .filter(({ row }) => ctx.open.has(row.info.key) && row.parent !== null)
+      .map(({ row }) => row.parent),
+  );
   return shown.map(({ row, position, siblings }) => {
     const { info } = row;
     const running = ctx.open.has(info.key);
@@ -109,6 +114,7 @@ export function placeWorkspace(
         picture: pictureUrl(row, ctx.session),
         dim: row.dimmed || info.status.status !== "Ready",
         open: running,
+        openAncestor: running && openParents.has(info.key),
         busy: info.status.status === "Pending",
         warnings: info.warnings.map(noticeOf),
         buttons: buttonsOf(row, running, ctx.hides),

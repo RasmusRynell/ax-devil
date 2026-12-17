@@ -2,7 +2,7 @@ import { useMemo, type CSSProperties } from "react";
 import { BookmarksView } from "../bookmarks/BookmarksView";
 import { countOf } from "../bookmarks/groups";
 import { command, scopeOf } from "../client/commands";
-import type { SidebarView } from "../generated/api";
+import type { RecentWorkspace, SidebarView } from "../generated/api";
 import type { CommandId } from "../generated/settings";
 import type { AddSeed } from "../live/cameras";
 import { MenuButton } from "../kit/Button";
@@ -68,10 +68,18 @@ export const LISTED_VIEWS = Object.keys(LISTINGS) as BuiltinView[];
  */
 export function Sidebar({
   view: asked,
+  recents = [],
+  canAddBookmark = false,
+  hideNarrow = false,
   onRun,
   onAddLive,
 }: {
   view: SidebarView;
+  recents?: readonly RecentWorkspace[];
+  /** True when the active playback viewer can record a bookmark at the current frame. */
+  canAddBookmark?: boolean;
+  /** Hides an empty cold-start Workspace sidebar below `sm` so the main Workspace Hub remains visible. */
+  hideNarrow?: boolean;
   onRun: (id: string) => void;
   onAddLive: (seed: AddSeed) => void;
 }) {
@@ -145,7 +153,7 @@ export function Sidebar({
       aria-label="Sidebar"
       data-cursor-region="sidebar"
       style={width === null ? undefined : ({ "--sidebar-width": `${width}px` } as CSSProperties)}
-      className="relative flex shrink-0 flex-col max-sm:min-h-0 max-sm:w-full max-sm:flex-1 sm:w-[var(--sidebar-width,var(--spacing-sidebar))] sm:max-w-[calc((100%-var(--spacing-activity))/2)] sm:min-w-sidebar-least sm:border-r sm:border-line"
+      className={`relative flex shrink-0 flex-col max-sm:min-h-0 max-sm:w-full max-sm:flex-1 sm:w-[var(--sidebar-width,var(--spacing-sidebar))] sm:max-w-[calc((100%-var(--spacing-activity))/2)] sm:min-w-sidebar-least sm:border-r sm:border-line ${hideNarrow ? "max-sm:hidden" : ""}`}
     >
       <PanelDivider
         label="Resize sidebar"
@@ -176,12 +184,14 @@ export function Sidebar({
           >
             {starting && (
               <div className="min-h-0 flex-1 overflow-y-auto">
-                <StartPanel onRun={onRun} />
+                <StartPanel recents={recents} onRun={onRun} />
               </div>
             )}
             {listing && !starting && <WorkspaceTree key={view} view={view} {...listing} />}
             {view === "offline" && <OfflineAdd onRun={onRun} />}
-            {view === "bookmarks" && <BookmarksView />}
+            {view === "bookmarks" && (
+              <BookmarksView onAdd={canAddBookmark ? () => onRun("add-bookmark") : undefined} />
+            )}
             {view === "sessions" && <SessionsView />}
             {view === "plugins" && <PluginsView />}
           </div>

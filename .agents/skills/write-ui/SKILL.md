@@ -5,7 +5,8 @@ description: Build or change ax-devil's interface (windows, dialogs, panels, lis
 
 # Writing ax-devil UI
 
-One compact, restrained interface, one theme, readable in light and dark at any browser zoom up to 200%. A button is
+One compact, restrained interface, one theme, readable in light and dark at browser zoom from 80% to 150% at the
+960×600 minimum window size. A button is
 a button: every control gets its look from the shared kit, never from classes written in feature code. Requirements:
 [06](../../../docs/rebuild/06-ui-ux.md). Components project backend state and never own it or do file, network or
 decode work ([UI Lifecycle](../../../docs/domain/app-invariants.md#ui-lifecycle)).
@@ -35,6 +36,7 @@ decode work ([UI Lifecycle](../../../docs/domain/app-invariants.md#ui-lifecycle)
 | Captioned action rows | `RowList` |
 | Banner with actions | `Banner`, its `actions` slot |
 | Text input, drop-down, search | `TextField`, `Select`, `SearchField` |
+| Bounded value, min/max range | `Slider`, `RangeSlider` (prefer over numeric min/max text inputs) |
 | Checkbox, checkbox list, on/off applied at once | `Checkbox`, `CheckList`, `Switch` |
 | Labelled rows in a dialog, labels in one column | `Form`: `FormInput`, `FormPath`, `FormSelect`, `FormCombo`, `FormCheck`, `FormRow` (any other control), `FormSection`, `FormStack`; rows take `required` and `error` |
 | Modal with OK, then Cancel; OK while a required field is empty (`incomplete`, `onIncomplete`: OK looks off, still presses, and the form names the field) | `Dialog` |
@@ -53,17 +55,19 @@ A control that handles keys the shortcuts also use (Space, Enter, arrows) wraps 
   colours. Every colour is a light/dark pair; muted text has its own token, never reduced opacity. A fixed size comes
   from a text-size token so it grows with the zoom.
 - **Restrained.** Outlined or quiet, and the one filled accent button of a dialog, its Enter action: no heavier rings, shadows or extra decoration. Every control is one
-  row high with a visible keyboard-focus ring and a muted disabled state.
-- **Colour carries meaning, only:** accent marks chosen and checked controls, the current tab or row edge, a focused field and the primary action.
+  row high (`h-row`) with a visible keyboard-focus ring and a muted disabled state; standalone icon controls over video use `size-target` (24 px minimum). Never add `transition-colors` across `light-dark()` theme controls (live `color-scheme` switches animate out of sync with surfaces).
+- **Colour carries meaning, only:** accent marks chosen and checked controls, the current tab or row edge, a focused field and the primary action; active non-selected state (such as a filtered tab) uses a subtle corner indicator rather than tinting the whole tab background.
   Tones (`success`, `caution`, `danger`) mark status.
   Kind colours mark video, playlist, live and lane, the same on icons and caption marks everywhere. Video controls
   keep their white-on-scrim look; the canvas stays near-black in both themes.
+- **Bounded values use sliders.** Prefer `Slider` (single value, e.g. opacity) and `RangeSlider` (min/max range, e.g. score/confidence) over raw numeric min/max text inputs whenever bounds are known. Show `tabular-nums` readouts, and include compact domain endpoints (`0`/`1`) on `RangeSlider` where an open bound reads `Any`.
+- **Clear interactive affordances & active summaries.** Inline expandable help or disclosures use an accent trigger with `chevron-right` / `chevron-down`, never muted plain text. When a tab or header badge counts active overrides that may scroll below the fold, surface a compact `Active:` summary with a direct `Clear` action at the top of the panel.
 - **Terse copy.** No taglines, helper text or secondary labels; fix the layout instead. Icons, not glyphs (`×`, `⋯`);
   icon-only controls carry a label. An ellipsis `…` means work in progress (`Loading…`) and appears in no command,
   button, tooltip or placeholder.
-- **Keyboard first.** Every action is reachable by keyboard; Escape closes, Enter runs the default.
+- **Keyboard first.** Every action is reachable by keyboard; Escape closes, Enter runs the default. Global shortcuts yield to focused text-editing inputs, native range sliders and focused buttons (`shortcutTarget.ts`). Interactive scrubbers (`PresenceStrip`) expose `role="slider"` keyboard control.
 - **Fit.** Size from content with flex and grid. Each page opens without scrolling, a horizontal scroll bar or a
-  squeezed field at the window minimum and 200% zoom. If it does not fit, restructure (own page, tab or group) when
+  squeezed field at the 960×600 window minimum and 150% zoom. If it does not fit, restructure (own page, tab or group) when
   the window is dense, enlarge through content sizing when it has room. Scroll only content that grows with the
   user's data; long lists (sidebar trees, Objects, Events) are virtualized.
 - **Pointer sharing.** Give an element that others should see the pointer on a stable `data-cursor-id` inside a
@@ -76,6 +80,6 @@ A control that handles keys the shortcuts also use (Space, Enter, arrows) wraps 
 
 Run in isolation per [testing](../../../docs/runbooks/testing.md#desktop-suite-and-screenshots). `make test-desktop`
 writes `artifacts/screenshots/` in both themes; add your surface as a scenario (`desktop/smoke-<name>.cjs`, listed in `desktop/smoke-groups.cjs`) or to the Gallery and its fit
-check at the window minimum and 200%. Open the screenshots (`.webp`): nothing clipped, overlapping or unreadable, and the new UI
+check at the 960×600 window minimum and 150% zoom. Open the screenshots (`.webp`): nothing clipped, overlapping or unreadable, and the new UI
 matches its neighbours. Test behaviour and cut-offs, not fonts, colours or paddings. Report
 which screenshots you looked at and what a virtual display cannot show.

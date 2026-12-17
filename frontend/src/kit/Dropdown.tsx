@@ -357,7 +357,7 @@ export function Dropdown<T extends string>({
           }}
           onChange={(event) => onInputChange(event.target.value)}
           onKeyDown={onKeyDown}
-          className={`min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted disabled:text-disabled ${failed ? "text-danger" : "text-fg"}`}
+          className={`min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted disabled:text-disabled ${!freeText && !open ? "caret-transparent" : ""} ${failed ? "text-danger" : "text-fg"}`}
         />
         <button
           type="button"

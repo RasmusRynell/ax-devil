@@ -29,7 +29,7 @@ module.exports.run = async ({ window }) =>
     await js("document.querySelector('main [tabindex]')?.focus()");
     pressShortcut(window, "M");
     const BOOKMARKS = "aside[aria-label=Sidebar] section[aria-label=Bookmarks]";
-    await wait(`document.querySelector('${BOOKMARKS} button')`);
+    await wait(`document.querySelector('${BOOKMARKS} button[data-cursor-id^="bookmark:"]')`);
     const rows = () =>
       js(
         `[...document.querySelectorAll('${BOOKMARKS} button[data-cursor-id^="bookmark:"]')].map((b) => b.textContent)`,
@@ -84,7 +84,7 @@ module.exports.run = async ({ window }) =>
       ["light", 2],
       ["dark", 2],
     ]) {
-      await setView(window, [zoom === 1 ? 1100 : 640, zoom === 1 ? 720 : 480], zoom);
+      await setView(window, [zoom === 1 ? 1100 : 960, zoom === 1 ? 720 : 600], zoom);
       await setTheme(window, shown);
       // The transport fades when the pointer rests and then takes no pointer, which the fit check would call covered.
       await showChrome(window);
@@ -93,7 +93,7 @@ module.exports.run = async ({ window }) =>
         [],
         `The Bookmarks view must fit the window at ${zoom * 100}% zoom`,
       );
-      await saveScreenshot(window, `bookmarks-${shown}${zoom === 1 ? "" : "-200"}.webp`);
+      await saveScreenshot(window, `bookmarks-${shown}${zoom === 1 ? "" : "-150"}.webp`);
     }
     await setView(window, [1100, 720], 1);
     // The scenarios after this one start from the Workspace view.

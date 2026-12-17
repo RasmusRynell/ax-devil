@@ -7,7 +7,7 @@ Current feel: `docs/media/demo-catalogs.webp`, `docs/media/demo-compare.webp`.
 ## Principles (MUST)
 
 - Compact: little wasted space, dense lists, the video gets the room.
-- Readable in light and dark and at any browser zoom up to 200%; the theme switches live. Zoom is the browser's; `ui.text_size` is a separate choice ([14](14-build-order.md)).
+- Readable in light and dark and at browser zoom from 80% to 150% (960×600 minimum window); the theme switches live. Zoom is the browser's; `ui.text_size` is a separate choice ([14](14-build-order.md)).
 - No taglines, helper text or secondary labels; if a screen needs them, fix the layout.
 - Every component comes from one shared kit; none picks its own sizes or colors.
 - Shell layout: activity bar and sidebar, split viewer area, title bar with the application menu and window controls (`docs/architecture/ui-framework.md#top-level-composition`). SHOULD.
@@ -31,7 +31,7 @@ Port the token sets by purpose; take values from `chrome/tokens.py`.
 - The video canvas, letterbox and on-video controls stay near-black with white controls in both themes.
 - Anything using a fixed color re-applies on theme change.
 - Contrast target: D10 (taken: WCAG 2.x AA, 4.5:1 text, 3:1 large text and component boundaries).
-  In dark, control boundaries are a recessed fill plus a soft border (about 1.9:1), by owner decision; the keyboard focus ring stays fully visible.
+  In dark, control boundaries are a recessed fill plus a soft border (about 2.6:1 on a popup, 3:1 on a panel), by owner decision; the keyboard focus ring stays fully visible.
 
 ## Component kit
 
@@ -48,7 +48,7 @@ checked/selected/focused, `…` only for work in progress, icons not glyphs) as 
 - Restructure (pages, tabs, groups) rather than scroll. Scrolling is for content that grows with user data, and as
   accessible overflow when screen bounds make fitting impossible.
 - The main window restores size and maximized state only.
-- Every control stays reachable and unclipped at the window minimum and at browser zoom up to 200% (fit test, [write-ui](../../.agents/skills/write-ui/SKILL.md#verify)).
+- Every control stays reachable and unclipped at the 960×600 window minimum and at browser zoom up to 150% (fit test, [write-ui](../../.agents/skills/write-ui/SKILL.md#verify)).
 - Details: write-ui skill "Common patterns" and `chrome/README.md#rules`.
 
 ## Large lists (MUST)

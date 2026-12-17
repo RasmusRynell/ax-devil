@@ -2,7 +2,7 @@
 // an MQTT one whose broker is a `$NAME` reference and whose camera head is 2, which the Live view's row opens on the
 // broker as it expands; and a DataHub one whose decoder is not installed, which Edit offers as unavailable instead of a
 // blank choice. Both are saved in each theme; the Edit dialog, the stream's info line and the camera row's width priority are fit-checked at the smallest
-// window and at 200% zoom. The MQTT stream is then opened, on documentation addresses where no camera answers.
+// window and at 150% zoom. The MQTT stream is then opened, on documentation addresses where no camera answers.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const os = require("node:os");
@@ -67,15 +67,15 @@ module.exports.run = async () => {
         const views = async (name, check) => {
           for (const [size, zoom, saved] of [
             [[1100, 720], 1, true],
-            [[640, 480], 1, false],
-            [[640, 480], 2, true],
+            [[960, 600], 1, false],
+            [[960, 600], 1.5, true],
           ]) {
             await setView(window, size, zoom);
             for (const theme of ["light", "dark"]) {
               await setTheme(window, theme);
               const where = `${name} at ${size.join("x")}, ${zoom * 100}% zoom in the ${theme} theme`;
               assert.deepEqual(await js(check), [], `${where} must fit`);
-              if (saved) await shoot(`${name}-${theme}${zoom === 1 ? "" : "-200"}.webp`);
+              if (saved) await shoot(`${name}-${theme}${zoom === 1 ? "" : "-150"}.webp`);
             }
           }
           await setView(window, [1100, 720], 1);
@@ -186,8 +186,8 @@ module.exports.run = async () => {
           "document.querySelector('[data-chrome-idle] [role=alert] p')?.textContent.includes('Available sources:')",
         );
         await js("document.querySelector('nav [aria-label=Live][aria-pressed=true]')?.click()");
-        for (const zoom of [1, 2]) {
-          await setView(window, [640, 480], zoom);
+        for (const zoom of [1, 1.5]) {
+          await setView(window, [960, 600], zoom);
           for (const theme of ["light", "dark"]) {
             await setTheme(window, theme);
             assert.deepEqual(

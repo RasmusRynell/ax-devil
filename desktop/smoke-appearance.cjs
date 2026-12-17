@@ -21,7 +21,7 @@ module.exports.run = async ({ window }) => {
   for (const size of ["system", "larger"]) {
     const suffix = size === "system" ? "-normal" : "";
     for (const theme of ["light", "dark"]) {
-      for (const zoom of [1, 2]) {
+      for (const zoom of [1, 1.5]) {
         await setView(window, [1000, 800], 1);
         await click("[data-top]", "Help");
         await wait("document.querySelector('[role=menu]')");
@@ -36,7 +36,7 @@ module.exports.run = async ({ window }) => {
           `document.querySelector('input[value="${size}"]').closest("label")`,
         );
         await wait(`document.documentElement.dataset.textSize === "${size}"`);
-        await setView(window, [640, 480], zoom);
+        await setView(window, [960, 600], zoom);
         await frames({ js });
         await saveScreenshot(window, `appearance-${theme}-${zoom}${suffix}.webp`);
         assert.deepEqual(
@@ -64,9 +64,9 @@ module.exports.run = async ({ window }) => {
         await openSettings(window);
         await wait("document.querySelector('dialog[open]')");
         await settingsPage(window, "Advanced");
-        await setView(window, [900, 700], 1);
+        await setView(window, [960, 700], 1);
         await focusedSettingsPage(window, "Advanced");
-        await setView(window, [640, 480], zoom);
+        await setView(window, [960, 600], zoom);
         await focusedSettingsPage(window, "Advanced");
         let pageLayout;
         for (const tab of await js(

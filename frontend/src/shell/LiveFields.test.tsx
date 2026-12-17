@@ -25,6 +25,8 @@ function show(settings = values, change: Partial<LiveForm> = {}) {
       hostUsable={false}
     />,
   );
+  const toggle = screen.queryByRole("button", { name: "Advanced connection" });
+  if (toggle?.getAttribute("aria-expanded") === "false") fireEvent.click(toggle);
   return set;
 }
 
@@ -80,6 +82,8 @@ describe("camera discovery failure reasons", () => {
           errors={{}}
           required={[]}
           handlers={null}
+          handlersFailure={null}
+          onRetryHandlers={vi.fn()}
           lists={{
             mqtt: {
               asked: { state: { phase: "failed", text: "Login rejected" }, reload: () => {} },
@@ -102,6 +106,7 @@ describe("camera discovery failure reasons", () => {
     expect((screen.getByLabelText("Data source") as HTMLInputElement).value).toBe(
       "Could not load data sources: Login rejected",
     );
+    fireEvent.click(screen.getByRole("button", { name: "Advanced connection" }));
     fireEvent.keyDown(screen.getByLabelText("Resolution"), { key: "ArrowDown" });
     expect(
       screen.getByRole("option", { name: "Could not read resolutions: Login rejected" }),

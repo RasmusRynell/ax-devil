@@ -108,6 +108,8 @@ interface ChoiceProps<T extends string> {
   value: T;
   /** Called when another option is chosen, and once with the first option when `value` is none of them. */
   onChange: (value: T) => void;
+  /** Options visually subdued while unselected (for example, empty filter categories). */
+  dimmed?: ReadonlySet<T>;
 }
 
 /**
@@ -119,6 +121,7 @@ function Radios<T extends string>({
   options,
   value,
   onChange,
+  dimmed,
   className,
   itemClass,
   preview,
@@ -146,7 +149,14 @@ function Radios<T extends string>({
       className={className}
     >
       {options.map(([option, text]) => (
-        <label key={option} className={itemClass}>
+        <label
+          key={option}
+          className={`${itemClass}${
+            dimmed?.has(option)
+              ? " not-has-checked:border-line-strong/60 not-has-checked:text-muted"
+              : ""
+          }`}
+        >
           <input
             type="radio"
             name={name}

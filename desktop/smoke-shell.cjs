@@ -138,9 +138,9 @@ module.exports.run = async ({ window }) => {
   await wait("document.querySelector('h1')?.textContent === 'ax-devil'");
   await wait(recentRow);
   await fitChecker(window);
-  // At 640x480 the name, the end of the folder and the date each stay whole and inside the row, and the folder's
+  // At 960x600 the name, the end of the folder and the date each stay whole and inside the row, and the folder's
   // tooltip holds all of it.
-  await setView(window, [640, 480], 1);
+  await setView(window, [960, 600], 1);
   const recent = await js(`(() => {
     const row = ${recentRow};
     const box = row.getBoundingClientRect();
@@ -175,8 +175,8 @@ module.exports.run = async ({ window }) => {
     ["light", 2],
     ["dark", 2],
   ]) {
-    await setView(window, [640, 480], zoom);
-    const suffix = zoom === 1 ? "" : "-200";
+    await setView(window, [960, 600], zoom);
+    const suffix = zoom === 1 ? "" : "-150";
     await setTheme(window, theme);
     // Nothing is open: the page must fit the window, and every control must be reachable.
     await closeMenu();
@@ -186,9 +186,9 @@ module.exports.run = async ({ window }) => {
       assert.deepEqual(
         await js(`(${fit.page.toString()})()`),
         [],
-        `The page must fit the 640x480 window at ${zoom * 100}% zoom, sidebar ${sidebar}`,
+        `The page must fit the 960x600 window at ${zoom * 100}% zoom, sidebar ${sidebar}`,
       );
-      if (zoom === 2 || sidebar === "open") await shoot(`layout-${sidebar}-${theme}${suffix}.webp`);
+      if (zoom > 1 || sidebar === "open") await shoot(`layout-${sidebar}-${theme}${suffix}.webp`);
       await click("document.querySelector('[aria-label=Workspace]')");
       await frame();
     }
@@ -197,7 +197,7 @@ module.exports.run = async ({ window }) => {
     assert.deepEqual(
       await js(`(${fit.page.toString()})()`),
       [],
-      `The Sessions view must fit the 640x480 window at ${zoom * 100}% zoom`,
+      `The Sessions view must fit the 960x600 window at ${zoom * 100}% zoom`,
     );
     // The Connect dialog with its password field, which a typed server address brings in.
     await click(`${button("Connect to server")}`);
@@ -210,7 +210,7 @@ module.exports.run = async ({ window }) => {
     assert.deepEqual(
       await js(`(${fit.page.toString()})()`),
       [],
-      `The Connect dialog must fit the 640x480 window at ${zoom * 100}% zoom`,
+      `The Connect dialog must fit the 960x600 window at ${zoom * 100}% zoom`,
     );
     await shoot(`connect-${theme}${suffix}.webp`);
     await click(
@@ -218,13 +218,13 @@ module.exports.run = async ({ window }) => {
     );
     await wait("!document.querySelector('dialog')");
     // At 200% an owner's own session is the tallest the Sessions view gets.
-    if (zoom === 2) {
+    if (zoom > 1) {
       await click(`${button("Start sharing")}`);
       await wait("document.querySelector('aside input[aria-label=\"Join link\"]')");
       assert.deepEqual(
         await js(`(${fit.page.toString()})()`),
         [],
-        "An owner's Sessions view must fit the 640x480 window at 200% zoom",
+        "An owner's Sessions view must fit the 960x600 window at 150% zoom",
       );
       await shoot(`session-owner-${theme}${suffix}.webp`);
       await click(`${button("Stop sharing")}`);
@@ -293,7 +293,7 @@ module.exports.run = async ({ window }) => {
       assert.deepEqual(
         await js(`(${fit.dialog.toString()})()`),
         [],
-        `The ${name} dialog must fit the 640x480 window at ${zoom * 100}% zoom`,
+        `The ${name} dialog must fit the 960x600 window at ${zoom * 100}% zoom`,
       );
       await shoot(`${name}-${theme}${suffix}.webp`);
       await click(

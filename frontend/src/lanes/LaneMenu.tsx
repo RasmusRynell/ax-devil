@@ -2,6 +2,7 @@ import { createContext, useContext, useId, useState } from "react";
 import type { CatalogInfoWire } from "../generated/api";
 import { Button } from "../kit/Button";
 import { Checkbox } from "../kit/Fields";
+import { IconButton } from "../kit/IconButton";
 import { Tabs } from "../kit/Tabs";
 import type { RegisteredVideoMount } from "../plugins/registry";
 import { judgedRevision, type LaneSettings, type LaneState } from "./lanes";
@@ -40,6 +41,7 @@ export function LaneMenu({
   onApplyAll,
   onReload,
   onExport,
+  onClose,
 }: {
   lane: LaneState;
   /** The catalogs the backend offers for the lane to draw with. */
@@ -56,6 +58,8 @@ export function LaneMenu({
   onReload?: () => void;
   /** Exports this lane's video; `waits` while its render catalog has not loaded. Absent where nothing is exported. */
   onExport?: { run: () => void; waits: boolean };
+  /** Closes the containing popover when shown inside one. */
+  onClose?: () => void;
 }) {
   const [tab, setTab] = useState<(typeof TABS)[number]>("Look");
   const panel = useId();
@@ -65,6 +69,12 @@ export function LaneMenu({
   const names = TABS.map((name) => (name === "Filter" && changed > 0 ? `Filter ${changed}` : name));
   return (
     <div className="flex w-popover max-w-full flex-col gap-m">
+      <div className="flex items-center justify-between gap-s">
+        <span title={lane.label} className="min-w-0 truncate font-semibold text-fg">
+          {lane.label}
+        </span>
+        {onClose && <IconButton icon="x" label="Close" onClick={onClose} />}
+      </div>
       <Tabs
         label="Lane settings"
         tabs={names}
@@ -102,7 +112,11 @@ export function LaneMenu({
       {(onApplyAll || onHide || onExport) && (
         <div className="flex flex-wrap gap-s border-t border-line pt-m">
           {onApplyAll && (
-            <Button disabled={judgedRevision(lane, catalogs) === undefined} onClick={onApplyAll}>
+            <Button
+              disabled={judgedRevision(lane, catalogs) === undefined}
+              title="Copy these settings to the other lanes of this viewer; each keeps its visibility"
+              onClick={onApplyAll}
+            >
               Apply to all lanes
             </Button>
           )}

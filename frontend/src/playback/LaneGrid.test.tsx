@@ -5,7 +5,7 @@ import { scenario } from "../session/fakeScenario";
 import { hiddenOf } from "../viewer/hidden";
 import { LANE_SETTINGS } from "../lanes/fakeOpened";
 import { LaneGrid } from "./LaneGrid";
-import { columnsFor, layoutLanes } from "./laneCells";
+import { columnsFor, columnsForFit, layoutLanes } from "./laneCells";
 import type { LaneState } from "../lanes/lanes";
 import type { PlaybackStream } from "./stream";
 import type { PlaybackView } from "./view";
@@ -50,6 +50,14 @@ describe("lane grid math", () => {
       [0, 100],
       [104, 100],
     ]);
+  });
+
+  it("chooses column count that maximizes fitted video area for the container and aspect ratio", () => {
+    // 3 wide 16:9 lanes in a tall container fit much larger stacked (1 col) than 2x2; in a very wide strip, 3x1 wins.
+    expect(columnsForFit(3, 600, 900, 16 / 9, 2, 24)).toBe(1);
+    expect(columnsForFit(3, 1800, 360, 16 / 9, 2, 24)).toBe(3);
+    // In a widescreen viewport, 3x1 avoids an empty 4th quadrant when within 15% of 2x2 picture area.
+    expect(columnsForFit(3, 920, 530, 2, 4 / 3, 24)).toBe(3);
   });
 });
 
@@ -123,11 +131,12 @@ describe("lane grid", () => {
     expect(stream.setLane.mock.calls).toEqual([[1, { visible: true }]]);
   });
 
-  it("puts a lane's tag at the corner of the visible picture, not of the cell around it", () => {
-    // A 4:3 video in an 800 x 300 cell is 400 wide with 200 pixels of bar on each side; the tag may run over the right bar.
+  it("places each lane's header in an out-of-frame strip above the video instead of over the picture", () => {
     mount(["GT"], "dpm-shown", {}, { width: 400, height: 300 });
-    const tag = screen.getByText("GT").closest(".absolute") as HTMLElement;
-    expect([tag.style.left, tag.style.top, tag.style.maxWidth]).toEqual(["200px", "0px", "600px"]);
+    const header = screen.getByText("GT").closest("[data-lane-header]") as HTMLElement;
+    expect(header).toBeTruthy();
+    expect(header.className).toContain("shrink-0");
+    expect(header.className).not.toContain("absolute");
   });
 
   it("leaves out the name of a lane that is the only one shown and is named as the viewer", () => {

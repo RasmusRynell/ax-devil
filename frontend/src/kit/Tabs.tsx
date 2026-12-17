@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ownKeys } from "./keys";
 import { QUIET } from "./look";
 
@@ -16,7 +16,7 @@ interface Props<T extends string> {
   onChange: (tab: T) => void;
   /** The `id` of the panel the selected tab shows. */
   panelId: string;
-  /** Tabs whose controls are active, independently of selection. */
+  /** Tabs whose controls are active, independently of selection: an accent dot at the tab's corner says so. */
   active?: Partial<Record<T, boolean>>;
   /** How many a tab holds, shown after its name. */
   counts?: Partial<Record<T, number>>;
@@ -29,7 +29,7 @@ interface Props<T extends string> {
   /**
    * `vertical` stands the tabs in a column of the `spacing-nav` width, for a strip beside its panel in a flex row
    * inside a `@container`; there the up and down arrow keys also move. In a container narrower than `container-pages`
-   * it is the scrolling strip again, and the row around it must stack.
+   * it is the scrolling strip again, and the row around it must stack; `aria-orientation` follows what is drawn.
    */
   orientation?: "vertical";
 }
@@ -53,11 +53,13 @@ export function Tabs<T extends string>({
   const keys = column ? columnKeys : tabKeys;
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const strip = useRef<HTMLDivElement>(null);
+  const [standing, setStanding] = useState(false);
   useLayoutEffect(() => {
     const row = strip.current;
     const tab = buttons.current[tabs.indexOf(value)];
     if (!scrolls || !row || !tab) return;
     const reveal = () => {
+      if (column) setStanding(getComputedStyle(row).flexDirection === "column");
       const box = row.getBoundingClientRect();
       const selected = tab.getBoundingClientRect();
       const left = box.left + row.clientLeft;
@@ -70,7 +72,7 @@ export function Tabs<T extends string>({
     observer.observe(row);
     observer.observe(tab);
     return () => observer.disconnect();
-  }, [scrolls, tabs, value]);
+  }, [scrolls, column, tabs, value]);
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, at: number) => {
     if (event.ctrlKey || event.altKey || event.metaKey) return;
     const last = tabs.length - 1;
@@ -96,7 +98,7 @@ export function Tabs<T extends string>({
       ref={strip}
       role="tablist"
       aria-label={label}
-      aria-orientation={column ? "vertical" : undefined}
+      aria-orientation={standing ? "vertical" : undefined}
       className={`flex border-b border-line ${scrolls ? "min-w-0 shrink-0 overflow-x-auto overflow-y-hidden" : ""} ${column ? "@pages:w-nav @pages:flex-col @pages:self-start @pages:overflow-visible @pages:border-b-0 @pages:border-l" : ""}`}
     >
       {tabs.map((name, at) => (
@@ -113,15 +115,21 @@ export function Tabs<T extends string>({
           aria-selected={name === value}
           aria-controls={panelId}
           tabIndex={name === value ? 0 : -1}
-          onClick={() => onChange(name)}
+          onClick={() => {
+            onChange(name);
+            if (strip.current?.contains(document.activeElement)) buttons.current[at]?.focus();
+          }}
           onKeyDown={(event) => {
             keys(event);
             onKeyDown(event, at);
           }}
           onKeyUp={keys}
-          className={`${QUIET} ${scrolls ? "shrink-0 whitespace-nowrap" : "-mb-hairline"} ${column ? "focus-ring-inset aria-selected:bg-accent/25 aria-selected:font-medium aria-selected:enabled:hover:bg-accent/25 @pages:-ml-hairline @pages:border-b-0 @pages:border-l-edge" : "[--stroke-focus:var(--spacing-hairline)]"} border-b-edge border-transparent aria-selected:border-accent data-[active=true]:bg-accent/15 data-[active=true]:text-accent`}
+          className={`${QUIET} ${scrolls ? "shrink-0 whitespace-nowrap" : "-mb-hairline"} ${column ? "@pages:-ml-hairline @pages:border-b-0 @pages:border-l-edge" : ""} relative border-b-edge border-transparent focus-ring-inset aria-selected:border-accent aria-selected:bg-hover/60 aria-selected:font-medium`}
         >
           {name}
+          {active[name] && (
+            <span aria-hidden className="absolute top-xs right-xs size-s rounded-pill bg-accent" />
+          )}
           {counts[name] !== undefined && (
             <>
               {" "}

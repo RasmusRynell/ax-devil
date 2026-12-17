@@ -1,7 +1,7 @@
 // The smoke test's Events scenario on the real canvas: a video with an ADF file whose frames 3, 6 and 8 hold events (cars
 // renamed and ended; two on frame 3). The Events tab lists them with the frame's events tinted and the line before the
 // ones still to come; an event's page leads to its objects and an object's page back to its events; Go to frame seeks.
-// Shown in both themes, then in the smallest window at 200% zoom, where the panel must fit.
+// Shown in both themes, then in the smallest window at 150% zoom, where the panel must fit.
 const { pressShortcut } = require("./shortcut-input.cjs");
 const assert = require("node:assert/strict");
 const path = require("node:path");
@@ -151,8 +151,8 @@ module.exports.run = () =>
 
       // The smallest window at 200%: the list and an event's page fit.
       await js("document.querySelector('[aria-label=Workspace]').click()");
-      await setView(window, [640, 480], 2);
-      await fits("The Events list must fit the 640x480 window at 200% zoom");
+      await setView(window, [960, 600], 1.5);
+      await fits("The Events list must fit the 960x600 window at 150% zoom");
       assert.equal(
         await js(`[...document.querySelectorAll('${PANEL} [role=tab]')].every(tab =>
           tab.title.length > 0 && tab.getAttribute('aria-description') === tab.title)`),
@@ -162,7 +162,7 @@ module.exports.run = () =>
       await inBothThemes("events-200");
       await js(`document.querySelector('${LIST} [role=option]').click()`);
       await wait(`document.querySelector('${EVENT_PAGE} [aria-label="Same moment"]')`);
-      await fits("An event's page must fit the 640x480 window at 200% zoom");
+      await fits("An event's page must fit the 960x600 window at 150% zoom");
       await inBothThemes("event-page-200");
       await setView(window, [1500, 720], 1);
     },

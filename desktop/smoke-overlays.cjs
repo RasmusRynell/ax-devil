@@ -63,7 +63,7 @@ module.exports.overlays = async (window, { setTheme }) => {
         visit(x, y);
   };
 
-  // The sidebar is closed: at 200% zoom a window of this size is narrow enough for it to fill the window.
+  // The sidebar is closed: at 150% zoom a window of this size is narrow enough for it to fill the window.
   await js("document.querySelector('[aria-label=Workspace]').click()");
   await away();
 
@@ -111,7 +111,7 @@ module.exports.overlays = async (window, { setTheme }) => {
     return tallest;
   };
   const heights = [];
-  for (const zoom of [1, 2]) {
+  for (const zoom of [1, 1.5]) {
     await setView(window, [1100, 720], zoom);
     heights.push(labelHeight(await drawn()));
   }
@@ -121,7 +121,7 @@ module.exports.overlays = async (window, { setTheme }) => {
   );
   assert.ok(
     Math.abs(heights[0] - heights[1]) <= 1,
-    `A label must be as tall at 200% zoom as at 100%: ${heights[1]} against ${heights[0]} device pixels`,
+    `A label must be as tall at 150% zoom as at 100%: ${heights[1]} against ${heights[0]} device pixels`,
   );
   await setView(window, [1100, 720], 1);
 

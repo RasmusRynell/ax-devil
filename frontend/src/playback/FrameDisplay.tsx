@@ -25,7 +25,6 @@ import { NOTHING_HIDDEN, type Hidden } from "../viewer/hidden";
 import { useLaneFocus } from "../viewer/laneFocus";
 import { useViewerFocus } from "../viewer/paneFocus";
 import { useSceneSource, type SceneFeed } from "../viewer/useSceneSource";
-import { useChromeVisibility } from "./chromeVisibility";
 import type { SnapshotSource } from "./entitySnapshot";
 import { allHidden, shownLanes } from "./laneCells";
 import { useLaneFullscreen } from "./laneFullscreen";
@@ -48,12 +47,6 @@ export type FrameSource = LaneDisplay &
     /** A live session's kept events, which its Events list shows; only a live source has them, and its lanes are live. */
     events?: EventLog;
   };
-
-/** What the display lends the actions and menu of the source it shows. */
-export type FrameControls = {
-  /** Shows the chrome, as a key that changes the clock does. */
-  reveal: () => void;
-};
 
 /**
  * One viewer's pictures, whatever clock drives them: the lane grid with its context menu, zoom, lane fullscreen and
@@ -93,8 +86,8 @@ export function FrameDisplay({
   onExport?: (lane: number) => void;
   snapshots?: SnapshotSource;
   /** The source's own commands, beside zoom, media tools and lane fullscreen; keep it stable. */
-  actions: (controls: FrameControls) => ViewerActions;
-  /** The bar over the pictures' bottom edge, given the media tools' button. */
+  actions: () => ViewerActions;
+  /** The dock below the pictures, given the media tools and zoom state. */
   bar: (tools: TransportTools) => ReactNode;
   /** What shows until the source is ready. */
   waiting: ReactNode;
@@ -122,7 +115,6 @@ export function FrameDisplay({
   const [inspector, setInspector] = useState<InspectorMemory>(FRESH_MEMORY);
   // The media tools' pages, lists and width, kept while they are closed; the selected object is the page on top.
   const { outlined, pick, chooseLane, panel } = useMediaTools(source, objectDetails, tools, source);
-  const reveal = useChromeVisibility(pane);
   const shown = useMemo(() => shownLanes(view.lanes, hidden, entry), [view.lanes, hidden, entry]);
   const fullscreen = useLaneFullscreen(pane, shown, source);
   const shownViewport = useRef(viewport);
@@ -191,14 +183,14 @@ export function FrameDisplay({
   const commands = useViewerActions(
     useMemo(
       () => ({
-        ...actions({ reveal }),
+        ...actions(),
         "zoom-in": () => zoom(ZOOM_STEP),
         "zoom-out": () => zoom(1 / ZOOM_STEP),
         "zoom-reset": () => onViewport?.(FIT),
         "media-tools": toggleTools,
         "lane-fullscreen": fullscreen.toggle,
       }),
-      [actions, reveal, zoom, onViewport, toggleTools, fullscreen.toggle],
+      [actions, zoom, onViewport, toggleTools, fullscreen.toggle],
     ),
   );
   return (
@@ -206,7 +198,7 @@ export function FrameDisplay({
       ref={pane}
       tabIndex={-1}
       data-popover-bounds=""
-      className="group relative flex min-h-0 flex-1 flex-col bg-canvas text-on-canvas outline-none @container"
+      className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-canvas text-on-canvas outline-none @container"
       onKeyDown={(event) => {
         // An Escape a popup closed is spent, and in fullscreen Escape only leaves it.
         const plain = !event.ctrlKey && !event.altKey && !event.metaKey;
@@ -215,70 +207,81 @@ export function FrameDisplay({
       }}
     >
       {ready ? (
-        <div className="flex min-h-0 flex-1">
-          <div data-chrome-idle="" className="relative min-h-0 min-w-0 flex-1">
-            <ContextMenu
-              className="absolute inset-0"
-              entries={() => {
-                const lane = fullscreen.target();
-                const cold = choicesOf(view.lanes).find((choice) => choice.lane === lane)?.cold;
-                return laneContextEntries(
-                  LANE_COMMANDS.filter((id) => id in commands),
-                  allowed,
-                  shortcuts,
-                  onHideLane !== undefined,
-                  !!cold,
-                  live ? [] : plugins,
-                );
-              }}
-              onSelect={({ id }) => {
-                const lane = fullscreen.target();
-                const label = lane === null ? undefined : view.lanes[lane];
-                if (id === HIDE_LANE) {
-                  if (label) onHideLane?.(label.label);
-                } else if (id === "export-video" && lane !== null) onExport?.(lane);
-                else if (isPluginCommand(id)) runCommand(id, { item, entry, slot: label?.slot });
-                else commands[id]?.();
-              }}
-            >
-              <LaneGrid
-                stream={source}
-                view={view}
-                name={name}
-                title={title}
-                bound={bound}
-                anchor={`frame:${item}`}
-                entry={entry}
-                hidden={hidden}
-                only={fullscreen.solo}
-                info={info}
-                live={live}
-                onHide={onHideLane}
-                onExport={onExport}
-                onPoint={fullscreen.point}
-                onPick={fullscreen.pick}
-                viewport={viewport}
-                onViewport={onViewport}
+        <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+          <div
+            data-chrome-idle=""
+            className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${tools ? "@max-tools:hidden" : ""}`}
+          >
+            <div data-popover-bounds="" className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
+              <ContextMenu
+                className="absolute inset-0"
+                entries={() => {
+                  const lane = fullscreen.target();
+                  const cold = choicesOf(view.lanes).find((choice) => choice.lane === lane)?.cold;
+                  return laneContextEntries(
+                    LANE_COMMANDS.filter((id) => id in commands),
+                    allowed,
+                    shortcuts,
+                    onHideLane !== undefined,
+                    !!cold,
+                    live ? [] : plugins,
+                  );
+                }}
+                onSelect={({ id }) => {
+                  const lane = fullscreen.target();
+                  const label = lane === null ? undefined : view.lanes[lane];
+                  if (id === HIDE_LANE) {
+                    if (label) onHideLane?.(label.label);
+                  } else if (id === "export-video" && lane !== null) onExport?.(lane);
+                  else if (isPluginCommand(id)) runCommand(id, { item, entry, slot: label?.slot });
+                  else commands[id]?.();
+                }}
+              >
+                <LaneGrid
+                  stream={source}
+                  view={view}
+                  name={name}
+                  title={title}
+                  bound={bound}
+                  anchor={`frame:${item}`}
+                  entry={entry}
+                  hidden={hidden}
+                  only={fullscreen.solo}
+                  info={info}
+                  live={live}
+                  onHide={onHideLane}
+                  onExport={onExport}
+                  onPoint={fullscreen.point}
+                  onPick={fullscreen.pick}
+                  viewport={viewport}
+                  onViewport={onViewport}
+                  objectDetails={objectDetails}
+                  laneNames={laneNames}
+                  onHover={hover}
+                  onSelect={pick}
+                  onDrawn={drawn}
+                />
+              </ContextMenu>
+              <ObjectLayer
+                selection={outlined ? view.selection : null}
                 objectDetails={objectDetails}
-                laneNames={laneNames}
-                onHover={hover}
-                onSelect={pick}
-                onDrawn={drawn}
+                handle={objects}
+                snapshots={snapshots}
               />
-            </ContextMenu>
-            <ObjectLayer
-              selection={outlined ? view.selection : null}
-              objectDetails={objectDetails}
-              handle={objects}
-              snapshots={snapshots}
-            />
-            {overlay}
+              {overlay}
+            </div>
             {/* With every lane hidden there is nothing to play: no bar, so no pick or press outlives the lanes. */}
             {!allHidden(view.lanes, shown) &&
               bar({
                 open: tools,
+                selected: outlined && view.selection != null,
                 shortcut: shortcuts["media-tools"] ?? null,
                 onToggle: toggleTools,
+                zoom: {
+                  factor: viewport.zoom,
+                  shortcut: shortcuts["zoom-reset"] ?? null,
+                  onReset: onViewport ? () => onViewport(FIT) : undefined,
+                },
               })}
           </div>
           {tools && (

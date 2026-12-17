@@ -5,7 +5,7 @@ const { frames, saveScreenshot, setView } = require("./smoke-kit.cjs");
 const SIDEBAR = "document.querySelector('[aria-label=Workspace]').click()";
 const SIZES = [
   [[1100, 720], 1, "", "1100x720"],
-  [[640, 480], 2, "-min-200", "640x480 at 200% zoom"],
+  [[960, 600], 1.5, "-min-150", "960x600 at 150% zoom"],
 ];
 
 /**
@@ -16,7 +16,7 @@ const SIZES = [
 module.exports.headerMenu = async (window, { js, wait, key, theme }) => {
   for (const [size, zoom, suffix, where] of SIZES) {
     await setView(window, size, zoom);
-    if (zoom === 2) await js(SIDEBAR);
+    if (zoom > 1) await js(SIDEBAR);
     await js(
       "(() => { const h = document.querySelector('[role=group] [draggable]'); const r = h.getBoundingClientRect(); h.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: Math.round(r.right - 8), clientY: Math.round(r.top + r.height / 2) })); })()",
     );
@@ -34,7 +34,7 @@ module.exports.headerMenu = async (window, { js, wait, key, theme }) => {
     await saveScreenshot(window, `video-header-menu-${theme}${String(suffix)}.webp`);
     await key("Escape");
     await wait("!document.querySelector('[role=menu]')");
-    if (zoom === 2) await js(SIDEBAR);
+    if (zoom > 1) await js(SIDEBAR);
   }
   await setView(window, [1100, 720], 1);
   // The menu took the focus from the viewer, as the pointer does.

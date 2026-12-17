@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { cleanup, fireEvent, screen } from "@testing-library/react";
-import { DEFAULT_SETTINGS } from "../client/fakeSettings";
 import { OPEN_RANGES } from "../present";
 import { LANE_SETTINGS } from "./fakeOpened";
 import { READY, box, setup, tab } from "./laneMenuRig";
@@ -41,36 +40,44 @@ describe("lane menu filter", () => {
     expect(onChange).toHaveBeenLastCalledWith({ filter: { pedestrian: false } });
   });
 
-  it("applies a score or confidence bound at every keystroke, reading a comma as a decimal point, and opens unfinished bounds", () => {
+  it("applies score and confidence bounds from range sliders, opens bounds at the ends, and clamps min <= max", () => {
     const { onChange, state, show } = setup();
     tab("Filter");
-    const min = screen.getByRole("textbox", { name: "Score min" }) as HTMLInputElement;
-    fireEvent.change(min, { target: { value: "0,5" } });
+    const scoreMin = screen.getByRole("slider", { name: "Score min" }) as HTMLInputElement;
+    const scoreMax = screen.getByRole("slider", { name: "Score max" }) as HTMLInputElement;
+    expect(scoreMin.value).toBe("0");
+    expect(scoreMax.value).toBe("1");
+
+    fireEvent.change(scoreMin, { target: { value: "0.5" } });
     const half = { ...OPEN_RANGES, score: { min: 0.5, max: null } };
     expect(onChange).toHaveBeenLastCalledWith({ ranges: half });
     show({ settings: { ...state.settings, ranges: half } });
-    expect(min.value).toBe("0,5");
-    show({ settings: { ...state.settings, ranges: { ...half, score: { min: 0.7, max: null } } } });
-    expect(min.value).toBe("0.7");
-    fireEvent.change(min, { target: { value: "" } });
+    expect(scoreMin.value).toBe("0.5");
+
+    // Dragging max below min clamps to min.
+    fireEvent.change(scoreMax, { target: { value: "0.2" } });
+    expect(onChange).toHaveBeenLastCalledWith({
+      ranges: { ...OPEN_RANGES, score: { min: 0.5, max: 0.5 } },
+    });
+
+    // Sliding min back to 0 opens the lower bound.
+    fireEvent.change(scoreMin, { target: { value: "0" } });
     expect(onChange).toHaveBeenLastCalledWith({ ranges: OPEN_RANGES });
     show({ settings: { ...state.settings, ranges: OPEN_RANGES } });
-    fireEvent.change(screen.getByRole("textbox", { name: "Confidence max" }), {
-      target: { value: " 0.9 " },
-    });
+
+    const confMax = screen.getByRole("slider", { name: "Confidence max" }) as HTMLInputElement;
+    fireEvent.change(confMax, { target: { value: "0.9" } });
     expect(onChange).toHaveBeenLastCalledWith({
       ranges: { ...OPEN_RANGES, confidence: { min: null, max: 0.9 } },
     });
-    show({ settings: { ...state.settings, ranges: half } });
-    onChange.mockClear();
-    for (const garbage of ["-", "1e", "abc", "Infinity", "1e999"]) {
-      show({ settings: { ...state.settings, ranges: half } });
-      fireEvent.change(min, { target: { value: garbage } });
-      expect(onChange).toHaveBeenLastCalledWith({ ranges: OPEN_RANGES });
-      show({ settings: { ...state.settings, ranges: OPEN_RANGES } });
-      expect(min.value).toBe(garbage);
-      expect(min.getAttribute("aria-invalid")).toBe("true");
-    }
+    // Sliding max back to 1 opens the upper bound.
+    show({
+      settings: {
+        ...state.settings,
+        ranges: { ...OPEN_RANGES, confidence: { min: null, max: 0.9 } },
+      },
+    });
+    fireEvent.change(confMax, { target: { value: "1" } });
     expect(onChange).toHaveBeenLastCalledWith({ ranges: OPEN_RANGES });
   });
 
@@ -107,7 +114,7 @@ describe("lane menu filter", () => {
     const long = `score >= 0.4${" ".repeat(4070)}`;
     const { onChange, state, show } = setup({ settings: { ...LANE_SETTINGS, expression: long } });
     tab("Filter");
-    const min = screen.getByRole("textbox", { name: "Confidence min" });
+    const min = screen.getByRole("slider", { name: "Confidence min" });
     fireEvent.change(min, { target: { value: "0.5" } });
     expect(min.getAttribute("aria-invalid")).toBe("true");
     expect(onChange).not.toHaveBeenCalled();
@@ -123,12 +130,12 @@ describe("lane menu filter", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it("leaves the range fields alone when the stored expression does not compile by itself", () => {
+  it("leaves the range sliders alone when the stored expression does not compile by itself", () => {
     const { onChange } = setup({ settings: { ...LANE_SETTINGS, expression: "score >=" } });
     tab("Filter");
     expect(screen.getAllByRole("alert")).toHaveLength(1);
-    const min = screen.getByRole("textbox", { name: "Score min" });
-    expect(screen.getAllByRole("textbox", { name: /^(Score|Confidence) (min|max)$/ })).toSatisfy(
+    const min = screen.getByRole("slider", { name: "Score min" });
+    expect(screen.getAllByRole("slider", { name: /^(Score|Confidence) (min|max)$/ })).toSatisfy(
       (fields: HTMLElement[]) =>
         fields.every((field) => field.getAttribute("aria-invalid") === "false"),
     );

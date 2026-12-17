@@ -137,7 +137,7 @@ module.exports.headerFailure = async (window, { js, wait, both, sidebar, panes }
   await call(say, 0, LONG);
   await check(0, "split-header-failed-long");
   await sidebar(false);
-  await setView(window, [640, 480], 2);
+  await setView(window, [960, 600], 1.5);
   await js("document.querySelector('main > div').scrollTo(0, 0)");
   await check(0, "split-header-failed-small");
   await setView(window, [1100, 720], 1);

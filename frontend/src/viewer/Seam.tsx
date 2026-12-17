@@ -75,8 +75,10 @@ export function Seam({
           ? { left: rect.x + offset, top: rect.y, height: rect.h }
           : { left: rect.x, top: rect.y + offset, width: rect.w }
       }
-      className={`absolute z-10 hover:bg-line-strong focus-ring ${
-        row ? "w-s -translate-x-1/2 cursor-col-resize" : "h-s -translate-y-1/2 cursor-row-resize"
+      className={`absolute z-10 hover:bg-line-strong/40 focus-ring before:pointer-events-none before:absolute before:bg-line-strong/70 hover:before:bg-accent ${
+        row
+          ? "w-s -translate-x-1/2 cursor-col-resize before:inset-y-0 before:left-1/2 before:w-px before:-translate-x-1/2"
+          : "h-s -translate-y-1/2 cursor-row-resize before:inset-x-0 before:top-1/2 before:h-px before:-translate-y-1/2"
       }`}
     />
   );

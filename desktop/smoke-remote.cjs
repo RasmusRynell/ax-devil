@@ -123,12 +123,12 @@ async function remote(local, shell) {
       ["light", 1],
       ["dark", 2],
     ]) {
-      await setView(window, [640, 480], zoom);
+      await setView(window, [960, 600], zoom);
       await setTheme(window, theme);
       assert.deepEqual(
         await js(`(${fit.dialog.toString()})()`),
         [],
-        `Add Video must fit the 640x480 window at ${zoom * 100}% zoom with a failure showing`,
+        `Add Video must fit the 960x600 window at ${zoom * 100}% zoom with a failure showing`,
       );
     }
     // The restored layout is settled before the keyboard goes to the field, and the field has it before the text.
@@ -140,7 +140,7 @@ async function remote(local, shell) {
     }
 
     // An overlay path that selects MOT Annotations brings in that decoder's options: the dialog fits the smallest
-    // window at 200% zoom in both themes. The overlay is cleared again for the Add below.
+    // window at 150% zoom in both themes. The overlay is cleared again for the Add below.
     const size = window.getSize();
     const overlay =
       "[...document.querySelectorAll('dialog[open] label')].find((l) => l.textContent === 'Overlay path').control";
@@ -152,14 +152,14 @@ async function remote(local, shell) {
       ["light", 2],
       ["dark", 2],
     ]) {
-      await setView(window, [640, 480], zoom);
+      await setView(window, [960, 600], zoom);
       await setTheme(window, theme);
-      await saveScreenshot(window, `add-video-options-${theme}${zoom === 1 ? "" : "-200"}.webp`);
+      await saveScreenshot(window, `add-video-options-${theme}${zoom === 1 ? "" : "-150"}.webp`);
       // A folder box scrolls its own long path, which the check reports as text cut off with no name.
       assert.deepEqual(
         (await js(`(${fit.dialog.toString()})()`)).filter((problem) => problem !== 'cut off: ""'),
         [],
-        `The Add video dialog with decoder options must fit the 640x480 window at ${zoom * 100}% zoom`,
+        `The Add video dialog with decoder options must fit the 960x600 window at ${zoom * 100}% zoom`,
       );
     }
     await setView(window, size, 1);

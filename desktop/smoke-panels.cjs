@@ -45,13 +45,13 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
   await moveTo(window, ...point);
   for (const type of ["mouseDown", "mouseUp"]) click(type, point);
   await wait("document.querySelector('[data-outline=selected]')");
-  await setView(window, [640, 480], 2);
+  await setView(window, [960, 600], 1.5);
   tools();
   await wait(`document.querySelector('${PAGE} [aria-busy=false]')`);
   for (const theme of THEMES) {
     await setTheme(theme);
     // Ids and values the page cuts with an ellipsis on purpose are not cut-off labels.
-    await fits(PAGE, `The object page must fit the 640x480 window at 200% zoom, ${theme}`, true);
+    await fits(PAGE, `The object page must fit the 960x600 window at 150% zoom, ${theme}`, true);
     await shoot(`inspector-${theme}-200.webp`);
   }
   // At this size the media tools still sit inside the viewer, and their divider inside them.
@@ -122,10 +122,10 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
   await wait(`document.querySelector('${menu} [role=tab][data-active=true]')`);
   // A window taller than the popover, which is open at its natural size, shrinks straight to 200%: the popover follows.
   await setView(window, [1100, 1100], 1);
-  await setView(window, [640, 480], 2);
+  await setView(window, [960, 600], 1.5);
   await fits(menu, "The active filter must follow a window that shrinks from tall to 200%");
-  for (const zoom of [1, 2]) {
-    await setView(window, zoom === 1 ? [1100, 720] : [640, 480], zoom);
+  for (const zoom of [1, 1.5]) {
+    await setView(window, zoom === 1 ? [1100, 720] : [960, 600], zoom);
     for (const theme of THEMES) {
       await setTheme(theme);
       await toStart();
@@ -139,7 +139,7 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
   );
   // The largest text in the smallest window, unzoomed: the widest the popover gets next to the window's edge.
   await js("document.documentElement.dataset.textSize = 'larger'");
-  await setView(window, [640, 480], 1);
+  await setView(window, [960, 600], 1);
   for (const tab of ["Look", "Filter", "Timing"]) {
     await js(
       `[...document.querySelectorAll(${JSON.stringify(`${menu} [role=tab]`)})].find((b) => b.textContent.startsWith('${tab}')).click()`,
@@ -151,11 +151,11 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
     await frames({ js });
     await fits(
       menu,
-      `The ${tab} tab of the lane menu must fit the 640x480 window at the largest text size`,
+      `The ${tab} tab of the lane menu must fit the 960x600 window at the largest text size`,
     );
   }
   await js("document.documentElement.dataset.textSize = 'system'");
-  await setView(window, [640, 480], 2);
+  await setView(window, [960, 600], 1.5);
   for (const theme of THEMES) {
     await setTheme(theme);
     for (const tab of ["Look", "Filter", "Timing"]) {
@@ -169,7 +169,7 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
       await frames({ js });
       await fits(
         menu,
-        `The ${tab} tab of the lane menu must fit the 640x480 window at 200% zoom, ${theme}`,
+        `The ${tab} tab of the lane menu must fit the 960x600 window at 150% zoom, ${theme}`,
       );
       assert.ok(
         await js(
@@ -194,7 +194,7 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
           return document.activeElement === control && control.getAttribute('aria-description')?.includes('How this lane draws');
         })()`),
           true,
-          "Catalog help belongs to the focusable control at 200% zoom",
+          "Catalog help belongs to the focusable control at 150% zoom",
         );
       }
       await shoot(`lane-menu-${tab.toLowerCase()}-${theme}-200.webp`);
@@ -222,7 +222,7 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
     await wait(has("Make default"));
     await fits(
       menu,
-      `The Timing tab with Make default must fit the 640x480 window at 200% zoom, ${theme}`,
+      `The Timing tab with Make default must fit the 960x600 window at 150% zoom, ${theme}`,
     );
     await toEnd();
     await shoot(`lane-menu-make-default-${theme}-200.webp`);
@@ -278,7 +278,7 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
     await frames({ js });
     await fits(
       menu,
-      `The Look tab with the copy name must fit the 640x480 window at 200% zoom, ${theme}`,
+      `The Look tab with the copy name must fit the 960x600 window at 150% zoom, ${theme}`,
     );
     await shoot(`lane-menu-copy-${theme}-200.webp`);
   }
@@ -316,7 +316,7 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
     assert.deepEqual(
       await js(`(${fit.dialog.toString()})()`),
       [],
-      `The delete confirmation must fit the 640x480 window at 200% zoom, ${theme}`,
+      `The delete confirmation must fit the 960x600 window at 150% zoom, ${theme}`,
     );
     await shoot(`lane-menu-delete-${theme}-200.webp`);
   }
@@ -356,7 +356,7 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
   );
   for (const theme of THEMES) {
     await setTheme(theme);
-    await fits(warnings, `The Apply refusal must fit at 200% zoom, ${theme}`);
+    await fits(warnings, `The Apply refusal must fit at 150% zoom, ${theme}`);
     await frames({ js });
     await shoot(`catalog-apply-refused-${theme}-200.webp`);
   }
@@ -368,5 +368,6 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
   }
   await pressAfterBlur(warnings, "Dismiss");
   await wait(`!document.querySelector('[aria-label="GT: warnings"]')`);
+  await moveTo(window, 0, 0);
   await js("document.querySelector('[aria-label=Workspace]').click()");
 };

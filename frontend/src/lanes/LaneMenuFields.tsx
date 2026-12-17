@@ -4,6 +4,7 @@ import { reasonOf } from "../client/errors";
 import type { SettingsState } from "../generated/api";
 import type { SettingKey } from "../generated/settings";
 import { Button } from "../kit/Button";
+import { Icon } from "../kit/Icon";
 import { FormRow } from "../kit/Form";
 import { FIELD } from "../kit/look";
 import { useSettings } from "../client/settings";
@@ -98,7 +99,7 @@ export function Group({ label, children }: { label: string; children: ReactNode 
 
 /**
  * Saves the lane's `value` as the Personal setting new views start with. While the lane already has the saved
- * default it says so instead; a refusal shows beside the button. `usable` is false when the lane's value cannot be a
+ * default a check mark says so instead; a refusal shows beside the button. `usable` is false when the lane's value cannot be a
  * default.
  */
 export function MakeDefault({
@@ -120,7 +121,10 @@ export function MakeDefault({
   return (
     <div className="col-span-full flex flex-col items-start gap-s">
       {isDefault ? (
-        <span className="text-muted">Default for new views</span>
+        <span className="flex min-h-row items-center gap-xs text-success">
+          <Icon name="check" />
+          Default for new views
+        </span>
       ) : (
         <Button
           disabled={!usable}

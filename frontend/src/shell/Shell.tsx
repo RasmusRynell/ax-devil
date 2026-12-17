@@ -29,7 +29,7 @@ import { probeWebgl2 } from "../playback/webgl2Missing";
 import { GraphicsBanner, GraphicsDialog } from "./GraphicsAlert";
 import { TitleBar } from "./TitleBar";
 import { QuickSetupDialog } from "./QuickSetupDialog";
-import { RECENT_ID } from "../client/recents";
+import { RECENT_ID, useRecents } from "../client/recents";
 import { SettingsDialog } from "./SettingsDialog";
 import { ShortcutsDialog } from "./ShortcutsDialog";
 import { KeptStateProvider } from "../kit/keptState";
@@ -44,18 +44,7 @@ import { Welcome } from "./Welcome";
 import { viewId, viewOf, type ActivityItem } from "./views";
 import { toggleAppFullscreen, useAppFullscreen } from "../client/windowBridge";
 import { OPEN_WORKSPACE, saveWorkspace, usePickPath } from "../client/pickPath";
-
-const TEXT_INPUTS = new Set(["text", "search", "number", "email", "url", "tel", "password"]);
-
-/** Whether keys without Ctrl or Alt belong to the viewer: focus is on the page or the central area, and not in a text field. */
-function viewerOwnsPlainKeys(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return true;
-  const typing =
-    target.tagName === "TEXTAREA" ||
-    target.tagName === "SELECT" ||
-    (target instanceof HTMLInputElement && TEXT_INPUTS.has(target.type));
-  return !typing && (target === document.body || target.closest("main") !== null);
-}
+import { focusKeeps } from "./shortcutTarget";
 
 /** The View menu checks that are overlays of the Session's view, by command, and the setting each starts a Session from. */
 const OVERLAY_CHECKS = {
@@ -117,6 +106,9 @@ function ShellBody({ version }: { version: string }) {
   const allowed = useAllowed();
   const command = useCommand();
   const workspace = useDoc()?.workspace;
+  const recents = useRecents(
+    viewers.length === 0 || (sidebar.open && sidebar.view === "workspace"),
+  );
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const [notice, setNotice] = useState<string | null>(null);
   const [graphicsError] = useState(() => probeWebgl2());
@@ -273,8 +265,8 @@ function ShellBody({ version }: { version: string }) {
         [...COMMANDS, ...plugins.map(({ id }) => ({ id, repeats: false }))].find(
           (item) => shortcuts[item.id] === pressed && find(item.id),
         );
-      const plain = !event.ctrlKey && !event.altKey && !event.metaKey;
-      return match && !(plain && !viewerOwnsPlainKeys(event.target)) ? match : undefined;
+      const modified = event.ctrlKey || event.altKey || event.metaKey;
+      return match && !focusKeeps(event.target, event.key, modified) ? match : undefined;
     };
     const onKeyDown = (event: KeyboardEvent) => {
       const match = handled(event);
@@ -378,15 +370,39 @@ function ShellBody({ version }: { version: string }) {
               activeMain={main.activeIds}
               onSelect={activate}
             />
-            {sidebar.open && <Sidebar view={sidebar.view} onRun={run} onAddLive={addLive} />}
+            {sidebar.open && (
+              <Sidebar
+                view={sidebar.view}
+                recents={recents}
+                canAddBookmark={Boolean(find("add-bookmark"))}
+                hideNarrow={
+                  sidebar.view === "workspace" &&
+                  (workspace?.items.length ?? 0) === 0 &&
+                  viewers.length === 0 &&
+                  main.views.length === 0
+                }
+                onRun={run}
+                onAddLive={addLive}
+              />
+            )}
             <main
               data-cursor-region="main"
-              className={`flex min-h-0 min-w-0 flex-1 overflow-auto ${sidebar.open ? "max-sm:hidden" : ""}`}
+              className={`flex min-h-0 min-w-0 flex-1 overflow-auto ${
+                sidebar.open &&
+                !(
+                  sidebar.view === "workspace" &&
+                  (workspace?.items.length ?? 0) === 0 &&
+                  viewers.length === 0 &&
+                  main.views.length === 0
+                )
+                  ? "max-sm:hidden"
+                  : ""
+              }`}
             >
               {viewers.length > 0 || main.views.length > 0 ? (
                 <SplitArea onClosePlugin={main.close} />
               ) : (
-                <Welcome onRun={run} />
+                <Welcome recents={recents} onRun={run} />
               )}
             </main>
           </div>

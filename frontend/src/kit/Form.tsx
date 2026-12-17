@@ -101,6 +101,8 @@ interface RowProps {
   label: string;
   /** What sits after the label, such as a mark. */
   marker?: ReactNode;
+  /** Shows a subtle required asterisk beside the label so required fields are scannable before submission. */
+  required?: boolean;
   /** The id of the control, which the label names. */
   id?: string;
   /** The control, then anything that sits after it in the row. */
@@ -141,7 +143,16 @@ export const STACKED_GAP =
  * refusal sits under the control beside its label, and on the label's own line when the label stacks over the control,
  * so an error adds no height there.
  */
-export function FormRow({ label, marker, id, children, note, error, errorFor }: RowProps) {
+export function FormRow({
+  label,
+  marker,
+  required,
+  id,
+  children,
+  note,
+  error,
+  errorFor,
+}: RowProps) {
   return (
     <div
       className={`col-span-full grid grid-cols-subgrid gap-y-xs @max-sm:grid-cols-[auto_minmax(0,1fr)] @max-sm:gap-y-s ${STACKED_GAP}`}
@@ -150,7 +161,11 @@ export function FormRow({ label, marker, id, children, note, error, errorFor }: 
         htmlFor={id}
         className="col-start-1 row-start-1 flex min-h-row min-w-0 items-center gap-s self-start [overflow-wrap:anywhere]"
       >
-        {label}
+        <span
+          className={required ? "after:ml-xs after:text-danger after:content-['*']" : undefined}
+        >
+          {label}
+        </span>
         {marker}
       </label>
       <div className="col-start-2 row-start-1 flex min-w-0 flex-col gap-xs @max-sm:col-span-2 @max-sm:col-start-1 @max-sm:row-start-2">
@@ -254,7 +269,7 @@ export function FormInput({
   const list = `${id}-suggestions`;
   const input = useSelectOnOpen(selectOnOpen);
   return (
-    <FormRow label={label} marker={marker} id={id} note={note} error={error}>
+    <FormRow label={label} marker={marker} required={required} id={id} note={note} error={error}>
       <input
         ref={input}
         id={id}
@@ -323,7 +338,7 @@ export function FormSelect<T extends string>({
   const id = useId();
   const aria = controlAria(id, { required, error });
   return (
-    <FormRow label={label} marker={marker} id={id} note={note} error={error}>
+    <FormRow label={label} marker={marker} required={required} id={id} note={note} error={error}>
       <Dropdown
         id={id}
         listLabel={label}
@@ -374,7 +389,7 @@ export function FormCombo({
   const id = useId();
   const aria = controlAria(id, { required, error });
   return (
-    <FormRow label={label} marker={marker} id={id} note={note} error={error}>
+    <FormRow label={label} marker={marker} required={required} id={id} note={note} error={error}>
       <Dropdown
         id={id}
         listLabel={label}

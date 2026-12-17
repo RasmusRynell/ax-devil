@@ -11,26 +11,29 @@
   --color-panel: light-dark(var(--color-panel-light), var(--color-panel-dark));
   --color-popup: light-dark(#ffffff, #252627);
   --color-fg: light-dark(#263445, #cccccc);
-  --color-muted-light: #5a6a7d;
-  --color-muted-dark: #858585;
+  --color-muted-light: #3a4859;
+  --color-muted-dark: #c2c6cc; /* >= 8.5:1 on the popup and panel */
   --color-muted: light-dark(var(--color-muted-light), var(--color-muted-dark));
-  --color-disabled: light-dark(#7c8794, #6e6e6e);
-  --color-line: light-dark(#d5dee8, #252627);
+  --color-disabled: light-dark(#415062, #9fa4ac);
+  --color-line: light-dark(
+    #d5dee8,
+    #2f3134
+  ); /* a divider that still shows against the dark panel */
   --color-line-strong-light: #7b8d9f;
-  --color-line-strong-dark: #4e4f50; /* a quiet border on a recessed fill: about 1.9:1 on the popup, by decision */
+  --color-line-strong-dark: #636568; /* a quiet border on a recessed fill: about 2.6:1 on the popup and 3:1 on the panel, by decision */
   --color-line-strong: light-dark(var(--color-line-strong-light), var(--color-line-strong-dark));
   /* Fields and buttons: white or see-through in light; in dark a recessed fill, so a control reads without a bright outline. */
   --color-recess-dark: #1a1b1c;
   --color-field: light-dark(#ffffff, var(--color-recess-dark));
   --color-control: light-dark(transparent, var(--color-recess-dark));
   --color-accent-light: #23678d;
-  --color-accent-dark: #3994bc;
+  --color-accent-dark: #4ca8d1; /* 5.6:1 as text on the popup */
   --color-accent: light-dark(var(--color-accent-light), var(--color-accent-dark));
   /* The filled primary button under the pointer and pressed: deeper in light, lighter in dark, so its text keeps 4.5:1 or more. */
-  --color-accent-hover: light-dark(#1d5578, #5aa9cc);
-  --color-accent-press: light-dark(#194a6a, #6fb4d3);
+  --color-accent-hover: light-dark(#1d5578, #66b6da);
+  --color-accent-press: light-dark(#194a6a, #80c2e1);
   --color-hover: light-dark(#26344514, #cccccc14);
-  --color-scrim: light-dark(#f6f8fb99, #12131499);
+  --color-scrim: light-dark(#0f172a59, #0000008c);
   --color-loading-cover: light-dark(
     #f6f8fbc8,
     #121314c8
@@ -49,7 +52,7 @@
   /* The video surface and the controls over it look the same in both themes: near-black with white controls. */
   --color-canvas: #0e0f10;
   --color-on-canvas: #ffffff;
-  --color-on-canvas-muted: #b8bec6;
+  --color-on-canvas-muted: #dfe4ec;
   --color-canvas-hover: #ffffff24;
   --color-canvas-scrim: #000000cc;
   --color-canvas-line: #ffffff2e;
@@ -76,7 +79,7 @@
   --color-dot-3: light-dark(#b02f5c, #e07f9d);
   --color-dot-4: light-dark(#117a7a, #4fc3c3);
   --color-dot-5: light-dark(#6f45c2, #b18cf0);
-  --color-dot-6: light-dark(#7d6a00, #d6c25a);
+  --color-dot-6: light-dark(#3b5bdb, #748ffc);
   --color-dot-7: light-dark(#b04125, #e5806b);
 
   /* Participant colors, indexed by the backend's color number modulo the count; text on them is --presence-fg. */
@@ -138,9 +141,11 @@
   --tracking-caption: 0.08em;
 
   --spacing-icon: calc(var(--text-body) * 1.2);
-  --spacing-row: calc(var(--text-body) + 8px);
-  --spacing-header: calc(var(--text-body) + 12px);
-  --spacing-bar: calc(var(--text-body) + 16px);
+  --spacing-row: calc(var(--text-body) + 10px);
+  /* An icon button alone over the video: never below the WCAG 2.2 AA 24px target, while rows stay compact. */
+  --spacing-target: max(24px, var(--spacing-row));
+  --spacing-header: calc(var(--text-body) + 16px);
+  --spacing-bar: calc(var(--text-body) + 18px);
   --spacing-segment: calc(var(--spacing-row) - 2 * (var(--spacing-xs) + var(--spacing-hairline)));
   --spacing-activity: calc(var(--spacing-icon) * 2);
   --spacing-spinner: calc(
@@ -156,12 +161,21 @@
   ); /* five login rows, more scroll */
   --spacing-search-least: 12ch; /* the least the Live toolbar's search field keeps, so "Search" shows whole beside its icon buttons */
   --spacing-title-least: 6ch; /* the least a list row keeps of its title, which its aside gives way to */
-  --spacing-welcome: 40ch;
+  --spacing-welcome: 56ch;
   --spacing-field: 24ch;
   --spacing-field-wide: 42ch; /* a field that holds a `$NAME` reference */
   --spacing-form: 72ch; /* the form of the Add Live Stream dialog */
   --spacing-label: 22ch; /* the most a form's label column takes; a longer label wraps */
   --spacing-nav: 16ch; /* the vertical list of pages, wide enough for "Stream defaults" */
+  /* Container thresholds for docked transport, media tools takeover, and workspace hub layout. */
+  --container-tools: 40ch; /* Below this, Media tools takes the whole viewer. */
+  --container-compact: 24ch;
+  --container-clock: 34ch;
+  --container-deck: 68ch;
+  --container-hub: 72ch;
+  --container-transport: 36ch;
+  --container-transport-steps: 26ch;
+  --container-transport-least: 16ch;
   --container-pages: 64ch; /* the room a list of pages needs beside its page; in less it runs along the top */
   --spacing-panel: 48ch;
   --spacing-popover: 44ch; /* the content of the lane settings popover, inside the 48ch a popover may take */
@@ -171,6 +185,9 @@
     var(--text-size-larger) * 2
   ); /* room for "Aa" at the largest size, whatever is chosen */
 }
+
+/* Short viewports (e.g. minimum window at 150% zoom) tighten vertical chrome when needed. */
+@custom-variant short (@media (max-height: 25rem));
 
 /* Strokes: the accent edge of a selected tab or view, and the keyboard focus ring (inset where an edge would clip it; `within` for a label around a hidden native input). */
 @utility border-b-edge {
@@ -311,6 +328,78 @@
   left: calc(100% * var(--from));
   width: max(1px, 100% * var(--span));
   background: var(--color-canvas-cached);
+}
+
+/* Native range input with a transparent track (the wrapper draws the rail and active fill) and a crisp circular thumb.
+   No color transitions so live theme switches stay instant. */
+@utility range-input {
+  display: block;
+  appearance: none;
+  background: transparent;
+  &:focus-visible {
+    outline: none;
+  }
+  &::-webkit-slider-runnable-track {
+    height: 100%;
+    background: transparent;
+  }
+  &::-webkit-slider-thumb {
+    appearance: none;
+    pointer-events: auto;
+    box-sizing: border-box;
+    width: 14px;
+    height: 14px;
+    margin-top: 3px;
+    border-radius: var(--radius-pill);
+    border: 2px solid var(--color-popup);
+    background: var(--color-accent);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.32);
+    cursor: grab;
+  }
+  &:hover:not(:disabled)::-webkit-slider-thumb {
+    background: var(--color-accent-hover);
+    box-shadow:
+      0 1px 3px rgb(0 0 0 / 0.32),
+      0 0 0 3px color-mix(in srgb, var(--color-accent) 26%, transparent);
+  }
+  &:active:not(:disabled)::-webkit-slider-thumb {
+    background: var(--color-accent-press);
+    cursor: grabbing;
+  }
+  &:focus-visible::-webkit-slider-thumb {
+    outline: var(--stroke-focus) solid var(--color-accent);
+    outline-offset: 2px;
+  }
+  &:disabled::-webkit-slider-thumb {
+    border-color: var(--color-popup);
+    background: var(--color-line-strong);
+    box-shadow: none;
+    cursor: default;
+  }
+  &[aria-invalid="true"]::-webkit-slider-thumb {
+    background: var(--color-danger);
+  }
+  &::-moz-range-track {
+    height: 100%;
+    background: transparent;
+  }
+  &::-moz-range-thumb {
+    pointer-events: auto;
+    box-sizing: border-box;
+    width: 14px;
+    height: 14px;
+    border-radius: var(--radius-pill);
+    border: 2px solid var(--color-popup);
+    background: var(--color-accent);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.32);
+    cursor: grab;
+  }
+  &:disabled::-moz-range-thumb {
+    border-color: var(--color-popup);
+    background: var(--color-line-strong);
+    box-shadow: none;
+    cursor: default;
+  }
 }
 
 /* Theme choices; "auto" follows the operating system live. */

@@ -7,7 +7,7 @@ const CARD = "document.querySelector('[aria-hidden] > canvas')";
 
 module.exports.run = async ({ window }) => {
   const { js, wait } = page(window);
-  await setView(window, [900, 700], 1);
+  await setView(window, [960, 700], 1);
   window.setPosition(30, 30);
   await openAddVideo(window);
   const fixture = path.join(SMOKE_ROOT, "fixtures/video/long_gop_h264.mp4");

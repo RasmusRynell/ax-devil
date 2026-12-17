@@ -1,6 +1,6 @@
 // The smoke test's Plugins scenario, with the demo plugin installed: its frontend ES module loads in-process,
 // mounts its sidebar view with live plugin context, and unmounts cleanly on removal. Its command's dialog, opened
-// from the Plugins menu over a video with a lane, fits the smallest window at 200% zoom in both themes.
+// from the Plugins menu over a video with a lane, fits the smallest window at 150% zoom in both themes.
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const fit = require("./fit.cjs");
@@ -49,8 +49,8 @@ async function checkFrontend(window) {
 
   await restoreTheme(async () => {
     try {
-      for (const zoom of [1, 2]) {
-        await setView(window, zoom === 1 ? [1200, 800] : [640, 480], zoom);
+      for (const zoom of [1, 1.5]) {
+        await setView(window, zoom === 1 ? [1200, 800] : [960, 600], zoom);
         for (const theme of THEMES) {
           await setTheme(window, theme);
           await frames({ js });
@@ -79,7 +79,7 @@ async function checkFrontend(window) {
 
 /**
  * The demo plugin's command dialog: its Plugins menu entry over a video with one lane opens a lane picker and the folder option,
- * and the dialog fits the smallest window at 200% zoom, in both themes. Runs in a backend of its own, which has the video.
+ * and the dialog fits the smallest window at 150% zoom, in both themes. Runs in a backend of its own, which has the video.
  */
 async function checkRunDialog() {
   await inBackendWindow(
@@ -110,13 +110,13 @@ async function checkRunDialog() {
         await wait(
           "document.querySelector('dialog[open] [role=combobox]') && document.querySelector('dialog[open] input:not([role=combobox])')",
         );
-        await setView(window, [640, 480], 2);
+        await setView(window, [960, 600], 1.5);
         for (const theme of THEMES) {
           await setTheme(window, theme);
           assert.deepEqual(
             await js(`(${fit.dialog.toString()})()`),
             [],
-            `The plugin command dialog must fit the 640x480 window at 200% zoom, ${theme}`,
+            `The plugin command dialog must fit the 960x600 window at 150% zoom, ${theme}`,
           );
         }
         await js(

@@ -1,8 +1,7 @@
 // The smoke test's transport scenario, on the video the video scenario opened: what the browser does with the seek
 // bar's track, and with controls that have faded out.
-const { pressShortcut } = require("./shortcut-input.cjs");
 const assert = require("node:assert/strict");
-const { center, hideChrome, page, settled, showChrome, until } = require("./smoke-kit.cjs");
+const { center, page, settled, showChrome, until } = require("./smoke-kit.cjs");
 
 const SHOWN = `Number.parseInt(document.querySelector("input[aria-label=Frame]")?.value ?? "")`;
 const TRANSPORT = "document.querySelector('[data-keeps-chrome=transport]')";
@@ -51,37 +50,29 @@ async function seekTrack(window) {
 }
 
 /**
- * A faded transport takes no click, so the video under it does; the keyboard focus on one of its controls shows it
- * again, with its clicks.
+ * The docked transport sits below the video without overlapping it and stays visible and interactive without hover.
  */
-async function fadedControls(window) {
+async function dockedControls(window) {
   const { js } = page(window);
-  await hideChrome(window);
   assert.equal(
+    await js(`Number(getComputedStyle(${TRANSPORT}).opacity)`),
+    1,
+    "The docked transport stays visible",
+  );
+  assert.notEqual(
     await js(`getComputedStyle(${TRANSPORT}).pointerEvents`),
     "none",
-    "A faded transport takes no pointer",
+    "The docked transport stays interactive",
   );
-  const overVideo = await js(`(() => {
+  const separate = await js(`(() => {
     const t = ${TRANSPORT}.getBoundingClientRect();
-    const hit = document.elementFromPoint(t.left + t.width / 2, t.top + t.height / 2);
-    return !!hit && !${TRANSPORT}.contains(hit) && !!hit.closest('[data-chrome-idle]');
+    const c = document.querySelector('canvas').getBoundingClientRect();
+    return t.top >= c.bottom - 1;
   })()`);
-  assert.ok(overVideo, "A click where a faded control lies reaches the video");
-  // A key press first, so the focus a script gives counts as the keyboard's.
-  pressShortcut(window, "Shift");
-  await js(`${TRANSPORT}.querySelector('button').focus()`);
-  await until(
-    () =>
-      js(
-        `Number(getComputedStyle(${TRANSPORT}).opacity) === 1 && getComputedStyle(${TRANSPORT}).pointerEvents !== 'none'`,
-      ),
-    "the transport is shown while a control has the keyboard focus",
-  );
-  await js("document.activeElement.blur()");
+  assert.ok(separate, "The docked transport sits below the video canvas without overlapping it");
 }
 
 module.exports.transport = async (window) => {
   await seekTrack(window);
-  await fadedControls(window);
+  await dockedControls(window);
 };

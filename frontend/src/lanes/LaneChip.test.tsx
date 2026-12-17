@@ -163,6 +163,23 @@ describe("lane chip", () => {
     expect(panel.textContent).toContain("/rules/1: no field");
   });
 
+  it("shows that its filter hides objects while the menu is closed", () => {
+    const chip = (expression: string) => (
+      <FakeSettings>
+        <LaneChip
+          lane={lane({ status: READY, settings: { ...LANE_SETTINGS, expression } })}
+          catalogs={[]}
+          cadence={null}
+          onChange={() => {}}
+        />
+      </FakeSettings>
+    );
+    const { rerender } = render(chip(""));
+    expect(screen.queryByRole("img", { name: /filtered/ })).toBeNull();
+    rerender(chip("score > 0.5"));
+    expect(screen.getByRole("img", { name: "DET: filtered (1 changed)" })).toBeTruthy();
+  });
+
   it("drops the name but keeps the lane's controls when asked to hide it", () => {
     const chip = (hideName: boolean) => (
       <FakeSettings>

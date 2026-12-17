@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type {
   HandlersInfo,
   LiveExpansions,
@@ -8,6 +8,7 @@ import type {
 import { SETTINGS, type SettingKey } from "../generated/settings";
 import type { Asked } from "../live/discovery";
 import { referenceIn, SET_PASSWORD, viaText } from "../live/expansions";
+import { SectionCaption } from "../kit/SectionCaption";
 import { Button } from "../kit/Button";
 import { FormCombo, FormInput, FormSection, FormSelect, FormStack } from "../kit/Form";
 import {
@@ -162,7 +163,17 @@ function resolutionStatus(
     : "Resolutions not read yet";
 }
 
-/** The rows of the camera and its stream, down to the stream address of its own. */
+const ADVANCED = [
+  "protocol",
+  "port",
+  "head",
+  "rtsp_route",
+  "rtsp_port",
+  "resolution",
+  "url",
+] as const;
+
+/** The rows of the camera and its stream, with essential connection fields up front and advanced options folded. */
 export function ConnectionRows({
   resolutions,
   sizes,
@@ -174,67 +185,94 @@ export function ConnectionRows({
   hostUsable: boolean;
 }) {
   const { form, set, settings } = props;
+  const [expanded, setExpanded] = useState(() =>
+    ADVANCED.some(
+      (field) => form[field] !== (field === "head" ? textOf(settings["camera.head"]) : ""),
+    ),
+  );
+  const invalid = ADVANCED.some((field) => props.errors[field]);
+  if (invalid && !expanded) setExpanded(true);
   const status = resolutionStatus(resolutions, hostUsable, sizes);
   // The web API carries the stream, so the RTSP port is not used.
   const viaWebApi = (form.rtsp_route || textOf(settings["camera.rtsp_route"])) === "web_api";
   return (
     <>
-      {input(props, "label", "Name", {
-        placeholder: nameHint(props),
-        selectOnOpen: props.hidden !== null,
-      })}
-      {input(props, "host", "Host", {
-        placeholder: hint(props, "host") ?? (hostUsable ? undefined : "Required"),
-      })}
-      {input(props, "username", "Username")}
-      {input(props, "password", "Password", { masked: true })}
-      <FormSelect
-        label="Protocol"
-        {...rowState(props, "protocol")}
-        value={form.protocol}
-        options={[
-          ["", `Default (${nameOf("camera.protocol", textOf(settings["camera.protocol"]))})`],
-          ...(optionsOf("camera.protocol") as readonly (readonly [LiveForm["protocol"], string])[]),
-        ]}
-        onChange={(value) => set("protocol", value)}
-      />
-      {number(props, "port", "Port", 65535, { placeholder: "Standard" })}
-      {number(props, "head", "Camera head", 9999)}
-      <FormSelect
-        label="RTSP route"
-        {...rowState(props, "rtsp_route")}
-        value={form.rtsp_route}
-        options={[
-          ["", `Default (${nameOf("camera.rtsp_route", textOf(settings["camera.rtsp_route"]))})`],
-          ...(optionsOf("camera.rtsp_route") as readonly (readonly [
-            LiveForm["rtsp_route"],
-            string,
-          ])[]),
-        ]}
-        onChange={(value) => set("rtsp_route", value)}
-      />
-      {number(props, "rtsp_port", "RTSP port", 65535, { disabled: viaWebApi })}
-      <FormCombo
-        label="Resolution"
-        {...rowState(props, "resolution")}
-        value={form.resolution}
-        placeholder="Camera default"
-        options={[
-          { value: "", label: "Camera default" },
-          ...(sizes.length
-            ? sizes.map((size) => ({ value: size, label: size }))
-            : [{ value: status, label: status, disabled: true }]),
-        ]}
-        onChange={(value) => set("resolution", value)}
-        onOpen={() => {
-          // An answer with no parameters, or none at all, is read again when the list is opened; one the camera gave
-          // for the connection is kept, even when the head in it lists no sizes.
-          const { state } = resolutions;
-          const kept = state.phase === "ready" && state.value.listed;
-          if (!kept && ["idle", "failed", "ready"].includes(state.phase)) resolutions.reload();
-        }}
-      />
-      {input(props, "url", "Custom stream URL")}
+      <FormSection heading="Connection">
+        {input(props, "label", "Name", {
+          placeholder: nameHint(props),
+          selectOnOpen: props.hidden !== null,
+        })}
+        {input(props, "host", "Host", {
+          placeholder:
+            hint(props, "host") ?? (hostUsable ? undefined : "e.g. 192.168.1.10 or camera.local"),
+        })}
+        {input(props, "username", "Username")}
+        {input(props, "password", "Password", { masked: true })}
+      </FormSection>
+      <div className="col-span-full -ml-m">
+        <SectionCaption
+          plain
+          heading="Advanced connection"
+          fold={{ open: expanded, onToggle: () => setExpanded(!expanded) }}
+        />
+      </div>
+      {expanded && (
+        <>
+          <FormSelect
+            label="Protocol"
+            {...rowState(props, "protocol")}
+            value={form.protocol}
+            options={[
+              ["", `Default (${nameOf("camera.protocol", textOf(settings["camera.protocol"]))})`],
+              ...(optionsOf("camera.protocol") as readonly (readonly [
+                LiveForm["protocol"],
+                string,
+              ])[]),
+            ]}
+            onChange={(value) => set("protocol", value)}
+          />
+          {number(props, "port", "Port", 65535, { placeholder: "Standard" })}
+          {number(props, "head", "Camera head", 9999)}
+          <FormSelect
+            label="RTSP route"
+            {...rowState(props, "rtsp_route")}
+            value={form.rtsp_route}
+            options={[
+              [
+                "",
+                `Default (${nameOf("camera.rtsp_route", textOf(settings["camera.rtsp_route"]))})`,
+              ],
+              ...(optionsOf("camera.rtsp_route") as readonly (readonly [
+                LiveForm["rtsp_route"],
+                string,
+              ])[]),
+            ]}
+            onChange={(value) => set("rtsp_route", value)}
+          />
+          {number(props, "rtsp_port", "RTSP port", 65535, { disabled: viaWebApi })}
+          <FormCombo
+            label="Resolution"
+            {...rowState(props, "resolution")}
+            value={form.resolution}
+            placeholder="Camera default"
+            options={[
+              { value: "", label: "Camera default" },
+              ...(sizes.length
+                ? sizes.map((size) => ({ value: size, label: size }))
+                : [{ value: status, label: status, disabled: true }]),
+            ]}
+            onChange={(value) => set("resolution", value)}
+            onOpen={() => {
+              // An answer with no parameters, or none at all, is read again when the list is opened; one the camera gave
+              // for the connection is kept, even when the head in it lists no sizes.
+              const { state } = resolutions;
+              const kept = state.phase === "ready" && state.value.listed;
+              if (!kept && ["idle", "failed", "ready"].includes(state.phase)) resolutions.reload();
+            }}
+          />
+          {input(props, "url", "Custom stream URL")}
+        </>
+      )}
     </>
   );
 }
@@ -308,7 +346,11 @@ function Choice({
       options={[["", status.text], ...choices.map((choice) => [choice, choice] as const)]}
       onChange={(choice) => props.set(field, choice)}
       extra={
-        <Button className="shrink-0" disabled={state.phase === "loading"} onClick={onRefresh}>
+        <Button
+          className="shrink-0"
+          disabled={state.phase === "loading" || !hostUsable}
+          onClick={onRefresh}
+        >
           Refresh
         </Button>
       }
@@ -316,9 +358,13 @@ function Choice({
   );
 }
 
+const MQTT_ADVANCED = ["broker_user", "broker_pass", "broker_port"] as const;
+
 /** The overlay: where it comes from, how it is read, and the page of what its transport needs. */
 export function OverlayGroup({
   handlers,
+  handlersFailure,
+  onRetryHandlers,
   lists,
   hostUsable,
   onMode,
@@ -326,12 +372,22 @@ export function OverlayGroup({
   ...props
 }: PanelProps & {
   handlers: HandlersInfo | null;
+  /** Why the decoders could not be listed, with a way to ask again; `null` while they are, or are being, listed. */
+  handlersFailure: string | null;
+  onRetryHandlers: () => void;
   lists: Record<Listed, Listing>;
   hostUsable: boolean;
   onMode: (mode: OverlayMode) => void;
   onRefresh: (mode: Listed) => void;
 }) {
-  const { form, set } = props;
+  const { form, set, settings } = props;
+  const [mqttExpanded, setMqttExpanded] = useState(() =>
+    MQTT_ADVANCED.some(
+      (field) => form[field] !== (field === "broker_port" ? textOf(settings["broker.port"]) : ""),
+    ),
+  );
+  const mqttInvalid = MQTT_ADVANCED.some((field) => props.errors[field]);
+  if (mqttInvalid && !mqttExpanded) setMqttExpanded(true);
   const mode = form.overlay;
   // Only a decoder of streaming, timestamped records can decode a live stream.
   const decoders = (handlers?.decoders ?? []).filter((decoder) => decoder.live);
@@ -358,10 +414,21 @@ export function OverlayGroup({
     mqtt: (
       <>
         {input(props, "broker_host", "MQTT host")}
-        {input(props, "broker_user", "MQTT username")}
-        {input(props, "broker_pass", "MQTT password", { masked: true })}
-        {number(props, "broker_port", "MQTT port", 65535)}
         {choice("mqtt", "source_key", "Data source", "data sources")}
+        <div className="col-span-full -ml-m">
+          <SectionCaption
+            plain
+            heading="Advanced MQTT"
+            fold={{ open: mqttExpanded, onToggle: () => setMqttExpanded(!mqttExpanded) }}
+          />
+        </div>
+        {mqttExpanded && (
+          <>
+            {input(props, "broker_user", "MQTT username")}
+            {input(props, "broker_pass", "MQTT password", { masked: true })}
+            {number(props, "broker_port", "MQTT port", 65535)}
+          </>
+        )}
       </>
     ),
     datahub: (
@@ -383,12 +450,28 @@ export function OverlayGroup({
         onChange={onMode}
       />
       <FormSelect
-        label="Handler type"
+        label="Data handler"
         {...rowState(props, "handler")}
         value={form.handler}
         disabled={mode === "none"}
+        failed={handlersFailure !== null && mode !== "none"}
+        title={handlersFailure ?? undefined}
+        extra={
+          handlersFailure !== null && (
+            <Button className="shrink-0" onClick={onRetryHandlers}>
+              Retry
+            </Button>
+          )
+        }
         options={[
-          ["", mode === "none" ? "(None)" : "Required"],
+          [
+            "",
+            mode === "none"
+              ? "(None)"
+              : handlersFailure !== null
+                ? "Data handlers did not load"
+                : "Required",
+          ],
           ...decoders.map((decoder) => [decoder.handler, decoder.display_name] as const),
           ...(missing ? [[form.handler, `${form.handler} (unavailable)`] as const] : []),
         ]}

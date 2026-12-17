@@ -206,11 +206,11 @@ async function loadingShots(window) {
     /** @type {[number[], number, string][]} */
     const views = [
       [[1100, 720], 1, ""],
-      [[640, 480], 2, "-200"],
+      [[960, 600], 1.5, "-150"],
     ];
     for (const [size, zoom, suffix] of views) {
       // The sidebar fills the smallest window, so it is closed there as in the frame info check.
-      if (zoom === 2) await js("document.querySelector('[aria-label=Workspace]').click()");
+      if (zoom > 1) await js("document.querySelector('[aria-label=Workspace]').click()");
       await setView(window, size, zoom);
       assert.deepEqual(
         await js(`(${loadingCover.toString()})()`),
@@ -218,7 +218,7 @@ async function loadingShots(window) {
         `The loading indicator must cover the pane at ${size.join("x")} and ${zoom * 100}% zoom in the ${theme} theme`,
       );
       await saveScreenshot(window, `video-loading-${theme}${suffix}.webp`);
-      if (zoom === 2) {
+      if (zoom > 1) {
         await setView(window, [1100, 720], 1);
         await js("document.querySelector('[aria-label=Workspace]').click()");
       }
@@ -378,19 +378,19 @@ async function fullscreen(window) {
     );
     // The frame info stays open while the window shrinks to its minimum and zooms to 200%, with the sidebar closed.
     await js("document.querySelector('[aria-label=Workspace]').click()");
-    for (const zoom of [1, 2]) {
-      await setView(window, [640, 480], zoom);
+    for (const zoom of [1, 1.5]) {
+      await setView(window, [960, 600], zoom);
       const cut = await expectInfoHud(
         window,
-        `the 640x480 window at ${zoom * 100}% zoom in the ${theme} theme`,
+        `the 960x600 window at ${zoom * 100}% zoom in the ${theme} theme`,
       );
       // Only the smallest view cannot hold every row, which is the case the cut is for.
-      if (zoom === 2)
-        assert.equal(cut, true, "The frame info is cut at 200% zoom in the smallest window");
-      await shoot(`video-info-min-${theme}${zoom === 1 ? "" : "-200"}.webp`);
+      if (zoom > 1)
+        assert.equal(cut, true, "The frame info is cut at 150% zoom in the smallest window");
+      await shoot(`video-info-min-${theme}${zoom === 1 ? "" : "-150"}.webp`);
       await expectHeaderPriority(
         window,
-        `in the 640x480 window at ${zoom * 100}% zoom in the ${theme} theme`,
+        `in the 960x600 window at ${zoom * 100}% zoom in the ${theme} theme`,
       );
     }
     await setView(window, [1100, 720], 1);

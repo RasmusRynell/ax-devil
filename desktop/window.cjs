@@ -39,7 +39,10 @@ const EXPORT_FILTERS = { mp4: "MP4 Video", png: "PNG Image", csv: "CSV" };
 const WORKSPACE_SUFFIX = ".ax-devil.workspace";
 
 // Zoom keys the shell handles itself (the backend refuses them as shortcuts), by the key that triggers them.
+// Electron's zoomFactor is 1.2 ** zoomLevel; clamp interactive zoom to 80%–150%.
 const ZOOM_STEPS = { "=": 0.5, "+": 0.5, "-": -0.5, 0: null };
+const MIN_ZOOM_LEVEL = Math.log(0.8) / Math.log(1.2);
+const MAX_ZOOM_LEVEL = Math.log(1.5) / Math.log(1.2);
 
 // The name of the file the backend logs to, in a folder of its own.
 const LOG_FILE_NAME = "ax-devil.log";
@@ -88,8 +91,8 @@ async function openWindow(
     title: "ax-devil",
     icon: windowIcon(),
     ...bounds,
-    minWidth: 640,
-    minHeight: 480,
+    minWidth: 960,
+    minHeight: 600,
     // On macOS a window cannot be larger than its screen, and a CI runner's screen is small; the smoke test's sizes
     // do not depend on the screen.
     enableLargerThanScreen: process.argv.includes("--smoke-test"),
@@ -124,7 +127,8 @@ async function openWindow(
     if (input.type !== "keyDown" || !zoomModifier || input.alt) return;
     const step = ZOOM_STEPS[input.key];
     if (step === undefined || !reserved.includes(`Ctrl+${input.key}`)) return;
-    contents.setZoomLevel(step === null ? 0 : contents.getZoomLevel() + step);
+    const next = step === null ? 0 : contents.getZoomLevel() + step;
+    contents.setZoomLevel(Math.max(MIN_ZOOM_LEVEL, Math.min(MAX_ZOOM_LEVEL, next)));
     event.preventDefault();
   });
   contents.setWindowOpenHandler(({ url: target }) => {

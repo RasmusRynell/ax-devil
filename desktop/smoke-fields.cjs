@@ -62,9 +62,10 @@ module.exports.run = () =>
           return Math.abs(pane.getBoundingClientRect().width - area.clientWidth) <= 1;
         })()`);
         await wait(`(() => {
+          const headers = document.querySelectorAll('[data-lane-header]');
           const cells = document.querySelectorAll('[data-cursor-id^="frame:"]');
           const end = document.querySelector('canvas[role=img]').getBoundingClientRect().right;
-          return Math.abs(cells[cells.length - 1].getBoundingClientRect().right - end) <= 1;
+          return headers.length > 0 && cells.length === headers.length && Math.abs(headers[headers.length - 1].getBoundingClientRect().right - end) <= 1;
         })()`);
         const { x, y } = await settled(
           window,
@@ -109,8 +110,8 @@ module.exports.run = () =>
       // The smallest window at normal zoom and at 200%, with the sidebar closed: the page fits, apart from the
       // values it cuts with an ellipsis on purpose (the id's middle, a long value's end).
       await js("document.querySelector('[aria-label=Workspace]').click()");
-      for (const zoom of [1, 2]) {
-        await setView(window, [640, 480], zoom);
+      for (const zoom of [1, 1.5]) {
+        await setView(window, [960, 600], zoom);
         await wait(`document.querySelector('${INSPECTOR} [aria-busy=false]')`);
         // The list holds only the rows near the top until it scrolls: check it at the top and at the end.
         for (const end of [false, true]) {
@@ -121,12 +122,12 @@ module.exports.run = () =>
           assert.deepEqual(
             await js(`(${fit.panel.toString()})(${JSON.stringify(INSPECTOR)}, true)`),
             [],
-            `The object page must fit the 640x480 window at ${zoom * 100}% zoom${end ? ", scrolled to its end" : ""}`,
+            `The object page must fit the 960x600 window at ${zoom * 100}% zoom${end ? ", scrolled to its end" : ""}`,
           );
         }
         await js(`document.querySelector('${INSPECTOR} .overflow-y-auto').scrollTo(0, 0)`);
         await settle();
-        if (zoom === 2) await inBothThemes("inspector-fields-200");
+        if (zoom > 1) await inBothThemes("inspector-fields-200");
       }
       await setView(window, [1500, 720], 1);
       await js("document.querySelector('[aria-label=Workspace]').click()");

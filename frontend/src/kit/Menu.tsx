@@ -81,7 +81,7 @@ interface EntriesProps extends Props {
 }
 
 const ROW =
-  "flex h-row w-full items-center gap-m rounded-control bg-transparent px-m text-left text-fg focus:bg-hover focus:outline-none disabled:text-disabled";
+  "flex h-row w-full items-center gap-m rounded-control bg-transparent px-m text-left text-fg focus:bg-hover focus-ring-inset disabled:text-disabled";
 
 function Entries({ entries, checked, expanded, toggle, onSelect }: EntriesProps) {
   const hasChecks = entries.some((entry) => entry.kind === "check");

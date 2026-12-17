@@ -1,5 +1,5 @@
 import { shortcutDisplay } from "./shortcut";
-import type { ButtonHTMLAttributes } from "react";
+import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { SQUARE } from "./look";
@@ -8,6 +8,8 @@ interface Props extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"
   icon: IconName;
   /** The accessible name and tooltip. */
   label: string;
+  /** Optional text shown beside the icon when space permits; the accessible name stays `label`. */
+  caption?: ReactNode;
   /** The key that does the same, added to the tooltip as in `Settings (Ctrl+,)`; the accessible name stays the label. */
   shortcut?: string | null;
   /** White on the near-black video scrim, instead of the theme's text color. */
@@ -21,10 +23,11 @@ const QUIET_ICON =
 const ON_CANVAS =
   "inline-flex min-h-row cursor-pointer items-center bg-transparent text-on-canvas enabled:hover:bg-canvas-hover focus-ring-inset disabled:cursor-default disabled:opacity-40";
 
-/** A borderless icon-only button, one row square; for bars, headers and video controls. */
+/** A borderless icon button, one row square (or wider when `caption` is shown); for bars, headers and video controls. */
 export function IconButton({
   icon,
   label,
+  caption,
   shortcut,
   onCanvas = false,
   className = "",
@@ -39,6 +42,7 @@ export function IconButton({
       {...rest}
     >
       <Icon name={icon} />
+      {caption}
     </button>
   );
 }

@@ -523,7 +523,10 @@ export function InspectorLines({
         >
           {pinned.length > 0 && (
             <>
-              <section aria-label="Pinned" className="shrink-0">
+              <section
+                aria-label="Pinned"
+                className="shrink-0 border-b border-line bg-accent/5 pb-xs"
+              >
                 <SectionCaption heading="Pinned" count={pinned.length} />
                 <div
                   role="list"

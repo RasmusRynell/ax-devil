@@ -19,24 +19,19 @@ export type Controls = Pick<
 /** The Media tools button, with the key that does the same; it stays enabled for a seat that may not change the video, since the panel is a view-scope command. */
 export interface TransportTools {
   open: boolean;
+  selected?: boolean;
   shortcut: string | null;
   onToggle: () => void;
+  /** Current picture zoom factor (> 1 when zoomed in) and one-click reset to fit. */
+  zoom?: { factor: number; shortcut?: string | null; onReset?: () => void };
 }
 
 const BUTTON = "size-row rounded-control";
 // Space and Enter activate the focused button, not the shell's play-pause.
 const BUTTON_KEYS = ownKeys(new Set([" ", "Enter"]));
 
-// The controls fade with the pointer's rest (see chromeVisibility) and stay while a control has the keyboard focus ring.
-const CONTROLS =
-  "pointer-events-auto flex flex-col rounded-t-popup border border-canvas-line bg-canvas-scrim px-l py-xs text-on-canvas shadow-float transition-opacity duration-200 ease-out-cubic motion-reduce:transition-none group-data-[chrome=hidden]:not-has-[:focus-visible]:opacity-0 group-data-[chrome=hidden]:not-has-[:focus-visible]:pointer-events-none group-data-[chrome=hidden]:not-has-[:focus-visible]:delay-200";
-
-/**
- * Bottom-overlaid transport chrome shared by viewers: optional pinned status and alert above the fading bar,
- * an optional rail above the controls, Play/Pause on the left, Media tools on the right, and slots in between.
- */
+/** One docked row shared by live and recorded viewers, with feed alerts above it. */
 export function TransportBar({
-  pinned,
   alert,
   alertAction,
   rail,
@@ -46,13 +41,11 @@ export function TransportBar({
   tools,
   label,
 }: {
-  /** Status indicators kept visible above the bar when the controls fade. */
-  pinned?: ReactNode;
-  /** Error or warning content shown in an alert box above the fading bar. */
+  /** Error or warning content shown in an alert box above the controls. */
   alert?: ReactNode;
   /** Action button rendered beside `alert` inside the alert box. */
   alertAction?: ReactNode;
-  /** Optional rail above the controls row. */
+  /** Optional rail between the actions and the readouts. */
   rail?: ReactNode;
   /** Play/pause action on the left edge. */
   play: { playing: boolean; disabled: boolean; onToggle: () => void };
@@ -64,27 +57,18 @@ export function TransportBar({
   /** Accessible name of the toolbar. */
   label: string;
 }) {
+  const zoomed = tools?.zoom && tools.zoom.factor > 1.005 ? tools.zoom : null;
   return (
     <div
       data-transport-bar=""
-      className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-start gap-s text-on-canvas"
+      className="@container shrink-0 border-t border-canvas-line bg-canvas text-on-canvas"
     >
-      {pinned && (
-        <div className="w-full px-inset">
-          <div
-            data-keeps-chrome="status"
-            className="pointer-events-auto inline-flex max-w-full flex-wrap items-center gap-xs rounded-popup border border-canvas-line bg-canvas-scrim p-xs shadow-float"
-          >
-            {pinned}
-          </div>
-        </div>
-      )}
       {alert && (
-        <div className="w-full px-inset">
+        <div className="w-full px-s">
           <div
             role="alert"
             data-keeps-chrome="alert"
-            className="pointer-events-auto flex w-fit max-w-full items-center gap-m rounded-popup border border-canvas-line bg-canvas-scrim px-m py-xs text-on-canvas shadow-float"
+            className="flex min-w-0 items-center gap-s text-small text-on-canvas-danger"
           >
             {alert}
             {alertAction}
@@ -95,37 +79,67 @@ export function TransportBar({
         role="toolbar"
         aria-label={label}
         data-keeps-chrome="transport"
-        className={`w-full ${CONTROLS}`}
+        className="flex min-w-0 flex-wrap items-center @compact:gap-x-xs @compact:px-s @deck:flex-nowrap @deck:gap-s @deck:px-m @deck:py-xs"
       >
-        {rail}
-        <div className="flex flex-wrap items-center gap-x-xs">
+        <IconButton
+          onCanvas
+          icon={play.playing ? "pause" : "play"}
+          label={play.playing ? "Pause" : "Play"}
+          data-cursor-id="transport:play"
+          disabled={play.disabled}
+          onClick={play.onToggle}
+          className={BUTTON}
+        />
+        {left}
+        {rail && (
+          <div className="order-first min-w-0 basis-full @deck:order-none @deck:mx-s @deck:basis-0 @deck:flex-1">
+            {rail}
+          </div>
+        )}
+        <div
+          aria-hidden="true"
+          className={rail ? "min-w-0 flex-1 @deck:hidden" : "min-w-0 flex-1"}
+        />
+        {right}
+        {zoomed && (
           <IconButton
             onCanvas
-            icon={play.playing ? "pause" : "play"}
-            label={play.playing ? "Pause" : "Play"}
-            data-cursor-id="transport:play"
-            disabled={play.disabled}
-            onClick={play.onToggle}
-            className={BUTTON}
+            icon="rotate-ccw"
+            label="Reset zoom"
+            caption={
+              <span className="font-mono text-aside tabular-nums">
+                {Math.round(zoomed.factor * 100)}%
+              </span>
+            }
+            shortcut={zoomed.shortcut}
+            data-cursor-id="transport:zoom-reset"
+            disabled={!zoomed.onReset}
+            onClick={zoomed.onReset}
+            onKeyDown={BUTTON_KEYS}
+            onKeyUp={BUTTON_KEYS}
+            className="w-auto gap-xs rounded-control bg-canvas-accent/35 px-s"
           />
-          {left}
-          <span className="flex-1" />
-          {right}
-          {tools && (
-            <IconButton
-              onCanvas
-              icon="layers"
-              label="Media tools"
-              shortcut={tools.shortcut}
-              data-cursor-id="transport:media-tools"
-              aria-pressed={tools.open}
-              onClick={tools.onToggle}
-              onKeyDown={BUTTON_KEYS}
-              onKeyUp={BUTTON_KEYS}
-              className={BUTTON}
-            />
-          )}
-        </div>
+        )}
+        {tools && (
+          <IconButton
+            onCanvas
+            icon="layers"
+            label="Media tools"
+            caption={
+              <span className="hidden whitespace-nowrap text-aside @deck:inline">
+                {tools.selected && !tools.open ? "Inspect" : "Media tools"}
+              </span>
+            }
+            shortcut={tools.shortcut}
+            data-cursor-id="transport:media-tools"
+            aria-pressed={tools.open}
+            onClick={tools.onToggle}
+            onKeyDown={BUTTON_KEYS}
+            onKeyUp={BUTTON_KEYS}
+            aria-description={tools.selected && !tools.open ? "Inspect selected object" : undefined}
+            className={`rounded-control aria-pressed:bg-canvas-hover @deck:w-auto @deck:gap-s @deck:px-s ${tools.selected && !tools.open ? "bg-canvas-accent/50" : ""}`}
+          />
+        )}
       </div>
     </div>
   );
@@ -167,11 +181,16 @@ function SpeedPicker({
 }) {
   const shown = <span className="px-s tabular-nums">{speed}×</span>;
   return (
-    <span data-cursor-id="transport:speed" className="flex">
+    <span data-cursor-id="transport:speed" className="hidden max-w-field @clock:flex">
       {disabled ? (
         <span className="flex h-row items-center text-on-canvas-muted">{shown}</span>
       ) : (
-        <Popover onCanvas label="Speed" trigger={shown}>
+        <Popover
+          onCanvas
+          label="Speed"
+          trigger={shown}
+          className="border border-canvas-line/70 hover:border-on-canvas-muted"
+        >
           {(close) => (
             <div className="flex flex-col gap-s">
               <Menu
@@ -247,14 +266,29 @@ interface Props {
   /** For a seat that may not change what the window shows: the controls report the video and do nothing. */
   disabled?: boolean;
   tools?: TransportTools;
+  warnings?: ReactNode;
+  /** Saves a bookmark at the current frame; omitted when bookmarks cannot be added. */
+  onBookmark?: () => void;
+  bookmarkShortcut?: string | null;
+  /** Frames of this entry that currently hold a bookmark, marked along the seek bar. */
+  bookmarkedFrames?: readonly number[];
 }
 
 /**
- * The playback controls over the bottom of the video, with a frame error above them that stays when they fade: seek bar, play and step buttons, the frame and time of the
- * frame on screen, and the speed. The frame count and time describe the frame shown, or the frame picked while the seek bar is held; the seek bar the
- * position asked for. A frame that failed to decode says why.
+ * The playback controls below the video: seek bar, play and step buttons, the frame and time of the
+ * frame on screen, quick bookmark button, and the speed. The frame count and time describe the frame shown, or the
+ * frame picked while the seek bar is held; the seek bar the position asked for. A frame that failed to decode says why.
  */
-export function Transport({ controls, view, disabled = false, tools }: Props) {
+export function Transport({
+  controls,
+  view,
+  disabled = false,
+  tools,
+  warnings,
+  onBookmark,
+  bookmarkShortcut,
+  bookmarkedFrames = [],
+}: Props) {
   const last = Math.max(0, view.frameCount - 1);
   const { shown, playing, frameError } = view;
   const scrub = useScrub(controls, view);
@@ -271,18 +305,19 @@ export function Transport({ controls, view, disabled = false, tools }: Props) {
     scrub.clear();
     controls.step(delta);
   };
+  const bookmarked = frame !== undefined && bookmarkedFrames.includes(frame);
   return (
     <TransportBar
       label="Transport"
       alert={
         frameError && (
-          <p className="m-0">
+          <p className="m-0 truncate" title={frameError.reason}>
             Frame {frameError.sequenceId} cannot be shown: {frameError.reason}
           </p>
         )
       }
       rail={
-        <div className="relative h-l w-full">
+        <div className="relative h-row w-full @max-compact:hidden">
           <div className="absolute inset-x-0 top-1/2 h-s -translate-y-1/2 overflow-hidden rounded-pill bg-canvas-hover">
             {view.cached.map(([first, final]) => {
               const { from, span } = seekBand(first, final, view.frameCount);
@@ -294,6 +329,15 @@ export function Transport({ controls, view, disabled = false, tools }: Props) {
                 />
               );
             })}
+            {last > 0 &&
+              bookmarkedFrames.map((mark) => (
+                <span
+                  key={mark}
+                  aria-hidden="true"
+                  style={{ left: `${(Math.min(Math.max(mark, 0), last) / last) * 100}%` }}
+                  className="pointer-events-none absolute inset-y-0 w-xs -translate-x-1/2 rounded-pill bg-on-canvas-caution"
+                />
+              ))}
           </div>
           <input
             type="range"
@@ -311,7 +355,7 @@ export function Transport({ controls, view, disabled = false, tools }: Props) {
             }
             onBlur={scrub.release}
             style={{ "--seek-fill": last > 0 ? position / last : 0 } as CSSProperties}
-            className="seek-bar relative m-0 h-l w-full"
+            className="seek-bar relative m-0 h-row w-full min-w-0"
           />
         </div>
       }
@@ -340,7 +384,7 @@ export function Transport({ controls, view, disabled = false, tools }: Props) {
       }
       right={
         <>
-          <span className="inline-flex shrink-0 items-center whitespace-nowrap">
+          <span className="inline-flex min-w-0 items-center gap-xs whitespace-nowrap @max-compact:text-small">
             <FrameField
               shown={frame}
               last={last}
@@ -348,20 +392,41 @@ export function Transport({ controls, view, disabled = false, tools }: Props) {
               disabled={disabled}
               onSeek={seekTo}
             />
-            <span className="font-mono text-on-canvas-muted tabular-nums">/ {last}</span>
+            <span
+              className="truncate font-mono text-on-canvas-muted tabular-nums"
+              title={`Last frame: ${last}`}
+            >
+              / {last}
+            </span>
           </span>
           <output
             aria-label="Time"
             style={{ "--chars": timecode(view.durationUs).length } as CSSProperties}
-            className="chars-wide border border-transparent px-xs text-right font-mono tabular-nums text-on-canvas-muted"
+            className="chars-wide ml-s hidden border border-transparent px-xs text-right font-mono text-on-canvas-muted tabular-nums @clock:block @deck:ml-m"
           >
             {timeUs === undefined ? "…" : timecode(timeUs)}
           </output>
+          {warnings}
           <SpeedPicker
             speed={view.speed}
             disabled={disabled}
             onChange={(speed) => controls.setSpeed(speed)}
           />
+          {onBookmark && (
+            <IconButton
+              onCanvas
+              icon={bookmarked ? "bookmark-filled" : "bookmark"}
+              label="Add bookmark"
+              shortcut={bookmarkShortcut}
+              data-cursor-id="transport:bookmark"
+              aria-pressed={bookmarked || undefined}
+              disabled={disabled}
+              onClick={onBookmark}
+              onKeyDown={BUTTON_KEYS}
+              onKeyUp={BUTTON_KEYS}
+              className={`hidden @deck:inline-flex ${BUTTON} ${bookmarked ? "bg-canvas-accent/30 text-on-canvas-caution" : ""}`}
+            />
+          )}
         </>
       }
       tools={tools}
