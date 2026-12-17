@@ -21,7 +21,8 @@ use crate::{
     },
     report::PageError,
     workspace::{
-        CheckFilesRequest, FileCheck, FolderListing, PathExists, PathQuery, RecentWorkspace,
+        CheckFilesRequest, FileCheck, FolderListing, OfflineChange, OfflineSetup, PathExists,
+        PathQuery, RecentWorkspace,
     },
 };
 use handler_api::Choice;
@@ -153,6 +154,8 @@ endpoints! {
     ScanNetwork: POST "/api/network/scan", ScanRequestWire => ScanStarted;
     CancelNetwork: POST "/api/network/cancel", () => ();
     RecentWorkspaces: GET "/api/workspaces/recent", () => Vec<RecentWorkspace>;
+    ListOffline: GET "/api/offline", () => Vec<OfflineSetup>;
+    ChangeOffline: POST "/api/offline", OfflineChange => Vec<OfflineSetup>;
     ListSessions: GET "/api/sessions", () => Vec<SessionSummary>;
     GetRemoteAccess: GET "/api/remote-access", () => RemoteAccessState;
     SetRemoteAccess: POST "/api/remote-access", RemoteAccessRequest => RemoteAccessState;

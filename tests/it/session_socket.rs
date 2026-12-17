@@ -36,7 +36,10 @@ pub(crate) async fn serve_with(folder: &Path, launch: Option<Launch>) -> String 
     let (stop, stopping) = tokio::sync::watch::channel(false);
     let settings = Arc::new(settings);
     let password = Arc::new(std::sync::RwLock::new(Some(
-        Secret::chosen(PASSWORD.into()).unwrap(),
+        ax_devil::access::OwnerPassword {
+            secret: Secret::chosen(PASSWORD.into()).unwrap(),
+            configured: false,
+        },
     )));
     let policy = Policy::Shared {
         password: Arc::clone(&password),
@@ -53,6 +56,7 @@ pub(crate) async fn serve_with(folder: &Path, launch: Option<Launch>) -> String 
     .with_hosting(Hosting::Server {
         base: LinkBase::for_listener(None, address),
         password,
+        controller: None,
     });
     tokio::spawn(async move {
         let service = app(state).into_make_service_with_connect_info::<SocketAddr>();

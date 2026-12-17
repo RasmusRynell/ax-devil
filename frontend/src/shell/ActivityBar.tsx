@@ -67,7 +67,13 @@ export function ActivityBar({ active, activeMain, onSelect }: Props) {
       data-cursor-region="activityBar"
       className="flex shrink-0 justify-between border-b border-line bg-panel sm:flex-col sm:border-r sm:border-b-0"
     >
-      <div className="flex sm:flex-col">{[...ACTIVITY.top, ...plugins].map(button)}</div>
+      <div className="flex sm:flex-col">
+        {ACTIVITY.top.map(button)}
+        {plugins.length > 0 && (
+          <span aria-hidden="true" className="m-m rounded-full border border-line-strong" />
+        )}
+        {plugins.map(button)}
+      </div>
       <div className="flex sm:flex-col">{ACTIVITY.bottom.map(button)}</div>
     </nav>
   );

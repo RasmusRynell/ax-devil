@@ -183,7 +183,7 @@ function RemoteAccessPanel({
             copyLabel="Copy remote access link"
             cursorId="sessions:remote-copy"
           />
-          {remote.controllable && (
+          {remote.controllable && !remote.configured && (
             <Button
               icon="rotate-cw"
               label="Regenerate remote access link"

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { NewOverlayWire } from "../generated/api";
+import type { ItemRecipe, NewOverlayWire } from "../generated/api";
 import { Button } from "../kit/Button";
 import { Dialog, DialogBody } from "../kit/Dialog";
 import { Form, FormInput, FormPath } from "../kit/Form";
@@ -39,10 +39,12 @@ export interface VideoDraft {
 export function AddVideoDialog({
   initial,
   editing,
+  saveSetup,
   onClose,
 }: {
   initial?: VideoDraft;
   editing?: string;
+  saveSetup?: (recipe: Extract<ItemRecipe, { type: "Video" }>) => Promise<void>;
   onClose: () => void;
 }) {
   const command = useCommand();
@@ -130,12 +132,14 @@ export function AddVideoDialog({
           options: settings[at],
         })),
       };
-      await command({
-        type: "content",
-        command: editing
-          ? { type: "editItem", item: editing, new: video }
-          : { type: "addItems", items: [video], open: true },
-      });
+      if (saveSetup) await saveSetup({ ...video, label: video.label ?? null });
+      else
+        await command({
+          type: "content",
+          command: editing
+            ? { type: "editItem", item: editing, new: video }
+            : { type: "addItems", items: [video], open: true },
+        });
       onClose();
     } catch (error) {
       setFailure(error instanceof Error ? error.message : String(error));
@@ -144,8 +148,8 @@ export function AddVideoDialog({
   };
   return (
     <Dialog
-      title={editing ? "Edit Video" : "Add Video"}
-      okLabel={editing ? "Save" : "Add"}
+      title={saveSetup ? "Video setup" : editing ? "Edit Video" : "Add Video"}
+      okLabel={editing || saveSetup ? "Save" : "Add"}
       onOk={ok}
       onCancel={() => {
         submission.current?.abort();

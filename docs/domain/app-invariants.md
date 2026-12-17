@@ -50,7 +50,8 @@ and the rest of the rules: [invariants](invariants.md).
 
 - The window is always in a Workspace; the activity bar has a Workspace zone and an app zone.
 - A Workspace-zone view is the whole Workspace or one part of it: it lists the Workspace's own items and offers ways
-  to add to them, and keeps no data of its own beyond what the Workspace file saves.
+  to add to them. Offline setups belong to the backend, not the Workspace: only Owners see them. Adding a setup
+  copies its recipe, so later edits on either side never change the other.
 - An app-zone view is about the application and never shows Workspace content.
 - A sidebar view adds nothing to the viewer area; opening content from it uses the Workspace's one open-content path.
 

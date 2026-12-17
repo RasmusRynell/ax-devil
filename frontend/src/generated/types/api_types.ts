@@ -115,7 +115,12 @@ enabled: boolean,
  */
 controllable: boolean, 
 /**
- * The Owner link (`http://<host>:<port>/#password=<secret>`) when remote access is enabled and reachable.
+ * Whether the active Owner password comes from Settings (hidden from `link` and not regenerated here).
+ */
+configured: boolean, 
+/**
+ * The Owner link (`http://<host>:<port>/#password=<secret>`) for an ad-hoc password, or the server address
+ * (`http://<host>:<port>`) when using a password configured in Settings.
  */
 link?: string, 
 /**

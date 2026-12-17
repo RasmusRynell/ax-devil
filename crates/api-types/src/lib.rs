@@ -68,7 +68,11 @@ pub struct RemoteAccessState {
     pub enabled: bool,
     /// Whether this backend can toggle remote access (true in the desktop app, false for `ax-devil serve`).
     pub controllable: bool,
-    /// The Owner link (`http://<host>:<port>/#password=<secret>`) when remote access is enabled and reachable.
+    /// Whether the active Owner password comes from Settings (hidden from `link` and not regenerated here).
+    #[serde(default)]
+    pub configured: bool,
+    /// The Owner link (`http://<host>:<port>/#password=<secret>`) for an ad-hoc password, or the server address
+    /// (`http://<host>:<port>`) when using a password configured in Settings.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub link: Option<String>,

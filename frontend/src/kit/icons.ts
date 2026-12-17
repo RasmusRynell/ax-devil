@@ -42,6 +42,8 @@ import slidersHorizontal from "../../../assets/icons/sliders-horizontal.svg";
 import square from "../../../assets/icons/square.svg";
 import squareFilled from "../../../assets/icons/square-filled.svg";
 import squarePlay from "../../../assets/icons/square-play.svg";
+import star from "../../../assets/icons/star.svg";
+import starFilled from "../../../assets/icons/star-filled.svg";
 import stepBack from "../../../assets/icons/step-back.svg";
 import stepForward from "../../../assets/icons/step-forward.svg";
 import trash2 from "../../../assets/icons/trash-2.svg";
@@ -99,6 +101,8 @@ export const ICONS = {
   square,
   "square-filled": squareFilled,
   "square-play": squarePlay,
+  star,
+  "star-filled": starFilled,
   "step-back": stepBack,
   "step-forward": stepForward,
   "trash-2": trash2,

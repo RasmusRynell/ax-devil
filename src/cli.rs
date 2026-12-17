@@ -407,8 +407,11 @@ async fn host_desktop(
     let state = services
         .state(Policy::Local)
         .with_log_file(paths.log_file.clone());
-    // The listener for other machines serves the sessions of this state and opens when one starts sharing.
-    let hosting = Hosting::Lan(ShareListener::new(share_address, &state));
+    // The listener for other machines serves the sessions of this state and opens when one starts sharing or when
+    // remote access on startup is enabled in Settings.
+    let share_listener = ShareListener::new(share_address, &state);
+    share_listener.reconcile_settings(false).await;
+    let hosting = Hosting::Lan(share_listener);
     services
         .serve(listener, app(state.with_hosting(hosting)))
         .await?;
@@ -461,13 +464,22 @@ async fn serve(
     } else {
         Limits::default()
     };
-    let password = Arc::new(std::sync::RwLock::new(Some(password)));
+    let password = Arc::new(std::sync::RwLock::new(Some(
+        ax_devil::access::OwnerPassword {
+            secret: password,
+            configured: false,
+        },
+    )));
     let state = services
         .state(Policy::Shared {
             password: Arc::clone(&password),
         })
         .with_limits(limits)
-        .with_hosting(Hosting::Server { base, password });
+        .with_hosting(Hosting::Server {
+            base,
+            password,
+            controller: None,
+        });
     services.serve(listener, app(state)).await?;
     Ok(ExitCode::SUCCESS)
 }

@@ -263,6 +263,35 @@ async fn save_as_replaces_another_file_only_when_allowed() {
 }
 
 #[tokio::test]
+async fn offline_setups_keep_the_same_files_after_the_working_directory_changes() {
+    let folder = tempfile::tempdir().unwrap();
+    let address = backend(folder.path(), None).await;
+    let duplicate = json!({"type":"duplicate","recipe":{
+        "type":"Video","path":"gate.mp4","label":"Gate",
+        "overlays":[{"path":"frames.jsonl","handler":"ADF_V1_FRAME"}]
+    }});
+    let list = session_client::post(&address, "/api/offline", &duplicate).await;
+    let read = || session_client::get(&address, "/api/offline", "");
+    let saved = read().await;
+    let recipe = &saved[0]["recipe"];
+    let cwd = std::env::current_dir().unwrap();
+    assert_eq!(recipe["path"], json!(cwd.join("gate.mp4")));
+    assert_eq!(
+        recipe["overlays"][0]["path"],
+        json!(cwd.join("frames.jsonl"))
+    );
+
+    let edit = json!({"type":"edit","id":list[0]["id"],"recipe":{
+        "type":"Playlist","resolver":"mot_challenge","settings":{"root":"train"}
+    }});
+    session_client::post(&address, "/api/offline", &edit).await;
+    assert_eq!(
+        read().await[0]["recipe"]["settings"]["root"],
+        json!(cwd.join("train"))
+    );
+}
+
+#[tokio::test]
 async fn a_launch_handed_to_the_running_backend_starts_the_next_window() {
     let folder = tempfile::tempdir().unwrap();
     let video = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/video/cfr_h264_gop10_bf2.mp4");
@@ -282,6 +311,14 @@ async fn a_launch_handed_to_the_running_backend_starts_the_next_window() {
     })
     .await;
     assert_eq!(started["modified"], true);
+    let library = || session_client::get(&address, "/api/offline", "");
+    let setups = library().await;
+    assert_eq!(setups[0]["recipe"]["path"], json!(video));
+    let forget = json!({"type": "remove", "id": setups[0]["id"]});
+    assert_eq!(
+        session_client::post(&address, "/api/offline", &forget).await,
+        json!([])
+    );
 
     // A workspace file is opened by the window that takes it.
     let saved = folder.path().join(format!("handed{SUFFIX}"));
@@ -305,4 +342,12 @@ async fn a_launch_handed_to_the_running_backend_starts_the_next_window() {
     })
     .await;
     assert_eq!(opened["modified"], false);
+    assert_eq!(
+        library().await,
+        json!([]),
+        "opening a workspace is not an add"
+    );
+    next.say(add_video(1)).await;
+    assert_eq!(ack(&mut next, 1).await, json!({"status": "ok"}));
+    assert_eq!(library().await[0]["recipe"]["path"], json!(video));
 }

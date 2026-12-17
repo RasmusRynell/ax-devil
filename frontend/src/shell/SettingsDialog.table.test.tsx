@@ -34,6 +34,7 @@ describe("settings dialog, real table", () => {
       "Analytics",
       "Network scan",
       "Storage",
+      "Remote access",
     ]);
     // Each row's tooltip is its setting key, so the keys give the order, and the headings the groups.
     const rows = (page: string) => {

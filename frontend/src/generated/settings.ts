@@ -725,6 +725,38 @@ export const SETTINGS = [
     "secret": false,
     "quick_setup": false,
     "scope": "global"
+  },
+  {
+    "key": "remote.enabled",
+    "kind": {
+      "type": "bool",
+      "default": false
+    },
+    "label": "Allow remote access on startup",
+    "description": "Open the network listener automatically so another computer can connect as Owner with the configured password.",
+    "page": "Remote access",
+    "section": "",
+    "live": true,
+    "env": false,
+    "secret": false,
+    "quick_setup": false,
+    "scope": "global"
+  },
+  {
+    "key": "remote.password",
+    "kind": {
+      "type": "text",
+      "default": ""
+    },
+    "label": "Owner password",
+    "description": "Password for remote Owner access (printable ASCII without spaces, or a $NAME environment variable).",
+    "page": "Remote access",
+    "section": "",
+    "live": true,
+    "env": true,
+    "secret": true,
+    "quick_setup": false,
+    "scope": "global"
   }
 ] as const;
 
