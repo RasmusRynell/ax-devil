@@ -53,6 +53,7 @@ pub(crate) async fn serve_with(folder: &Path, launch: Option<Launch>) -> String 
     .with_hosting(Hosting::Server {
         base: LinkBase::for_listener(None, address),
         password,
+        configured: Arc::new(std::sync::atomic::AtomicBool::new(false)),
     });
     tokio::spawn(async move {
         let service = app(state).into_make_service_with_connect_info::<SocketAddr>();

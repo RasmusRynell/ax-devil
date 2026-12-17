@@ -234,6 +234,7 @@ describe("sessions view", () => {
     let state = {
       enabled: false,
       controllable: true,
+      configured: false,
       link: null as string | null,
       problem: null as string | null,
     };
@@ -288,5 +289,39 @@ describe("sessions view", () => {
     fireEvent.click(toggle);
     await waitFor(() => expect(screen.queryByLabelText("Remote access link")).toBeNull());
     expect(toggle.checked).toBe(false);
+  });
+
+  it("hides Regenerate when remote access uses a configured Settings password", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url === "/api/remote-access") {
+          return {
+            ok: true,
+            json: async () => ({
+              enabled: true,
+              controllable: true,
+              configured: true,
+              link: "http://192.168.1.10:7340",
+              problem: null,
+            }),
+          };
+        }
+        return { ok: true, json: async () => [] };
+      }),
+    );
+    render(
+      <AccessContext value={{ owner: true }}>
+        <ChangesProvider>
+          <SessionProvider>
+            <SessionsView />
+          </SessionProvider>
+        </ChangesProvider>
+      </AccessContext>,
+    );
+    fireEvent.click(await screen.findByRole("tab", { name: "Remote access" }));
+    const link = (await screen.findByLabelText("Remote access link")) as HTMLInputElement;
+    expect(link.value).toBe("http://192.168.1.10:7340");
+    expect(screen.queryByRole("button", { name: "Regenerate remote access link" })).toBeNull();
   });
 });
