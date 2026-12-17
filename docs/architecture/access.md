@@ -35,6 +35,9 @@ allowed receive it via `Doc.plugin_frontends`; the token rotates on plugin reloa
 the Owner, or a Guest presenting `X-Seat-Token` or `X-Join-Link` for a session with plugin views allowed, and keep
 that Guest scoped to its own session (and for file grants, only tokens referenced in that session's `view_state`).
 
+Only the Local app page may also connect to `ws://127.0.0.1:*/ax-devil-task/` for a task's ephemeral
+WebSocket. This path is not authentication: tasks must validate the origin and require a per-run capability.
+
 ## Sessions And Seats
 
 - A Session has one Presenter View. Every Owner seat drives it and shows it; an Owner has no private view.
