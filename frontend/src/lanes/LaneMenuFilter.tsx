@@ -343,7 +343,7 @@ export function LaneMenuFilter({ lane, onChange }: { lane: LaneState; onChange: 
         onChange={onChange}
       />
       <Classes options={classOptions(lane)} filter={filter} onChange={onChange} />
-      <div className="sticky bottom-0 z-10 col-span-full mt-s flex items-start justify-between gap-s border-t border-line bg-popup pt-s">
+      <div className="sticky -bottom-m z-10 col-span-full mt-s flex items-start justify-between gap-s border-t border-line bg-popup py-s">
         <MakeDefault
           setting={DEFAULT_OBJECT_FILTER}
           value={{ filter, ranges, expression }}

@@ -61,17 +61,20 @@ export function BookmarksView({ onAdd }: { onAdd?: () => void } = {}) {
     if (opened && !current) setOpened(null);
   }, [opened, current, setOpened]);
   const total = countOf(groups);
-  const filterOptions = useMemo(() => {
+  const { filterOptions, emptyKinds } = useMemo(() => {
     const byKind = new Map<BookmarkKind, number>();
     for (const group of groups) {
       for (const bookmark of group.bookmarks) {
         byKind.set(bookmark.kind, (byKind.get(bookmark.kind) ?? 0) + 1);
       }
     }
-    return FILTERS.map(([key, label]) => {
+    const empty = new Set<Filter>();
+    const options = FILTERS.map(([key, label]) => {
       const count = key === "all" ? total : (byKind.get(key) ?? 0);
-      return [key, count > 0 ? `${label} ${count}` : label] as const;
+      if (count === 0) empty.add(key);
+      return [key, `${label} ${count}`] as const;
     });
+    return { filterOptions: options, emptyKinds: empty };
   }, [groups, total]);
   // Search and kind are on screen only while a bookmark exists; without one they filter nothing, so a reviewed-only
   // group cannot be hidden by controls that are not there to reset.
@@ -124,7 +127,13 @@ export function BookmarksView({ onAdd }: { onAdd?: () => void } = {}) {
             )}
             <IconButton icon="download" label="Export CSV" onClick={exportCsv} />
           </div>
-          <ChoiceChips label="Kind" options={filterOptions} value={filter} onChange={setFilter} />
+          <ChoiceChips
+            label="Kind"
+            options={filterOptions}
+            dimmed={emptyKinds}
+            value={filter}
+            onChange={setFilter}
+          />
         </div>
       )}
       {problem && (

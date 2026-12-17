@@ -346,7 +346,11 @@ function Choice({
       options={[["", status.text], ...choices.map((choice) => [choice, choice] as const)]}
       onChange={(choice) => props.set(field, choice)}
       extra={
-        <Button className="shrink-0" disabled={state.phase === "loading"} onClick={onRefresh}>
+        <Button
+          className="shrink-0"
+          disabled={state.phase === "loading" || !hostUsable}
+          onClick={onRefresh}
+        >
           Refresh
         </Button>
       }

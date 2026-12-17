@@ -252,7 +252,7 @@ export function TreeList<S>(props: Props<S>) {
               }
               onPointerLeave={picture.leave}
               style={indentOf(level)}
-              className={`group/row flex min-h-row shrink-0 cursor-pointer flex-col justify-center border-l-edge border-transparent pr-m hover:bg-hover ${shown.dim ? "text-muted" : "text-fg"} aria-[current=true]:border-accent aria-[current=true]:bg-hover ${
+              className={`group/row flex min-h-row shrink-0 cursor-pointer flex-col justify-center border-l-edge border-transparent pr-m hover:bg-hover ${shown.dim ? "text-muted" : "text-fg"} aria-[current=true]:border-accent aria-[current=true]:bg-accent/15 aria-[current=true]:font-medium ${
                 isCurrent
                   ? "bg-hover group-focus-visible/tree:outline-(length:--stroke-focus) group-focus-visible/tree:-outline-offset-(--stroke-focus) group-focus-visible/tree:outline-accent"
                   : ""
