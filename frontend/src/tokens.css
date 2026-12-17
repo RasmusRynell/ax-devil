@@ -351,20 +351,19 @@
     height: 14px;
     margin-top: 3px;
     border-radius: var(--radius-pill);
-    border: 2px solid var(--color-accent);
-    background: var(--color-popup);
-    box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+    border: 2px solid var(--color-popup);
+    background: var(--color-accent);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.32);
     cursor: grab;
   }
   &:hover:not(:disabled)::-webkit-slider-thumb {
-    border-color: var(--color-accent-hover);
+    background: var(--color-accent-hover);
     box-shadow:
-      0 1px 2px rgb(0 0 0 / 0.25),
-      0 0 0 3px color-mix(in srgb, var(--color-accent) 20%, transparent);
+      0 1px 3px rgb(0 0 0 / 0.32),
+      0 0 0 3px color-mix(in srgb, var(--color-accent) 26%, transparent);
   }
   &:active:not(:disabled)::-webkit-slider-thumb {
-    background: var(--color-accent);
-    border-color: var(--color-accent-press);
+    background: var(--color-accent-press);
     cursor: grabbing;
   }
   &:focus-visible::-webkit-slider-thumb {
@@ -372,13 +371,13 @@
     outline-offset: 2px;
   }
   &:disabled::-webkit-slider-thumb {
-    border-color: var(--color-line-strong);
-    background: var(--color-control);
+    border-color: var(--color-popup);
+    background: var(--color-line-strong);
     box-shadow: none;
     cursor: default;
   }
   &[aria-invalid="true"]::-webkit-slider-thumb {
-    border-color: var(--color-danger);
+    background: var(--color-danger);
   }
   &::-moz-range-track {
     height: 100%;
@@ -390,14 +389,14 @@
     width: 14px;
     height: 14px;
     border-radius: var(--radius-pill);
-    border: 2px solid var(--color-accent);
-    background: var(--color-popup);
-    box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+    border: 2px solid var(--color-popup);
+    background: var(--color-accent);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.32);
     cursor: grab;
   }
   &:disabled::-moz-range-thumb {
-    border-color: var(--color-line-strong);
-    background: var(--color-control);
+    border-color: var(--color-popup);
+    background: var(--color-line-strong);
     box-shadow: none;
     cursor: default;
   }

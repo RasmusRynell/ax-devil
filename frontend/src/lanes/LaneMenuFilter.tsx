@@ -12,6 +12,7 @@ import type { FilterOptionInfo } from "../generated/api";
 import { Button } from "../kit/Button";
 import { SearchField } from "../kit/Fields";
 import { Form, FormCheck, FormRow } from "../kit/Form";
+import { Icon } from "../kit/Icon";
 import { FIELD } from "../kit/look";
 import { Refusal } from "../kit/Refusal";
 import { RangeSlider } from "../kit/Slider";
@@ -261,8 +262,9 @@ function Expression({
           type="button"
           aria-expanded={showHelp}
           onClick={() => setShowHelp((open) => !open)}
-          className="cursor-pointer rounded-control border-0 bg-transparent p-0 text-small text-muted hover:text-fg focus-ring"
+          className="inline-flex cursor-pointer items-center gap-xs rounded-control border-0 bg-transparent p-0 text-small text-accent hover:underline focus-ring"
         >
+          <Icon name={showHelp ? "chevron-down" : "chevron-right"} />
           {showHelp ? "Hide syntax & examples" : "Syntax & examples"}
         </button>
       </div>
@@ -295,6 +297,34 @@ function Expression({
   );
 }
 
+/** Short human-readable summary of every filter control currently differing from its default. */
+function activeSummary(lane: LaneState): readonly string[] {
+  const { filter, ranges, expression } = lane.settings;
+  const parts: string[] = [];
+  for (const measure of MEASURES) {
+    const { min, max } = ranges[measure];
+    if (min !== null && max !== null) {
+      parts.push(`${NAMES[measure]} ${min.toFixed(2)}–${max.toFixed(2)}`);
+    } else if (min !== null) {
+      parts.push(`${NAMES[measure]} ≥ ${min.toFixed(2)}`);
+    } else if (max !== null) {
+      parts.push(`${NAMES[measure]} ≤ ${max.toFixed(2)}`);
+    }
+  }
+  if (expression) parts.push("Expression");
+  const changed = classOptions(lane).filter(
+    (option) => (filter[option.id] ?? option.default_enabled) !== option.default_enabled,
+  );
+  if (changed.length === 1) {
+    const [only] = changed;
+    const enabled = filter[only.id] ?? only.default_enabled;
+    parts.push(`${only.label} ${enabled ? "shown" : "hidden"}`);
+  } else if (changed.length > 1) {
+    parts.push(`${changed.length} classes changed`);
+  }
+  return parts;
+}
+
 /** Which objects the lane shows: by class, by score and confidence range, and by an expression over their fields. */
 export function LaneMenuFilter({ lane, onChange }: { lane: LaneState; onChange: Change }) {
   const { filter, ranges, expression } = lane.settings;
@@ -303,11 +333,21 @@ export function LaneMenuFilter({ lane, onChange }: { lane: LaneState; onChange: 
     Object.keys(filter).length > 0 ||
     MEASURES.some((measure) => bounded(ranges, measure)) ||
     !!expression;
+  const summary = activeSummary(lane);
   // Resetting remounts the fields, which drops what was typed and not applied.
   const [round, setRound] = useState(0);
   const { values } = useSettings();
   return (
     <Form>
+      {summary.length > 0 && (
+        <div
+          role="status"
+          className="col-span-full flex flex-wrap items-center gap-xs rounded-control bg-accent-soft px-s py-xs text-small text-fg"
+        >
+          <span className="font-medium text-accent">Active:</span>
+          <span>{summary.join(" · ")}</span>
+        </div>
+      )}
       <Ranges key={`ranges${round}`} expression={expression} ranges={ranges} onChange={onChange} />
       <Expression
         key={`expression${round}`}

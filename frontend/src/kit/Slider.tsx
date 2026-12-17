@@ -54,7 +54,7 @@ export function Slider({
       <div className="relative flex h-5 min-w-0 flex-1 items-center">
         <div
           aria-hidden="true"
-          className="pointer-events-none h-1.5 w-full overflow-hidden rounded-full bg-line"
+          className="pointer-events-none h-1.5 w-full overflow-hidden rounded-full bg-line-strong/45"
         >
           <div
             className={`h-full rounded-full ${disabled ? "bg-line-strong" : "bg-accent"}`}
@@ -154,7 +154,13 @@ export function RangeSlider({
   const lowOnTop = low > (min + max) / 2;
 
   return (
-    <div className="flex min-h-row min-w-0 flex-1 items-center gap-m">
+    <div className="flex min-h-row min-w-0 flex-1 items-center gap-s">
+      <span
+        aria-hidden="true"
+        className={`shrink-0 text-small tabular-nums ${disabled ? "text-disabled" : "text-muted"}`}
+      >
+        {min}
+      </span>
       <div
         ref={trackRef}
         onPointerDown={onTrackPointerDown}
@@ -162,7 +168,7 @@ export function RangeSlider({
       >
         <div
           aria-hidden="true"
-          className="pointer-events-none relative h-1.5 w-full rounded-full bg-line"
+          className="pointer-events-none relative h-1.5 w-full rounded-full bg-line-strong/45"
         >
           <div
             className={`absolute top-0 bottom-0 rounded-full ${
@@ -172,7 +178,7 @@ export function RangeSlider({
                   ? "bg-danger"
                   : isBounded
                     ? "bg-accent"
-                    : "bg-accent/55"
+                    : "bg-accent/70"
             }`}
             style={{
               left: thumbCenter(lowRatio),
@@ -209,7 +215,13 @@ export function RangeSlider({
       </div>
       <span
         aria-hidden="true"
-        className={`min-w-[9ch] shrink-0 text-right text-small tabular-nums ${
+        className={`shrink-0 text-small tabular-nums ${disabled ? "text-disabled" : "text-muted"}`}
+      >
+        {max}
+      </span>
+      <span
+        aria-hidden="true"
+        className={`min-w-[8.5ch] shrink-0 text-right text-small tabular-nums ${
           disabled
             ? "text-disabled"
             : invalid
