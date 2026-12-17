@@ -155,9 +155,13 @@ export function LaneGrid({
     <div
       ref={box}
       className="absolute inset-0 flex"
-      onPointerMove={(event) => onPoint?.(laneOf(event))}
+      onPointerMove={(event) => {
+        if ((event.target as Element | null)?.closest('[role="dialog"]')) return;
+        onPoint?.(laneOf(event));
+      }}
       onPointerLeave={() => onPoint?.(null)}
       onPointerDown={(event) => {
+        if ((event.target as Element | null)?.closest('[role="dialog"]')) return;
         const lane = laneOf(event);
         if (lane !== null) onPick?.(lane);
       }}
@@ -210,13 +214,14 @@ export function LaneGrid({
       {slots.map(({ lane: index, rect: cell }) => (
         <div
           key={lanes[index].label}
-          className="pointer-events-none absolute flex flex-col items-start overflow-hidden"
+          className={`pointer-events-none absolute flex flex-col items-start overflow-hidden ${slots.length > 1 ? "ring-1 ring-inset ring-canvas-line/50" : ""}`}
           style={{ left: cell.x, top: cell.y, width: cell.width, height: cell.height }}
         >
           <div
             data-lane-header={index}
             className="pointer-events-auto w-full shrink-0 overflow-hidden"
             style={{ height: Math.min(header, cell.height) }}
+            onPointerDown={(event) => event.stopPropagation()}
           >
             <LaneViewsContext
               value={

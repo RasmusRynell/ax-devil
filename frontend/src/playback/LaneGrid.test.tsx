@@ -56,6 +56,8 @@ describe("lane grid math", () => {
     // 3 wide 16:9 lanes in a tall container fit much larger stacked (1 col) than 2x2; in a very wide strip, 3x1 wins.
     expect(columnsForFit(3, 600, 900, 16 / 9, 2, 24)).toBe(1);
     expect(columnsForFit(3, 1800, 360, 16 / 9, 2, 24)).toBe(3);
+    // In a widescreen viewport, 3x1 avoids an empty 4th quadrant when within 15% of 2x2 picture area.
+    expect(columnsForFit(3, 920, 530, 2, 4 / 3, 24)).toBe(3);
   });
 });
 

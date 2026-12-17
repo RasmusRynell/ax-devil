@@ -368,5 +368,6 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
   }
   await pressAfterBlur(warnings, "Dismiss");
   await wait(`!document.querySelector('[aria-label="GT: warnings"]')`);
+  await moveTo(window, 0, 0);
   await js("document.querySelector('[aria-label=Workspace]').click()");
 };

@@ -30,7 +30,7 @@ export function columnsFor(count: number): number {
 /**
  * Picks the column count that maximizes the rendered picture area for `count` lanes of aspect ratio `aspect`
  * inside a `width` × `height` box with `gap` gutters (and optional `header` strip reserved per cell).
- * Ties prefer fewer empty trailing cells, then wider rows.
+ * Prefers a zero-waste grid (no empty trailing cells) when its picture area is within 15% of the best padded grid.
  */
 export function columnsForFit(
   count: number,
@@ -45,6 +45,8 @@ export function columnsForFit(
   let bestCols = columnsFor(count);
   let bestArea = -1;
   let bestWaste = Infinity;
+  let fullCols = -1;
+  let fullArea = -1;
   for (let cols = 1; cols <= count; cols++) {
     const rows = Math.ceil(count / cols);
     const cellW = Math.max(0, (width - gap * (cols - 1)) / cols);
@@ -57,7 +59,12 @@ export function columnsForFit(
       bestWaste = waste;
       bestCols = cols;
     }
+    if (waste === 0 && area > fullArea + 0.5) {
+      fullArea = area;
+      fullCols = cols;
+    }
   }
+  if (bestWaste > 0 && fullCols > 0 && fullArea >= bestArea * 0.85) return fullCols;
   return bestCols;
 }
 

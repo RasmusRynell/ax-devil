@@ -11,10 +11,10 @@
   --color-panel: light-dark(var(--color-panel-light), var(--color-panel-dark));
   --color-popup: light-dark(#ffffff, #252627);
   --color-fg: light-dark(#263445, #cccccc);
-  --color-muted-light: #435264;
+  --color-muted-light: #3a4859;
   --color-muted-dark: #c2c6cc; /* >= 8.5:1 on the popup and panel */
   --color-muted: light-dark(var(--color-muted-light), var(--color-muted-dark));
-  --color-disabled: light-dark(#4b5a6b, #9fa4ac);
+  --color-disabled: light-dark(#415062, #9fa4ac);
   --color-line: light-dark(
     #d5dee8,
     #2f3134
