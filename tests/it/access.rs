@@ -147,6 +147,30 @@ async fn the_local_listener_answers_only_pages_it_served_and_every_response_forb
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
+#[cfg(feature = "embed-assets")]
+#[tokio::test]
+async fn only_the_local_app_can_open_loopback_task_sockets() {
+    let (local, _local_folder) = router(|_| Policy::Local);
+    let (server, _server_folder) = router(shared("secret"));
+    for (app, task_sockets) in [(local, true), (server, false)] {
+        let request = Request::get("/")
+            .header("host", "127.0.0.1:7330")
+            .body(Body::empty())
+            .unwrap();
+        let response = app.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let policy = response.headers()["content-security-policy"]
+            .to_str()
+            .unwrap();
+        assert_eq!(
+            policy
+                .split("; ")
+                .find(|rule| rule.starts_with("connect-src")),
+            task_sockets.then_some("connect-src 'self' ws://127.0.0.1:*/ax-devil-task/")
+        );
+    }
+}
+
 #[tokio::test]
 async fn a_server_answers_settings_and_sessions_only_to_the_password() {
     let (state, _folder) = state(shared("secret"));
