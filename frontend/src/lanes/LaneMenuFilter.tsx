@@ -216,7 +216,7 @@ function Ranges({
               type="text"
               inputMode="decimal"
               value={text}
-              placeholder={ENDS[at]}
+              placeholder={ENDS[at] === "min" ? "min (0.0)" : "max (1.0)"}
               aria-label={`${NAMES[measure]} ${ENDS[at]}`}
               aria-invalid={invalid}
               autoComplete="off"

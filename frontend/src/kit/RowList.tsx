@@ -39,7 +39,7 @@ export function RowList({ heading, rows, onSelect }: Props) {
               disabled={row.disabled}
               title={row.title}
               onClick={() => onSelect(row.id)}
-              className={`${QUIET} w-full py-xs text-left`}
+              className={`${QUIET} w-full py-xs text-left ${row.subtitle ? "items-start" : ""}`}
             >
               {row.icon && <Icon name={row.icon} />}
               <span className="flex min-w-0 flex-1 flex-col">

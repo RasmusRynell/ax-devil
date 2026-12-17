@@ -123,11 +123,14 @@ export function LaneChip({
             onCanvas
             label={`${lane.label}: warnings`}
             trigger={
-              <span className={`inline-flex ${chipTone(lane)}`}>
+              <span
+                className={`inline-flex items-center gap-xs text-small tabular-nums ${chipTone(lane)}`}
+              >
                 <Icon name="triangle-alert" />
+                {notices.length}
               </span>
             }
-            className="size-row justify-center"
+            className="h-row justify-center px-s"
           >
             <div className="flex flex-col items-start gap-m">
               <NoticeList notices={notices} />
