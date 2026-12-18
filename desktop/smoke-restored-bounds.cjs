@@ -3,6 +3,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const assert = require("node:assert/strict");
 const { openWindow } = require("./window.cjs");
+const { localUrl } = require("./local-owner.cjs");
 const { windowBounds } = require("./window-state.cjs");
 const { page, until, frames, saveScreenshot, SMOKE_ROOT } = require("./smoke-kit.cjs");
 const { input, point, focus, withUnfocused } = require("./smoke-x11.cjs");
@@ -19,7 +20,9 @@ module.exports.run = async ({ window }) => {
     { x: area.x + area.width - 300, y: area.y + 50, width: 800, height: 600 },
     { x: area.x + 100, y: area.y + area.height - 45, width: 800, height: 600 },
   ]) {
-    const restored = await openWindow(new URL(window.webContents.getURL()).origin, {
+    const origin = new URL(window.webContents.getURL()).origin;
+    const restored = await openWindow(origin, {
+      url: localUrl(origin),
       bounds: windowBounds(saved, [area]),
       fatal: (error) => {
         throw error;

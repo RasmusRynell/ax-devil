@@ -15,6 +15,18 @@ fn command(config: &Path, port: u16) -> Command {
     command
 }
 
+fn running(mut command: Command, backend: &Backend) -> Command {
+    let dir = backend.folder.path().join("ax-devil/local");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join(format!("{}.key", backend.address.port())),
+        crate::common::LOCAL_KEY,
+    )
+    .unwrap();
+    command.env("XDG_STATE_HOME", backend.folder.path());
+    command
+}
+
 // One deadline owns the whole CLI invocation, including failure and cleanup.
 fn output(mut command: Command) -> std::process::Output {
     let mut child = command
@@ -44,7 +56,7 @@ async fn catalog_cli_choice_survives_a_running_backends_save_and_is_the_new_defa
         .settings
         .update("scan.on_startup", |_| Some(json!(false)))
         .unwrap();
-    let result = output(command(path, backend.address.port()));
+    let result = output(running(command(path, backend.address.port()), &backend));
     assert!(
         result.status.success(),
         "{}",
@@ -124,7 +136,7 @@ async fn catalog_cli_never_writes_around_a_running_backends_owner_refusal() {
         .update("scan.on_startup", |_| Some(json!(false)))
         .unwrap();
     let before = std::fs::read(path).unwrap();
-    let result = output(command(path, backend.address.port()));
+    let result = output(running(command(path, backend.address.port()), &backend));
     assert!(!result.status.success());
     assert!(String::from_utf8_lossy(&result.stderr).contains("refuses Owner access"));
     assert_eq!(std::fs::read(path).unwrap(), before);
@@ -213,7 +225,7 @@ async fn catalog_cli_changes_only_the_requested_configuration() {
     std::os::unix::fs::symlink(a, &b).unwrap();
     #[cfg(not(unix))]
     std::fs::write(&b, json!({"version": settings::VERSION}).to_string()).unwrap();
-    let result = output(command(&b, backend.address.port()));
+    let result = output(running(command(&b, backend.address.port()), &backend));
     assert!(
         result.status.success(),
         "{}",
@@ -239,7 +251,7 @@ async fn catalog_cli_changes_only_the_requested_configuration() {
     let alias = alias_parent.join(a.file_name().unwrap());
     #[cfg(not(unix))]
     let alias = a.parent().unwrap().join(".").join(a.file_name().unwrap());
-    let result = output(command(&alias, backend.address.port()));
+    let result = output(running(command(&alias, backend.address.port()), &backend));
     assert!(
         result.status.success(),
         "{}",
@@ -273,7 +285,7 @@ async fn catalog_cli_updates_the_owner_before_the_configuration_folder_exists() 
         .args(["catalog", "use", "built-in:tracking"])
         .env("XDG_CONFIG_HOME", &config_home)
         .env("PORT", backend.address.port().to_string());
-    let result = output(launch);
+    let result = output(running(launch, &backend));
     assert!(
         result.status.success(),
         "{}",

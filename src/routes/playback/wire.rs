@@ -25,7 +25,7 @@ impl Wire {
     /// The form for viewers of a listener with `policy`.
     pub(super) fn of(policy: &Policy) -> Self {
         match policy {
-            Policy::Local => Self::Raw,
+            Policy::Local(_) => Self::Raw,
             Policy::Shared { .. } => Self::Jpeg,
         }
     }
@@ -118,7 +118,11 @@ mod tests {
         assert_eq!(first[36], LAYOUT_JPEG);
         assert_eq!(first.as_ptr(), second.as_ptr(), "the JPEG is made once");
 
-        let local = sent(Wire::of(&Policy::Local), &frame).await;
+        let local = sent(
+            Wire::of(&Policy::Local(sessions::Secret::generate())),
+            &frame,
+        )
+        .await;
         assert_eq!((local[36], local.len()), (LAYOUT_I420, 64 + 192));
     }
 }

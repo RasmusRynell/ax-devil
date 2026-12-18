@@ -5,6 +5,7 @@ const { BrowserWindow, app } = require("electron");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const { backendExecutable, startProcess } = require("./backend.cjs");
+const { localUrl } = require("./local-owner.cjs");
 const {
   SHOWN,
   SMOKE_ROOT,
@@ -44,7 +45,7 @@ async function inBackendWindow(args, scenario, { command = "local", env = {} } =
   });
   try {
     const { js, wait } = page(window);
-    await window.loadURL(served.origin);
+    await window.loadURL(localUrl(served.origin));
     // The first run's Quick Setup comes first when this backend's page has not seen it.
     await wait("document.querySelector('h1')?.textContent === 'ax-devil'");
     await js(

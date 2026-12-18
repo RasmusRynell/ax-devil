@@ -16,11 +16,15 @@ Every access or settings decision reads exactly one of these. Never derive one f
 
 ## Role
 
-- **Owner**: a connection through the local listener, or one that presents the Server Password (from `serve`, or from
+- **Owner**: a holder of the Local listener's per-launch credential or the Server Password (from `serve`, or from
   enabling Remote access in the desktop Sharing panel). Every Owner has full access to ax-devil on the server's
   machine; there is no per-device identity or reduced Owner tier.
 - **Guest**: the holder of a Join Link. A Guest exists inside that one Session and has no access outside it.
 - There is no third role.
+
+The Local backend publishes a fresh secret in the user's private state folder, `ax-devil/local/<port>.key`,
+after binding and before announcing readiness. The desktop, development supervisor and catalog CLI use the same
+state home to find it. A loopback address alone grants no role. Processes running as that user are trusted.
 
 ## Routes
 

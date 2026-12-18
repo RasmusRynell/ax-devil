@@ -7,7 +7,7 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const { chooseDropdown } = require("./smoke-input.cjs");
-const { page, removeTemp, SMOKE_ROOT } = require("./smoke-kit.cjs");
+const { page, ownerFetch, removeTemp, SMOKE_ROOT } = require("./smoke-kit.cjs");
 
 const VIDEO = path.join(SMOKE_ROOT, "fixtures/video/long_gop_h264.mp4");
 
@@ -44,7 +44,7 @@ module.exports.multiplaylist = async (window) => {
   const { js, wait } = page(window);
   const post = (url, body) =>
     js(
-      `fetch(${JSON.stringify(url)}, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: ${JSON.stringify(JSON.stringify(body))} }).then((r) => r.ok)`,
+      `${ownerFetch}(${JSON.stringify(url)}, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: ${JSON.stringify(JSON.stringify(body))} }).then((r) => r.ok)`,
     );
   const folder = await fs.mkdtemp(path.join(os.tmpdir(), "ax-devil-smoke-runs-"));
   try {

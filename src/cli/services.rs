@@ -383,7 +383,7 @@ mod tests {
             cache_dir,
             stop,
         };
-        let router = ax_devil::app(services.state(Policy::Local));
+        let router = ax_devil::app(services.state(Policy::Local(sessions::Secret::generate())));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
 
         services.serve(listener, router).await.unwrap();

@@ -8,6 +8,7 @@ const { inBackendWindow, VIDEO } = require("./smoke-twice.cjs");
 const {
   frames,
   page,
+  ownerFetch,
   restoreTheme,
   saveScreenshot,
   setTheme,
@@ -24,7 +25,7 @@ const OVERLAY = path.join(SMOKE_ROOT, "fixtures/decoders/onvif_xml/frames.xml");
 /** POSTs `body` as JSON to `url` in the page, and whether the backend accepted it. */
 const post = ({ js }, url, body) =>
   js(
-    `fetch(${JSON.stringify(url)}, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: ${JSON.stringify(JSON.stringify(body))} }).then((r) => r.ok)`,
+    `${ownerFetch}(${JSON.stringify(url)}, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: ${JSON.stringify(JSON.stringify(body))} }).then((r) => r.ok)`,
   );
 
 /** The demo plugin's in-process frontend: loads, mounts its sidebar panel, and tears down on removal. */
@@ -32,7 +33,7 @@ async function checkFrontend(window) {
   const { js, wait } = page(window);
   assert.ok(await post({ js }, "/api/plugins/install", { path: DEMO }), "The demo plugin installs");
   const listed = await js(
-    "fetch('/api/plugins').then((r) => r.json()).then(({ plugins }) => plugins.flatMap(({ status }) => status.frontend ? [status.frontend] : []))",
+    `${ownerFetch}('/api/plugins').then((r) => r.json()).then(({ plugins }) => plugins.flatMap(({ status }) => status.frontend ? [status.frontend] : []))`,
   );
   assert.equal(listed.length, 1, "The demo plugin lists its frontend entry");
   assert.ok(listed[0].startsWith("/plugins/"), `Frontend URL is under /plugins/: ${listed[0]}`);

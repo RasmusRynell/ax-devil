@@ -42,6 +42,10 @@ async function listening(port) {
   });
 }
 
+function diagnostics(output) {
+  return output.replace(/#password=\S*/g, "#password=[redacted]");
+}
+
 void test(
   "supervisor starts a debug backend and stops the full service tree",
   { timeout: START_LIMIT_MS + 20000 },
@@ -67,11 +71,15 @@ void test(
       await waitFor(() => {
         assert.ok(
           child.exitCode === null && child.signalCode === null,
-          `Supervisor exited before readiness:\n${output}`,
+          `Supervisor exited before readiness:\n${diagnostics(output)}`,
         );
         return output.includes("Website:");
       }, START_LIMIT_MS);
-      assert.doesNotMatch(output, /Reusing (backend|frontend)/, "the run must own both services");
+      assert.doesNotMatch(
+        diagnostics(output),
+        /Reusing (backend|frontend)/,
+        "the run must own both services",
+      );
       const info = await Promise.all(
         [port, uiPort].map(async (servicePort) => {
           const response = await fetch(`http://127.0.0.1:${servicePort}/api/info`, {
@@ -82,9 +90,16 @@ void test(
         }),
       );
       assert.equal(info[0].development, true);
+      assert.equal(info[0].owner, false);
+      const privateLink = new URL(output.match(/Website: (\S+)/)[1]);
+      const password = new URLSearchParams(privateLink.hash.slice(1)).get("password");
+      const signed = await fetch(`${privateLink.origin}/api/info`, {
+        headers: { Authorization: `Bearer ${password}` },
+      });
+      assert.equal((await signed.json()).owner, true);
       assert.equal(info[1].pid, info[0].pid, "frontend must proxy this run's backend");
       child.kill("SIGINT");
-      assert.deepEqual(await exited, [0, null], output);
+      assert.deepEqual(await exited, [0, null], diagnostics(output));
       await waitFor(async () => !(await listening(port)) && !(await listening(uiPort)));
     } finally {
       if (child.exitCode === null && child.signalCode === null) {
@@ -110,6 +125,12 @@ void test(
       const pidFile = path.join(folder, "pid");
       const stoppedFile = path.join(folder, "stopped");
       const service = path.join(folder, "service");
+      const keys = path.join(folder, "ax-devil", "local");
+      fs.mkdirSync(keys, { recursive: true });
+      fs.writeFileSync(
+        path.join(keys, `${port}.key`),
+        require("node:crypto").randomBytes(16).toString("hex"),
+      );
       fs.writeFileSync(
         service,
         `#!${process.execPath}
@@ -135,7 +156,13 @@ void test(
       frontend.listen(uiPort, "127.0.0.1");
       await events.once(frontend, "listening");
       const child = spawn(process.execPath, ["scripts/dev.cjs", "web"], {
-        env: { ...process.env, PORT: String(port), UI_PORT: String(uiPort), WATCHEXEC: service },
+        env: {
+          ...process.env,
+          XDG_STATE_HOME: folder,
+          PORT: String(port),
+          UI_PORT: String(uiPort),
+          WATCHEXEC: service,
+        },
         stdio: ["ignore", "pipe", "pipe"],
       });
       const exited = events.once(child, "exit", { signal: AbortSignal.timeout(5000) });
@@ -149,11 +176,11 @@ void test(
       });
       try {
         await waitFor(() => {
-          assert.equal(child.exitCode, null, output);
+          assert.equal(child.exitCode, null, diagnostics(output));
           return output.includes("Website:");
         }, 4000);
         child.kill(signal);
-        assert.deepEqual(await exited, [0, null], output);
+        assert.deepEqual(await exited, [0, null], diagnostics(output));
         assert.equal(fs.readFileSync(stoppedFile, "utf8"), "SIGINT");
         assert.equal(await listening(port), false);
         assert.equal(await listening(uiPort), true);

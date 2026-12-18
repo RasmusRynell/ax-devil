@@ -24,6 +24,12 @@ pub fn quiet_config(path: &std::path::Path) {
     std::fs::write(path, file.to_string()).unwrap();
 }
 
+/// Credential published by a test backend under its temporary state home.
+pub fn local_password(folder: &std::path::Path, address: &str) -> String {
+    let port = address.parse::<std::net::SocketAddr>().unwrap().port();
+    std::fs::read_to_string(folder.join(format!("state/ax-devil/local/{port}.key"))).unwrap()
+}
+
 /// Bounds every wait, so a broken backend fails the test instead of hanging it.
 const WAIT: Duration = Duration::from_secs(20);
 
@@ -47,7 +53,7 @@ impl Socket {
         let mut socket = Self::connect(address, "/api/session").await;
         let hello = json!({
             "type": "hello",
-            "auth": {"type": "own", "serverPassword": password},
+            "auth": {"type": "own", "serverPassword": password.unwrap_or(crate::common::LOCAL_KEY)},
             "cursors": {"show": true, "share": true},
         });
         socket.say(hello).await;
@@ -164,7 +170,8 @@ pub async fn post(address: &str, path: &str, body: &Value) -> Value {
         let mut stream = std::net::TcpStream::connect(&address).unwrap();
         write!(
             stream,
-            "POST {path} HTTP/1.1\r\nHost: {address}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            "POST {path} HTTP/1.1\r\nHost: {address}\r\nAuthorization: Bearer {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            crate::common::LOCAL_KEY,
             body.len()
         )
         .unwrap();

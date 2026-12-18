@@ -4,7 +4,7 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const { chooseDropdown } = require("./smoke-input.cjs");
-const { page, restoreTheme, saveScreenshot, setTheme } = require("./smoke-kit.cjs");
+const { page, ownerFetch, restoreTheme, saveScreenshot, setTheme } = require("./smoke-kit.cjs");
 const { VIDEO, inBackendWindow } = require("./smoke-twice.cjs");
 
 module.exports.run = async () => {
@@ -28,7 +28,7 @@ module.exports.run = async () => {
       const before = await fs.readFile(file, "utf8");
       await inBackendWindow(["--config", file, "--video", VIDEO], async (window) => {
         const { js, wait } = page(window);
-        const state = () => js("fetch('/api/settings').then((r) => r.json())");
+        const state = () => js(`${ownerFetch}('/api/settings').then((r) => r.json())`);
         assert.equal(
           (await state()).recovered?.includes("playback.video_cache") ?? false,
           recovered,

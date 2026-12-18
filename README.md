@@ -38,7 +38,7 @@ use.
 
 ```bash
 make desktop   # The app in an Electron window, with live reload
-make web       # The same app at http://127.0.0.1:7331
+make web       # Open the private Owner link printed in the terminal
 make build     # Release build: target/release/ax-devil with the frontend embedded
 make check     # The gate: every check and test suite
 ```
@@ -47,6 +47,8 @@ make check     # The gate: every check and test suite
 [docs/runbooks/testing.md](docs/runbooks/testing.md).
 
 ### Alongside an installed package
+
+Keep the `make web` link private: it grants full Owner access. After a backend restart, open the new link.
 
 The installed `ax-devil` defaults to port `7330`, while `make desktop` and `make web` default to backend port `7332`
 (UI `7331`) and skip the single-instance lock and `ax-devil://` registration, so both can run at once without extra

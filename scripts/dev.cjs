@@ -1,4 +1,5 @@
 const { observe, spawnOwned: spawn } = require("./child.cjs");
+const { localUrl, onRestart } = require("../desktop/local-owner.cjs");
 const STARTUP_TIMEOUT_MS = 60_000;
 const PROBE_TIMEOUT_MS = 1000;
 const mode = process.argv[2];
@@ -100,7 +101,12 @@ async function main() {
       throw new Error("The existing frontend proxies a different backend. Choose another UI_PORT.");
     console.log(`Reusing frontend at ${ui}`);
   }
-  console.log(`\nWebsite: ${ui}\n`);
+  if (mode === "web") {
+    const showLink = () =>
+      console.log(`\nPrivate owner link — do not share.\nWebsite: ${localUrl(ui, origin)}\n`);
+    showLink();
+    onRestart(origin, showLink);
+  }
   if (mode === "desktop") {
     const env = { ...process.env, PORT: port, DESKTOP_DEV_URL: ui };
     delete env.ELECTRON_RUN_AS_NODE;

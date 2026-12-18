@@ -7,6 +7,7 @@ const { chooseDropdown } = require("./smoke-input.cjs");
 const {
   frames,
   page,
+  ownerFetch,
   saveScreenshot,
   setTheme,
   setView,
@@ -18,7 +19,7 @@ module.exports.run = async (window) => {
   const { js, wait } = page(window);
   const plugin = path.join(SMOKE_ROOT, "fixtures/plugins/information");
   const post = (route, body) =>
-    js(`fetch(${JSON.stringify(route)}, {
+    js(`${ownerFetch}(${JSON.stringify(route)}, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(${JSON.stringify(body)})
   }).then(async r => ({ ok: r.ok, body: await r.text() }))`);

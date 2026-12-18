@@ -9,6 +9,7 @@ const { backendArgs, parseLaunch, relaunchArgs, userArgs } = require("./args.cjs
 const { backendExecutable, createBackend } = require("./backend.cjs");
 const { createDeviceValues } = require("./device.cjs");
 const { handOff } = require("./hand-off.cjs");
+const { localUrl, onRestart } = require("./local-owner.cjs");
 const { confirmLink, linkTarget, registerLinks, singleInstance } = require("./links.cjs");
 const { askAfterFailure, explainFailure, parseTarget, verifyServer } = require("./remote.cjs");
 const { installUncaughtHandler } = require("./uncaught.cjs");
@@ -172,7 +173,20 @@ function remember(window) {
 // Opens a window on the local backend, starting it when it is not running yet. The first one of a run opens where
 // it was last closed; the smoke test always opens at the defaults.
 async function showLocal(replace) {
-  localOrigin = await backend.ensure();
+  const base = await backend.ensure();
+  if (!localOrigin && devUrl) {
+    onRestart(base, () => {
+      // Changing only a fragment would leave the old page and its expired credential in memory.
+      const url = new URL(localUrl(devUrl, base));
+      url.searchParams.set("restart", String(Date.now()));
+      for (const window of localWindows()) {
+        window
+          .loadURL(url.href)
+          .catch(() => fail(new Error("Cannot reload the local desktop after a backend restart.")));
+      }
+    });
+  }
+  localOrigin = base;
   const origin = devUrl || localOrigin;
   if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) throw new Error("Invalid local desktop URL");
   const first = !replace && !smoke && !remembered;
@@ -182,7 +196,12 @@ async function showLocal(replace) {
     screen.getAllDisplays().map((display) => display.workArea),
   );
   const window = adopt(
-    await openWindow(origin, { fatal: fail, bounds, restartable: backend.owned() }),
+    await openWindow(origin, {
+      url: localUrl(origin, localOrigin),
+      fatal: fail,
+      bounds,
+      restartable: backend.owned(),
+    }),
     replace,
   );
   if (first) {

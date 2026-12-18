@@ -21,7 +21,7 @@ async fn a_label_that_repeats_the_default_in_the_sessions_environment_is_stored_
     let (_stop, stopping) = tokio::sync::watch::channel(false);
     let state = AppState::new(
         Arc::new(settings),
-        Policy::Local,
+        Policy::Local(sessions::Secret::generate()),
         videos,
         stopping,
         Plugins::fixed(handlers::Handlers::built_in()),
@@ -98,7 +98,7 @@ fn app(folder: &std::path::Path) -> AppState {
     let (_stop, stopping) = tokio::sync::watch::channel(false);
     AppState::new(
         Arc::new(settings),
-        Policy::Local,
+        Policy::Local(sessions::Secret::generate()),
         videos,
         stopping,
         Plugins::fixed(handlers::Handlers::built_in()),
