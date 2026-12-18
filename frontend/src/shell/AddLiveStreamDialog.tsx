@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CommandFailed, reasonOf } from "../client/errors";
-import type { HandlersInfo, LiveConnection, NewLiveWire } from "../generated/api";
+import type { HandlersInfo, ItemRecipe, LiveConnection, NewLiveWire } from "../generated/api";
 import { useAccess } from "../client/access";
 import { Button } from "../kit/Button";
 import { CameraInspector } from "./CameraInspector";
@@ -23,6 +23,7 @@ import {
   chosen,
   configuredOverlay,
   connectionOf,
+  favoriteProblems,
   formFrom,
   formValues,
   headOf,
@@ -92,6 +93,7 @@ export function AddLiveStreamDialog({
   seed = {},
   initial,
   editing,
+  saveFavorite,
   title = editing ? "Edit Live Stream" : "Add Live Stream",
   okLabel = editing ? "Save" : "Add",
   onClose,
@@ -101,6 +103,7 @@ export function AddLiveStreamDialog({
   /** A stream's recipe to start from instead of `seed`. */
   initial?: Partial<NewLiveWire>;
   editing?: string;
+  saveFavorite?: (recipe: Extract<ItemRecipe, { type: "Live" }>) => Promise<void>;
   title?: string;
   okLabel?: string;
   onClose: () => void;
@@ -129,12 +132,13 @@ export function AddLiveStreamDialog({
 
   const hostDefault = textOf(values["camera.host"]);
   const hostKnown = !!(form.host.trim() || hostDefault.trim());
+  const discover = hostKnown && !saveFavorite;
   // Questions are asked as the stream will be added: `like` lets the backend use that stream's saved login.
   const connection: LiveConnection = { ...connectionOf(form, false, !!editing), like };
   const connectionKey = JSON.stringify(connection);
   // The camera lists every head's sizes in one answer, kept for the connection while the head is chosen from it.
   const resolutions = useDiscovery(
-    hostKnown ? (signal) => askResolutions(connection, signal) : null,
+    discover ? (signal) => askResolutions(connection, signal) : null,
     connectionKey,
     DEBOUNCE_MS,
   );
@@ -155,7 +159,7 @@ export function AddLiveStreamDialog({
       connectionKey,
       mode === "mqtt",
       asked.mqtt,
-      hostKnown,
+      discover,
       saved?.mqtt ?? "",
     ),
     datahub: useListing(
@@ -164,7 +168,7 @@ export function AddLiveStreamDialog({
       connectionKey,
       mode === "datahub",
       asked.datahub,
-      hostKnown,
+      discover,
       saved?.datahub ?? "",
     ),
   };
@@ -213,11 +217,13 @@ export function AddLiveStreamDialog({
   };
 
   // What is added: the chosen mode's data source or topic is one the camera lists; the other mode's is kept as it was.
-  const sent: LiveForm = {
-    ...form,
-    ...(mode === "mqtt" && { source_key: chosen(form.source_key, lists.mqtt.choices) }),
-    ...(mode === "datahub" && { topic: chosen(form.topic, lists.datahub.choices) }),
-  };
+  const sent: LiveForm = saveFavorite
+    ? form
+    : {
+        ...form,
+        ...(mode === "mqtt" && { source_key: chosen(form.source_key, lists.mqtt.choices) }),
+        ...(mode === "datahub" && { topic: chosen(form.topic, lists.datahub.choices) }),
+      };
   const stamp = JSON.stringify(sent);
   const refusal = refused?.stamp === stamp ? refused : null;
   const listed = mode === "mqtt" || mode === "datahub" ? lists[mode].asked.state : undefined;
@@ -231,7 +237,9 @@ export function AddLiveStreamDialog({
   // backend's refusal of the last Add. A host reference that names nothing is refused outside any field; when the
   // form's host is blank, that is the configured default naming nothing, which the blank Host already says.
   const judged = invalid.filter((error) => isField(error.location) || form.host.trim());
+  const unsafeLogin = saveFavorite ? favoriteProblems(form) : [];
   const problems = [
+    ...unsafeLogin,
     ...judged.map((error) => ({ location: error.location, reason: reasonOf(error) })),
     ...(refusal ? [{ location: refusal.location, reason: refusal.reason }] : []),
   ];
@@ -242,12 +250,14 @@ export function AddLiveStreamDialog({
   const general = problems.find((problem) => !isField(problem.location))?.reason;
   // What the form still needs, which Add names once pressed. A refused form waits for a change instead.
   const missing = missingFields(sent, !form.host.trim() && !hostUsable);
+  if (saveFavorite && !form.label.trim()) missing.unshift("label");
   for (const field of attempted ? missing : []) errors[field] ??= "Required";
-  const blocked = judged.length > 0 || !!refusal?.judged;
+  const blocked = judged.length > 0 || !!refusal?.judged || unsafeLogin.length > 0;
 
-  const expansions = useExpansions(form.host, form.broker_host, useAccess().owner);
+  const expansions = useExpansions(form.host, form.broker_host, useAccess().owner && !saveFavorite);
   const props: PanelProps = {
     form,
+    favorite: !!saveFavorite,
     set: <K extends FieldKey>(field: K, value: LiveForm[K]) => {
       if (field === "handler") edited.current.handler = true;
       setForm((now) => ({ ...now, [field]: value }));
@@ -257,6 +267,7 @@ export function AddLiveStreamDialog({
     hidden: editing ? hiddenSecrets(start) : null,
     errors,
     required: [
+      ...(saveFavorite ? ["label" as const] : []),
       ...(!hostDefault.trim() || missing.includes("host") ? ["host" as const] : []),
       ...(mode === "none" ? [] : ["handler" as const]),
       ...(mode === "mqtt" ? ["source_key" as const] : []),
@@ -268,16 +279,18 @@ export function AddLiveStreamDialog({
     setAdding(true);
     setRefused(null);
     try {
-      await command({
-        type: "content",
-        command: editing
-          ? { type: "editItem", item: editing, new: { type: "Live", ...newLive(sent, true) } }
-          : {
-              type: "addItems",
-              items: [{ type: "Live", ...newLive(sent), like }],
-              open: true,
-            },
-      });
+      if (saveFavorite) await saveFavorite({ type: "Live", ...newLive(sent) });
+      else
+        await command({
+          type: "content",
+          command: editing
+            ? { type: "editItem", item: editing, new: { type: "Live", ...newLive(sent, true) } }
+            : {
+                type: "addItems",
+                items: [{ type: "Live", ...newLive(sent), like }],
+                open: true,
+              },
+        });
       onClose();
     } catch (error) {
       setRefused({
@@ -301,13 +314,15 @@ export function AddLiveStreamDialog({
   }
   return (
     <Dialog
-      title={title}
+      title={saveFavorite ? "Live stream favorite" : title}
       footerStart={
-        <Button disabled={!hostUsable || adding} onClick={() => setInspecting(true)}>
-          Inspect
-        </Button>
+        !saveFavorite && (
+          <Button disabled={!hostUsable || adding} onClick={() => setInspecting(true)}>
+            Inspect
+          </Button>
+        )
       }
-      okLabel={okLabel}
+      okLabel={saveFavorite ? "Save favorite" : okLabel}
       onOk={() => void add()}
       onCancel={onClose}
       busy={adding || blocked}

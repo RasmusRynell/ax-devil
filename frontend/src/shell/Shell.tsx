@@ -37,7 +37,12 @@ import { PluginHost } from "../plugins/host";
 import { PluginViewsProvider, usePluginCommands } from "../plugins/listing";
 import { AmbientPluginLayer } from "../plugins/mounts";
 import { useMainPlugin } from "./useMainPlugin";
-import { RunCommandContext, useRunPlugin, type RunAt } from "../plugins/RunDialog";
+import {
+  LaunchPluginFavoriteContext,
+  RunCommandContext,
+  useRunPlugin,
+  type RunAt,
+} from "../plugins/RunDialog";
 import { RevealLive, RevealShown } from "./RevealShown";
 import { LISTED_VIEWS, Sidebar } from "./Sidebar";
 import { Welcome } from "./Welcome";
@@ -371,19 +376,21 @@ function ShellBody({ version }: { version: string }) {
               onSelect={activate}
             />
             {sidebar.open && (
-              <Sidebar
-                view={sidebar.view}
-                recents={recents}
-                canAddBookmark={Boolean(find("add-bookmark"))}
-                hideNarrow={
-                  sidebar.view === "workspace" &&
-                  (workspace?.items.length ?? 0) === 0 &&
-                  viewers.length === 0 &&
-                  main.views.length === 0
-                }
-                onRun={run}
-                onAddLive={addLive}
-              />
+              <LaunchPluginFavoriteContext value={runner.launchFavorite}>
+                <Sidebar
+                  view={sidebar.view}
+                  recents={recents}
+                  canAddBookmark={Boolean(find("add-bookmark"))}
+                  hideNarrow={
+                    sidebar.view === "workspace" &&
+                    (workspace?.items.length ?? 0) === 0 &&
+                    viewers.length === 0 &&
+                    main.views.length === 0
+                  }
+                  onRun={run}
+                  onAddLive={addLive}
+                />
+              </LaunchPluginFavoriteContext>
             )}
             <main
               data-cursor-region="main"

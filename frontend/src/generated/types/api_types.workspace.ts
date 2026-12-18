@@ -43,6 +43,73 @@ lanes: { [key in string]?: string },
 video: boolean, };
 
 /**
+ * A named launch shared by the owner's windows.
+ */
+export type Favorite = { 
+/**
+ * Stable across edits and subsequent uses.
+ */
+id: string, 
+/**
+ * The name to show and use for an added item.
+ */
+name: string, 
+/**
+ * What to launch.
+ */
+launch: FavoriteLaunch, };
+
+/**
+ * One explicit change to the owner's favorites.
+ */
+export type FavoriteChange = { "type": "create", 
+/**
+ * The name to show.
+ */
+name: string, 
+/**
+ * What to launch.
+ */
+launch: FavoriteLaunch, } | { "type": "edit", 
+/**
+ * The favorite.
+ */
+id: string, 
+/**
+ * The new name.
+ */
+name: string, 
+/**
+ * What to launch.
+ */
+launch: FavoriteLaunch, } | { "type": "remove", 
+/**
+ * The favorite.
+ */
+id: string, };
+
+/**
+ * What a favorite launches, independent of the current workspace.
+ */
+export type FavoriteLaunch = { "type": "item", 
+/**
+ * A video, playlist or live stream without literal credentials.
+ */
+recipe: ItemRecipe, } | { "type": "plugin", 
+/**
+ * The qualified command id.
+ */
+command: string, 
+/**
+ * Lane slots by input key.
+ */
+lanes: Record<string, string>, 
+/**
+ * Options for the command's handler.
+ */
+options: Record<string, unknown>, };
+
+/**
  * What the backend host makes of one path.
  */
 export type FileCheck = { 
@@ -224,56 +291,6 @@ label?: string,
  * The overlay files, each shown as its own lane.
  */
 overlays: Array<NewOverlayWire>, } | { "type": "Live" } & NewLiveWire;
-
-/**
- * One change to the owner's offline setups.
- */
-export type OfflineChange = { "type": "favorite", 
-/**
- * The setup.
- */
-id: string, 
-/**
- * Whether to keep it.
- */
-favorite: boolean, } | { "type": "edit", 
-/**
- * The setup.
- */
-id: string, 
-/**
- * The new video or playlist.
- */
-recipe: ItemRecipe, } | { "type": "duplicate", 
-/**
- * The new video or playlist.
- */
-recipe: ItemRecipe, } | { "type": "remove", 
-/**
- * The setup.
- */
-id: string, };
-
-/**
- * A recent or favorite offline setup. Live streams never enter this list.
- */
-export type OfflineSetup = { 
-/**
- * Stable across edits and subsequent uses.
- */
-id: string, 
-/**
- * The label, or the file name or resolver id when unnamed.
- */
-name: string, 
-/**
- * Kept outside the recent limit.
- */
-favorite: boolean, 
-/**
- * A video or playlist to add again.
- */
-recipe: ItemRecipe, };
 
 /**
  * What `GET /api/files/exists` answers: whether anything, hidden or not, is at a path on the backend's machine.

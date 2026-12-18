@@ -21,7 +21,7 @@ import { useCommand, useSession } from "../session/session";
 
 /** Stands for no resolver while none is chosen. */
 const NONE: ResolverInfo = { id: "", display_name: "", description: "", fields: [] };
-type SaveSetup = (recipe: Extract<ItemRecipe, { type: "Playlist" }>) => Promise<void>;
+type SaveFavorite = (recipe: Extract<ItemRecipe, { type: "Playlist" }>) => Promise<void>;
 
 /** What the form starts with: a source, its settings and the playlist's name, as an item holds them. */
 export interface PlaylistDraft {
@@ -60,12 +60,12 @@ interface Actions {
 export function AddPlaylistDialog({
   initial,
   editing,
-  saveSetup,
+  saveFavorite,
   onClose,
 }: {
   initial?: PlaylistDraft;
   editing?: string;
-  saveSetup?: SaveSetup;
+  saveFavorite?: SaveFavorite;
   onClose: () => void;
 }) {
   const { handlers, failure, retry } = useHandlers();
@@ -102,8 +102,8 @@ export function AddPlaylistDialog({
   const actions = useRef<Actions | null>(null);
   return (
     <Dialog
-      title={saveSetup ? "Playlist setup" : editing ? "Edit Playlist" : "Add Playlist"}
-      okLabel={editing || saveSetup ? "Save" : "Add"}
+      title={saveFavorite ? "Playlist favorite" : editing ? "Edit Playlist" : "Add Playlist"}
+      okLabel={saveFavorite ? "Save favorite" : editing ? "Save" : "Add"}
       onOk={controls && !controls.lost ? () => void actions.current?.add() : undefined}
       busy={!controls || controls.busy}
       incomplete={controls?.incomplete}
@@ -113,7 +113,7 @@ export function AddPlaylistDialog({
     >
       {handlers ? (
         <PlaylistForm
-          {...{ handlers, initial, editing, saveSetup, request, closed, close, report, actions }}
+          {...{ handlers, initial, editing, saveFavorite, request, closed, close, report, actions }}
         />
       ) : failure ? (
         <HandlersFailure failure={failure} retry={retry} />
@@ -130,7 +130,7 @@ function PlaylistForm({
   handlers,
   initial,
   editing,
-  saveSetup,
+  saveFavorite,
   request,
   closed,
   close,
@@ -140,7 +140,7 @@ function PlaylistForm({
   handlers: HandlersInfo;
   initial?: PlaylistDraft;
   editing?: string;
-  saveSetup?: SaveSetup;
+  saveFavorite?: SaveFavorite;
   request: RefObject<AbortController | null>;
   closed: RefObject<boolean>;
   close: () => void;
@@ -157,7 +157,7 @@ function PlaylistForm({
   // The name at the moment the resolve succeeds, which may have been edited since it started.
   const latestName = useRef(name);
   // An edited playlist's source that this installation does not have, which nothing can restore.
-  const fixed = editing !== undefined || saveSetup !== undefined;
+  const fixed = editing !== undefined || (!!saveFavorite && !!initial);
   const lost = fixed && resolver.id === "" ? initial?.resolver : undefined;
   const [resolving, setResolving] = useState(false);
   // Add was pressed with something missing: the empty required fields say so.
@@ -165,14 +165,15 @@ function PlaylistForm({
   const [refused, setRefused] = useState<{ reason: string; stamp: string } | null>(null);
 
   // A refusal is about the settings it answered; any change since makes it stale.
-  const stamp = JSON.stringify([resolver.id, form.settings]);
+  const stamp = JSON.stringify([resolver.id, form.settings, saveFavorite && name]);
   const refusal = refused?.stamp === stamp ? refused.reason : null;
 
   // Adding needs a source, its settings, a session to add to and no resolve already running; until then Add waits,
   // and names what is missing when pressed.
   const settings = form.settings;
-  const busy = resolving || session === undefined;
-  const incomplete = resolver.id === "" || settings === null;
+  const busy = resolving || (!saveFavorite && session === undefined);
+  const missingName = !!saveFavorite && !name.trim();
+  const incomplete = missingName || resolver.id === "" || settings === null;
 
   const add = async () => {
     if (busy || incomplete || lost) return;
@@ -191,13 +192,18 @@ function PlaylistForm({
         if (request.current === controller) request.current = null;
         return;
       }
-      if (saveSetup) {
+      if (saveFavorite) {
+        const label = latestName.current.trim();
+        if (!label) {
+          setTried(true);
+          return;
+        }
         setResolving(true);
-        await saveSetup({
+        await saveFavorite({
           type: "Playlist",
           resolver: resolver.id,
           settings: loadable,
-          label: latestName.current.trim() || null,
+          label,
         });
         close();
         return;
@@ -215,6 +221,7 @@ function PlaylistForm({
         close();
         return;
       }
+      if (session === undefined) return;
       setResolving(true);
       const resolved = await resolvePlaylists(resolver.id, loadable, session, controller.signal);
       // A cancelled resolve adds nothing, even when its answer was already on its way.
@@ -272,8 +279,11 @@ function PlaylistForm({
             <FormInput
               label="Name"
               value={name}
-              placeholder="Optional"
-              selectOnOpen={editing !== undefined}
+              required={!!saveFavorite}
+              error={tried && missingName ? "Required" : undefined}
+              disabled={!!saveFavorite && resolving}
+              placeholder={saveFavorite ? "Required" : "Optional"}
+              selectOnOpen={editing !== undefined || !!saveFavorite}
               onChange={(value) => {
                 latestName.current = value;
                 setName(value);
@@ -297,7 +307,7 @@ function PlaylistForm({
           </Form>
         </div>
       </DialogBody>
-      {resolving && (
+      {resolving && !saveFavorite && (
         <p role="status" className="m-0 text-muted">
           Finding playlists…
         </p>

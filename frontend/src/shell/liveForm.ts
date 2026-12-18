@@ -165,8 +165,8 @@ export function startForm(values: SettingsState["values"]): LiveForm {
 const shown = (value: string | number | undefined) => (value ? String(value) : "");
 
 /** The text of a wire value that is there, empty or 0 included, else `fallback`. */
-const held = (value: string | number | undefined, fallback: string) =>
-  value === undefined ? fallback : String(value);
+const held = (value: string | number | null | undefined, fallback: string) =>
+  String(value ?? fallback);
 
 /** The empty form with the fields of `wire` filled in, as the form would read back to `wire`. */
 export function formFrom(values: SettingsState["values"], wire: Partial<NewLiveWire>): LiveForm {
@@ -261,6 +261,35 @@ export function missingFields(form: LiveForm, hostMissing: boolean): FieldKey[] 
     ...(overlay === "mqtt" && !form.source_key.trim() ? ["source_key" as const] : []),
     ...(overlay === "datahub" && !form.topic.trim() ? ["topic" as const] : []),
   ];
+}
+
+/** A favorite keeps references and leaves blanks to the launch defaults, including in inactive MQTT settings. */
+export function favoriteProblems(form: LiveForm) {
+  const problems: { location?: FieldKey; reason: string }[] = [];
+  const literal = (value?: string | null) => !!value?.trim() && !isReference(value.trim());
+  const login = (value?: string | null) => /^(?:[a-z]+:)?\/*[^/?#]*@/i.test(value?.trim() ?? "");
+  for (const location of ["username", "password", "broker_user", "broker_pass"] as const) {
+    if (!literal(form[location])) continue;
+    problems.push({ location, reason: "Leave blank or use a $VARIABLE reference." });
+  }
+  for (const location of ["host", "broker_host", "url"] as const) {
+    if (login(form[location]))
+      problems.push({ location, reason: "Remove the login from the address." });
+  }
+  if (form.overlay !== "mqtt" && problems.some(({ location }) => location?.startsWith("broker_")))
+    problems.push({ reason: "Remove the literal login from the MQTT settings." });
+  if (
+    form.extra_overlays.some(
+      (overlay) =>
+        overlay.mode === "mqtt" &&
+        (literal(overlay.broker_user) ||
+          literal(overlay.broker_pass) ||
+          login(overlay.broker_host)),
+    )
+  ) {
+    problems.push({ reason: "An additional MQTT overlay contains a literal login." });
+  }
+  return problems;
 }
 
 /**

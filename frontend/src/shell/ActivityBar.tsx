@@ -4,7 +4,7 @@ import { Icon } from "../kit/Icon";
 import { IconButton } from "../kit/IconButton";
 import { usePluginListing } from "../plugins/listing";
 import { usePluginRegistry } from "../plugins/registry";
-import { useAllowed } from "../session/session";
+import { useAllowed, useOwnerSeat } from "../session/session";
 import { useSettings } from "../client/settings";
 import { ACTIVITY, pluginItem, type ActivityItem } from "./views";
 
@@ -22,6 +22,7 @@ interface Props {
  */
 export function ActivityBar({ active, activeMain, onSelect }: Props) {
   const allowed = useAllowed();
+  const owner = useOwnerSeat();
   const { failed } = usePluginListing();
   const { sidebar, main, errors } = usePluginRegistry();
   const plugins = [
@@ -33,6 +34,7 @@ export function ActivityBar({ active, activeMain, onSelect }: Props) {
   const warnings: Record<string, string> =
     totalFailed > 0 ? { plugins: `${totalFailed} failed to load` } : {};
   const button = (item: ActivityItem) => {
+    if (item.id === "favorites" && !owner) return null;
     const warning = warnings[item.id];
     const pressed =
       item.opens === "view"
