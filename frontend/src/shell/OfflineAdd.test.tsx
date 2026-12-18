@@ -1,10 +1,8 @@
 import { expect, it, vi } from "vite-plus/test";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import type { HandlersInfo } from "../generated/api";
 import { SessionProvider } from "../session/session";
 import { OfflineAdd } from "./OfflineAdd";
-import { OfflinePreview } from "./OfflinePreview";
-import { FakeSocket } from "../session/fakeSession";
 import { installFakeSession } from "./shellHarness";
 
 const HANDLERS: HandlersInfo = {
@@ -32,35 +30,6 @@ installFakeSession({
       "fetch",
       vi.fn(async () => ({ ok: true, status: 200, json: async () => HANDLERS })),
     ),
-});
-
-it("duplicates a playlist with a different folder without adding it to the workspace", async () => {
-  const change = vi.fn(async () => {});
-  const recipe = {
-    type: "Playlist" as const,
-    resolver: "mot_challenge",
-    label: "Train",
-    settings: { root: "/train" },
-  };
-  render(
-    <SessionProvider>
-      <OfflinePreview
-        setup={{ id: "train", favorite: false, name: "Train", recipe }}
-        change={change}
-        close={() => {}}
-      />
-    </SessionProvider>,
-  );
-  fireEvent.click(await screen.findByRole("button", { name: "Duplicate" }));
-  fireEvent.change(await screen.findByLabelText("Dataset folder"), { target: { value: "/test" } });
-  fireEvent.click(screen.getByRole("button", { name: "Save" }));
-  await waitFor(() =>
-    expect(change).toHaveBeenCalledWith({
-      type: "duplicate",
-      recipe: { ...recipe, label: "Train (copy)", settings: { root: "/test" } },
-    }),
-  );
-  expect(FakeSocket.latest.received.filter((message) => message.type === "command")).toEqual([]);
 });
 
 it("offers a single video, then the resolvers in order; a resolver opens Add Playlist with it chosen", async () => {

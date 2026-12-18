@@ -25,7 +25,6 @@ import { TreeList } from "./tree/TreeList";
 import { useTreeMenu } from "./tree/useTreeMenu";
 import type { BuiltinView } from "./views";
 import { placeWorkspace } from "./workspaceLook";
-import { OfflineLibrary, useOfflineLibrary } from "./OfflineLibrary";
 
 const NO_CLOSED: ReadonlySet<string> = new Set();
 const NO_FOLDED: ReadonlySet<SectionId> = new Set();
@@ -72,7 +71,6 @@ export function WorkspaceTree({
   // What the user set up in this view stays while the window shows another view or hides the sidebar.
   const [showHidden, setShowHidden] = useKept(`${view}:showHidden`, false);
   const [query, setQuery] = useKept(`${view}:query`, "");
-  const library = useOfflineLibrary(view === "offline", query);
   const [order, setOrder] = useKept<Order>(`${view}:order`, "workspace");
   const [held, setHeld] = useFolds(view);
   const { collapsed } = held;
@@ -240,18 +238,14 @@ export function WorkspaceTree({
           onChange={setShowHidden}
         />
       </div>
-      {noMatches && !library.matches.length && (
-        <p className="m-0 px-m text-small text-muted">No matches</p>
-      )}
+      {noMatches && <p className="m-0 px-m text-small text-muted">No matches</p>}
       {problem && (
         <div className="px-m">
           <Refusal reason={problem} />
         </div>
       )}
       <div ref={scroller} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        {sections.length === 0 && !library.matches.length && (
-          <p className="m-0 px-m text-muted">{empty}</p>
-        )}
+        {sections.length === 0 && <p className="m-0 px-m text-muted">{empty}</p>}
         {sections.map(({ section, shown, out, unfolded }, index) => {
           if (shown.length === 0 && out === 0) return null;
           return (
@@ -298,7 +292,6 @@ export function WorkspaceTree({
             </section>
           );
         })}
-        {library.enabled && <OfflineLibrary library={library} scroller={scroller} />}
       </div>
       {dialogs}
       {menu.popup}

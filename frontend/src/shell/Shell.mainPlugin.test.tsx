@@ -81,6 +81,31 @@ installFakeSession({
   },
 });
 
+it("runs a saved plugin action once and reports when the plugin disappears", async () => {
+  const run = vi.fn();
+  const remove = pluginRegistry.addCommand("room-viewer", { id: "reset", title: "Reset", run });
+  const favorite = {
+    id: "map",
+    name: "Reset map",
+    launch: { type: "plugin", command: "room-viewer.reset", lanes: {}, options: {} },
+  };
+  vi.stubGlobal("fetch", async (url: string) =>
+    Response.json(
+      url === "/api/plugins" ? MAP_PLUGINS : url === "/api/favorites" ? [favorite] : [],
+    ),
+  );
+  await renderShell();
+  fireEvent.click(await screen.findByRole("button", { name: "Favorites" }));
+  const row = await screen.findByRole("treeitem", { name: /Reset map/ });
+  fireEvent.click(row, { detail: 1 });
+  fireEvent.click(row, { detail: 2 });
+  fireEvent.doubleClick(row);
+  await act(async () => remove());
+  fireEvent.click(row);
+  await screen.findByText(/Plugin action unavailable/);
+  expect(run).toHaveBeenCalledTimes(1);
+});
+
 describe("main plugin pane", () => {
   it("opens as a resizable, draggable split pane alongside viewers and persists open/close", async () => {
     stubPluginsFetch(Promise.resolve(MAP_PLUGINS));

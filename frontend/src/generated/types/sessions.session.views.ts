@@ -37,7 +37,7 @@ open: boolean, };
 /**
  * What the sidebar shows; part of the view a session shares.
  */
-export type SidebarView = "workspace" | "live" | "offline" | "bookmarks" | "plugins" | "sessions" | { "plugin": { 
+export type SidebarView = "workspace" | "favorites" | "live" | "offline" | "bookmarks" | "plugins" | "sessions" | { "plugin": { 
 /**
  * The view's qualified id.
  */
