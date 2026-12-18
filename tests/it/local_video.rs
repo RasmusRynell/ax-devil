@@ -16,6 +16,7 @@ use std::{
 struct Backend {
     child: Child,
     address: String,
+    password: String,
 }
 
 impl Backend {
@@ -43,7 +44,12 @@ impl Backend {
             .map_while(Result::ok)
             .find_map(|line| line.strip_prefix("ax-devil: http://").map(str::to_owned));
         let address = ready.expect("the backend exited before it was ready");
-        Self { child, address }
+        let password = session_client::local_password(folder, &address);
+        Self {
+            child,
+            address,
+            password,
+        }
     }
 }
 
@@ -55,14 +61,19 @@ impl Drop for Backend {
 }
 
 /// `GET path` with an optional `If-None-Match`: the status, the headers as lower-cased `name: value` lines, the body.
-async fn fetch(address: &str, path: &str, none_match: Option<&str>) -> (u16, Vec<String>, Vec<u8>) {
-    let (address, path) = (address.to_owned(), path.to_owned());
+async fn fetch(
+    backend: &Backend,
+    path: &str,
+    none_match: Option<&str>,
+) -> (u16, Vec<String>, Vec<u8>) {
+    let (address, path) = (backend.address.clone(), path.to_owned());
+    let password = backend.password.clone();
     let condition = none_match.map_or(String::new(), |tag| format!("If-None-Match: {tag}\r\n"));
     tokio::task::spawn_blocking(move || {
         let mut stream = std::net::TcpStream::connect(&address).unwrap();
         write!(
             stream,
-            "GET {path} HTTP/1.1\r\nHost: {address}\r\n{condition}Connection: close\r\n\r\n"
+            "GET {path} HTTP/1.1\r\nHost: {address}\r\nAuthorization: Bearer {password}\r\n{condition}Connection: close\r\n\r\n"
         )
         .unwrap();
         let mut response = Vec::new();
@@ -93,7 +104,7 @@ async fn a_thumbnail_is_a_jpeg_with_a_tag_and_a_client_that_holds_it_is_told_it_
         folder.path(),
         &["local".as_ref(), "--video".as_ref(), video.as_ref()],
     );
-    let mut window = Socket::own(&backend.address, None).await;
+    let mut window = Socket::own(&backend.address, Some(&backend.password)).await;
     let session = window
         .until("welcome message", |m| m["type"] == "welcome")
         .await["session"]
@@ -107,7 +118,7 @@ async fn a_thumbnail_is_a_jpeg_with_a_tag_and_a_client_that_holds_it_is_told_it_
         .to_owned();
     let path = format!("/api/thumbnail?session={session}&entry={entry}");
 
-    let (status, headers, body) = fetch(&backend.address, &path, None).await;
+    let (status, headers, body) = fetch(&backend, &path, None).await;
     assert_eq!(status, 200);
     assert_eq!(&body[..2], [0xFF, 0xD8], "a JPEG starts with SOI");
     assert!(headers.contains(&"content-type: image/jpeg".to_owned()));
@@ -117,11 +128,11 @@ async fn a_thumbnail_is_a_jpeg_with_a_tag_and_a_client_that_holds_it_is_told_it_
         .expect("a tag")
         .to_owned();
 
-    let (status, _, body) = fetch(&backend.address, &path, Some(&tag)).await;
+    let (status, _, body) = fetch(&backend, &path, Some(&tag)).await;
     assert_eq!((status, body.len()), (304, 0));
 
     let unknown = format!("{path}/other");
-    assert_eq!(fetch(&backend.address, &unknown, None).await.0, 404);
+    assert_eq!(fetch(&backend, &unknown, None).await.0, 404);
 }
 
 #[tokio::test]
@@ -135,7 +146,9 @@ async fn local_video_opens_an_untitled_workspace_with_one_resolved_item_for_the_
         &["local".as_ref(), "--video".as_ref(), video.as_ref()],
     );
 
-    let mut first = Socket::own(&backend.address, None).await;
+    let mut outsider = Socket::own(&backend.address, Some("wrong")).await;
+    assert_eq!(outsider.closed().await, 4401);
+    let mut first = Socket::own(&backend.address, Some(&backend.password)).await;
     let workspace = first.settled_doc().await["doc"]["workspace"].clone();
 
     assert_eq!(workspace["name"], Value::Null);
@@ -146,7 +159,7 @@ async fn local_video_opens_an_untitled_workspace_with_one_resolved_item_for_the_
     assert_eq!(items[0]["resolution"]["status"], "Resolved");
 
     // The video belongs to the first window; a second window starts empty.
-    let mut second = Socket::own(&backend.address, None).await;
+    let mut second = Socket::own(&backend.address, Some(&backend.password)).await;
     let doc = second
         .until("doc message", |message| message["type"] == "doc")
         .await;
@@ -166,7 +179,7 @@ async fn a_playlist_command_line_opens_the_dataset_as_one_item_with_its_entries(
         ],
     );
 
-    let mut first = Socket::own(&backend.address, None).await;
+    let mut first = Socket::own(&backend.address, Some(&backend.password)).await;
     let workspace = first.settled_doc().await["doc"]["workspace"].clone();
 
     let items = workspace["items"].as_array().unwrap();

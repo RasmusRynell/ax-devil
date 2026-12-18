@@ -165,7 +165,7 @@ async fn camera_accepts(
     let (_stop, stopping) = tokio::sync::watch::channel(false);
     let state = AppState::new(
         Arc::new(settings),
-        Policy::Local,
+        Policy::Local(sessions::Secret::chosen("local".into()).unwrap()),
         videos,
         stopping,
         Plugins::fixed(Handlers::built_in()),
@@ -196,6 +196,7 @@ async fn camera_accepts(
         if held.is_some_and(|held| held.open && held.content.is_some()) {
             let request = Request::get(format!("/api/live/snapshot/{id}"))
                 .header(header::HOST, "127.0.0.1")
+                .header(header::AUTHORIZATION, "Bearer local")
                 .body(Body::empty())
                 .unwrap();
             let response = router.clone().oneshot(request).await.unwrap();

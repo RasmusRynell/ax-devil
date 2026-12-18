@@ -123,7 +123,7 @@ impl AppState {
         let limits = match policy {
             // Every client of the Local listener is this machine, so a per-address cap would only limit the person
             // using it: all their windows and viewers share one address.
-            Policy::Local => Limits::behind_proxy(),
+            Policy::Local(_) => Limits::behind_proxy(),
             Policy::Shared { .. } => Limits::default(),
         };
         let cameras = Arc::clone(&settings);
@@ -272,7 +272,7 @@ impl FromRef<AppState> for Arc<Policy> {
 /// Builds the backend's routes. The Local policy answers only pages this backend served.
 pub fn app(state: AppState) -> Router {
     let (listener, local) = match *state.policy {
-        Policy::Local => (Listener::Local, true),
+        Policy::Local(_) => (Listener::Local, true),
         Policy::Shared { .. } => (Listener::Server, false),
     };
     let mut router = routes::mount(listener, state);

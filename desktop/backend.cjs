@@ -2,14 +2,16 @@
 const { spawn } = require("node:child_process");
 const { createInterface } = require("node:readline");
 const path = require("node:path");
+const { localPassword } = require("./local-owner.cjs");
 
 const { observe, BACKEND_INTERRUPT_MS, BACKEND_STOP_MS } = require("./child.cjs");
 
 const { shellApi } = require("./generated/api.json");
 
 /** Reads a server's `/api/info`; rejects when it cannot be reached or does not answer with JSON. */
-async function fetchInfo(base, timeoutMs) {
+async function fetchInfo(base, timeoutMs, headers) {
   const response = await fetch(`${base}/api/info`, {
+    headers,
     signal: AbortSignal.timeout(timeoutMs),
     // An answer from another origin says nothing about the one that will be loaded.
     redirect: "error",
@@ -112,7 +114,11 @@ function createBackend({ port, devUrl, executable, args = [], onUnexpectedExit, 
         info.shell !== shellApi
       )
         throw new Error(`Port ${port} belongs to an incompatible server.`);
-      if (!info.owner) throw new Error(`Port ${port} does not give this app owner access.`);
+      const authenticated = await fetchInfo(base, 1500, {
+        Authorization: `Bearer ${localPassword(base)}`,
+      });
+      if (!authenticated.owner)
+        throw new Error(`Port ${port} does not give this app owner access.`);
       // A development backend serves no frontend; only the development supervisor pairs it with one.
       if (info.development && !devUrl)
         throw new Error(

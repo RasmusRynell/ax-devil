@@ -109,6 +109,7 @@ default = ["embed-assets"]
 embed-assets = ["dep:rust-embed"]
 
 [dependencies]
+bzip2-rs = "0.1.2"
 api-types.workspace = true
 axum = { version = "0.8", features = ["ws"] }
 bytes.workspace = true

@@ -68,13 +68,24 @@ impl Paths {
     }
 }
 
+/// The desktop shell and CLI discover the same running backend by its bound port.
+pub fn owner_file(port: u16) -> Result<PathBuf, String> {
+    Ok(folder(
+        &|name| std::env::var_os(name),
+        "XDG_STATE_HOME",
+        ".local/state",
+    )?
+    .join("local")
+    .join(format!("{port}.key")))
+}
+
 /// The registry of installed plugins, `plugins.json` in the data folder. It has no command-line override, so the
 /// handlers can be built before the command line is read.
 pub fn plugins_file(env: Env) -> Result<PathBuf, String> {
     Ok(data_folder(env)?.join("plugins.json"))
 }
 
-fn data_folder(env: Env) -> Result<PathBuf, String> {
+pub(crate) fn data_folder(env: Env) -> Result<PathBuf, String> {
     folder(env, "XDG_DATA_HOME", ".local/share")
 }
 

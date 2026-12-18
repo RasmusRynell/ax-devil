@@ -2,6 +2,7 @@ const fit = require("./fit.cjs");
 const assert = require("node:assert/strict");
 const { page, until, setTheme, setView, frames, saveScreenshot } = require("./smoke-kit.cjs");
 const { openWindow } = require("./window.cjs");
+const { localUrl } = require("./local-owner.cjs");
 const { input, point, drag, focus } = require("./smoke-x11.cjs");
 const TITLE = "document.querySelector('[data-cursor-id=\"title:drag\"]')";
 
@@ -62,7 +63,9 @@ module.exports.run = async ({ window }) => {
   await until(() => window.isMinimized(), "native Minimize button while maximized");
   window.restore();
   await until(() => !window.isMinimized(), "return after minimizing");
-  const closing = await openWindow(new URL(window.webContents.getURL()).origin, {
+  const origin = new URL(window.webContents.getURL()).origin;
+  const closing = await openWindow(origin, {
+    url: localUrl(origin),
     bounds: { width: 960, height: 600 },
     fatal: (error) => {
       throw error;

@@ -78,10 +78,7 @@ not valid and 4403 when its authority is revoked.
 
 Documented, not fixed.
 
-- **The machine is the trust boundary.** Any process that can reach the Local listener, other OS users included, is
-  the local owner: it can drive the owner's Sessions and read the files the app can. The Host and Origin checks defend
-  against browsers and DNS rebinding; they do not authenticate a person. A per-launch credential is the known fix and
-  is not implemented. Startup content is consumed by the first new Local owner Session, not bound to a
+- **Local handoff.** Startup content is consumed by the first authenticated Local owner Session, not bound to a
   requesting window. A shell that reuses a backend already on its port ignores its own command line.
 - **Remote video is one JPEG per frame.** About 40 to 65 Mbit/s per 1080p30 watcher, depending on the scene, and
   compressed once whatever the number of watchers, so 1 Gbit/s carries 15 to 25 at full rate and more see fewer
@@ -114,10 +111,11 @@ Atomic writes and the rule about built-in resources: [05](05-formats-and-extensi
 ### Desktop package
 
 The backend ships beside the app's files, not inside an archive, so it can be started as a process; the app's own
-Electron also runs the hidden renderer that export draws with, from the same folder. FFmpeg is a pinned LGPL shared
-build, linked dynamically so users can replace it; each release ships the matching FFmpeg source. It has no x264 (GPL):
-the H.264 encoder is OpenH264 on Linux and Windows and VideoToolbox on macOS. Pushing a `v*` tag drafts a GitHub
-release.
+Electron also runs the hidden renderer that export draws with, from the same folder. Build replaceable LGPL FFmpeg
+libraries from an allowlist: general-purpose builds can embed unrelated codecs with separate distribution terms.
+Each release includes the matching sources. Linux and Windows ship only an adapter to the
+[separately installed Cisco module](../usage.md#export), never the encoder itself. macOS uses VideoToolbox.
+Pushing a `v*` tag drafts a GitHub release.
 
 Builds are unsigned; per-OS install steps live in [README.md](../../README.md#install).
 

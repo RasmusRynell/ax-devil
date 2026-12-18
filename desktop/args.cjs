@@ -7,6 +7,7 @@ const GLOBAL_OPTIONS = new Set(["--config", "--cache-dir", "--log-level"]);
 const CLI_COMMANDS = new Set([
   "list-handlers",
   "clear-cache",
+  "openh264",
   "catalog",
   "plugins",
   "serve",

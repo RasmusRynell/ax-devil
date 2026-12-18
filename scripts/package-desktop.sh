@@ -5,8 +5,7 @@
 #
 #   make package [OS=linux|win|mac] [FFMPEG_DIR=/path/to/ffmpeg]
 #
-# OS defaults to the host OS. When FFMPEG_DIR is unset, the pinned shared FFmpeg is fetched/built into
-# .tools/ffmpeg/<os> on first use. MACOSX_DEPLOYMENT_TARGET must match the one FFmpeg was built with.
+# OS defaults to the host OS. When FFMPEG_DIR is unset, cache the pinned build by recipe.
 set -euo pipefail
 shopt -s extglob
 cd "$(dirname "$0")/.."
@@ -33,13 +32,11 @@ mac) executable=ax-devil builder=(--mac --arm64) ;;
 esac
 
 if [[ -z ${FFMPEG_DIR:-} ]]; then
-  FFMPEG_DIR=".tools/ffmpeg/$os"
+  recipe="$(git hash-object scripts/ffmpeg-build.sh scripts/openh264.c | git hash-object --stdin)"
+  FFMPEG_DIR=".tools/ffmpeg/$os-$recipe"
   if [[ ! -f $FFMPEG_DIR/LICENSE.txt ]]; then
     rm -rf "$FFMPEG_DIR"
-    case "$os" in
-    linux | win) scripts/ffmpeg-fetch.sh "$os" "$FFMPEG_DIR" ;;
-    mac) scripts/ffmpeg-build-mac.sh "$FFMPEG_DIR" ;;
-    esac
+    scripts/ffmpeg-build.sh "$os" "$FFMPEG_DIR"
   fi
 fi
 

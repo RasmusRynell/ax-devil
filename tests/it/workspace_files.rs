@@ -185,7 +185,7 @@ async fn recovery_failure_does_not_prevent_replacement() {
         let mut second = Socket::connect(&address, "/api/session").await;
         second
             .say(
-                json!({"type": "hello", "auth": {"type": "attach", "session": session},
+                json!({"type": "hello", "auth": {"type": "attach", "session": session, "serverPassword": crate::common::LOCAL_KEY},
             "cursors": {"show": true, "share": true}}),
             )
             .await;
@@ -271,7 +271,7 @@ async fn offline_setups_keep_the_same_files_after_the_working_directory_changes(
         "overlays":[{"path":"frames.jsonl","handler":"ADF_V1_FRAME"}]
     }});
     let list = session_client::post(&address, "/api/offline", &duplicate).await;
-    let read = || session_client::get(&address, "/api/offline", "");
+    let read = || session_client::get(&address, "/api/offline", crate::common::LOCAL_KEY);
     let saved = read().await;
     let recipe = &saved[0]["recipe"];
     let cwd = std::env::current_dir().unwrap();
@@ -311,7 +311,7 @@ async fn a_launch_handed_to_the_running_backend_starts_the_next_window() {
     })
     .await;
     assert_eq!(started["modified"], true);
-    let library = || session_client::get(&address, "/api/offline", "");
+    let library = || session_client::get(&address, "/api/offline", crate::common::LOCAL_KEY);
     let setups = library().await;
     assert_eq!(setups[0]["recipe"]["path"], json!(video));
     let forget = json!({"type": "remove", "id": setups[0]["id"]});

@@ -69,7 +69,7 @@ async fn adding_a_found_camera_uses_the_scan_login_and_never_shows_it() {
     });
     let state = AppState::new(
         Arc::new(settings),
-        Policy::Local,
+        Policy::Local(sessions::Secret::generate()),
         videos,
         stopping,
         Plugins::fixed(handlers::Handlers::built_in()),
@@ -178,7 +178,7 @@ async fn another_stream_of_a_camera_copies_its_saved_login() {
     let (_stop, stopping) = tokio::sync::watch::channel(false);
     let state = AppState::new(
         Arc::new(settings),
-        Policy::Local,
+        Policy::Local(sessions::Secret::generate()),
         videos,
         stopping,
         Plugins::fixed(handlers::Handlers::built_in()),
@@ -281,7 +281,7 @@ async fn editing_a_stream_keeps_its_id_and_saved_login_on_the_same_camera_only()
     let (_stop, stopping) = tokio::sync::watch::channel(false);
     let state = AppState::new(
         Arc::new(settings),
-        Policy::Local,
+        Policy::Local(sessions::Secret::generate()),
         videos,
         stopping,
         Plugins::fixed(handlers::Handlers::built_in()),
@@ -369,7 +369,7 @@ async fn an_edit_without_an_overlay_never_clears_a_saved_broker_password() {
     let (_stop, stopping) = tokio::sync::watch::channel(false);
     let state = AppState::new(
         Arc::new(settings),
-        Policy::Local,
+        Policy::Local(sessions::Secret::generate()),
         videos,
         stopping,
         Plugins::fixed(handlers::Handlers::built_in()),

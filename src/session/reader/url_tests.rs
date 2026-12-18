@@ -39,7 +39,7 @@ fn app(
     let (stop, stopping) = watch::channel(false);
     let state = AppState::new(
         Arc::new(settings),
-        Policy::Local,
+        Policy::Local(sessions::Secret::generate()),
         videos,
         stopping,
         Plugins::fixed(handlers::Handlers::built_in()),

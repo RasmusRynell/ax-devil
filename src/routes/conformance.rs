@@ -39,7 +39,7 @@ fn callers() -> [Caller; 3] {
             name: "local",
             listener: Listener::Local,
             principal: Principal::Owner,
-            headers: &[("host", "127.0.0.1")],
+            headers: &[("host", "127.0.0.1"), ("authorization", "Bearer secret")],
         },
         Caller {
             name: "password",
@@ -63,7 +63,7 @@ fn router(listener: Listener) -> (Router, tempfile::TempDir, tokio::sync::watch:
     let videos = crate::video_cache::start(&settings, &cache);
     let (stop, stopping) = tokio::sync::watch::channel(false);
     let policy = match listener {
-        Listener::Local => Policy::Local,
+        Listener::Local => Policy::Local(Secret::chosen(PASSWORD.into()).unwrap()),
         Listener::Server => Policy::shared(Some(Secret::chosen(PASSWORD.into()).unwrap())),
     };
     let state = AppState::new(

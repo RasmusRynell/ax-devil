@@ -99,7 +99,7 @@ async fn send(
 
 #[tokio::test]
 async fn the_local_listener_answers_only_pages_it_served_and_every_response_forbids_framing() {
-    let (app, _folder) = router(|_| Policy::Local);
+    let (app, _folder) = router(|_| Policy::Local(Secret::chosen("local".into()).unwrap()));
     for host in ["127.0.0.1:7330", "localhost", "[::1]:1"] {
         let origin = format!("http://{host}");
         for headers in [
@@ -108,8 +108,23 @@ async fn the_local_listener_answers_only_pages_it_served_and_every_response_forb
         ] {
             let (status, info) = send(&app, "GET", "/api/info", &headers, "").await;
             assert_eq!(status, StatusCode::OK, "{headers:?}");
-            assert_eq!(info["owner"], json!(true));
+            assert_eq!(info["owner"], json!(false));
+            assert!(info["configIdentity"].is_null());
         }
+    }
+    for (token, expected) in [
+        (None, StatusCode::UNAUTHORIZED),
+        (Some("Bearer wrong"), StatusCode::UNAUTHORIZED),
+        (Some("Bearer local"), StatusCode::OK),
+    ] {
+        let mut headers = vec![("host", "127.0.0.1")];
+        if let Some(token) = token {
+            headers.push(("authorization", token));
+        }
+        assert_eq!(
+            send(&app, "GET", "/api/settings", &headers, "").await.0,
+            expected
+        );
     }
     let rebound = [("host", "evil.example")];
     let foreign = [("host", "127.0.0.1"), ("origin", "http://evil.example")];
@@ -150,7 +165,7 @@ async fn the_local_listener_answers_only_pages_it_served_and_every_response_forb
 #[cfg(feature = "embed-assets")]
 #[tokio::test]
 async fn only_the_local_app_can_open_loopback_task_sockets() {
-    let (local, _local_folder) = router(|_| Policy::Local);
+    let (local, _local_folder) = router(|_| Policy::Local(Secret::generate()));
     let (server, _server_folder) = router(shared("secret"));
     for (app, task_sockets) in [(local, true), (server, false)] {
         let request = Request::get("/")

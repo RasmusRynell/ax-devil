@@ -32,7 +32,7 @@ This section describes today's code; [access](access.md) is the model new code f
 
 | Listener | Reached by | Admits |
 |----------|------------|--------|
-| Local: `127.0.0.1`, for the desktop and development | The person at this machine: the Owner | Everything; a Host guard and an Origin guard (scheme, host and port in full) keep other websites off |
+| Local: `127.0.0.1`, for the desktop and development | Local clients | Per-launch Owner credential, plus Host and Origin checks against other websites |
 | `serve` or desktop LAN (opened when a session is shared or Remote access is enabled) | Anyone who can reach it | The server password (Owner, while Remote access or `serve` is active), join links, resume secrets and playback tickets |
 
 Each request resolves to an Owner or to no credential; [access](access.md) says who may do

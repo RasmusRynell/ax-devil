@@ -35,9 +35,8 @@ pub struct OwnerPassword {
 
 /// How a listener decides who is asking.
 pub enum Policy {
-    /// The desktop and development listener on loopback: whoever reaches it is the person at this machine, provided
-    /// the request passes [`local_guard`].
-    Local,
+    /// The desktop and development listener. Its Owner credential lasts for one backend launch.
+    Local(Secret),
     /// A listener other machines reach. Nothing is granted by address or cookie: the server password, sent as a
     /// bearer token, is the only way to be [`Principal::Owner`].
     Shared {
@@ -50,7 +49,7 @@ pub enum Policy {
 /// Who a request comes from, which decides what it may do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Principal {
-    /// The Owner: the person at this machine, or a holder of the server password.
+    /// The Owner: a holder of the listener's password.
     Owner,
     /// No credential.
     None,
@@ -81,7 +80,10 @@ impl Policy {
     /// Who holds `password`, which a browser socket sends in its first message because it cannot set headers.
     pub fn principal_for(&self, password: Option<&str>) -> Principal {
         match self {
-            Self::Local => Principal::Owner,
+            Self::Local(secret) => match password {
+                Some(candidate) if secret.matches(candidate) => Principal::Owner,
+                _ => Principal::None,
+            },
             Self::Shared { password: current } => {
                 let guard = current.read().unwrap_or_else(PoisonError::into_inner);
                 match (&*guard, password) {
@@ -94,10 +96,10 @@ impl Policy {
         }
     }
 
-    /// Whether this is the Local listener, whose Owner is the person at this machine. Only the command-line launch
+    /// Whether this is the Local listener. Only the command-line launch
     /// hand-off asks; permissions are always the [`Principal`].
     pub fn is_local(&self) -> bool {
-        matches!(self, Self::Local)
+        matches!(self, Self::Local(_))
     }
 }
 

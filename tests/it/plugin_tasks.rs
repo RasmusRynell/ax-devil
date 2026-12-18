@@ -13,8 +13,9 @@ async fn request(backend: &Backend, method: &str, path: &str, body: &str) -> Str
         .unwrap();
     // HTTP/1.0, so the body is not chunked.
     let request = format!(
-        "{method} {path} HTTP/1.0\r\nHost: {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        "{method} {path} HTTP/1.0\r\nHost: {}\r\nAuthorization: Bearer {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
         backend.address,
+        crate::common::LOCAL_KEY,
         body.len()
     );
     socket.write_all(request.as_bytes()).await.unwrap();

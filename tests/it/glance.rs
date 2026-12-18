@@ -101,7 +101,7 @@ impl World {
         let (stop, stopping) = tokio::sync::watch::channel(false);
         let state = AppState::new(
             Arc::new(settings),
-            Policy::Local,
+            Policy::Local(sessions::Secret::chosen("local".into()).unwrap()),
             videos,
             stopping,
             plugins,
@@ -177,6 +177,9 @@ impl World {
         request
             .headers_mut()
             .insert(header::HOST, "127.0.0.1".parse().unwrap());
+        request
+            .headers_mut()
+            .insert(header::AUTHORIZATION, "Bearer local".parse().unwrap());
         let response = self.router.clone().oneshot(request).await.unwrap();
         let status = response.status();
         (
