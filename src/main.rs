@@ -9,6 +9,16 @@ use std::{process::ExitCode, time::Duration};
 const RUNTIME_GRACE: Duration = Duration::from_secs(1);
 
 fn main() -> ExitCode {
+    if media::optional_openh264() {
+        let module = cli::openh264::verified_module();
+        // SAFETY: main is still single-threaded, before the runtime or any workers start.
+        unsafe {
+            match module {
+                Some(path) => std::env::set_var("AX_DEVIL_OPENH264", path),
+                None => std::env::remove_var("AX_DEVIL_OPENH264"),
+            }
+        }
+    }
     match ax_devil::runtime::run(cli::run(), RUNTIME_GRACE) {
         Ok(code) => code,
         Err(error) => {

@@ -33,6 +33,7 @@ mod launch;
 use launch::{describe, launch};
 mod live;
 mod local_owner;
+pub(crate) mod openh264;
 mod plugins;
 mod start_error;
 use start_error::StartError;
@@ -149,6 +150,12 @@ enum Command {
     },
     /// List the overlay decoders and playlist resolvers, then exit.
     ListHandlers,
+    #[command(name = "openh264", about = openh264::CREDIT)]
+    OpenH264 {
+        /// Enable downloads the optional MP4 encoder on this machine. Restart the backend after changes.
+        #[arg(value_enum)]
+        action: openh264::Action,
+    },
     /// Remove the cached frame indexes, decoded overlays and thumbnails, then exit.
     ClearCache {
         /// Remove them without asking.
@@ -207,6 +214,7 @@ pub async fn run() -> ExitCode {
     }
     // Paths resolve only the folders each command uses; services resolve both before starting.
     match command {
+        Some(Command::OpenH264 { action }) => openh264::run(action),
         Some(Command::ListHandlers) => {
             catalog::Report::listing(&plugins.handlers(), &plugins.info()).print()
         }

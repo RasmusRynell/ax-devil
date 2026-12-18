@@ -108,6 +108,7 @@ verify_package
 # Terminal-only CLI commands must run through the packaged executable without opening a GUI window or needing a display.
 # Windows GUI subsystem executables do not attach to stdout pipes reliably; POSIX verifies directly.
 if [[ $os == linux ]]; then
+  unset AX_DEVIL_TEST_OPENH264
   cli_run=(scripts/isolated env -u DISPLAY -u WAYLAND_DISPLAY APPIMAGE_EXTRACT_AND_RUN=1 "$exe")
 elif [[ $os == mac ]]; then
   fresh_home
@@ -119,6 +120,16 @@ if [[ $os != win ]]; then
   grep -q 'ax-devil' <<<"$cli_out"
   handlers_out="$("${cli_run[@]}" list-handlers 2>&1)"
   grep -qi 'mot' <<<"$handlers_out"
+fi
+if [[ $os == linux ]]; then
+  codec_home="$(mktemp -d)"
+  trap 'rm -rf "$codec_home"' EXIT
+  codec_cli=(scripts/isolated env XDG_DATA_HOME="$codec_home" APPIMAGE_EXTRACT_AND_RUN=1 "$exe" openh264)
+  "${codec_cli[@]}" status | grep -q '^Disabled$'
+  "${codec_cli[@]}" enable
+  "${codec_cli[@]}" status | grep -q '^Enabled$'
+  modules=("$codec_home"/ax-devil/codecs/*.so)
+  export AX_DEVIL_TEST_OPENH264="${modules[0]}"
 fi
 
 # Signals only a job this shell still owns. Never send a delayed signal to an exited leader.
@@ -143,6 +154,9 @@ run_group() {
   AX_DEVIL_SMOKE_RESULT="$(native "$result")"
   export AX_DEVIL_SMOKE_RUN="$names"
   fresh_home
+  if [[ $os == win && ,$names, == *,export,* ]]; then
+    "$dist/win-unpacked/resources/bin/ax-devil.exe" openh264 enable
+  fi
   if [[ $os == linux ]]; then
     run[1]=--display
     [[ $group != native ]] || run[1]=--window-manager

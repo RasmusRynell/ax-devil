@@ -23,7 +23,7 @@ mod source;
 mod stream;
 
 pub use decoder::Decoder;
-pub use encoder::{EncodeFormat, Encoder, Picture, Quality};
+pub use encoder::{EncodeFormat, Encoder, Picture, Quality, optional_openh264};
 pub use first_frame::{MAX_JPEG_BYTES, first_frame, first_frame_identity, whole_jpeg};
 pub use index::{Cadence, FrameIndex, PtsTiming, ScanKind, VideoInfo};
 pub use index_file::{INDEX_EXTENSION, INDEX_FOLDER, write_atomic};

@@ -289,6 +289,11 @@ pub(crate) fn copy_plane(
     Ok(())
 }
 
+/// Whether MP4 encoding uses the separately installed Cisco module.
+pub fn optional_openh264() -> bool {
+    codec::configuration().contains("--extra-version=ax-devil-optional-openh264")
+}
+
 /// The H.264 encoder and the MP4 it feeds.
 struct Mp4 {
     output: Output,
@@ -309,6 +314,11 @@ impl Mp4 {
         (width, height): (u32, u32),
         rate: Rational,
     ) -> Result<Self, UserError> {
+        if optional_openh264() && std::env::var_os("AX_DEVIL_OPENH264").is_none() {
+            return Err(fail(
+                "MP4 export needs the Cisco encoder. Run `ax-devil openh264 enable` on the backend machine and restart ax-devil.",
+            ));
+        }
         let (codec, name) = ["libx264", "libopenh264", "h264_videotoolbox"]
             .into_iter()
             .find_map(|name| encoder::find_by_name(name).map(|codec| (codec, name)))

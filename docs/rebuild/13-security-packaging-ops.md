@@ -111,10 +111,11 @@ Atomic writes and the rule about built-in resources: [05](05-formats-and-extensi
 ### Desktop package
 
 The backend ships beside the app's files, not inside an archive, so it can be started as a process; the app's own
-Electron also runs the hidden renderer that export draws with, from the same folder. FFmpeg is a pinned LGPL shared
-build, linked dynamically so users can replace it; each release ships the matching FFmpeg source. It has no x264 (GPL):
-the H.264 encoder is OpenH264 on Linux and Windows and VideoToolbox on macOS. Pushing a `v*` tag drafts a GitHub
-release.
+Electron also runs the hidden renderer that export draws with, from the same folder. Build replaceable LGPL FFmpeg
+libraries from an allowlist: general-purpose builds can embed unrelated codecs with separate distribution terms.
+Each release includes the matching sources. Linux and Windows ship only an adapter to the
+[separately installed Cisco module](../usage.md#export), never the encoder itself. macOS uses VideoToolbox.
+Pushing a `v*` tag drafts a GitHub release.
 
 Builds are unsigned; per-OS install steps live in [README.md](../../README.md#install).
 
