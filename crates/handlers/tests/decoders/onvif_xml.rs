@@ -10,7 +10,7 @@ use crate::common;
 
 const SAMPLE: &[u8] = include_bytes!("../../../../fixtures/decoders/onvif_xml/sample_frame.xml");
 const FRAMES: &[u8] = include_bytes!("../../../../fixtures/decoders/onvif_xml/frames.xml");
-const SAMPLE_TIME: MediaTime = MediaTime(1_741_680_714_008_178);
+const SAMPLE_TIME: MediaTime = MediaTime(NEW_YEAR_2024 + 8_178);
 const NEW_YEAR_2024: i64 = 1_704_067_200_000_000;
 
 /// The Scene of one record, `None` when the record has no overlay, or why the record was skipped.

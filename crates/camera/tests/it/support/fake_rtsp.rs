@@ -19,10 +19,10 @@ use super::digest::{self, Algorithm};
 use super::fake_vapix::{PASSWORD, USER};
 use super::rtp_packets::{rtp, video_payloads};
 
-const REALM: &str = "AXIS_ACCC8E000001";
+const REALM: &str = "AXIS_TESTCAM00001";
 const NONCE: &str = "dcd98b7102dd2f0e8b11d0f600bfb0c093";
-/// The camera's clock at frame 0, Unix nanoseconds (2025-03-11T08:11:54Z).
-pub const FIRST_CAPTURE: i64 = 1_741_680_714_000_000_000;
+/// The camera's clock at frame 0, Unix nanoseconds (2024-01-01T00:00:00Z).
+pub const FIRST_CAPTURE: i64 = 1_704_067_200_000_000_000;
 /// The capture time step between frames (30 frames per second).
 pub const FRAME_NANOS: i64 = 33_333_333;
 /// A keyframe comes every this many frames.

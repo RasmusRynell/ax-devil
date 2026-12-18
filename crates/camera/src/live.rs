@@ -144,8 +144,7 @@ pub struct AccessUnit {
 pub struct MetadataDoc {
     /// The connection this document came from.
     pub epoch: u32,
-    /// When the camera captured it, if it said. An AXIS Q1656 on AXIS OS 13.2 never does on metadata packets; the
-    /// document's own `UtcTime` holds it then.
+    /// Capture time from the metadata packet, if present. Otherwise use the document's `UtcTime`.
     pub capture: Option<CaptureTime>,
     /// The XML.
     pub xml: Bytes,

@@ -84,11 +84,11 @@ mod tests {
 
     #[test]
     fn ntp_converts_to_unix_nanoseconds() {
-        // 2025-03-11T08:11:54.5Z is 1741680714.5 s after the Unix epoch.
-        let ntp_seconds = 1_741_680_714 + NTP_UNIX_OFFSET as u32;
+        // 2024-01-01T00:00:00.5Z is 1704067200.5 s after the Unix epoch.
+        let ntp_seconds = 1_704_067_200 + NTP_UNIX_OFFSET as u32;
         assert_eq!(
             ntp_to_unix(ntp_seconds, 1 << 31),
-            CaptureTime(1_741_680_714_500_000_000)
+            CaptureTime(1_704_067_200_500_000_000)
         );
         // The first second of era 1 wraps to the start of 2036.
         assert_eq!(
@@ -99,11 +99,11 @@ mod tests {
 
     #[test]
     fn the_axis_extension_gives_the_capture_time() {
-        let ntp_seconds = 1_741_680_714 + NTP_UNIX_OFFSET as u32;
+        let ntp_seconds = 1_704_067_200 + NTP_UNIX_OFFSET as u32;
         let raw = packet(AXIS_EXTENSION, 3, [ntp_seconds, 0]);
         assert_eq!(
             capture_time(&raw),
-            Some(CaptureTime(1_741_680_714_000_000_000))
+            Some(CaptureTime(1_704_067_200_000_000_000))
         );
     }
 

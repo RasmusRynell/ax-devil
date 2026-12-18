@@ -409,10 +409,10 @@ mod tests {
 
     #[test]
     fn identity_needs_an_axis_brand() {
-        let axis = br#"{"data":{"propertyList":{"Brand":"AXIS","ProdShortName":"AXIS Q1656","SerialNumber":"B8A44F000001","Version":"11.11.1","ProdType":"Box Camera"}}}"#;
+        let axis = br#"{"data":{"propertyList":{"Brand":"AXIS","ProdShortName":"AXIS Q1656","SerialNumber":"TESTCAM00003","Version":"11.11.1","ProdType":"Box Camera"}}}"#;
         let identity = parse_identity(axis).unwrap();
         assert_eq!(identity.model, "AXIS Q1656");
-        assert_eq!(identity.serial, "B8A44F000001");
+        assert_eq!(identity.serial, "TESTCAM00003");
         for other in [
             &br#"{"data":{"propertyList":{"Brand":"ACME"}}}"#[..],
             b"<html>",

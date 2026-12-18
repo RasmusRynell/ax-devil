@@ -237,7 +237,7 @@ mod tests {
     };
 
     #[cfg(target_os = "linux")]
-    const INFO: &str = r#"{"apiVersion":"1.3","data":{"propertyList":{"Brand":"AXIS","ProdShortName":"AXIS Q1656","SerialNumber":"ACCC8E000001","Version":"11.11.1","ProdType":"Box Camera"}}}"#;
+    const INFO: &str = r#"{"apiVersion":"1.3","data":{"propertyList":{"Brand":"AXIS","ProdShortName":"AXIS Q1656","SerialNumber":"TESTCAM00001","Version":"11.11.1","ProdType":"Box Camera"}}}"#;
 
     #[cfg(target_os = "linux")]
     #[tokio::test]

@@ -11,7 +11,7 @@ use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 use tokio_rustls::TlsAcceptor;
 
-const INFO: &str = r#"{"data":{"propertyList":{"Brand":"AXIS","ProdShortName":"AXIS M3086","SerialNumber":"ACCC8E000002"}}}"#;
+const INFO: &str = r#"{"data":{"propertyList":{"Brand":"AXIS","ProdShortName":"AXIS M3086","SerialNumber":"TESTCAM00002"}}}"#;
 
 /// A running fake; dropping it stops it.
 pub struct BasicOverTls {

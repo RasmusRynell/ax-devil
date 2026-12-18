@@ -39,8 +39,8 @@ depend on it (`scripts/check-architecture.cjs`). Feature `fake` adds `CameraErro
   difference handles wrap and pictures sent out of presentation order. Estimates never extend
   either deadline. Both anchors belong to one sender on one connection.
 
-  A Sender Report maps RTP to the sender's clock, not necessarily sensor time. On a Q1656 it was
-  about 20 ms late; don't subtract a fixed offset. `CaptureSource` distinguishes the two estimates
+  A Sender Report maps RTP to the sender's clock, not necessarily sensor time. Don't subtract a
+  fixed offset. `CaptureSource` distinguishes the two estimates
   from direct timestamps. The host clock only screens out reports more than a day from UTC (some
   senders report uptime). Without an anchor the viewer drops untimed units, allowing 10 s at startup
   for synchronization. A later timed keyframe can still start playback. ONVIF keeps its own `UtcTime`.

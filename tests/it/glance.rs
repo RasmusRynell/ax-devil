@@ -57,7 +57,7 @@ async fn answer(seen: &Seen, request: Request<Body>) -> Response {
     let asks_who = String::from_utf8_lossy(&body).contains("getAllUnrestrictedProperties");
     if path.ends_with("basicdeviceinfo.cgi") && asks_who {
         let info = json!({"data": {"propertyList": {
-            "Brand": "AXIS", "ProdShortName": "Q1656", "SerialNumber": "B8A44F000001", "Version": "11.8.1",
+            "Brand": "AXIS", "ProdShortName": "Q1656", "SerialNumber": "TESTCAM00003", "Version": "11.8.1",
         }}});
         return axum::Json(info).into_response();
     }

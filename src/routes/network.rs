@@ -113,7 +113,7 @@ mod tests {
             },
             identity: Identity {
                 model: "Q1656".into(),
-                serial: "B8A44F000001".into(),
+                serial: "TESTCAM00003".into(),
                 firmware: "11.8.1".into(),
                 product_type: "Box Camera".into(),
                 architecture: String::new(),

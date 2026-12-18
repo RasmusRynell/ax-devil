@@ -41,7 +41,7 @@ async fn sign_in_answers_a_digest_challenge_with_either_hash() {
         .await;
         let identity = device(&fake.camera()).sign_in().await.expect("sign in");
         assert_eq!(identity.model, "AXIS Q1656");
-        assert_eq!(identity.serial, "ACCC8E000001");
+        assert_eq!(identity.serial, "TESTCAM00001");
         assert_eq!(identity.firmware, "11.11.1");
         let seen = fake.seen();
         assert_eq!(seen.len(), 2, "one challenge, one answer");

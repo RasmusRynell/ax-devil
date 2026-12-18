@@ -22,7 +22,7 @@ pub const PASSWORD: &str = "pass-4711";
 pub const JPEG: &[u8] = &[
     0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, b'J', b'F', b'I', b'F', 0xFF, 0xD9,
 ];
-const REALM: &str = "AXIS_ACCC8E000001";
+const REALM: &str = "AXIS_TESTCAM00001";
 const NONCE: &str = "dcd98b7102dd2f0e8b11d0f600bfb0c093";
 
 /// How the fake behaves.
@@ -272,7 +272,7 @@ fn answer(behaviour: &Behaviour, path: &str, unrestricted: bool) -> Response {
                 r#","Architecture":"aarch64","Soc":"Ambarella CV25""#
             };
             json(format!(
-                r#"{{"apiVersion":"1.3","data":{{"propertyList":{{"Brand":"{}","ProdShortName":"AXIS Q1656","SerialNumber":"ACCC8E000001","Version":"11.11.1","ProdType":"Box Camera"{hardware}}}}}}}"#,
+                r#"{{"apiVersion":"1.3","data":{{"propertyList":{{"Brand":"{}","ProdShortName":"AXIS Q1656","SerialNumber":"TESTCAM00001","Version":"11.11.1","ProdType":"Box Camera"{hardware}}}}}}}"#,
                 behaviour.brand
             ))
         }
