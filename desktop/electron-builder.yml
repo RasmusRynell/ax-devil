@@ -40,10 +40,12 @@ linux:
   category: Utility
 deb:
   packageName: ax-devil
-  # Append Electron's ALSA runtime; deb.depends would replace the builder's defaults.
+  # Electron needs both even without apt recommendations. Keep the builder's defaults.
   fpm:
     - --depends
     - libasound2t64 | libasound2
+    - --depends
+    - libgbm1
 win:
   target:
     - nsis
