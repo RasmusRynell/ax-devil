@@ -257,7 +257,7 @@ fn apply(next: &mut SessionState, fx: &mut Effects, input: Input) -> Result<(), 
             Ok(())
         }
         Input::SourceChanged { item, paths } => {
-            let command = super::sources::changed_entries(&next.doc.workspace, item, &paths);
+            let command = super::sources::changed_entries(next, item, &paths);
             commands::content(next, fx, command);
             Ok(())
         }

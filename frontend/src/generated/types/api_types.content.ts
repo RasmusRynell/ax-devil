@@ -91,6 +91,10 @@ label: string,
  */
 lanes: Array<string>, 
 /**
+ * Lane slots in the same order, omitted when identical to the lane names.
+ */
+slots?: Array<string>, 
+/**
  * The decoder id of each overlay lane, in order; empty for an entry without overlays.
  */
 handlers: Array<string>, 

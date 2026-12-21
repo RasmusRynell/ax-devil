@@ -227,6 +227,31 @@ module.exports.run = async ({ window }) => {
   // The smallest window, at normal zoom and 200%, with the sidebar closed: the lanes still fit and still draw.
   await setView(window, [960, 600], 1);
   await js("document.querySelector('[aria-label=Workspace]').click()");
+  // MINI-01's selected detectors are absent from MINI-02. Its usual DET lane stays on screen.
+  const entryMenu = `document.querySelector('[aria-label^="Entry: "]')`;
+  const keep = `[...document.querySelectorAll('[role=menuitemcheckbox]')].find((b) => b.textContent === 'Keep lane selection')`;
+  await js(`${entryMenu}.click()`);
+  await wait(`!!${keep}`);
+  await js(`${keep}.click()`);
+  await js("document.querySelector('[aria-label=\"Previous entry\"]').click()");
+  await showEntry("MINI-02", 1);
+  await wait("document.body.innerText.includes('No matching lanes')");
+  for (const [theme, zoom] of THEMES_AND_ZOOMS) {
+    await setView(window, [960, 600], zoom);
+    await setTheme(theme);
+    await shoot(`playlist-fallback-${theme}-${zoom}.webp`);
+    await js(`${entryMenu}.click()`);
+    await wait(`${keep}?.ariaChecked === 'true'`);
+    assert.deepEqual(await js(`(${fit.panel.toString()})('[role=menu]')`), []);
+    await shoot(`playlist-keep-${theme}-${zoom}.webp`);
+    await js(`${entryMenu}.click()`);
+  }
+  await js(`${entryMenu}.click()`);
+  await wait(`!!${keep}`);
+  await js(`${keep}.click()`);
+  await wait("!document.body.innerText.includes('No matching lanes')");
+  await js("document.querySelector('[aria-label=\"Next entry\"]').click()");
+  await showEntry("MINI-01", 3);
   // The transport takes two seconds to fade each time it has been shown, and the picture is captured without it: draw
   // and shoot every view first, then show it and check the fit in every view.
   for (const [theme, zoom] of THEMES_AND_ZOOMS) {

@@ -175,6 +175,10 @@ pub struct View {
     /// What each open viewer shows. A viewer the layout does not place is dropped by the backend.
     #[ts(as = "BTreeMap<u32, ViewerView>")]
     pub viewers: BTreeMap<ViewerId, ViewerView>,
+    /// Temporary lane slots by playlist id, shared by viewers of that playlist in this view only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub kept_lanes: Option<BTreeMap<String, Vec<String>>>,
     /// Where the viewers are; absent while there are none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -212,6 +216,7 @@ pub fn restrict(view: &View, doc: &Doc) -> View {
         sidebar,
         active,
         viewers,
+        kept_lanes,
         layout,
         overlays,
     } = view;
@@ -263,11 +268,30 @@ pub fn restrict(view: &View, doc: &Doc) -> View {
             )
         })
         .collect();
+    let kept_lanes = kept_lanes.as_ref().and_then(|choices| {
+        let mut kept = BTreeMap::new();
+        for item in open {
+            if let Some(Resolution::Resolved {
+                content: Content::Playlist(list),
+                ..
+            }) = workspace.resolutions.get(item)
+            {
+                for span in &list.playlists {
+                    let id = span.id.to_string();
+                    if let Some(slots) = choices.get(&id).filter(|slots| !slots.is_empty()) {
+                        kept.insert(id, slots.clone());
+                    }
+                }
+            }
+        }
+        (!kept.is_empty()).then_some(kept)
+    });
     View {
         // Nothing about the sidebar depends on the Doc.
         sidebar: sidebar.clone(),
         active: active.filter(|id| viewers.contains_key(id)),
         viewers,
+        kept_lanes,
         layout,
         overlays: *overlays,
     }

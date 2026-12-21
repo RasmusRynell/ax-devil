@@ -4,6 +4,7 @@ import { useCan, useCommand } from "../session/session";
 import type { PreparedEntry } from "../playback/nextEntry";
 import { VideoViewer } from "../playback/VideoViewer";
 import type { ViewerProps } from "../viewers";
+import type { Hidden } from "./hidden";
 import { useLaneMatching } from "./useLanePreferences";
 import { useHidden } from "./useViewers";
 
@@ -18,6 +19,7 @@ export function EntryViewer({
   content,
   entry,
   next,
+  selection,
 }: {
   item: string;
   viewer: number;
@@ -25,6 +27,8 @@ export function EntryViewer({
   entry: EntryInfo;
   /** The entry a playlist steps to from this one, for the backend to prepare. */
   next?: PreparedEntry | null;
+  /** A playlist's temporary visibility replaces the workspace choices without editing them. */
+  selection?: { hidden: Hidden; hide?: (label: string) => void };
 }) {
   const hidden = useHidden();
   const command = useCommand();
@@ -45,8 +49,8 @@ export function EntryViewer({
       content={content}
       entry={entry}
       next={next}
-      hidden={hidden}
-      onHideLane={changes ? hideLane : undefined}
+      hidden={selection?.hidden ?? hidden}
+      onHideLane={selection ? selection.hide : changes ? hideLane : undefined}
       onLaneMatching={useLaneMatching(item)}
     />
   );
