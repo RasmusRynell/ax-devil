@@ -79,7 +79,7 @@ export function TransportBar({
         role="toolbar"
         aria-label={label}
         data-keeps-chrome="transport"
-        className="flex min-w-0 flex-wrap items-center @compact:gap-x-xs @compact:px-s @deck:flex-nowrap @deck:gap-s @deck:px-m @deck:py-xs"
+        className={`flex min-w-0 flex-wrap items-center @compact:gap-x-xs @compact:px-s @deck:gap-s @deck:px-m @deck:py-xs ${rail ? "@deck:flex-nowrap" : ""}`}
       >
         <IconButton
           onCanvas
