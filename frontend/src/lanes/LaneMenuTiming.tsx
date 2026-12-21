@@ -58,7 +58,7 @@ function Alignment({
   alignment: AlignmentWire | null;
 }) {
   const share = alignment && percent(alignment.matched, alignment.samples);
-  // Some samples off the frames is told by the lane's warning icon; the line itself, as in the reference, stays plain.
+  // The lane's warning icon flags unmatched samples, so the line itself stays plain.
   const tone = alignment?.verdict === "partial" ? null : alignmentTone(alignment);
   const toned = tone ? TONE_TEXT[tone] : "";
   return (

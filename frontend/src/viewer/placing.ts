@@ -1,4 +1,4 @@
-/** [AI] Module state, not React state: the window is one page, and a command outlives the component that sent it. */
+/** Module state, not React state: the window is one page, and a command outlives the component that sent it. */
 const held = new Map<string, number>();
 
 /**

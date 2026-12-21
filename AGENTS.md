@@ -110,8 +110,7 @@ entry points, and keep reusable build and test steps in the Makefile.
   that removes or merges code leaves test lines flat or lower; a net increase needs a stated reason.
 - Docs: most changes need no doc edit. Before adding to a doc, apply the placement rule under Where A Fact Belongs and delete
   or collapse what the new text makes redundant. Net doc growth needs a stated reason.
-- UI changes: screenshots in both themes from the harness (`make test-desktop`), and, once the fit test exists, at
-  200% zoom with the fit test updated (write-ui skill).
+- UI changes: inspect both themes from `make test-desktop` and update fit coverage as described in the `write-ui` skill.
 - Rendering changes: oracle canonical rows (`fixtures/oracle`) and in-stack goldens reviewed; a benchmark when on the hot path.
 
 ## Project Guidance
@@ -157,7 +156,7 @@ A fact lives at the narrowest layer that covers every reader who needs it:
 | One module | That module's `README.md` in its crate or frontend folder (create a short one if needed) |
 | One type or function | Its doc comment or a comment at the surprising line |
 | Already enforced by a type, validation, or test | Nowhere |
-| Someone using the app | `README.md`, `docs/usage.md`, `docs/settings.md`, `docs/plugins.md`, `docs/datasets/`, only for a rule or a thing the UI and `--help` cannot show. Never list routes, menus, shortcuts, buttons, gestures or flags, or describe UI the user sees directly |
+| Someone using the app | `README.md`, `docs/usage.md`, `docs/plugins.md`, `docs/datasets/`, only for a rule or a thing the UI and `--help` cannot show. Never list routes, menus, shortcuts, buttons, gestures or flags, or describe UI the user sees directly |
 
 Each fact has one home; link to it instead of repeating it. When a fact moves layers, delete it from the old home.
 

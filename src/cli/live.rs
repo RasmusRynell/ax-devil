@@ -23,7 +23,7 @@ pub(super) enum LiveProtocolArg {
     Http,
 }
 
-/// Which door of the camera the stream comes through, spelled as the Python app does.
+/// How the client reaches the camera's RTSP stream.
 #[derive(Clone, Copy, ValueEnum)]
 pub(super) enum LiveRouteArg {
     Direct,

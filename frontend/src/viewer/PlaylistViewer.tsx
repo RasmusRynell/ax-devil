@@ -80,7 +80,7 @@ export function PlaylistViewer({ item, viewer, content }: ViewerProps<"Playlist"
   );
   const [previousId, nextId] = [previous?.id, next?.id];
   // What the backend is asked to prepare: the next entry's lanes the user has not hidden, and nothing when it has
-  // none left to show, as the reference withdraws then. An entry without overlays has its one plain lane. The lanes
+  // none left to show. An entry without overlays has its one plain lane. The lanes
   // are kept as one text so that the same lanes are the same value, whatever their labels hold.
   const shownLanes = next?.lanes.filter((lane) => !hidden.lane(next.id, lane));
   const nextLanes = shownLanes?.length ? JSON.stringify(shownLanes) : undefined;

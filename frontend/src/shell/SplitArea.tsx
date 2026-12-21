@@ -127,7 +127,7 @@ function useSize(): [Size, RefObject<HTMLDivElement | null>] {
     };
     read();
     if (typeof ResizeObserver === "undefined") return;
-    // [AI] Not flushed inside the observer: that sets off "ResizeObserver loop" errors, and the panes trail the area by
+    // Not flushed inside the observer: that sets off "ResizeObserver loop" errors, and the panes trail the area by
     // a frame instead, which a script that reads geometry right after a resize waits out (`setView` in the smoke test).
     const observer = new ResizeObserver(read);
     observer.observe(element);

@@ -156,7 +156,7 @@ fn the_route_is_the_configured_one_unless_entered_and_a_stream_url_is_kept_as_ty
     new.rtsp_route = Some(RtspRoute::Direct);
     let item = live(new, &configured, &Handlers::built_in()).unwrap();
     assert_eq!(recipe(&item).rtsp_route, RtspRoute::Direct);
-    // Whether a URL can be streamed is for the camera to say when it connects (owner decision LIV-006).
+    // Whether a URL can be streamed is for the camera to say when it connects.
     for url in [
         "rtsp://root:pw@cam/stream",
         "https://cam/stream",
@@ -171,7 +171,7 @@ fn the_route_is_the_configured_one_unless_entered_and_a_stream_url_is_kept_as_ty
 }
 
 #[test]
-fn what_cannot_be_streamed_is_refused_naming_the_field_and_the_python_message() {
+fn invalid_stream_settings_report_the_field_and_reason() {
     let with = |change: &dyn Fn(&mut NewLive)| {
         let mut new = host("192.0.2.7");
         change(&mut new);

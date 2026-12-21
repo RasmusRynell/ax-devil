@@ -2,7 +2,7 @@
 
 Decodes an overlay file once, keeps every Scene in a private artifact on disk, and serves Scenes by sample index.
 Memory per open track is the sample keys and the record index (about 12 to 24 bytes per sample) plus the file history described below and a byte-bounded
-cache of recently used Scenes (`SCENE_CACHE_BYTES`, 32 MiB). The Scenes themselves stay on disk, so only its history and indexes grow with a file's size (the reference app held about 690 MB for a 50 MB CVAT file). `TrackRead::item` adds a
+cache of recently used Scenes (`SCENE_CACHE_BYTES`, 32 MiB). The Scenes stay on disk, so only history and indexes grow with file size. `TrackRead::item` adds a
 second cache of encoded Sample Items (16 MiB per track), shared by every viewer of the track.
 
 ## Artifact
@@ -78,7 +78,7 @@ ingests, stay shared in memory for the track's lifetime. An oversized history is
 reusable digest, so reopening rebuilds it. While the ingest runs there is no history (`Reading`).
 
 `query.rs` evaluates a parsed search over it (toggles, search, sort, pages; `>` `<` `>=` `<=` never match a text
-value, as in the reference app) and `placement.rs` puts runs on a video's frames by asking `scene::matching::select` once
+value) and `placement.rs` puts runs on a video's frames by asking `scene::matching::select` once
 per frame.
 
 `events.rs` places the events on a video's frames by the lane's basis alone (matching tolerance and sticky do not move

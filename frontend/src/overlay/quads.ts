@@ -169,7 +169,7 @@ export function outlined(
   if (stroke === 0 && paint.fill >>> 24 === 0) return;
   const half = stroke / 2;
   // The stroke is centred on the outline while the shader strokes inward, so the quad grows by half a stroke; the
-  // corner radius is clamped on the centre line, the way the reference's painter did.
+  // corner radius is clamped on the centre line.
   const radius = paint.radius > 0 ? Math.min(paint.radius, Math.min(width, height) / 2) + half : 0;
   out.push(
     kind,

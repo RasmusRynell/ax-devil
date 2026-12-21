@@ -1,4 +1,3 @@
-# Dependabot reads this file from the default branch only, so it takes effect when rewrite merges to main.
 # One grouped pull request per ecosystem for minor and patch updates. Major versions are left out: Electron, vite and
 # the FFmpeg bindings need coordinated upgrades, made by hand.
 version: 2

@@ -6,9 +6,9 @@ function roundHalfEven(x: number): number {
 }
 
 /**
- * Microseconds as `m:ss.cc`, or `h:mm:ss.cc` from one hour; `m:ss` without `hundredths`. It does the reference's
- * arithmetic on the same doubles, `round(seconds * 100)` or `round(seconds) * 100` with `seconds = us / 1e6`, so
- * a time reads the same in both apps, float error included: 545000 us is 0:00.55 and 575000 us is 0:00.57.
+ * Microseconds as `m:ss.cc`, or `h:mm:ss.cc` from one hour; `m:ss` without `hundredths`.
+ * Convert to seconds before rounding: floating-point error affects ties, so 545000 us is 0:00.55
+ * and 575000 us is 0:00.57.
  */
 export function timecode(us: number, hundredths = true): string {
   const seconds = Math.max(0, us) / 1_000_000;

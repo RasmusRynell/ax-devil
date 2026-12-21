@@ -79,7 +79,7 @@ fn a_datahub_channel_past_32_bits_is_refused_and_the_largest_one_opens() {
 }
 
 #[test]
-fn the_rtsp_route_is_spelled_as_the_python_app_does_in_any_case() {
+fn the_rtsp_route_accepts_web_api_and_direct_case_insensitively() {
     let route = |flag: &'static str| {
         let flags = ["--rtsp-route", flag];
         let Ok(Some(Launch::Items(items))) = live(&[("AX_DEVIL_TARGET_ADDR", "192.0.2.7")], &flags)

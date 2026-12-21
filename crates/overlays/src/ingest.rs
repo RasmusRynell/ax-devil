@@ -309,8 +309,7 @@ fn undeclared_options(overlay: &OverlayRef, form: &Form) -> Option<Warning> {
 
 /// The warning for samples that do not line up with the video's frames: by time, the last one far from the last
 /// frame, or any sample on no frame; by frame, any record past the video's last frame. A few such samples
-/// ([`Verdict::Partial`]) warn as the reference's caution icon did; most of them ([`Verdict::Weak`]) say the file
-/// is wrong.
+/// ([`Verdict::Partial`]) prompt a warning; most of them ([`Verdict::Weak`]) suggest the wrong file.
 fn misalignment(alignment: &Alignment, policy: &MatchPolicy) -> Option<Warning> {
     let mut reasons = Vec::new();
     if alignment.ends_far()

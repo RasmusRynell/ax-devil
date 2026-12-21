@@ -58,8 +58,8 @@ depend on it (`scripts/check-architecture.cjs`). Feature `fake` adds `CameraErro
   another process, so `Busy` holds only within one process: two processes (say the app and `probe mqtt`) on one camera
   stop each other's analytics. Broker refusals are typed from rumqttc's `ConnectReturnCode`.
 - DataHub (`open_datahub`, `Device::datahub_topics`): a session token from `wssession.cgi` through `Device`'s login
-  rules (Digest first, Basic only when alone, over plain HTTP too, as in the Python app), then a WebSocket upgrade to the same host and port with
-  the token in the URL. Unlike the Python app it reconnects with backoff, `epoch` growing like the others. A rejected
+  rules (Digest first, Basic only when alone, over plain HTTP too), then a WebSocket upgrade to the same host and port with
+  the token in the URL. It reconnects with backoff, `epoch` growing like the others. A rejected
   login, a redirect and a protocol failure (invalid JSON, a damaged sample, an RPC error) are `Unsupported` or
   `InvalidTarget`, so they end in `Failed`. A quiet topic is not an error (a connection with no sample after 10 s logs one warning and keeps waiting); a dead connection is found by a ping every
   30 s.
