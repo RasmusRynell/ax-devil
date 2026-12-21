@@ -12,6 +12,7 @@ import {
   useAllowed,
   useCan,
   useDoc,
+  useOwnerSeat,
   useParticipants,
   useRenameWorkspace,
   useSession,
@@ -25,6 +26,7 @@ import { useKept } from "../kit/keptState";
 import { LiveView } from "./LiveView";
 import { useStreaming } from "../live/cameras";
 import { OfflineAdd } from "./OfflineAdd";
+import { FavoritesView } from "./FavoritesView";
 import { SessionsView } from "./SessionsView";
 import { StartPanel } from "./StartPanel";
 import { listedCount, treeOf, type Order, type SectionId } from "./treeModel";
@@ -87,7 +89,9 @@ export function Sidebar({
   const plugin = usePluginRegistry().sidebar.find(
     (candidate) => typeof asked !== "string" && candidate.fullId === asked.plugin.view,
   );
-  const view: BuiltinView = typeof asked === "string" ? asked : "plugins";
+  const owner = useOwnerSeat();
+  const view: BuiltinView =
+    typeof asked !== "string" ? "plugins" : asked === "favorites" && !owner ? "workspace" : asked;
   const listing = LISTINGS[view];
   // The width the user dragged to, kept while the sidebar is hidden and shown again.
   const [width, setWidth] = useKept<number | null>("sidebar:width", null);
@@ -174,7 +178,9 @@ export function Sidebar({
         cursorId="sidebar:title"
         action={headerAction}
       >
-        {plugin ? (
+        {view === "favorites" ? (
+          <FavoritesView />
+        ) : plugin ? (
           <PluginMountHost key={plugin.fullId} name={plugin.fullId} render={plugin.render} />
         ) : view === "live" ? (
           <LiveView onAdd={onAddLive} />

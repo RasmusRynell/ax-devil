@@ -38,6 +38,8 @@ const DEFAULTS: Partial<Record<FieldKey, SettingKey>> = {
 /** What every group of fields reads and changes. */
 export interface PanelProps {
   form: LiveForm;
+  /** Favorites are entered without querying a camera. */
+  favorite?: boolean;
   set: <K extends FieldKey>(field: K, value: LiveForm[K]) => void;
   /** The configured values, by setting key. */
   settings: SettingsState["values"];
@@ -76,6 +78,8 @@ const EXPANDED: Partial<Record<FieldKey, (shown: LiveExpansions) => string | nul
  * password, which dots show is kept.
  */
 function hint(props: PanelProps, field: FieldKey) {
+  if (props.favorite && ["username", "password", "broker_user", "broker_pass"].includes(field))
+    return "Default or $VARIABLE";
   if (props.hidden) return props.hidden.includes(field) ? SET_PASSWORD : undefined;
   const key = DEFAULTS[field];
   const row = key && rowOf(key);
@@ -199,15 +203,17 @@ export function ConnectionRows({
     <>
       <FormSection heading="Connection">
         {input(props, "label", "Name", {
-          placeholder: nameHint(props),
-          selectOnOpen: props.hidden !== null,
+          placeholder: props.favorite ? "Required" : nameHint(props),
+          selectOnOpen: props.favorite || props.hidden !== null,
         })}
         {input(props, "host", "Host", {
           placeholder:
             hint(props, "host") ?? (hostUsable ? undefined : "e.g. 192.168.1.10 or camera.local"),
         })}
         {input(props, "username", "Username")}
-        {input(props, "password", "Password", { masked: true })}
+        {input(props, "password", "Password", {
+          masked: !props.favorite || !referenceIn(form.password),
+        })}
       </FormSection>
       <div className="col-span-full -ml-m">
         <SectionCaption
@@ -250,26 +256,31 @@ export function ConnectionRows({
             onChange={(value) => set("rtsp_route", value)}
           />
           {number(props, "rtsp_port", "RTSP port", 65535, { disabled: viaWebApi })}
-          <FormCombo
-            label="Resolution"
-            {...rowState(props, "resolution")}
-            value={form.resolution}
-            placeholder="Camera default"
-            options={[
-              { value: "", label: "Camera default" },
-              ...(sizes.length
-                ? sizes.map((size) => ({ value: size, label: size }))
-                : [{ value: status, label: status, disabled: true }]),
-            ]}
-            onChange={(value) => set("resolution", value)}
-            onOpen={() => {
-              // An answer with no parameters, or none at all, is read again when the list is opened; one the camera gave
-              // for the connection is kept, even when the head in it lists no sizes.
-              const { state } = resolutions;
-              const kept = state.phase === "ready" && state.value.listed;
-              if (!kept && ["idle", "failed", "ready"].includes(state.phase)) resolutions.reload();
-            }}
-          />
+          {props.favorite ? (
+            input(props, "resolution", "Resolution", { placeholder: "Camera default" })
+          ) : (
+            <FormCombo
+              label="Resolution"
+              {...rowState(props, "resolution")}
+              value={form.resolution}
+              placeholder="Camera default"
+              options={[
+                { value: "", label: "Camera default" },
+                ...(sizes.length
+                  ? sizes.map((size) => ({ value: size, label: size }))
+                  : [{ value: status, label: status, disabled: true }]),
+              ]}
+              onChange={(value) => set("resolution", value)}
+              onOpen={() => {
+                // An answer with no parameters, or none at all, is read again when the list is opened; one the camera gave
+                // for the connection is kept, even when the head in it lists no sizes.
+                const { state } = resolutions;
+                const kept = state.phase === "ready" && state.value.listed;
+                if (!kept && ["idle", "failed", "ready"].includes(state.phase))
+                  resolutions.reload();
+              }}
+            />
+          )}
           {input(props, "url", "Custom stream URL")}
         </>
       )}
@@ -331,6 +342,7 @@ function Choice({
   hostUsable: boolean;
   onRefresh: () => void;
 }) {
+  if (props.favorite) return input(props, field, label);
   const { choices, asked } = listing;
   const status = choiceStatus(listing, what, hostUsable);
   const value = chosen(props.form[field], choices);
@@ -425,7 +437,9 @@ export function OverlayGroup({
         {mqttExpanded && (
           <>
             {input(props, "broker_user", "MQTT username")}
-            {input(props, "broker_pass", "MQTT password", { masked: true })}
+            {input(props, "broker_pass", "MQTT password", {
+              masked: !props.favorite || !referenceIn(form.broker_pass),
+            })}
             {number(props, "broker_port", "MQTT port", 65535)}
           </>
         )}

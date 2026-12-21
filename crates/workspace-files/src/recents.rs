@@ -128,31 +128,30 @@ impl Recents {
         self.update(|list| list.retain(|recent| recent.path != path))
     }
 
-    /// The owner's offline setups, kept beside recent workspaces. A damaged file must not be
-    /// treated as empty: the next automatic recording would erase the user's favorites.
-    pub fn offline<T: DeserializeOwned>(&self) -> io::Result<Vec<T>> {
-        match fs::read(self.offline_file()) {
+    /// The owner's favorites, kept beside recent workspaces. Never overwrite a damaged file as empty.
+    pub fn favorites<T: DeserializeOwned>(&self) -> io::Result<Vec<T>> {
+        match fs::read(self.favorites_file()) {
             Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
             Err(error) => Err(error),
         }
     }
 
-    /// Changes the offline setups under the same locking and replacement rules as recent workspaces.
-    pub fn update_offline<T: Serialize + DeserializeOwned>(
+    /// Changes favorites under the same locking and replacement rules as recent workspaces.
+    pub fn update_favorites<T: Serialize + DeserializeOwned>(
         &self,
         change: impl FnOnce(&mut Vec<T>) -> io::Result<()>,
     ) -> io::Result<Vec<T>> {
-        let path = self.offline_file();
+        let path = self.favorites_file();
         let _lock = lock_file(&path)?;
-        let mut setups = self.offline()?;
-        change(&mut setups)?;
-        write_file(&path, &serde_json::to_value(&setups)?)?;
-        Ok(setups)
+        let mut favorites = self.favorites()?;
+        change(&mut favorites)?;
+        write_file(&path, &serde_json::to_value(&favorites)?)?;
+        Ok(favorites)
     }
 
-    fn offline_file(&self) -> PathBuf {
-        self.file.with_file_name("offline-setups.json")
+    fn favorites_file(&self) -> PathBuf {
+        self.file.with_file_name("favorites.json")
     }
 
     /// Applies `change` to the list under a lock on `<file>.lock`, so concurrent changes of any process all land.

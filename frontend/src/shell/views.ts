@@ -39,6 +39,7 @@ export const pluginItem = (
 export const ACTIVITY: { top: readonly ActivityItem[]; bottom: readonly ActivityItem[] } = {
   top: [
     { id: "workspace", label: "Workspace", icon: "layout-list", opens: "view" },
+    { id: "favorites", label: "Favorites", icon: "star", opens: "view" },
     { id: "live", label: "Live", icon: "video", opens: "view" },
     { id: "offline", label: "Offline", icon: "square-play", opens: "view" },
     { id: "bookmarks", label: "Bookmarks", icon: "bookmark", opens: "view" },

@@ -39,18 +39,19 @@ export interface VideoDraft {
 export function AddVideoDialog({
   initial,
   editing,
-  saveSetup,
+  saveFavorite,
   onClose,
 }: {
   initial?: VideoDraft;
   editing?: string;
-  saveSetup?: (recipe: Extract<ItemRecipe, { type: "Video" }>) => Promise<void>;
+  saveFavorite?: (recipe: Extract<ItemRecipe, { type: "Video" }>) => Promise<void>;
   onClose: () => void;
 }) {
   const command = useCommand();
   const { handlers, failure: unavailable, retry } = useHandlers();
   const [path, setPath] = useState(initial?.path ?? "");
   const [name, setName] = useState(initial?.label ?? "");
+  const missingName = !!saveFavorite && !name.trim();
   // An edited video keeps the overlays it has, even none; a new form starts with one blank row.
   const [entries, setEntries] = useState<readonly OverlayEntry[]>(() =>
     initial
@@ -132,7 +133,7 @@ export function AddVideoDialog({
           options: settings[at],
         })),
       };
-      if (saveSetup) await saveSetup({ ...video, label: video.label ?? null });
+      if (saveFavorite) await saveFavorite({ ...video, label: name.trim() });
       else
         await command({
           type: "content",
@@ -148,8 +149,8 @@ export function AddVideoDialog({
   };
   return (
     <Dialog
-      title={saveSetup ? "Video setup" : editing ? "Edit Video" : "Add Video"}
-      okLabel={editing || saveSetup ? "Save" : "Add"}
+      title={saveFavorite ? "Video favorite" : editing ? "Edit Video" : "Add Video"}
+      okLabel={saveFavorite ? "Save favorite" : editing ? "Save" : "Add"}
       onOk={ok}
       onCancel={() => {
         submission.current?.abort();
@@ -157,7 +158,7 @@ export function AddVideoDialog({
       }}
       error={failure}
       busy={busy || checking || [path.trim(), ...named].some((one) => problems.has(one))}
-      incomplete={!path.trim() || entries.some(undecided)}
+      incomplete={missingName || !path.trim() || entries.some(undecided)}
       onIncomplete={() => setTried(true)}
     >
       <DialogBody>
@@ -179,9 +180,14 @@ export function AddVideoDialog({
             <FormInput
               label="Name"
               value={name}
-              placeholder={path.trim() ? fileName(path) : "Optional"}
-              selectOnOpen={editing !== undefined}
-              onChange={setName}
+              required={!!saveFavorite}
+              error={tried && missingName ? "Required" : undefined}
+              placeholder={saveFavorite ? "Required" : path.trim() ? fileName(path) : "Optional"}
+              selectOnOpen={editing !== undefined || !!saveFavorite}
+              onChange={(value) => {
+                setName(value);
+                if (saveFavorite) setFailure(null);
+              }}
             />
             {handlers &&
               entries.map((entry, at) => (

@@ -1,34 +1,43 @@
-//! The owner's recent workspaces and offline setups.
+//! The owner's recent workspaces and favorites.
 
 use crate::{AppState, Failure, rejected};
-use api_types::workspace::{OfflineChange, OfflineSetup, RecentWorkspace};
+use api_types::workspace::{Favorite, FavoriteChange, RecentWorkspace};
 use axum::{Json, extract::State, http::StatusCode};
 
-pub(super) async fn offline(
+pub(super) async fn favorites(
     State(state): State<AppState>,
-) -> Result<Json<Vec<OfflineSetup>>, Failure> {
-    state.files.offline().await.map(Json).map_err(offline_error)
-}
-
-pub(super) async fn change_offline(
-    State(state): State<AppState>,
-    Json(change): Json<OfflineChange>,
-) -> Result<Json<Vec<OfflineSetup>>, Failure> {
+) -> Result<Json<Vec<Favorite>>, Failure> {
     state
         .files
-        .change_offline(change, state.plugins.handlers())
+        .favorites()
         .await
         .map(Json)
-        .map_err(offline_error)
+        .map_err(favorites_error)
 }
 
-fn offline_error(error: std::io::Error) -> Failure {
+pub(super) async fn change_favorites(
+    State(state): State<AppState>,
+    Json(change): Json<FavoriteChange>,
+) -> Result<Json<Vec<Favorite>>, Failure> {
+    state
+        .files
+        .change_favorites(
+            change,
+            state.plugins,
+            crate::session::live::defaults(&state.settings.state()),
+        )
+        .await
+        .map(Json)
+        .map_err(favorites_error)
+}
+
+fn favorites_error(error: std::io::Error) -> Failure {
     let status = if error.kind() == std::io::ErrorKind::InvalidInput {
         StatusCode::BAD_REQUEST
     } else {
         StatusCode::INTERNAL_SERVER_ERROR
     };
-    rejected(status, format!("Could not access offline setups: {error}"))
+    rejected(status, format!("Could not access favorites: {error}"))
 }
 
 /// The workspace files opened or saved lately, newest first. They may no longer exist; opening one that is gone
