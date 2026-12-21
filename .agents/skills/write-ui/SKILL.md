@@ -66,9 +66,10 @@ A control that handles keys the shortcuts also use (Space, Enter, arrows) wraps 
   icon-only controls carry a label. An ellipsis `…` means work in progress (`Loading…`) and appears in no command,
   button, tooltip or placeholder.
 - **Keyboard first.** Every action is reachable by keyboard; Escape closes, Enter runs the default. Global shortcuts yield to focused text-editing inputs, native range sliders and focused buttons (`shortcutTarget.ts`). Interactive scrubbers (`PresenceStrip`) expose `role="slider"` keyboard control.
-- **Fit.** Size from content with flex and grid. Each page opens without scrolling, a horizontal scroll bar or a
-  squeezed field at the 960×600 window minimum and 150% zoom. If it does not fit, restructure (own page, tab or group) when
-  the window is dense, enlarge through content sizing when it has room. Scroll only content that grows with the
+- **Fit.** Let dialogs and popovers use available width before adding height or scrolling. Put independent groups
+  or repeated controls side by side when they fit; stack them as space narrows. Let short dialogs hug their content.
+  Each page opens without scrolling, clipping or squeezed fields at normal size and at 960×600 with 150% zoom.
+  Split dense pages into tabs or groups. Scroll only content that grows with the
   user's data; long lists (sidebar trees, Objects, Events) are virtualized.
 - **Pointer sharing.** Give an element that others should see the pointer on a stable `data-cursor-id` inside a
   `data-cursor-region`, named like its neighbours (`menu:<label>`, `row:<id>`, `tab:<item>`, `transport:<control>`,
