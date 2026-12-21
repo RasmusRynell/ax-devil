@@ -74,7 +74,7 @@ function placement(button: HTMLElement, panel: HTMLElement): CSSProperties {
     top: y,
     // Only the room to the right of the panel's left edge, so a panel that grows after it was placed (a scrollbar
     // joins it once its height is capped) narrows instead of leaving the area.
-    maxWidth: `min(48ch, ${right - x}px)`,
+    maxWidth: `min(var(--spacing-popover-limit), ${right - x}px)`,
     maxHeight,
   };
 }
@@ -162,7 +162,7 @@ export function Popover({ label, trigger, children, onCanvas = false, className 
           role="dialog"
           aria-label={label}
           style={place}
-          className="fixed z-10 max-h-screen w-max max-w-[min(48ch,100vw)] overflow-y-auto rounded-popup border border-line-strong bg-popup p-m text-fg shadow-popup"
+          className="fixed z-10 max-h-screen w-max max-w-popover-limit overflow-y-auto rounded-popup border border-line-strong bg-popup p-m text-fg shadow-popup"
         >
           {typeof children === "function" ? children(close) : children}
         </div>

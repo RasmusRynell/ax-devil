@@ -112,6 +112,14 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
       );
       await toStart();
       await frames({ js });
+      if (tab === "Filter") {
+        assert.ok(
+          await js(
+            `((panel) => panel.scrollHeight <= panel.clientHeight)(document.querySelector('${menu}'))`,
+          ),
+          "The standard class list and lane actions should fit together at normal size",
+        );
+      }
       await shoot(`lane-menu-${tab.toLowerCase()}-${theme}.webp`);
     }
   }
