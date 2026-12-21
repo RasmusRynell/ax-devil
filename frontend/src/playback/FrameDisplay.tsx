@@ -13,11 +13,17 @@ import { choicesOf } from "../export/lanes";
 import { FRESH_MEMORY, type FieldId, type InspectorMemory } from "../inspect/fields";
 import { ContextMenu } from "../kit/ContextMenu";
 import type { LaneDisplay, Selection } from "../lanes/contract";
-import { HIDE_LANE, LANE_COMMANDS, laneContextEntries } from "../lanes/laneContextMenu";
+import {
+  comparisonCommand,
+  comparisonEntries,
+  HIDE_LANE,
+  LANE_COMMANDS,
+  laneContextEntries,
+} from "../lanes/laneContextMenu";
 import type { EventLog } from "../live/eventLog";
 import { usePluginCommands } from "../plugins/listing";
 import { RunCommandContext } from "../plugins/RunDialog";
-import { useAllowed, useOverlays, useOwnerSeat } from "../session/session";
+import { useAllowed, useCommand, useOverlays, useOwnerSeat } from "../session/session";
 import { MediaToolsPanel, type ObjectSource } from "../tools/MediaToolsPanel";
 import { useMediaTools } from "../tools/useMediaTools";
 import { PaneActiveContext, useViewerActions, type ViewerActions } from "../viewer/actions";
@@ -97,6 +103,7 @@ export function FrameDisplay({
 }) {
   const { shortcuts } = useSettings();
   const allowed = useAllowed();
+  const command = useCommand();
   const plugins = usePluginCommands();
   const runCommand = useContext(RunCommandContext);
   const log = source.events;
@@ -225,12 +232,19 @@ export function FrameDisplay({
                     onHideLane !== undefined,
                     !!cold,
                     live ? [] : plugins,
+                    comparisonEntries(
+                      lane !== null && view.lanes.length > 1,
+                      hidden.canRestore(entry),
+                    ),
                   );
                 }}
                 onSelect={({ id }) => {
                   const lane = fullscreen.target();
                   const label = lane === null ? undefined : view.lanes[lane];
-                  if (id === HIDE_LANE) {
+                  const change = comparisonCommand(id, entry, label?.label ?? "");
+                  if (change && onHideLane) {
+                    void command({ type: "content", command: change }).catch(() => undefined);
+                  } else if (id === HIDE_LANE) {
                     if (label) onHideLane?.(label.label);
                   } else if (id === "export-video" && lane !== null) onExport?.(lane);
                   else if (isPluginCommand(id)) runCommand(id, { item, entry, slot: label?.slot });
@@ -247,6 +261,15 @@ export function FrameDisplay({
                   entry={entry}
                   hidden={hidden}
                   only={fullscreen.solo}
+                  onFullscreen={
+                    allowed.view
+                      ? (lane) => {
+                          focus(lane);
+                          fullscreen.toggle();
+                        }
+                      : undefined
+                  }
+                  onContextLane={focus}
                   info={info}
                   live={live}
                   onHide={onHideLane}

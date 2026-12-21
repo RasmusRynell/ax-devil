@@ -33,7 +33,9 @@ fn classify(command: &SessionCommand) -> Option<Operation> {
             DocCommand::Resolve { .. } => Op::RESOLVE,
             DocCommand::Remove { .. } => Op::REMOVE,
             DocCommand::RenameItem { .. } => Op::RENAME_ITEM,
-            DocCommand::SetHidden { .. } => Op::SET_HIDDEN,
+            DocCommand::SetHidden { .. }
+            | DocCommand::ShowOnlyLane { .. }
+            | DocCommand::RestoreLanes { .. } => Op::SET_HIDDEN,
             DocCommand::SetLaneMatching { .. } => Op::SET_LANE_MATCHING,
             DocCommand::SetDerivedLane { .. } => Op::SET_DERIVED_LANE,
             DocCommand::RenameWorkspace { .. } => Op::RENAME_WORKSPACE,

@@ -1,6 +1,7 @@
 import type { CadenceWire } from "../stream/protocol";
 import { Button } from "../kit/Button";
 import { Icon } from "../kit/Icon";
+import { IconButton } from "../kit/IconButton";
 import { NoticeList } from "../kit/NoticeList";
 import { Popover } from "../kit/Popover";
 import { laneNotices } from "./laneNotices";
@@ -45,6 +46,8 @@ export function LaneChip({
   cadence,
   onChange,
   onHide,
+  fullscreen,
+  onFullscreen,
   onApplyAll,
   onReload,
   onDismissCatalogAction,
@@ -59,6 +62,8 @@ export function LaneChip({
   cadence: CadenceWire | null;
   onChange: (change: Partial<LaneSettings>) => void;
   onHide?: () => void;
+  fullscreen?: boolean;
+  onFullscreen?: () => void;
   onApplyAll?: () => void;
   onReload?: () => void;
   /** Dismisses the action-only Apply refusal. */
@@ -141,6 +146,15 @@ export function LaneChip({
               )}
             </div>
           </Popover>
+        )}
+        {onFullscreen && (
+          <IconButton
+            onCanvas
+            icon={fullscreen ? "minimize" : "maximize"}
+            label={`${lane.label}: ${fullscreen ? "exit lane fullscreen" : "lane fullscreen"}`}
+            data-cursor-id={`lane-fullscreen:${lane.label}`}
+            onClick={onFullscreen}
+          />
         )}
         {lane.source !== null && (
           <Popover

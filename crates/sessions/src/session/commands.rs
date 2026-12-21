@@ -129,7 +129,9 @@ fn content_operation(command: &DocCommand) -> Operation {
         DocCommand::SourceChanged(..) => Operation::SOURCE_CHANGED,
         DocCommand::Remove(_) => Operation::REMOVE,
         DocCommand::RenameItem { .. } => Operation::RENAME_ITEM,
-        DocCommand::SetHidden { .. } => Operation::SET_HIDDEN,
+        DocCommand::SetHidden { .. }
+        | DocCommand::ShowOnlyLane(..)
+        | DocCommand::RestoreLanes(_) => Operation::SET_HIDDEN,
         DocCommand::SetLaneMatching { .. } => Operation::SET_LANE_MATCHING,
         DocCommand::RenameWorkspace { .. } => Operation::RENAME_WORKSPACE,
         DocCommand::Bookmarks(_) => Operation::BOOKMARK,

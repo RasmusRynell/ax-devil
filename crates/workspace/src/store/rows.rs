@@ -47,6 +47,8 @@ pub struct Row {
     pub status: RowStatus,
     /// Whether the user hid it.
     pub hidden: bool,
+    /// Whether this lane's entry has a comparison to restore.
+    pub restore_lanes: bool,
     /// The entry that opening the row opens.
     pub entry: Option<ContentId>,
     /// What resolving left out of an item's Content; empty for entries and lanes.
@@ -74,6 +76,7 @@ pub fn rows(state: &WorkspaceState) -> Vec<Row> {
             label,
             status: RowStatus::Ready,
             hidden,
+            restore_lanes: false,
             entry: entry.map(|entry| entry.id.clone()),
             warnings: Vec::new(),
             location: None,
@@ -94,6 +97,7 @@ pub fn rows(state: &WorkspaceState) -> Vec<Row> {
             let hidden_lanes = entry.lanes_hidden_at_first();
             for overlay in &entry.overlays {
                 rows.push(Row {
+                    restore_lanes: state.previous_lanes.contains_key(&entry.id),
                     location: overlay
                         .file()
                         .map(|file| Location::File(file.to_path_buf())),

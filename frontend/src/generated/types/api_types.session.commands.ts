@@ -78,7 +78,19 @@ target: HiddenTarget,
 /**
  * Whether it is hidden afterwards.
  */
-hidden: boolean, } | { "type": "setLaneMatching", 
+hidden: boolean, } | { "type": "showOnlyLane", 
+/**
+ * The recording or playlist entry.
+ */
+entry: string, 
+/**
+ * The lane's label.
+ */
+lane: string, } | { "type": "restoreLanes", 
+/**
+ * The recording or playlist entry.
+ */
+entry: string, } | { "type": "setLaneMatching", 
 /**
  * The item.
  */

@@ -22,6 +22,22 @@ export const HIDE_LANE_TIP =
 /** The entry that hides the clicked lane; it is no command, so it has no key. */
 export const HIDE_LANE = "hide-lane";
 
+/** Recording lane actions shared by the sidebar and the picture's context menu. */
+export function comparisonEntries(several: boolean, restore: boolean): MenuEntry[] {
+  const entries: MenuEntry[] = [];
+  if (several) entries.push({ kind: "action", id: "showOnlyLane", label: "Show only this lane" });
+  if (restore)
+    entries.push({ kind: "action", id: "restoreLanes", label: "Restore previous lanes" });
+  return entries;
+}
+
+/** The workspace change requested by a comparison menu item. */
+export function comparisonCommand(id: string, entry: string, lane: string) {
+  if (id === "showOnlyLane") return { type: id, entry, lane } as const;
+  if (id === "restoreLanes") return { type: id, entry } as const;
+  return null;
+}
+
 /** What Export video tells in its tooltip once the clicked lane can be drawn. */
 export const EXPORT_TIP = "Export video with overlays";
 
@@ -39,6 +55,7 @@ export function laneContextEntries(
   canHide: boolean,
   cold: boolean,
   plugins: readonly CommandInfo[] = [],
+  comparison: readonly MenuEntry[] = [],
 ): MenuEntry[] {
   const entries: MenuEntry[] = commands.map((id) => {
     const waits = id === "export-video" && cold;
@@ -59,6 +76,7 @@ export function laneContextEntries(
     ...(canHide
       ? [
           { kind: "separator" } as const,
+          ...comparison,
           { kind: "action", id: HIDE_LANE, label: "Hide", tip: HIDE_LANE_TIP } as const,
         ]
       : []),

@@ -49,6 +49,8 @@ export function LaneGrid({
   info = false,
   live = false,
   onHide,
+  onFullscreen,
+  onContextLane,
   onExport,
   onPoint,
   onPick,
@@ -80,6 +82,8 @@ export function LaneGrid({
   live?: boolean;
   /** Hides a lane by its label; absent for a seat that may not change the workspace. */
   onHide?: (label: string) => void;
+  onFullscreen?: (lane: number) => void;
+  onContextLane?: (lane: number) => void;
   /** Exports one lane, which each lane's menu then offers; absent where nothing is exported (a live viewer). */
   onExport?: (lane: number) => void;
   /** Told which lane the pointer is over (null: none) and which lane a press landed on. */
@@ -118,7 +122,8 @@ export function LaneGrid({
   const shown = useMemo(() => shownLanes(lanes, hidden, entry), [lanes, hidden, entry]);
   const single = lanes[shown[0]];
   const hideName = !laneNames || info || (shown.length === 1 && single.label === title);
-  const header = shown.length === 1 && hideName && single.source === null ? 0 : row.height;
+  const noHeader = shown.length === 1 && hideName && single.source === null;
+  const header = noHeader ? 0 : row.height;
   const aspect = view.width > 0 && view.height > 0 ? view.width / view.height : undefined;
   const slots = useMemo(
     () =>
@@ -222,6 +227,7 @@ export function LaneGrid({
             className="pointer-events-auto w-full shrink-0 overflow-hidden"
             style={{ height: Math.min(header, cell.height) }}
             onPointerDown={(event) => event.stopPropagation()}
+            onContextMenu={() => onContextLane?.(index)}
           >
             <LaneViewsContext
               value={
@@ -250,6 +256,8 @@ export function LaneGrid({
                 onReload={() => stream.reloadCatalog(index)}
                 onDismissCatalogAction={() => stream.dismissCatalogAction(index)}
                 onHide={onHide && (() => onHide(lanes[index].label))}
+                fullscreen={only !== null}
+                onFullscreen={onFullscreen && !noHeader ? () => onFullscreen(index) : undefined}
                 onExport={
                   onExport && {
                     run: () => onExport(index),

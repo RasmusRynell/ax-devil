@@ -4,10 +4,15 @@ import type { RowInfo } from "../generated/api";
 export type Hidden = {
   entry(id: string): boolean;
   lane(entry: string, label: string): boolean;
+  canRestore(entry: string): boolean;
 };
 
 /** Nothing hidden. */
-export const NOTHING_HIDDEN: Hidden = { entry: () => false, lane: () => false };
+export const NOTHING_HIDDEN: Hidden = {
+  entry: () => false,
+  lane: () => false,
+  canRestore: () => false,
+};
 
 const laneKey = (entry: string, label: string): string => `${entry}\u001f${label}`;
 
@@ -15,13 +20,17 @@ const laneKey = (entry: string, label: string): string => `${entry}\u001f${label
 export function hiddenOf(rows: readonly RowInfo[]): Hidden {
   const entries = new Set<string>();
   const lanes = new Set<string>();
+  const comparisons = new Set<string>();
   for (const row of rows) {
-    if (!row.hidden || row.entry === null) continue;
+    if (row.entry === null) continue;
+    if (row.restore_lanes) comparisons.add(row.entry);
+    if (!row.hidden) continue;
     if (row.kind === "lane") lanes.add(laneKey(row.entry, row.label));
     else entries.add(row.entry);
   }
   return {
     entry: (id) => entries.has(id),
     lane: (entry, label) => lanes.has(laneKey(entry, label)),
+    canRestore: (id) => comparisons.has(id),
   };
 }

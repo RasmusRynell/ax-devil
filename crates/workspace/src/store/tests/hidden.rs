@@ -44,6 +44,44 @@ fn playlist_of(item: &WorkspaceItem, entries: &[(&str, bool)]) -> crate::Content
 }
 
 #[test]
+fn switching_the_only_lane_keeps_the_original_comparison_and_other_entries() {
+    let runs = item(Path::new("/gate.mp4"));
+    let (state, jobs) = add(&WorkspaceState::default(), vec![runs.clone()], false);
+    let mut content = playlist_of(&runs, &[("a", false), ("b", false)]);
+    let Content::Playlist(list) = &mut content else {
+        unreachable!()
+    };
+    for entry in &mut list.entries {
+        let mut second = entry.overlays[0].clone();
+        second.label = "R".into();
+        second.slot = "R".into();
+        entry.overlays.push(second);
+        entry.lanes_starting_hidden.push("R".into());
+    }
+    let entry = list.entries[0].id.clone();
+    let state = complete(&state, runs.id, jobs[0].attempt, Ok(content));
+    let lanes = |state: &WorkspaceState| {
+        rows(state)
+            .into_iter()
+            .filter(|row| row.kind == RowKind::Lane)
+            .map(|row| (row.hidden, row.restore_lanes))
+            .collect::<Vec<_>>()
+    };
+    let only = |state: &WorkspaceState, label: &str| {
+        apply(state, DocCommand::ShowOnlyLane(entry.clone(), label.into())).0
+    };
+    assert_eq!(only(&state, "missing"), state);
+    let first = only(&state, "R");
+    assert_eq!(
+        lanes(&first),
+        [(true, true), (false, true), (false, false), (true, false)]
+    );
+    let again = only(&first, "L");
+    let restored = apply(&again, DocCommand::RestoreLanes(entry)).0;
+    assert_eq!(lanes(&restored), lanes(&state));
+}
+
+#[test]
 fn the_users_choice_beats_how_the_resolver_started_an_entry_until_the_entry_is_gone() {
     let folder = tempfile::tempdir().unwrap();
     let file = folder.path().join("gate.mp4");

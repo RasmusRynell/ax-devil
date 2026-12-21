@@ -22,7 +22,7 @@ mod hidden;
 mod resolving;
 mod rows;
 
-use crate::{Content, ItemId, Source, Workspace, WorkspaceItem};
+use crate::{Content, ContentId, ItemId, Source, Workspace, WorkspaceItem};
 use batch::Batch;
 pub use changes::SourceChanges;
 pub use command::DocCommand;
@@ -106,6 +106,7 @@ pub struct WorkspaceState {
     /// them as. A choice for something an item no longer resolves to is dropped when it resolves again; one for
     /// something no item has is kept but changes nothing.
     pub hidden: HashMap<HiddenRef, bool>,
+    previous_lanes: HashMap<ContentId, HashMap<String, bool>>,
     batches: Vec<Batch>,
     next_attempt: u64,
     next_generation: u64,
@@ -148,6 +149,7 @@ impl WorkspaceState {
             changed,
             reloads,
             hidden,
+            previous_lanes: _,
             batches: _,
             next_attempt: _,
             next_generation: _,
@@ -283,6 +285,8 @@ pub fn apply(state: &WorkspaceState, command: DocCommand) -> (WorkspaceState, Ve
                 next.hidden.insert(target, hidden);
             }
         }
+        DocCommand::ShowOnlyLane(entry, lane) => next.show_only_lane(entry, &lane),
+        DocCommand::RestoreLanes(entry) => next.restore_lanes(entry),
         DocCommand::Replace {
             workspace,
             file,
@@ -296,6 +300,7 @@ pub fn apply(state: &WorkspaceState, command: DocCommand) -> (WorkspaceState, Ve
             next.changed.clear();
             next.reloads.clear();
             next.hidden.clear();
+            next.previous_lanes.clear();
             next.resolutions.clear();
             for item in next.workspace.items.clone() {
                 jobs.push(next.start(&item));
