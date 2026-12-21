@@ -230,13 +230,20 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .node-version
 
       - name: Check the tag
-        run: make verify-release-version TAG="$GITHUB_REF_NAME"
+        run: |
+          git merge-base --is-ancestor HEAD origin/main || {
+            echo "::error::Release tags must point to a commit on main"
+            exit 1
+          }
+          scripts/check-release-version.sh "$GITHUB_REF_NAME"
 
   release:
     name: Draft the release
@@ -264,6 +271,10 @@ jobs:
           scripts/ffmpeg-build.sh notice > release/FFMPEG-LGPL-NOTICE.txt
           (cd release && sha256sum -- * > SHA256SUMS)
           flags=()
-          # A tag with a suffix, such as v1.2.0-rc.1, is a prerelease.
+          title="ax-devil ${TAG#v}"
+          if [[ $title =~ ^(.+)-beta\.([0-9]+)$ ]]; then
+            title="${BASH_REMATCH[1]} Beta ${BASH_REMATCH[2]}"
+          fi
           if [[ $TAG == *-* ]]; then flags+=(--prerelease); fi
-          gh release create "$TAG" --draft --verify-tag --generate-notes "${flags[@]}" release/*
+          bash scripts/release-notes.sh "$TAG" release > notes.md
+          gh release create "$TAG" --draft --verify-tag --title "$title" --notes-file notes.md "${flags[@]}" release/*

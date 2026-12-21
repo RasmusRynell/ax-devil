@@ -16,6 +16,8 @@ const { installUncaughtHandler } = require("./uncaught.cjs");
 const { installIpc, localWindows, openWindow } = require("./window.cjs");
 const { readWindow, windowBounds, writeWindow } = require("./window-state.cjs");
 
+if (!app.isPackaged) app.setVersion(require("../scripts/app-version.cjs"));
+
 const smoke = process.argv.includes("--smoke-test");
 // The smoke test always starts its own backend and never attaches to a running session.
 const port = smoke ? "0" : process.env.PORT || "7330";

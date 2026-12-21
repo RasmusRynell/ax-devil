@@ -121,8 +121,9 @@ every job starting at once:
   Linux packaging needs NASM and zlib development headers. Packaged export tests install Cisco's module
   on the runner, outside caches and release assets. Tests against the optional build use `AX_DEVIL_TEST_OPENH264`
   pointing to the verified Linux module, copied into each isolated data home.
-- `version` and `release` run on tags only. `version` runs `make verify-release-version`; `release` waits for the
-  others and drafts the release from the packages.
+- Tag a commit on `main` with `v` and the root Cargo package version. `make verify-release-version TAG=v1.2.3`
+  previews the matching changelog entry. Tag CI uses it to draft the release with all five packages and checksums
+  after the other jobs pass. A version with a prerelease suffix produces a GitHub prerelease.
 
 A newer push to a pull request cancels its superseded run. Versions are pinned once each: Node in `.node-version`,
 pnpm in `packageManager`, Rust in `rust-toolchain.toml`, actions by commit SHA in the workflow.

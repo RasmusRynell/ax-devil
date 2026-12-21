@@ -17,6 +17,7 @@ if [[ ($os == win || $os == mac) && ${CI:-} != true ]]; then
   exit 1
 fi
 dist="$PWD/desktop/dist"
+version="$(node scripts/app-version.cjs)"
 logs="$PWD/artifacts/smoke-logs"
 rm -rf "$logs"
 mkdir -p "$logs"
@@ -31,7 +32,7 @@ read -r stop_seconds grace_seconds < <(node -e 'const b = require("./desktop/smo
 case "$os" in
 linux)
   # No FUSE is needed to extract and run an AppImage. isolated gives the run a private home and X display.
-  exe="$(echo "$dist"/ax-devil-*-linux-x86_64.AppImage)"
+  exe="$dist/ax-devil-$version-linux-x86_64.AppImage"
   run=(scripts/isolated --display env APPIMAGE_EXTRACT_AND_RUN=1 "$exe" --ozone-platform=x11)
   ;;
 mac)
@@ -79,7 +80,7 @@ verify_package() {
     trap 'rm -rf "$extracted"' RETURN
     (cd "$extracted" && "$exe" --appimage-extract '*.desktop' >/dev/null)
     grep -q 'x-scheme-handler/ax-devil' "$extracted"/squashfs-root/*.desktop
-    deb="$(echo "$dist"/ax-devil-*-linux-*.deb)"
+    deb="$dist/ax-devil-$version-linux-amd64.deb"
     test -f "$deb"
     test "$(dpkg-deb -f "$deb" Package)" = ax-devil
     deb_files="$(dpkg-deb -c "$deb")"
@@ -93,13 +94,13 @@ verify_package() {
     grep -q '^Icon=ax-devil$' "$extracted"/deb/usr/share/applications/*.desktop
     ;;
   mac)
+    test -s "$dist/ax-devil-$version-mac-arm64.dmg"
     grep -A3 CFBundleURLSchemes "$dist/mac-arm64/ax-devil.app/Contents/Info.plist" | grep -q '<string>ax-devil</string>'
     grep -A1 CFBundleIconFile "$dist/mac-arm64/ax-devil.app/Contents/Info.plist" | grep -q '<string>icon.icns</string>'
     ;;
   win)
-    local installer
-    installer="$(echo "$dist"/ax-devil-*-win-*.exe)"
-    test -f "$installer"
+    test -s "$dist/ax-devil-$version-win-x64.exe"
+    test -s "$dist/ax-devil-$version-win-x64.zip"
     ;;
   esac
 }
@@ -117,7 +118,7 @@ fi
 if [[ $os != win ]]; then
   cli_out="$("${cli_run[@]}" --version 2>&1)"
   echo "cli --version: $cli_out"
-  grep -q 'ax-devil' <<<"$cli_out"
+  grep -Fxq "ax-devil $version" <<<"$cli_out"
   handlers_out="$("${cli_run[@]}" list-handlers 2>&1)"
   grep -qi 'mot' <<<"$handlers_out"
 fi

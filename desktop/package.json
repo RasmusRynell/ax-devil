@@ -1,6 +1,5 @@
 {
   "name": "ax-devil-desktop",
-  "version": "0.1.0",
   "description": "Desktop app for inspecting Axis camera streams, offline video, and analytics overlays",
   "homepage": "https://github.com/RasmusRynell/ax-devil",
   "author": "Rasmus Rynell <35874840+RasmusRynell@users.noreply.github.com>",

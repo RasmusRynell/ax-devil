@@ -26,7 +26,7 @@ help:
 	  '  app         Run the release app with ARGS (ISOLATE=1: private home and display): make app ARGS="playlist mot_challenge <folder>"' \
 	  '  cli         Run the release backend with ARGS (ISOLATE=1: private home): make cli ARGS=serve PORT=7400' \
 	  '  smoke-packaged  Smoke-test the packaged app that make package left in desktop/dist: make smoke-packaged OS=linux|win|mac' \
-	  '  verify-release-version  Fail unless TAG names the version in Cargo.toml and desktop/package.json: make verify-release-version TAG=v1.2.3' \
+	  '  verify-release-version  Check TAG against Cargo.toml and print its changelog entry: make verify-release-version TAG=v1.2.3' \
 	  '  test        Run all test suites' \
 	  '  test-camera  Run the real-camera checks (AX_DEVIL_TARGET_*, AX_DEVIL_MQTT_BROKER_*); not part of check or CI' \
 	  '  check       The gate: every static check, all test suites, and a check that they left no generated file changed' \
@@ -95,7 +95,7 @@ package:
 	scripts/package-desktop.sh $(OS)
 
 install: package
-	@version=$$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1); \
+	@version=$$(node scripts/app-version.cjs); \
 	case "$$(uname -s)" in \
 	  Linux) sudo apt install --reinstall "./desktop/dist/ax-devil-$${version}-linux-$$(dpkg --print-architecture).deb" ;; \
 	  *) printf 'Installer built in desktop/dist/\n' ;; \
@@ -105,7 +105,7 @@ smoke-packaged: _smoke-fixtures
 	scripts/smoke-packaged.sh $(OS)
 
 verify-release-version:
-	scripts/check-release-version.sh "$(TAG)"
+	@scripts/check-release-version.sh "$(TAG)"
 
 # The release app or backend with arguments. ISOLATE=1 gives it a private home, and the app a private display.
 app: build desktop/node_modules/.electron-ready
