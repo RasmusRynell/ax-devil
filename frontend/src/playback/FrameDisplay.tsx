@@ -13,11 +13,12 @@ import { choicesOf } from "../export/lanes";
 import { FRESH_MEMORY, type FieldId, type InspectorMemory } from "../inspect/fields";
 import { ContextMenu } from "../kit/ContextMenu";
 import type { LaneDisplay, Selection } from "../lanes/contract";
+import { comparisonNames } from "../lanes/comparisonNames";
 import { HIDE_LANE, LANE_COMMANDS, laneContextEntries } from "../lanes/laneContextMenu";
 import type { EventLog } from "../live/eventLog";
 import { usePluginCommands } from "../plugins/listing";
 import { RunCommandContext } from "../plugins/RunDialog";
-import { useAllowed, useOverlays, useOwnerSeat } from "../session/session";
+import { useAllowed, useDoc, useOverlays, useOwnerSeat } from "../session/session";
 import { MediaToolsPanel, type ObjectSource } from "../tools/MediaToolsPanel";
 import { useMediaTools } from "../tools/useMediaTools";
 import { PaneActiveContext, useViewerActions, type ViewerActions } from "../viewer/actions";
@@ -103,6 +104,11 @@ export function FrameDisplay({
   const live = log !== undefined;
   const canSeek = allowed.view && !live;
   const { objectDetails, laneNames } = useOverlays();
+  const items = useDoc()?.workspace.items;
+  const comparisons = useMemo(
+    () => comparisonNames(items?.find(({ id }) => id === item)?.recipe),
+    [items, item],
+  );
   const inspectable = useOwnerSeat() || objectDetails;
   const pane = useRef<HTMLDivElement>(null);
   const objects = useRef<ObjectLayerHandle>(null);
@@ -257,6 +263,7 @@ export function FrameDisplay({
                   onViewport={onViewport}
                   objectDetails={objectDetails}
                   laneNames={laneNames}
+                  comparisons={comparisons}
                   onHover={hover}
                   onSelect={pick}
                   onDrawn={drawn}

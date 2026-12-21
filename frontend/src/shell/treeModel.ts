@@ -1,6 +1,7 @@
 import type { HiddenTarget, ItemKind, RowInfo, ViewerView, WorkspaceState } from "../generated/api";
 import { casefold, compareNames } from "../casefold";
 import type { CaptionMark } from "../kit/SectionCaption";
+import { comparisonNames } from "../lanes/comparisonNames";
 import type { StreamState, StreamStatus } from "../live/streamState";
 
 const NO_STREAMS: ReadonlyMap<string, StreamStatus> = new Map();
@@ -8,6 +9,8 @@ const NO_STREAMS: ReadonlyMap<string, StreamStatus> = new Map();
 /** One row of the workspace tree with what the tree needs to draw and operate it. */
 export type TreeRow = {
   info: RowInfo;
+  /** A comparison name for display only. Commands always use `info.label`. */
+  comparison?: string;
   /** The workspace item the row belongs to, which a viewer is opened on. */
   item: string;
   /** What the item is, which decides the section the row is listed in. */
@@ -94,7 +97,7 @@ export function openRows(
 export function tipOf(row: TreeRow, open: boolean): string {
   const { status, warnings, location, hidden } = row.info;
   return [
-    row.info.label,
+    row.comparison ?? row.info.label,
     row.facts,
     status.status === "Unavailable" ? status.reason || "Unavailable" : "",
     ...warnings.map(({ problem }) => problem),
@@ -121,6 +124,7 @@ export function treeOf(
   streams: ReadonlyMap<string, StreamStatus> = NO_STREAMS,
 ): TreeRow[] {
   const kinds = new Map(items.map(({ id, kind }) => [id, kind]));
+  const names = new Map(items.map(({ id, recipe }) => [id, comparisonNames(recipe)]));
   const tree: TreeRow[] = [];
   let top: TreeRow | undefined;
   let entry: TreeRow | undefined;
@@ -139,6 +143,7 @@ export function treeOf(
     const hideable = info.kind === "entry" || (info.kind === "lane" && itemKind !== "live");
     const row: TreeRow = {
       info,
+      comparison: info.kind === "lane" ? names.get(info.item)?.get(info.label) : undefined,
       item: info.item,
       itemKind,
       level: (parent?.level ?? 0) + 1,
@@ -205,7 +210,7 @@ export function shownKeys(
   const inMatch = new Set<string>();
   for (const row of rows) {
     if (
-      casefold(`${row.info.label} ${row.info.detail}`).includes(needle) ||
+      casefold(`${row.comparison ?? row.info.label} ${row.info.detail}`).includes(needle) ||
       (row.parent && inMatch.has(row.parent))
     )
       inMatch.add(row.info.key);
