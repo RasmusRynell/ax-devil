@@ -45,6 +45,7 @@ export function shareView(previous: View, next: View): View {
     sidebar: same(previous.sidebar, next.sidebar) ? previous.sidebar : next.sidebar,
     active: next.active,
     viewers: sameViewers ? previous.viewers : viewers,
+    keptLanes: same(previous.keptLanes, next.keptLanes) ? previous.keptLanes : next.keptLanes,
     layout: same(previous.layout, next.layout) ? previous.layout : next.layout,
     overlays: same(previous.overlays, next.overlays) ? previous.overlays : next.overlays,
   };

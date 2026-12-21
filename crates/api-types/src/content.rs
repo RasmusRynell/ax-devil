@@ -88,6 +88,10 @@ pub struct EntryInfo {
     pub label: String,
     /// The lane names, in order.
     pub lanes: Vec<String>,
+    /// Lane slots in the same order, omitted when identical to the lane names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub slots: Option<Vec<String>>,
     /// The decoder id of each overlay lane, in order; empty for an entry without overlays.
     pub handlers: Vec<String>,
     /// What the resolver states about the entry: key and text rows, keys sorted.

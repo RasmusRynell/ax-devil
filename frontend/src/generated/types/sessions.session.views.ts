@@ -60,6 +60,10 @@ active?: number,
  */
 viewers: { [key in number]?: ViewerView }, 
 /**
+ * Temporary lane slots by playlist id, shared by viewers of that playlist in this view only.
+ */
+keptLanes?: { [key in string]?: Array<string> }, 
+/**
  * Where the viewers are; absent while there are none.
  */
 layout?: Layout, 
