@@ -307,7 +307,7 @@ mod tests {
         let (_stop, stopping) = tokio::sync::watch::channel(false);
         let state = AppState::new(
             Arc::new(settings),
-            Policy::Local,
+            Policy::Local(sessions::Secret::generate()),
             videos,
             stopping,
             Plugins::fixed(Handlers::built_in()),

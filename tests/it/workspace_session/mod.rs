@@ -30,7 +30,7 @@ pub async fn backend(folder: &Path, launch: Option<Launch>) -> String {
     let (stop, stopping) = tokio::sync::watch::channel(false);
     let state = AppState::new(
         Arc::new(settings),
-        Policy::Local,
+        Policy::Local(crate::common::LOCAL_KEY.parse().unwrap()),
         videos,
         stopping,
         ax_devil::plugins::Plugins::fixed(handlers::Handlers::built_in()),

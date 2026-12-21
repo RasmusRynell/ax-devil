@@ -117,7 +117,7 @@ async fn catalogs_are_polled_in_the_background_so_a_file_that_appears_is_listed(
     let (_stop, stopping) = watch::channel(false);
     let state = AppState::new(
         settings,
-        Policy::Local,
+        Policy::Local(sessions::Secret::generate()),
         videos,
         stopping,
         plugins::Plugins::fixed(handlers::Handlers::built_in()),

@@ -11,6 +11,7 @@ const {
   frames,
   goToFrame,
   page,
+  ownerFetch,
   saveScreenshot,
   setTheme,
   setView,
@@ -412,7 +413,7 @@ async function fullscreen(window) {
       "[...document.querySelectorAll('[role=menu] [role=menuitem]')].map((item) => item.textContent)",
     );
     const shortcuts = await js(
-      "fetch('/api/settings').then(r => r.json()).then(state => state.shortcuts)",
+      `${ownerFetch}('/api/settings').then(r => r.json()).then(state => state.shortcuts)`,
     );
     const expected = [
       ["Export video", "export-video"],

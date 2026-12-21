@@ -161,6 +161,12 @@ async function openWindow(
     await window.loadURL(url);
   } catch (error) {
     window.destroy();
+    // Chromium load errors can include the full URL, including its private fragment.
+    if (!remote && url.includes("#password=")) {
+      throw new Error(
+        `Cannot load the local desktop at ${origin} (${error.code ?? "load failed"}).`,
+      );
+    }
     throw error;
   }
   return window;

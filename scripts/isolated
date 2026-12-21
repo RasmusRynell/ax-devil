@@ -59,6 +59,12 @@ printf '{"version": 1, "settings": {"scan.on_startup": false}}\n' >"$scratch/con
 before="$(fingerprint)"
 export HOME="$scratch/home" XDG_CONFIG_HOME="$scratch/config" XDG_DATA_HOME="$scratch/data"
 export XDG_CACHE_HOME="$scratch/cache" XDG_STATE_HOME="$scratch/state" XDG_RUNTIME_DIR="$scratch/runtime"
+unset AX_DEVIL_OPENH264
+if [[ -n ${AX_DEVIL_TEST_OPENH264:-} ]]; then
+  mkdir -p "$XDG_DATA_HOME/ax-devil/codecs"
+  export AX_DEVIL_OPENH264="$XDG_DATA_HOME/ax-devil/codecs/${AX_DEVIL_TEST_OPENH264##*/}"
+  cp "$AX_DEVIL_TEST_OPENH264" "$AX_DEVIL_OPENH264"
+fi
 unset DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS AX_DEVIL_PRIVATE_X11
 # Shells hosted in Electron apps export this, which would start Electron as plain Node.
 unset ELECTRON_RUN_AS_NODE

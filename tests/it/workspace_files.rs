@@ -185,7 +185,7 @@ async fn recovery_failure_does_not_prevent_replacement() {
         let mut second = Socket::connect(&address, "/api/session").await;
         second
             .say(
-                json!({"type": "hello", "auth": {"type": "attach", "session": session},
+                json!({"type": "hello", "auth": {"type": "attach", "session": session, "serverPassword": crate::common::LOCAL_KEY},
             "cursors": {"show": true, "share": true}}),
             )
             .await;
@@ -272,7 +272,7 @@ async fn favorites_keep_their_names_and_files_across_backends_and_edits() {
     }}});
     let list = session_client::post(&address, "/api/favorites", &create).await;
     let other = backend(folder.path(), None).await;
-    let read = || session_client::get(&other, "/api/favorites", "");
+    let read = || session_client::get(&other, "/api/favorites", crate::common::LOCAL_KEY);
     let saved = read().await;
     assert_eq!(list, saved);
     let recipe = &saved[0]["launch"]["recipe"];
@@ -354,7 +354,7 @@ async fn a_launch_handed_to_the_running_backend_starts_the_next_window() {
     next.say(add_video(1)).await;
     assert_eq!(ack(&mut next, 1).await, json!({"status": "ok"}));
     assert_eq!(
-        session_client::get(&address, "/api/favorites", "").await,
+        session_client::get(&address, "/api/favorites", crate::common::LOCAL_KEY).await,
         json!([])
     );
 }

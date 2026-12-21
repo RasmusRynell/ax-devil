@@ -433,8 +433,9 @@ async fn get(backend: &Backend, path: &str) -> serde_json::Value {
         .await
         .unwrap();
     let request = format!(
-        "GET {path} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n\r\n",
-        backend.address
+        "GET {path} HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {}\r\nConnection: close\r\n\r\n",
+        backend.address,
+        crate::common::LOCAL_KEY
     );
     socket.write_all(request.as_bytes()).await.unwrap();
     let mut response = String::new();

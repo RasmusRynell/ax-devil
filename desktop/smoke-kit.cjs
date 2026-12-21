@@ -332,7 +332,13 @@ function begin(next) {
   [running, began] = [next, now];
 }
 
+// Run inside the page so neither the driver nor an assertion sees the Owner credential.
+const ownerFetch = `((path, init = {}) => fetch(path, {
+  ...init, headers: { ...init.headers, Authorization: 'Bearer ' + JSON.parse(sessionStorage.getItem('ax-devil.credential')).password }
+}))`;
+
 module.exports = {
+  ownerFetch,
   begin,
   removeTemp,
   current: () => running,

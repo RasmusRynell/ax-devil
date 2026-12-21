@@ -39,7 +39,8 @@ async fn ctrl_c_ends_open_viewers_and_the_backend_exits() {
         .map_while(Result::ok)
         .find_map(|line| line.strip_prefix("ax-devil: http://").map(str::to_owned))
         .expect("the backend exited before it was ready");
-    let mut session = Socket::own(&address, None).await;
+    let password = session_client::local_password(folder.path(), &address);
+    let mut session = Socket::own(&address, Some(&password)).await;
     let doc = session.settled_doc().await;
     let content = &doc["doc"]["workspace"]["items"][0]["resolution"]["content"];
     let key = json!({

@@ -47,7 +47,7 @@ jobs:
             ~/.cargo/git
             .tools
             target
-          key: cargo-${{ runner.os }}-${{ hashFiles('scripts/ffmpeg-fetch.sh') }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'Makefile') }}
+          key: cargo-${{ runner.os }}-${{ hashFiles('scripts/ffmpeg-build.sh', 'scripts/openh264.c') }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'Makefile') }}
 
   # The groups come from the file the launcher reads, so a group cannot be missing here.
   desktop-groups:
@@ -113,22 +113,16 @@ jobs:
         include:
           - name: linux
             runner: ubuntu-22.04
-            ffmpeg: scripts/ffmpeg-fetch.sh linux
-            ffmpeg_script: scripts/ffmpeg-fetch.sh
             artifact: |
               desktop/dist/*.AppImage
               desktop/dist/*.deb
           - name: win
             runner: windows-2022
-            ffmpeg: scripts/ffmpeg-fetch.sh win
-            ffmpeg_script: scripts/ffmpeg-fetch.sh
             artifact: |
               desktop/dist/*.exe
               desktop/dist/*.zip
           - name: mac
             runner: macos-15
-            ffmpeg: scripts/ffmpeg-build-mac.sh
-            ffmpeg_script: scripts/ffmpeg-build-mac.sh
             artifact: desktop/dist/*.dmg
             deployment_target: "13.0"
     steps:
@@ -148,14 +142,14 @@ jobs:
             ~/.cargo/git
             target
           # Built against one FFmpeg: no fallback key, which could restore outputs linked against another.
-          key: release-${{ matrix.name }}-${{ matrix.deployment_target }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'scripts/ffmpeg-fetch.sh', 'scripts/ffmpeg-build-mac.sh') }}
+          key: release-${{ matrix.name }}-${{ matrix.deployment_target }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'scripts/ffmpeg-build.sh', 'scripts/openh264.c') }}
 
       - name: Install the build tools (Linux)
         if: matrix.name == 'linux'
         timeout-minutes: 5
         run: |
           # The script installs from whichever Ubuntu mirror answers, with apt retries and timeouts.
-          scripts/apt-install.sh patchelf xauth xvfb openbox libxtst6 clang libclang-dev
+          scripts/apt-install.sh patchelf xauth xvfb openbox libxtst6 clang libclang-dev nasm zlib1g-dev
           # Ubuntu 22.04 has no such restriction; the setting exists from 23.10 on, as on the CI image.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
 
@@ -183,11 +177,22 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ env.FFMPEG_DIR }}
-          key: ffmpeg-${{ matrix.name }}-${{ matrix.deployment_target }}-${{ hashFiles(matrix.ffmpeg_script) }}
+          key: ffmpeg-${{ matrix.runner }}-${{ matrix.deployment_target }}-${{ hashFiles('scripts/ffmpeg-build.sh', 'scripts/openh264.c') }}
 
-      - name: Get FFmpeg
-        if: steps.ffmpeg.outputs.cache-hit != 'true'
-        run: ${{ matrix.ffmpeg }} "$FFMPEG_DIR"
+      - name: Build FFmpeg
+        if: steps.ffmpeg.outputs.cache-hit != 'true' && matrix.name != 'win'
+        run: scripts/ffmpeg-build.sh ${{ matrix.name }} "$FFMPEG_DIR"
+
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        if: steps.ffmpeg.outputs.cache-hit != 'true' && matrix.name == 'win'
+        with:
+          msystem: MINGW64
+          install: make nasm pkgconf mingw-w64-x86_64-gcc
+
+      - name: Build Windows FFmpeg
+        if: steps.ffmpeg.outputs.cache-hit != 'true' && matrix.name == 'win'
+        shell: msys2 {0}
+        run: scripts/ffmpeg-build.sh win "$(cygpath -u "$FFMPEG_DIR")"
 
       - name: Build and package
         run: make package OS=${{ matrix.name }}
@@ -255,9 +260,8 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           # The FFmpeg source behind the shipped libraries, as the LGPL requires.
-          scripts/ffmpeg-fetch.sh source release
-          scripts/ffmpeg-build-mac.sh source release
-          { scripts/ffmpeg-fetch.sh notice; echo; scripts/ffmpeg-build-mac.sh notice; } > release/FFMPEG-LGPL-NOTICE.txt
+          scripts/ffmpeg-build.sh source release
+          scripts/ffmpeg-build.sh notice > release/FFMPEG-LGPL-NOTICE.txt
           (cd release && sha256sum -- * > SHA256SUMS)
           flags=()
           # A tag with a suffix, such as v1.2.0-rc.1, is a prerelease.

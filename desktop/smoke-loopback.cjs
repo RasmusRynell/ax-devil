@@ -18,6 +18,7 @@ const {
   SMOKE_ROOT,
 } = require("./smoke-kit.cjs");
 const { inBackendWindow } = require("./smoke-twice.cjs");
+const { localUrl } = require("./local-owner.cjs");
 
 module.exports.run = async () => {
   const folder = await fs.mkdtemp(path.join(os.tmpdir(), "ax-devil-loopback-"));
@@ -99,7 +100,7 @@ module.exports.run = async () => {
             webPreferences: { backgroundThrottling: false },
           });
           try {
-            await other.loadURL(origin);
+            await other.loadURL(localUrl(origin));
             const second = page(other);
             await second.wait("document.querySelector('h1')?.textContent === 'ax-devil'");
             await second.js(

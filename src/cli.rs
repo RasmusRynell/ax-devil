@@ -32,6 +32,8 @@ mod clear_cache;
 mod launch;
 use launch::{describe, launch};
 mod live;
+mod local_owner;
+pub(crate) mod openh264;
 mod plugins;
 mod start_error;
 use start_error::StartError;
@@ -148,6 +150,12 @@ enum Command {
     },
     /// List the overlay decoders and playlist resolvers, then exit.
     ListHandlers,
+    #[command(name = "openh264", about = openh264::CREDIT)]
+    OpenH264 {
+        /// Enable downloads the optional MP4 encoder on this machine. Restart the backend after changes.
+        #[arg(value_enum)]
+        action: openh264::Action,
+    },
     /// Remove the cached frame indexes, decoded overlays and thumbnails, then exit.
     ClearCache {
         /// Remove them without asking.
@@ -206,6 +214,7 @@ pub async fn run() -> ExitCode {
     }
     // Paths resolve only the folders each command uses; services resolve both before starting.
     match command {
+        Some(Command::OpenH264 { action }) => openh264::run(action),
         Some(Command::ListHandlers) => {
             catalog::Report::listing(&plugins.handlers(), &plugins.info()).print()
         }
@@ -402,10 +411,12 @@ async fn host_desktop(
             address,
             kind: error.kind(),
         })?;
-    // The desktop shell and the development supervisor wait for this exact line.
-    announce(&[format!("ax-devil: http://{}", listener.local_addr()?)]);
+    let bound = listener.local_addr()?;
+    let (secret, _key_file) = local_owner::publish(bound.port()).map_err(StartError::Paths)?;
+    // Discovery must be ready before the shell sees this line.
+    announce(&[format!("ax-devil: http://{bound}")]);
     let state = services
-        .state(Policy::Local)
+        .state(Policy::Local(secret))
         .with_log_file(paths.log_file.clone());
     // The listener for other machines serves the sessions of this state and opens when one starts sharing or when
     // remote access on startup is enabled in Settings.

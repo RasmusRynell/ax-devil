@@ -10,6 +10,7 @@ const {
   delay,
   frames,
   page,
+  ownerFetch,
   reload,
   setView,
   showChrome,
@@ -62,7 +63,7 @@ module.exports.run = async ({ window, shell, ownerCsp }) => {
     "document.querySelector('[role=menu]') && document.querySelector('[aria-expanded=true]').click()",
   );
   await setView(window, { x: 0, y: 0, width: 1000, height: 700 }, 1);
-  const sessions = () => js("fetch('/api/sessions').then((r) => r.json())");
+  const sessions = () => js(`${ownerFetch}('/api/sessions').then((r) => r.json())`);
   assert.equal((await sessions())[0].link, undefined);
   await click(window, "share");
   const joinLink = "document.querySelector('aside input[aria-label=\"Join link\"]')";

@@ -112,9 +112,10 @@ async fn save_at(catalog: &Path, home: &Home, port: u16) -> Result<Report, Strin
 }
 
 // One pinned loopback connection for discovery and writes: a replacement process on PORT cannot receive a
-// PATCH intended for the backend whose configuration was checked. No credentials, proxies or redirects.
+// PATCH intended for the backend whose configuration was checked. No proxies or redirects.
 struct Backend {
     port: u16,
+    password: sessions::Secret,
     sender: hyper::client::conn::http1::SendRequest<http_body_util::Full<bytes::Bytes>>,
     connection: tokio::task::JoinHandle<Result<(), hyper::Error>>,
 }
@@ -135,12 +136,17 @@ impl Backend {
                 }
                 Err(_) => return Err(unreachable(port)),
             };
+            let password = std::fs::read_to_string(crate::paths::owner_file(port)?)
+                .ok()
+                .and_then(|value| value.parse().ok())
+                .ok_or_else(|| format!("The backend on port {port} refuses Owner access: missing or invalid local credential; no settings file was written."))?;
             let (sender, connection) =
                 hyper::client::conn::http1::handshake(hyper_util::rt::TokioIo::new(stream))
                     .await
                     .map_err(|_| unreachable(port))?;
             Ok(Some(Self {
                 port,
+                password,
                 sender,
                 connection: tokio::spawn(connection),
             }))
@@ -167,6 +173,7 @@ impl Backend {
                 .method(method)
                 .uri(path)
                 .header("host", format!("127.0.0.1:{port}"))
+                .header("authorization", format!("Bearer {}", self.password))
                 .header("content-type", "application/json")
                 .body(Full::new(bytes::Bytes::from(payload)))
                 .map_err(|_| unreachable(port))?;

@@ -23,6 +23,10 @@
 
 ## Export
 
+- Packaged Linux and Windows builds need a one-time Cisco download through `curl` for MP4. On the backend machine, as the
+  user running ax-devil, close the app, run `ax-devil openh264 enable`, then reopen it. MP4 works offline
+  after setup. `ax-devil openh264 disable` removes the module with the app closed. Playback and PNG need no download.
+  [OpenH264 Video Codec provided by Cisco Systems, Inc.](https://www.openh264.org/BINARY_LICENSE.txt)
 - Export (video with overlays, or a PNG of one frame) runs on the machine that runs the backend and needs Electron
   there; it needs no display. A window on another machine types a path on that server. It draws on the graphics card
   when it can, else in software; `AX_DEVIL_RENDER_GRAPHICS=software` starts in software.

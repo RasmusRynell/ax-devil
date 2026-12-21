@@ -2,6 +2,7 @@
 // (in the second launch's working folder, so its relative paths mean what the user typed) and the running backend
 // queues it for the window the shell opens next.
 const { execFile } = require("node:child_process");
+const { localPassword } = require("./local-owner.cjs");
 
 /** The reason the backend gave for refusing the launch: its JSON error's `reason`, else the text. */
 function reasonOf(text) {
@@ -35,7 +36,11 @@ async function handOff(executable, origin, args, cwd, run = build) {
   const handed = await run(executable, args, cwd);
   const response = await fetch(`${origin}/api/launch`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      Authorization: `Bearer ${localPassword(origin)}`,
+    },
+    redirect: "error",
     body: handed,
     signal: AbortSignal.timeout(5000),
   });

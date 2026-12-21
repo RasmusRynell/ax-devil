@@ -78,7 +78,7 @@ impl TestApp {
         let (stop, stopping) = tokio::sync::watch::channel(false);
         let mut state = AppState::new(
             Arc::new(settings),
-            Policy::Local,
+            Policy::Local(sessions::Secret::generate()),
             videos,
             stopping,
             plugins(folder.path()),
@@ -107,6 +107,12 @@ impl TestApp {
             .headers_mut()
             .entry(header::HOST)
             .or_insert(HeaderValue::from_static("127.0.0.1"));
+        if let Policy::Local(key) = &*self.state.policy {
+            request
+                .headers_mut()
+                .entry(header::AUTHORIZATION)
+                .or_insert(format!("Bearer {key}").parse().unwrap());
+        }
         self.router.clone().oneshot(request).await.unwrap()
     }
 

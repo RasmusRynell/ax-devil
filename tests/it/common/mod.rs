@@ -38,6 +38,9 @@ use workspace::{Content, ContentId, WorkspaceItem, intake::NewOverlay};
 /// The image size in pixels the MOT files of these tests are measured in.
 pub const MOT_SIZE: (u32, u32) = (1920, 1080);
 
+/// Local credential for the in-process test servers.
+pub const LOCAL_KEY: &str = "0123456789abcdef0123456789abcdef";
+
 /// The options of a MOT file measured in `width` by `height` pixels.
 pub fn mot_options((width, height): (u32, u32)) -> Settings {
     Settings::from_iter([
@@ -134,7 +137,7 @@ impl Backend {
         let (stop, stopping) = tokio::sync::watch::channel(false);
         let mut state = AppState::new(
             Arc::new(settings),
-            Policy::Local,
+            Policy::Local(LOCAL_KEY.parse().unwrap()),
             videos.clone(),
             stopping,
             plugins,
