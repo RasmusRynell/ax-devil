@@ -58,6 +58,7 @@ export function LaneGrid({
   onViewport,
   objectDetails,
   laneNames = true,
+  comparisons,
   onHover,
   onSelect,
   onDrawn,
@@ -96,6 +97,8 @@ export function LaneGrid({
   objectDetails?: boolean;
   /** Whether each lane's chip shows its name; on unless false. */
   laneNames?: boolean;
+  /** Host-only display names keyed by the original lane label. */
+  comparisons?: ReadonlyMap<string, string>;
   onHover?: (picked: Picked | null) => void;
   onSelect?: (selection: Selection) => void;
   /** Called after every draw with the pictures' geometry, to place outlines over the objects. */
@@ -242,6 +245,7 @@ export function LaneGrid({
             >
               <LaneChip
                 lane={lanes[index]}
+                name={comparisons?.get(lanes[index].label)}
                 catalogs={view.catalogs}
                 cadence={view.cadence}
                 hideName={hideName}

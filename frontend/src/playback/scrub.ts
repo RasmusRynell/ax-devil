@@ -26,7 +26,7 @@ const settled = (pick: Held, { shown, frameError, playing, playhead }: Progress)
 /**
  * The frame picked on the seek bar, which the readouts show instead of the frame on screen. The drag only moves the
  * pick; playback goes on, and the one seek is made when the pointer that pressed is let go (or the press ends in a
- * cancel or lost focus), as the reference does. After it the pick stays until its frame is on screen or fails, delivery
+ * cancel or lost focus). After it the pick stays until its frame is on screen or fails, delivery
  * shows another frame, or playback starts or stops, and so never outlives a seek that goes wrong; a new press, `clear` or a new player
  * ends it too (a press ends only with its own pointer or blur). A change with no press, such as a key, seeks at once.
  */

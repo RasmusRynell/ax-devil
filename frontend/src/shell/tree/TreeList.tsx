@@ -45,6 +45,8 @@ export type RowButton = {
 /** What a row shows, decided by its view; the tree draws it and decides nothing. */
 export type RowLook = {
   label: string;
+  /** Truncate the start when the distinction is at the end of the name. */
+  keepEnd?: boolean;
   mark: { icon: IconName; className: string };
   /** A short chip before the label. */
   tag?: string;
@@ -283,7 +285,12 @@ export function TreeList<S>(props: Props<S>) {
                 )}
                 <Icon name={shown.mark.icon} className={shown.mark.className} />
                 {shown.tag && <Chip>{shown.tag}</Chip>}
-                <span className="min-w-title-least flex-auto truncate">{shown.label}</span>
+                <span
+                  dir={shown.keepEnd ? "rtl" : undefined}
+                  className="min-w-title-least flex-auto truncate text-left"
+                >
+                  {shown.keepEnd ? <bdi>{shown.label}</bdi> : shown.label}
+                </span>
                 {shown.note && <span className="sr-only">{`, ${shown.note}`}</span>}
                 {shown.aside && (
                   <span

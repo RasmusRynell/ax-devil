@@ -97,7 +97,7 @@ export function DialogFrame({
       onClose={onClose}
       className="m-auto open:flex open:flex-col max-h-[calc(100%-2*var(--spacing-xl))] [@media(max-height:20rem)]:max-h-[calc(100%-2*var(--spacing-xs))] min-h-[min(12.5rem,100%)] min-w-[min(20rem,100%)] max-w-full overflow-auto rounded-popup border border-line-strong bg-popup p-0 text-fg shadow-popup backdrop:bg-scrim backdrop:backdrop-blur-[1px]"
     >
-      {/* The footer (the form's last child) sits at the bottom of a dialog taller than its content, as in Python's base dialog. */}
+      {/* The footer (the form's last child) sits at the bottom of a dialog taller than its content. */}
       <form
         onSubmit={onSubmit}
         className="[&>:last-child]:mt-auto flex min-h-0 flex-1 flex-col gap-l p-xl [@media(max-height:20rem)]:gap-s [@media(max-height:20rem)]:p-m"

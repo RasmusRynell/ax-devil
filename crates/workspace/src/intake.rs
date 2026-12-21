@@ -223,7 +223,7 @@ pub fn playlist(
     })
 }
 
-/// `item` labelled `label`: the one rule for naming an item the user named (WSC-003). An empty label, or exactly
+/// `item` labelled `label`: the one rule for naming an item the user named. An empty label, or exactly
 /// the item's current default name, clears the label so the default shows. The default is read
 /// in `env`, the environment of whoever names the item: a live stream on a `$NAME` host has the variable's value for
 /// its default (the host as typed under a literal environment), or `Live stream` while that is unset or no plain host.

@@ -28,6 +28,7 @@ export function Playback({
   hidden,
   canChange,
   onHideLane,
+  onCompareLane,
 }: {
   stream: PlaybackStream;
   /** The id of the pane's viewer, which its export is offered under. */
@@ -39,6 +40,7 @@ export function Playback({
   hidden: Hidden;
   canChange: boolean;
   onHideLane?: (label: string) => void;
+  onCompareLane?: React.ComponentProps<typeof FrameDisplay>["onCompareLane"];
 }) {
   const view = useSyncExternalStore(stream.subscribe, stream.getSnapshot);
   const { shortcuts } = useSettings();
@@ -118,6 +120,7 @@ export function Playback({
       hidden={hidden}
       info={info}
       onHideLane={onHideLane}
+      onCompareLane={onCompareLane}
       onExport={allowed.host ? exportLane : undefined}
       snapshots={snapshots}
       actions={actions}

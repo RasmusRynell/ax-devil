@@ -2,7 +2,7 @@ import { expect, it } from "vite-plus/test";
 import type { LiveFeedStatus } from "../generated/api";
 import { headline, needsRetry, placeholderLines, problemLine, utcTime } from "./words";
 
-it("words a feed as Python's viewer does and a capture time as the UTC time of day", () => {
+it("shows feed failures, retry attempts and capture time in UTC", () => {
   const reconnecting = { status: "Reconnecting", attempt: 2, reason: "Unreachable" } as const;
   expect(headline(reconnecting)).toBe("Reconnecting (2)");
   expect(problemLine("Video", reconnecting)).toBe("Video: Reconnecting (2) - Unreachable");

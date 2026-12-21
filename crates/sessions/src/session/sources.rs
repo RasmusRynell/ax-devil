@@ -170,11 +170,12 @@ impl Sources {
 /// Maps settled files against active Content. Resolver inputs and failed-attempt-only files remain item-level;
 /// Python offers playlist reloads only for considered overlay files of the entry on screen.
 pub(super) fn changed_entries(
-    workspace: &workspace::store::WorkspaceState,
+    session: &super::SessionState,
     item: ItemId,
     paths: &BTreeSet<PathBuf>,
 ) -> workspace::store::DocCommand {
     use workspace::store::{DocCommand, HiddenRef, Resolution};
+    let workspace = &session.doc.workspace;
     let Some(Resolution::Resolved {
         content: workspace::Content::Playlist(playlist),
         ..
@@ -190,19 +191,35 @@ pub(super) fn changed_entries(
                 .any(|overlay| overlay.files().contains(&path.as_path()))
         })
     });
-    let entries = playlist
-        .entries
-        .iter()
-        .filter(|entry| {
+    // Only owners receive reload offers; their viewers all use the presenter selection.
+    let mut entries = Vec::new();
+    let mut remaining = playlist.entries.as_slice();
+    for span in &playlist.playlists {
+        let (members, rest) = remaining.split_at(span.entries);
+        remaining = rest;
+        let kept = session
+            .presenter
+            .kept_lanes
+            .as_ref()
+            .and_then(|choices| choices.get(&span.id.to_string()));
+        for entry in members {
+            let selected =
+                kept.filter(|slots| entry.overlays.iter().any(|lane| slots.contains(&lane.slot)));
             let hidden = entry.lanes_hidden_at_first();
-            entry.overlays.iter().any(|overlay| {
-                let lane = HiddenRef::Lane(entry.id.clone(), overlay.label.clone());
+            if entry.overlays.iter().any(|overlay| {
                 overlay.files().iter().any(|file| paths.contains(*file))
-                    && !workspace.is_hidden(&lane, hidden.contains(overlay.label.as_str()))
-            })
-        })
-        .map(|entry| entry.id.clone())
-        .collect();
+                    && selected.map_or_else(
+                        || {
+                            let lane = HiddenRef::Lane(entry.id.clone(), overlay.label.clone());
+                            !workspace.is_hidden(&lane, hidden.contains(overlay.label.as_str()))
+                        },
+                        |slots| slots.contains(&overlay.slot),
+                    )
+            }) {
+                entries.push(entry.id.clone());
+            }
+        }
+    }
     DocCommand::SourceChanged(item, entries, whole_item)
 }
 

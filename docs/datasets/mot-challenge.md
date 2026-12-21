@@ -62,9 +62,6 @@ sliders button) pick the catalog and the classes to show; the **Tracking** catal
 
 - Frames are numbered from `000001` in the folder `imDir` names, `img1` and `.jpg` by default. Both must be plain
   names; a sequence whose `imDir` or `imExt` is not fails to load.
-- Only the built-in catalogs exist for now, hidden entries and lanes are not saved, and a lane's choices last while its
-  entry is open. What the old app did that this one does not yet is in [parity](../parity.md) (rows IN-\*, RC-02 and
-  OF-\*).
 
 ## License and citations
 

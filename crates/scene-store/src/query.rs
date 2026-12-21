@@ -1,6 +1,6 @@
 //! Querying a file's history: the objects the video shows, kept by the class toggles and a search, sorted and paged.
 //!
-//! The search is the reference Objects page's: a parsed [`Search`] of groups (all must match) of terms (any may). The
+//! A parsed [`Search`] consists of groups (all must match) of terms (any may). The
 //! text is parsed by the client; this module only evaluates what it sends.
 
 use std::{

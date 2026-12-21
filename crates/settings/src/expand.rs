@@ -99,7 +99,7 @@ impl Setting {
         let expanded = self.expand(value, lookup);
         let checked = match (&self.kind, reference, expanded.as_str()) {
             (Kind::Folder, Some(_), Some("")) => Err("expected a non-empty folder path".into()),
-            // A choice is read when used, where what is not one of the options gives the default, as in the reference.
+            // A choice is read when used, where what is not one of the options gives the default.
             (Kind::Choice { .. }, Some(_), _) => Ok(()),
             _ => self.kind.validate(&expanded),
         };

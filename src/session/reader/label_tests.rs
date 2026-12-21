@@ -9,7 +9,7 @@ fn command(command: serde_json::Value) -> api_types::SessionCommand {
     serde_json::from_value(json!({"type": "content", "command": command})).unwrap()
 }
 
-/// A label that is empty or exactly the item's current default name is stored empty (WSC-003), however it is set (a
+/// A label that is empty or exactly the item's current default name is stored empty, however it is set (a
 /// new stream, an edit, a rename), and the default is read in the session's own environment: a session that expands
 /// references reads `Live stream` for a `$PATH` host that is no plain host, one that does not reads the text as typed.
 #[tokio::test]

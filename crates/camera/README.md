@@ -58,8 +58,8 @@ depend on it (`scripts/check-architecture.cjs`). Feature `fake` adds `CameraErro
   another process, so `Busy` holds only within one process: two processes (say the app and `probe mqtt`) on one camera
   stop each other's analytics. Broker refusals are typed from rumqttc's `ConnectReturnCode`.
 - DataHub (`open_datahub`, `Device::datahub_topics`): a session token from `wssession.cgi` through `Device`'s login
-  rules (Digest first, Basic only when alone, over plain HTTP too, as in the Python app), then a WebSocket upgrade to the same host and port with
-  the token in the URL. Unlike the Python app it reconnects with backoff, `epoch` growing like the others. A rejected
+  rules (Digest first, Basic only when alone, over plain HTTP too), then a WebSocket upgrade to the same host and port with
+  the token in the URL. It reconnects with backoff, `epoch` growing like the others. A rejected
   login, a redirect and a protocol failure (invalid JSON, a damaged sample, an RPC error) are `Unsupported` or
   `InvalidTarget`, so they end in `Failed`. A quiet topic is not an error (a connection with no sample after 10 s logs one warning and keeps waiting); a dead connection is found by a ping every
   30 s.
@@ -68,7 +68,7 @@ depend on it (`scripts/check-architecture.cjs`). Feature `fake` adds `CameraErro
   tests use ephemeral ports. Not covered by tests: the blank-range default (the local /24) and the HTTPS port.
   `check` signs in to one host with one login the app holds, with the same rules (identify first).
 - Redirects are not followed. By default, lab cameras may use self-signed certificates: handshake signatures are
-  checked, but server identity is not (D12). Set `AX_DEVIL_CAMERA_TLS=system` before launch to verify the chain
+  checked, but server identity is not. Set `AX_DEVIL_CAMERA_TLS=system` before launch to verify the chain
   and host (DNS or IP subject alternative name) against system trust, or set `AX_DEVIL_CAMERA_TLS=/path/to/ca.pem`
   to trust only that bundle. Supply one or more PEM certificates, no private keys or other content. Invalid settings
   fail closed. The process loads this once on first client setup; restart after changes. This covers HTTPS, including

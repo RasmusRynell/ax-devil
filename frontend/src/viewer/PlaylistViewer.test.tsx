@@ -13,11 +13,14 @@ const ownActions: ViewerActions = { "play-pause": () => undefined };
 
 // An entry's video viewer that says which entry it was given.
 vi.mock("../playback/VideoViewer", () => ({
-  VideoViewer: ({ entry: shown, next }: VideoViewerProps) => {
+  VideoViewer: ({ entry: shown, next, hidden }: VideoViewerProps) => {
     useViewerActions(ownActions);
     return (
       <>
         <p>playing {shown.label}</p>
+        <output aria-label="Visible">
+          {shown.lanes.filter((lane) => !hidden?.lane(shown.id, lane)).join(",")}
+        </output>
         <output aria-label="Next">
           {next ? `${next.entry}: ${next.lanes.join(",")}` : "none"}
         </output>
@@ -167,6 +170,7 @@ describe("playlist viewer", () => {
     await mount("c-hidden");
     fireEvent.click(screen.getByRole("button", { name: "Entry: A" }));
     expect(screen.getAllByRole("menuitemcheckbox").map((item) => item.textContent)).toEqual([
+      "Keep lane selection",
       "A",
       "B",
       "D",
@@ -174,6 +178,34 @@ describe("playlist viewer", () => {
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "D" }));
     expect(screen.getByText("playing D")).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("keeps slots across jumps and missing matches without changing a clip's usual lanes", async () => {
+    const doc = structuredClone(list.doc());
+    const [a, b] = entriesOf(doc);
+    a.lanes = ["A", "unused"];
+    a.slots = ["tracks", "other"];
+    b.lanes = ["A", "B"];
+    b.slots = ["other", "tracks"];
+    const lane = doc.workspace.rows.find((row) => row.kind === "lane" && row.entry === a.id)!;
+    doc.workspace.rows.push({ ...lane, label: "unused", hidden: true });
+    const { run } = await mount("initial", undefined, { ...list, doc: () => doc });
+    const pick = (name: string) => {
+      fireEvent.click(screen.getByRole("button", { name: /^Entry:/ }));
+      fireEvent.click(screen.getByRole("menuitemcheckbox", { name }));
+    };
+    const visible = () => screen.getByLabelText("Visible").textContent;
+    pick("Keep lane selection");
+    expect(screen.getByLabelText("Next").textContent).toBe(`${b.id}: B`);
+    run("next-entry");
+    expect(visible()).toBe("B");
+    pick("C");
+    expect(screen.getByText(/No matching lanes/)).toBeTruthy();
+    expect(visible()).toBe("C");
+    run("previous-entry");
+    expect(visible()).toBe("B");
+    pick("Keep lane selection");
+    expect(visible()).toBe("A,B");
   });
 
   it("leaves the entry on screen for the next one that is not hidden when it is hidden, else the previous", async () => {
@@ -219,10 +251,23 @@ describe("playlist viewer", () => {
     );
     expect(screen.getByText("playing C")).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Entry: C" }));
+    expect(screen.getByRole("menuitemcheckbox", { name: "Keep lane selection" })).toHaveProperty(
+      "disabled",
+      true,
+    );
   });
 
   it("offers no way to move between entries when there is one, and shows the first when all are hidden", async () => {
-    await mount("one-entry", undefined, groups);
+    const { room } = await mount("two", undefined, groups);
+    const toggle = () => {
+      fireEvent.click(screen.getByRole("button", { name: "Entry: A" }));
+      fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Keep lane selection" }));
+    };
+    toggle();
+    act(() => room.show(groups, "one-entry"));
+    // A reload can leave only one clip. Its temporary selection must still be reversible.
+    toggle();
     expect(screen.getByText("playing A")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Next entry" })).toBeNull();
     expect(screen.queryByLabelText("Entry")).toBeNull();

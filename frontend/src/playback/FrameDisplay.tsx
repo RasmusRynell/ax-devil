@@ -13,6 +13,7 @@ import { choicesOf } from "../export/lanes";
 import { FRESH_MEMORY, type FieldId, type InspectorMemory } from "../inspect/fields";
 import { ContextMenu } from "../kit/ContextMenu";
 import type { LaneDisplay, Selection } from "../lanes/contract";
+import { comparisonNames } from "../lanes/comparisonNames";
 import {
   comparisonCommand,
   comparisonEntries,
@@ -23,7 +24,7 @@ import {
 import type { EventLog } from "../live/eventLog";
 import { usePluginCommands } from "../plugins/listing";
 import { RunCommandContext } from "../plugins/RunDialog";
-import { useAllowed, useCommand, useOverlays, useOwnerSeat } from "../session/session";
+import { useAllowed, useDoc, useOverlays, useOwnerSeat } from "../session/session";
 import { MediaToolsPanel, type ObjectSource } from "../tools/MediaToolsPanel";
 import { useMediaTools } from "../tools/useMediaTools";
 import { PaneActiveContext, useViewerActions, type ViewerActions } from "../viewer/actions";
@@ -71,6 +72,7 @@ export function FrameDisplay({
   hidden = NOTHING_HIDDEN,
   info = false,
   onHideLane,
+  onCompareLane,
   onExport,
   snapshots,
   actions,
@@ -89,6 +91,7 @@ export function FrameDisplay({
   hidden?: Hidden;
   info?: boolean;
   onHideLane?: (label: string) => void;
+  onCompareLane?: (change: NonNullable<ReturnType<typeof comparisonCommand>>) => void;
   onExport?: (lane: number) => void;
   snapshots?: SnapshotSource;
   /** The source's own commands, beside zoom, media tools and lane fullscreen; keep it stable. */
@@ -103,13 +106,17 @@ export function FrameDisplay({
 }) {
   const { shortcuts } = useSettings();
   const allowed = useAllowed();
-  const command = useCommand();
   const plugins = usePluginCommands();
   const runCommand = useContext(RunCommandContext);
   const log = source.events;
   const live = log !== undefined;
   const canSeek = allowed.view && !live;
   const { objectDetails, laneNames } = useOverlays();
+  const items = useDoc()?.workspace.items;
+  const comparisons = useMemo(
+    () => comparisonNames(items?.find(({ id }) => id === item)?.recipe),
+    [items, item],
+  );
   const inspectable = useOwnerSeat() || objectDetails;
   const pane = useRef<HTMLDivElement>(null);
   const objects = useRef<ObjectLayerHandle>(null);
@@ -232,18 +239,20 @@ export function FrameDisplay({
                     onHideLane !== undefined,
                     !!cold,
                     live ? [] : plugins,
-                    comparisonEntries(
-                      lane !== null && view.lanes.length > 1,
-                      hidden.canRestore(entry),
-                    ),
+                    onCompareLane
+                      ? comparisonEntries(
+                          lane !== null && view.lanes.length > 1,
+                          hidden.canRestore(entry),
+                        )
+                      : [],
                   );
                 }}
                 onSelect={({ id }) => {
                   const lane = fullscreen.target();
                   const label = lane === null ? undefined : view.lanes[lane];
                   const change = comparisonCommand(id, entry, label?.label ?? "");
-                  if (change && onHideLane) {
-                    void command({ type: "content", command: change }).catch(() => undefined);
+                  if (change) {
+                    onCompareLane?.(change);
                   } else if (id === HIDE_LANE) {
                     if (label) onHideLane?.(label.label);
                   } else if (id === "export-video" && lane !== null) onExport?.(lane);
@@ -280,6 +289,7 @@ export function FrameDisplay({
                   onViewport={onViewport}
                   objectDetails={objectDetails}
                   laneNames={laneNames}
+                  comparisons={comparisons}
                   onHover={hover}
                   onSelect={pick}
                   onDrawn={drawn}

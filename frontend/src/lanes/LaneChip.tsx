@@ -42,6 +42,7 @@ function chipTone(lane: LaneState): string {
  */
 export function LaneChip({
   lane,
+  name = lane.label,
   catalogs,
   cadence,
   onChange,
@@ -57,6 +58,7 @@ export function LaneChip({
   stage,
 }: {
   lane: LaneState;
+  name?: string;
   catalogs: readonly CatalogInfoWire[];
   /** How evenly the video's frames are spaced, for the lane's timing. */
   cadence: CadenceWire | null;
@@ -78,7 +80,7 @@ export function LaneChip({
 }) {
   const showName = !hideName;
   const filters = lane.source === null ? 0 : changedControls(lane);
-  const filtered = `${lane.label}: filtered (${filters} changed)`;
+  const filtered = `${name}: filtered (${filters} changed)`;
   const notices = laneNotices(lane);
   const loadingStatus = lane.status !== "plain" && lane.status.status === "Loading";
   // A file that is still being read has a Ready lane, but parsing goes on.
@@ -90,15 +92,15 @@ export function LaneChip({
   // The lane's file is being parsed: the chip says which, in place of the lane's name, which the message holds.
   const named = parsing && !live && stage !== undefined;
   const status = named
-    ? parsingMessage(lane.label, stage)
+    ? parsingMessage(name, stage)
     : lane.pending || loadingStatus
       ? "Loading…"
       : null;
   return (
     <div className="flex h-row min-w-0 items-center border-b border-canvas-line/60 bg-canvas-chip text-aside text-on-canvas">
       {showName && !named && (
-        <span title={lane.label} className="min-w-0 truncate px-s font-medium">
-          {lane.label}
+        <span title={name} dir="rtl" className="min-w-0 truncate px-s text-left font-medium">
+          <bdi>{name}</bdi>
         </span>
       )}
       {status && (
@@ -126,7 +128,7 @@ export function LaneChip({
         {notices.length > 0 && (
           <Popover
             onCanvas
-            label={`${lane.label}: warnings`}
+            label={`${name}: warnings`}
             trigger={
               <span
                 className={`inline-flex items-center gap-xs text-small tabular-nums ${chipTone(lane)}`}
@@ -151,7 +153,7 @@ export function LaneChip({
           <IconButton
             onCanvas
             icon={fullscreen ? "minimize" : "maximize"}
-            label={`${lane.label}: ${fullscreen ? "exit lane fullscreen" : "lane fullscreen"}`}
+            label={`${name}: ${fullscreen ? "exit lane fullscreen" : "lane fullscreen"}`}
             data-cursor-id={`lane-fullscreen:${lane.label}`}
             onClick={onFullscreen}
           />
@@ -159,13 +161,14 @@ export function LaneChip({
         {lane.source !== null && (
           <Popover
             onCanvas
-            label={`${lane.label}: settings`}
+            label={`${name}: settings`}
             trigger={<Icon name="sliders-horizontal" />}
             className="size-row justify-center"
           >
             {(close) => (
               <LaneMenu
                 lane={lane}
+                name={name}
                 catalogs={catalogs}
                 cadence={cadence}
                 live={live}

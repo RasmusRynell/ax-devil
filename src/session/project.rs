@@ -479,10 +479,13 @@ fn entry_info(entry: &Entry, audience: Audience) -> EntryInfo {
         lanes_starting_hidden: _,
         metadata,
     } = entry;
+    let labels = entry.lane_labels();
+    let slots = entry.lane_slots();
     EntryInfo {
         id: id.to_string(),
         label: label.clone(),
-        lanes: entry.lane_labels().into_iter().map(str::to_owned).collect(),
+        slots: (slots != labels).then(|| slots.into_iter().map(str::to_owned).collect()),
+        lanes: labels.into_iter().map(str::to_owned).collect(),
         handlers: overlays
             .iter()
             .map(|overlay| overlay.handler.clone())

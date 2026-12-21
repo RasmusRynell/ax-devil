@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { EntryInfo, PlaylistSpanInfo } from "../generated/api";
+import { Banner } from "../kit/Banner";
 import { Icon } from "../kit/Icon";
 import { IconButton } from "../kit/IconButton";
 import { Menu } from "../kit/Menu";
 import { Popover } from "../kit/Popover";
 import type { PreparedEntry } from "../playback/nextEntry";
-import { useFollowing, useView } from "../session/session";
+import { useCan, useFollowing, useView } from "../session/session";
 import type { ViewerProps } from "../viewers";
 import { NO_ACTIONS, ViewerActionsContext, useViewerActions, type ViewerActions } from "./actions";
 import { EntryViewer } from "./EntryViewer";
-import type { Hidden } from "./hidden";
+import { keptVisibility, visibleSlots, type Hidden } from "./hidden";
 import { shownEntry } from "./shownEntry";
 import { useHidden } from "./useViewers";
 
@@ -31,12 +32,12 @@ export function adjacentEntry(
 /** The playlist holding the entry at `at`: its label and the run `[start, end)` of the item's entries it covers. */
 function playlistAt(playlists: readonly PlaylistSpanInfo[], at: number) {
   let start = 0;
-  for (const { label, entries } of playlists.slice(0, -1)) {
-    if (at < start + entries) return { label, start, end: start + entries };
+  for (const { id, label, entries } of playlists.slice(0, -1)) {
+    if (at < start + entries) return { id, label, start, end: start + entries };
     start += entries;
   }
   const last = playlists[playlists.length - 1];
-  return { label: last.label, start, end: start + last.entries };
+  return { id: last.id, label: last.label, start, end: start + last.entries };
 }
 
 /**
@@ -60,13 +61,24 @@ export function PlaylistViewer({ item, viewer, content }: ViewerProps<"Playlist"
   // acts on this entry too.
   const shown = shownEntry(entries, hidden, viewers[viewer]?.entry);
   const found = shown ? entries.indexOf(shown) : -1;
-  const { label, start, end } = playlistAt(playlists, Math.max(found, 0));
+  const { id: playlist, label, start, end } = playlistAt(playlists, Math.max(found, 0));
   const within = entries.slice(start, end);
   const index = Math.max(found - start, 0);
   const current = within[index] as EntryInfo | undefined;
   const currentHidden = current !== undefined && hidden.entry(current.id);
   const previous = adjacentEntry(within, hidden, index, -1);
   const next = adjacentEntry(within, hidden, index, 1);
+  const canChoose = useCan("view");
+  const [choices, setChoices] = useView("keptLanes");
+  const kept = choices?.[playlist];
+  const override = useMemo(() => current && kept && keptVisibility(current, kept), [current, kept]);
+  const keep = (slots?: string[]) =>
+    setChoices((now) => {
+      const changed = { ...now };
+      if (slots) changed[playlist] = slots;
+      else delete changed[playlist];
+      return Object.keys(changed).length ? changed : undefined;
+    });
 
   // Another entry starts at its own beginning, so the view keeps the entry and no clock.
   const choose = useCallback(
@@ -80,9 +92,10 @@ export function PlaylistViewer({ item, viewer, content }: ViewerProps<"Playlist"
   );
   const [previousId, nextId] = [previous?.id, next?.id];
   // What the backend is asked to prepare: the next entry's lanes the user has not hidden, and nothing when it has
-  // none left to show, as the reference withdraws then. An entry without overlays has its one plain lane. The lanes
+  // none left to show. An entry without overlays has its one plain lane. The lanes
   // are kept as one text so that the same lanes are the same value, whatever their labels hold.
-  const shownLanes = next?.lanes.filter((lane) => !hidden.lane(next.id, lane));
+  const nextHidden = (next && kept && keptVisibility(next, kept)) ?? hidden;
+  const shownLanes = next?.lanes.filter((lane) => !nextHidden.lane(next.id, lane));
   const nextLanes = shownLanes?.length ? JSON.stringify(shownLanes) : undefined;
   const upNext = useMemo<PreparedEntry | null>(
     () =>
@@ -119,11 +132,17 @@ export function PlaylistViewer({ item, viewer, content }: ViewerProps<"Playlist"
       </p>
     );
   const listed = within.filter((entry) => entry.id === current.id || !hidden.entry(entry.id));
+  const visible = visibleSlots(current, override ?? hidden);
+  const showMenu = within.length > 1 || !!kept;
+  const hide = (lane: string) => {
+    const slot = (current.slots ?? current.lanes)[current.lanes.indexOf(lane)];
+    keep((override && kept ? kept : visible).filter((value) => value !== slot));
+  };
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {(within.length > 1 || playlists.length > 1) && (
+      {(showMenu || playlists.length > 1) && (
         <div className="flex h-row shrink-0 items-center border-b border-line bg-panel">
-          {within.length > 1 && (
+          {showMenu && (
             <>
               <IconButton
                 icon="chevron-left"
@@ -144,15 +163,26 @@ export function PlaylistViewer({ item, viewer, content }: ViewerProps<"Playlist"
               >
                 {(close) => (
                   <Menu
-                    entries={listed.map((entry) => ({
-                      kind: "check" as const,
-                      id: entry.id,
-                      label: entry.label,
-                    }))}
-                    checked={new Set([current.id])}
+                    entries={[
+                      {
+                        kind: "check",
+                        id: "keep",
+                        label: "Keep lane selection",
+                        disabled: !canChoose || (!kept && !visible.length),
+                        tip: "Use these lanes across this playlist without changing saved choices",
+                      },
+                      { kind: "separator" },
+                      ...listed.map((entry) => ({
+                        kind: "check" as const,
+                        id: entry.id,
+                        label: entry.label,
+                      })),
+                    ]}
+                    checked={new Set(kept ? [current.id, "keep"] : [current.id])}
                     onSelect={({ id }) => {
                       close();
-                      choose(id);
+                      if (id === "keep") keep(kept ? undefined : visible);
+                      else choose(id);
                     }}
                   />
                 )}
@@ -172,8 +202,25 @@ export function PlaylistViewer({ item, viewer, content }: ViewerProps<"Playlist"
           <span className="min-w-0 flex-1 truncate px-m text-muted">{label}</span>
         </div>
       )}
+      {kept && !override && (
+        <Banner role="status">No matching lanes. Showing this entry’s usual lanes.</Banner>
+      )}
       <ViewerActionsContext.Provider value={setInner}>
-        <EntryViewer item={item} viewer={viewer} content={content} entry={current} next={upNext} />
+        <EntryViewer
+          item={item}
+          viewer={viewer}
+          content={content}
+          entry={current}
+          next={upNext}
+          selection={
+            kept
+              ? {
+                  hidden: override ?? hidden,
+                  hide: canChoose && visible.length > 1 ? hide : undefined,
+                }
+              : undefined
+          }
+        />
       </ViewerActionsContext.Provider>
     </div>
   );

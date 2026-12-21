@@ -7,8 +7,7 @@
 //! Retina's records never reach the console or the file: its messages quote the request URL and what the camera
 //! answered, and the camera crate words its failures itself. The caller's own layer (`init`'s `extra`) still sees them.
 //!
-//! TODO: redact credentials and URL userinfo before they are logged
-//! ([03](../../../docs/rebuild/03-runtime.md#logging-must)).
+//! TODO: redact credentials and URL userinfo before they are logged.
 
 mod rotating;
 

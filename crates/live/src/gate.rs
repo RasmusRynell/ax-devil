@@ -14,7 +14,7 @@ use std::{collections::VecDeque, time::Duration};
 
 use foundation::FrameId;
 
-/// How long a frame waits for its overlay: the start value of decision D28, until camera skew is measured.
+/// How long a frame waits for its overlay.
 pub const LIVE_DEADLINE: Duration = Duration::from_millis(1_500);
 
 /// How long the gate watches for delay the overlay no longer needs before it sheds it.

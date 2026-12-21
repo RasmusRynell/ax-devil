@@ -98,7 +98,6 @@ export function useFrontViewer(onFull?: () => void): void {
       if (opens)
         for (const item of open) {
           if (placed.has(item.id) || isHeld(item.id) || closing.current.has(item.id)) continue;
-          // Starting a camera uses Open to the Side in the reference, including when added.
           const added = (item.kind === "live" ? openToSide : autoPlace)(next, item.id);
           if (added) {
             displaced.push(...leftWithout(next, added));
@@ -171,7 +170,7 @@ export function useShow(): (item: string, entry?: string, how?: Show) => Promise
         // The viewer is placed only once the Doc has opened it, so a refusal leaves the window as it was.
         if (!state.open) {
           if (!opens) return;
-          // [AI] A window with no room for the pane asks the Doc for nothing, so the item never opens and closes again.
+          // A window with no room for the pane asks the Doc for nothing, so the item never opens and closes again.
           if (!place(readView())) throw full();
           await command({ type: "content", command: { type: "openViewer", item } });
         }

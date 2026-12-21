@@ -1,7 +1,7 @@
 import { useRef, type KeyboardEvent, type PointerEvent } from "react";
 import { shareAt, type Path, type SeamInfo } from "./layout";
 
-/** [AI] An arrow key moves the seam this far, in CSS pixels: a pane's least width divided by ten. */
+/** An arrow key moves the seam this far, in CSS pixels: a pane's least width divided by ten. */
 const STEP = 24;
 
 /**

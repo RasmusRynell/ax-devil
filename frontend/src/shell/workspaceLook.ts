@@ -49,7 +49,8 @@ function noteOf({ info, dimmed }: TreeRow): string {
 
 /** The buttons of a row: a live stream's Start or, while a viewer shows it, Stop, and Hide or Unhide. */
 function buttonsOf(row: TreeRow, running: boolean, hides: boolean): RowButton[] {
-  const { label, hidden } = row.info;
+  const { hidden } = row.info;
+  const label = row.comparison ?? row.info.label;
   const buttons: RowButton[] = [];
   if (isStream(row)) {
     const verb = running ? "Stop" : "Start";
@@ -106,7 +107,8 @@ export function placeWorkspace(
       siblings,
       row,
       look: {
-        label: info.label,
+        label: row.comparison ?? info.label,
+        keepEnd: info.kind === "lane",
         mark: iconOf(row),
         detail: info.detail,
         note: noteOf(row),

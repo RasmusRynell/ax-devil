@@ -12,7 +12,7 @@ export const useFolds = (view: BuiltinView) => useKept(`${view}:folds`, NO_FOLDS
 /**
  * Brings a tree view's folds to what the hosted viewers show: the rows of a newly shown item or entry are revealed and
  * those the last viewer left close. The window keeps this mounted, so a view that is away (another view, or
- * no sidebar) still sees every change as the reference's trees do.
+ * no sidebar) still sees every change.
  */
 export function RevealShown({ view }: { view: BuiltinView }): null {
   const workspace = useDoc()?.workspace;
