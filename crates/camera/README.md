@@ -68,7 +68,7 @@ depend on it (`scripts/check-architecture.cjs`). Feature `fake` adds `CameraErro
   tests use ephemeral ports. Not covered by tests: the blank-range default (the local /24) and the HTTPS port.
   `check` signs in to one host with one login the app holds, with the same rules (identify first).
 - Redirects are not followed. By default, lab cameras may use self-signed certificates: handshake signatures are
-  checked, but server identity is not (D12). Set `AX_DEVIL_CAMERA_TLS=system` before launch to verify the chain
+  checked, but server identity is not. Set `AX_DEVIL_CAMERA_TLS=system` before launch to verify the chain
   and host (DNS or IP subject alternative name) against system trust, or set `AX_DEVIL_CAMERA_TLS=/path/to/ca.pem`
   to trust only that bundle. Supply one or more PEM certificates, no private keys or other content. Invalid settings
   fail closed. The process loads this once on first client setup; restart after changes. This covers HTTPS, including

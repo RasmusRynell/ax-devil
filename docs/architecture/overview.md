@@ -4,9 +4,6 @@ ax-devil is a Rust backend and a React frontend. The desktop app is an Electron 
 loads the frontend from it; the same frontend also runs in a browser, locally or against a shared server. Where code goes is in the
 [module map](module-map.md); the rules it must keep are in the [invariants](../domain/invariants.md).
 
-Until parity, the layer contents, seams and runtime guarantees are specified in
-[02](../rebuild/02-architecture.md) and [03](../rebuild/03-runtime.md); each moves here as it is built.
-
 ## Processes
 
 | Process | Owns |
@@ -39,8 +36,7 @@ Each request resolves to an Owner or to no credential; [access](access.md) says 
 what. A join link or resume secret admits one seat of one Session and is checked by the Session socket, and a playback
 ticket admits one stream and is checked by the playback socket. A Guest never learns a host path. The table in
 `src/routes/mod.rs` is the only place a route is mounted: method, path, the listeners that serve it and who may call it. A method it does not list answers
-405, and a conformance test calls every row as every kind of caller. The rules are in
-[13](../rebuild/13-security-packaging-ops.md#sharing-must).
+405, and a conformance test calls every row as every kind of caller.
 
 The listener also decides how frames travel (`src/routes/playback/wire.rs`): decoded planes on the Local listener,
 compressed frames on the others, which the playback socket's worker decodes before the session sees them. However
@@ -58,7 +54,7 @@ of the running app, read in the folder it was typed in (`--hand-off`, `/api/laun
 `ax-devil://` scheme with the system.
 
 Electron supplies Chromium, so rendering and media behave the same on every desktop instead of depending on the
-system webview ([D0](../rebuild/14-build-order.md#d0-stack-choice)).
+system webview.
 
 ## Workspace
 
@@ -110,7 +106,7 @@ freezes the job's inputs, sends the page each frame's picture and Sample Items, 
 
 ## Layers
 
-Dependencies point down only. Numbers are the layers of [02](../rebuild/02-architecture.md#layers-and-dependency-direction).
+Dependencies point down only.
 
 | # | Layer | Lives in | Check |
 |---|-------|----------|-------|

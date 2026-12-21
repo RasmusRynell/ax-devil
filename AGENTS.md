@@ -5,8 +5,7 @@
 Work out from the request which of two people you are helping; it decides what to read and what you may change.
 
 - **Using ax-devil**: opening recordings, connecting cameras, comparing results, restyling overlays, or making
-  ax-devil read their own data. Check [parity](docs/parity.md) for implemented workflows; user docs and the
-  `render-catalog` skill return as their features land. For building or running CLI commands, read the `use-cli` skill;
+  ax-devil read their own data. For building or running CLI commands, read the `use-cli` skill;
   for their own data, read [plugins](docs/plugins.md) and the `write-plugin` skill. Their catalogs and plugins live outside
   this repository; leave the app's source unchanged. If what they want needs an app change (a bug or missing
   feature), say so and ask before switching to development.
@@ -37,7 +36,6 @@ has them; they are optional and not part of this repository.
 | `.agents/skills/write-ui/SKILL.md` | Adding or restyling application UI: windows, dialogs, panels, fonts, spacing, colors |
 | `.agents/skills/write-plugin/SKILL.md` | Making ax-devil read an overlay format it does not: writing, checking and installing a plugin |
 | `.agents/skills/use-cli/SKILL.md` | Building, verifying, or running `ax-devil` CLI commands for local videos, overlays, playlists, live streams, or workspaces |
-| `.agents/skills/port-module/SKILL.md` | Building one module or parity row of the rewrite from the reference commit |
 | `.agents/skills/verify-headless/SKILL.md` | Running the app, a command or the screenshot harness in isolation and inspecting the result |
 
 ## Agent Requirements
@@ -115,7 +113,6 @@ entry points, and keep reusable build and test steps in the Makefile.
 - UI changes: screenshots in both themes from the harness (`make test-desktop`), and, once the fit test exists, at
   200% zoom with the fit test updated (write-ui skill).
 - Rendering changes: oracle canonical rows (`fixtures/oracle`) and in-stack goldens reviewed; a benchmark when on the hot path.
-- A parity row: its [parity](docs/parity.md) area-file line updated with its proving test.
 
 ## Project Guidance
 
@@ -170,4 +167,4 @@ Read what the task needs: `docs/architecture/module-map.md` (where code belongs)
 sections for the area you change and `CONTEXT.md` (terms); `docs/architecture/overview.md` for seams and data flow;
 `docs/architecture/access.md` (who may do what, where a setting lives; read before adding a route, a setting or a
 session field);
-`docs/runbooks/testing.md` to run or write tests; the `port-module` skill for a rewrite parity row.
+`docs/runbooks/testing.md` to run or write tests.
