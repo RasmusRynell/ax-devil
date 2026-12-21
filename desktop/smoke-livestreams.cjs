@@ -26,7 +26,7 @@ const WORKSPACE = {
     {
       ...STREAM,
       id: "6f1c1e3a-0000-4000-8000-000000000001",
-      label: "",
+      label: "Courtyard",
       host: "198.51.100.5",
       head: 2,
       overlay: {
@@ -204,6 +204,48 @@ module.exports.run = async () => {
               "Truncated alternatives keep their full text reachable",
             );
             await shoot(`live-alternatives-${theme}-${zoom * 100}.webp`);
+          }
+        }
+        // Supply a decoded picture without a camera. The stream has no requested resolution.
+        const size = `document.querySelector('output[aria-label="Video resolution"]')`;
+        assert.equal(await js(`!!${size}`), false);
+        await js(`(() => {
+          window.alternativesStatus = {
+            type: 'LiveStatus', video: { status: 'Live' }, overlay: { status: 'Live' },
+            behind: false, waiting: false,
+          };
+          window.liveStatusReceiver({ data: { type: 'message', message: window.alternativesStatus } });
+          const width = 1920, height = 1080;
+          const pixels = new Uint8Array(width * height * 4);
+          new Uint32Array(pixels.buffer).fill(0xff604330);
+          const frame = {
+            sequenceId: 12345, timestampUs: 12345678900, keyframe: true, last: false,
+            width, height, format: 'rgba', matrix: 'bt709', fullRange: true,
+            strides: [width * 4, 0, 0], planes: [pixels, new Uint8Array(), new Uint8Array()],
+            byteLength: pixels.byteLength,
+          };
+          window.liveStatusReceiver({ data: { type: 'envelope', envelope: { kind: 'frame', frame } } });
+        })()`);
+        await wait(`${size}?.textContent === '1920×1080'`);
+        for (const zoom of [2, 1]) {
+          await setView(window, [960, 600], zoom);
+          if (zoom === 1) {
+            await js(`document.querySelector('button[aria-label="Media tools"]').click()`);
+            await wait(`document.querySelector('aside[aria-label="Media tools"]')`);
+          }
+          for (const theme of ["light", "dark"]) {
+            await setTheme(window, theme);
+            assert.deepEqual(
+              await js(`(${fit.page.toString()})(document.querySelector('[data-transport-bar]'))`),
+              [],
+              "Live frame readouts must fit",
+            );
+            assert.ok(
+              await js(
+                `${size}.checkVisibility() && document.querySelector('output[aria-label="Time"]').checkVisibility()`,
+              ),
+            );
+            await shoot(`live-frame-${theme}-${zoom * 100}.webp`);
           }
         }
         await setView(window, [1100, 720], 1);

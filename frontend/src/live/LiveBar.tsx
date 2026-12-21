@@ -50,9 +50,7 @@ function FeedChip({
 }
 
 /**
- * The live viewer's controls over the bottom of its picture, sharing the offline transport bar's layout and scrim:
- * Play/Pause on the left beside feed status, frame number, UTC time and Media tools on the right, and paused state
- * and feed problems with Retry above the bar so they stay visible when the controls fade.
+ * The live viewer's docked controls, with dimensions and UTC time from the frame on screen.
  */
 export function LiveBar({
   view,
@@ -119,6 +117,15 @@ export function LiveBar({
       }
       right={
         <>
+          {shown && (
+            <output
+              aria-label="Video resolution"
+              title="Decoded video resolution"
+              className="px-xs font-mono text-on-canvas-muted tabular-nums"
+            >
+              {`${view.width}×${view.height}`}
+            </output>
+          )}
           <output
             aria-label="Frame"
             title="Frame"
@@ -129,7 +136,7 @@ export function LiveBar({
           <output
             aria-label="Time"
             style={{ "--chars": "15" } as CSSProperties}
-            className="chars-wide ml-m hidden border border-transparent px-xs text-right font-mono text-on-canvas-muted tabular-nums @deck:block"
+            className="chars-wide ml-s hidden border border-transparent px-xs text-right font-mono text-on-canvas-muted tabular-nums @clock:block @deck:ml-m"
           >
             {shown ? utcTime(shown.timestampUs) : "…"}
           </output>
