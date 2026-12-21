@@ -1,5 +1,4 @@
-// Guard: every frontend file that opens a dialog names the smoke scenario that fit-checks it at the window minimum and
-// 200% zoom, or the reason it has none. A new dialog fails this test until it is listed.
+// Every frontend file that opens a dialog names its fit scenario or the reason it has none.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");

@@ -30,7 +30,7 @@ export interface SeamInfo {
 }
 
 /**
- * [AI] The least a pane shrinks to, in CSS pixels: wide enough for its header buttons and a title stub, and tall
+ * The least a pane shrinks to, in CSS pixels: wide enough for its header buttons and a title stub, and tall
  * enough for the header and a strip of picture. Two panes fit the 320 CSS pixels of the smallest window at 200% zoom;
  * more are reached by scrolling the area. The Python panes keep their widgets' own minimum sizes instead of one number.
  */
@@ -42,7 +42,7 @@ export const WHOLE = 10_000;
 /** What a new split gives the first child: an equal part. */
 export const HALF = WHOLE / 2;
 
-/** [AI] The size areas are compared at when no pane has been measured, such as choosing where an opened item goes. */
+/** The size areas are compared at when no pane has been measured, such as choosing where an opened item goes. */
 const NOMINAL: Size = { w: 1600, h: 900 };
 
 const leafKey = (layout: Layout): PaneKey | undefined =>

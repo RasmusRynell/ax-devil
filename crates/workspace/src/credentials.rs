@@ -99,8 +99,8 @@ impl Environment {
         Self { lookup: None }
     }
 
-    /// `text`, or what the variable gives when it is a reference; empty when the variable is unset. Nothing asks
-    /// first, as in the reference app. A literal environment gives `text` as it is.
+    /// Expands a reference without prompting, returning empty text for an unset variable.
+    /// A literal environment gives `text` as it is.
     pub(crate) fn expand(&self, text: &str) -> String {
         match (reference(text), &self.lookup) {
             (Some(name), Some(lookup)) => lookup(name).unwrap_or_default(),

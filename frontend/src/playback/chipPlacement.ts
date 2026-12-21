@@ -14,7 +14,7 @@ export const MARGIN = 4;
 export const LABEL_CEILING = 40;
 
 /**
- * Where the hover chip's top-left corner goes, as the reference placed it: beside the object on the side with the
+ * Where the hover chip's top-left corner goes: beside the object on the side with the
  * most free room (right, left, above, below; ties in that order), the first side where the chip clears the object once
  * kept inside the layer. When no side clears it, the chip sits by the object's top-right corner and covers part of it.
  */

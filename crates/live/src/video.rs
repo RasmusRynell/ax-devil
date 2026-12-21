@@ -1,4 +1,4 @@
-//! The video side of a feed: encoded units wait in the live gate until their overlay is settled (or 1.5 s, D28) and
+//! The video side of a feed: encoded units wait in the live gate until their overlay is settled (or 1.5 s) and
 //! leave one per unit that arrives, as it arrives or once the overlay settles it, then decode in arrival order and go
 //! to every viewer. A unit without a capture time cannot be synchronized and is dropped.
 //! While nobody watches, units pass the gate but are not decoded, so the Events list goes on recording. The video is

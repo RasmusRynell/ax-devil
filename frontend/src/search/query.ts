@@ -1,6 +1,6 @@
 /**
- * The search box's query language, parsed in the client and sent to the backend as a `SearchWire`. A port of the
- * reference query bar (`scene/query.py`): bare words search free text; `path:value` and `path=value` compare equal;
+ * The search box's query language, parsed in the client and sent to the backend as a `SearchWire`.
+ * Bare words search free text; `path:value` and `path=value` compare equal;
  * `path>n`, `<`, `>=` and `<=` compare numbers; a leading `-` negates a term; `a OR b` joins adjacent terms;
  * everything else is ANDed. Values may be quoted (`class:"traffic light"`, or `note:""` for an empty value) with
  * `\"` for a literal quote. Parsing never fails: incomplete terms are ignored and a malformed comparison searches as
@@ -31,7 +31,7 @@ const OPS: Record<string, SearchOp> = {
 };
 
 /**
- * The number `value` reads as, as the reference decides (digit-group underscores allowed); null when it is none. A whole
+ * The number `value` reads as (digit-group underscores allowed); null when it is none. A whole
  * number is a `bigint` so that it stays exact beyond 2^53; JavaScript compares a `bigint` with a number by value.
  */
 export function numberOf(value: string): number | bigint | null {

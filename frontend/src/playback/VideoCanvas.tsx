@@ -381,7 +381,7 @@ export function VideoCanvas({
         // The second click of a double click resets the viewport; it selects nothing more.
         if (dragged.current || event.detail > 1 || !live.current.objectDetails) return;
         const at = pointAt(event);
-        // As in the reference, a click on the bars around a picture changes nothing; on the picture but no object it clears.
+        // A click on the bars around a picture changes nothing; on the picture but no object it clears.
         if (!renderer.current?.overPicture(at.x, at.y)) return;
         live.current.onSelect?.(selectionOf(renderer.current.pick(at.x, at.y)));
       }}

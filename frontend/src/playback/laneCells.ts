@@ -68,7 +68,7 @@ export function columnsForFit(
   return bestCols;
 }
 
-/** The gutter between lanes in CSS pixels (`--spacing-xs`; spacing is fixed pixels), as the reference's lane grid had. */
+/** The gutter between lanes in CSS pixels (`--spacing-xs`; spacing is fixed pixels). */
 export const LANE_GAP = 2;
 
 /**

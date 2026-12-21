@@ -1,7 +1,6 @@
 # Access And Settings
 
-Who may do what, and where each setting lives. Sharing, `serve` and remote windows are new in the rewrite, so this
-page is the reference for them, not the Python app.
+Who may do what, and where each setting lives.
 
 ## Four Facts
 

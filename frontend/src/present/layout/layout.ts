@@ -401,7 +401,7 @@ export class Layouter {
     return true;
   }
 
-  /** The reference's vector arrow: a shaft from the rect's centre and, when the head lengths are set, a filled head. */
+  /** A shaft from the rect's centre and, when the head lengths are set, a filled head. */
   private arrow(
     plan: MarkPlan,
     marks: MarkBuffer,

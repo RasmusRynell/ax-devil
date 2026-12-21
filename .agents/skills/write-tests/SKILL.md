@@ -30,8 +30,7 @@ it broke, what observation separates that failure from acceptable behavior, and 
 assertion?
 
 Ground expectations in the request, an established contract, or a confirmed bug, not the current implementation;
-clarify unclear intended behavior first. When porting, an old test is a requirement candidate: keep the behavior it
-protects, never its assertions copied from old output, and never freeze a known old bug into a fixture. Strengthen an existing relevant test before adding another.
+clarify unclear intended behavior first. Strengthen an existing relevant test before adding another.
 
 ## Choose And Assert
 

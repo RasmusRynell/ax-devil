@@ -19,7 +19,7 @@ export const referenceIn = (text: string): string | null =>
   /^\$[A-Za-z_][A-Za-z0-9_]*$/.test(text) ? text : null;
 
 /**
- * Placeholder text for a default as Python shows it: the value, then the reference it comes from (`172.20.1.1  (via
+ * Placeholder text for a default: the value, then the reference it comes from (`172.20.1.1  (via
  * $AX_DEVIL_TARGET_ADDR)`). `value` is what the reference expands to (`null` where the backend did not say, an empty
  * text where the variable is not set); a text that is no reference shows as it is, and a default that is nothing shows
  * nothing.

@@ -42,7 +42,7 @@ const DOTS = [
 ];
 
 /**
- * The chip beside the hovered object, as the reference shows it: a dot in the class's color, the id and class, the
+ * The chip beside the hovered object: a dot in the class's color, the id and class, the
  * facts, and the entity's latest cropped snapshot when available. It sits on the side of the object with the most room,
  * kept inside the layer. The id and class are elided in the middle and the facts at the end when the layer is too
  * narrow for them.

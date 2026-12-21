@@ -24,10 +24,7 @@ const STATE = {
   preview: "Preview (italic): opened content replaces this pane while it is active",
 };
 
-/**
- * The half a hint fills, by the side a drop would take. [AI] The fill is the accent at 30% (the reference's alpha 72
- * of 255 is 28%) inside an opaque accent edge, which reads as the darker border the reference draws.
- */
+/** The half a hint fills, by the side a drop would take. */
 const HALF: Record<Side, string> = {
   left: "inset-y-0 left-0 w-1/2",
   right: "inset-y-0 right-0 w-1/2",

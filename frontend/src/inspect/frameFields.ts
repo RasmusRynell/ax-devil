@@ -39,7 +39,7 @@ const NONE: LeavesView = { state: "ready", leaves: new Map() };
 
 /** How many answers are kept, so that stepping back and forth asks the backend once per sample. */
 const KEPT = 16;
-/** What a search compares: an integer exactly, `null` and a truth value as the text the reference makes of them. */
+/** Search compares integers exactly and nulls and booleans as lowercase text. */
 function valueOf(leaf: LeafWire): string | number | bigint {
   switch (leaf.kind) {
     case "null":

@@ -64,7 +64,7 @@ module.exports.run = async ({ window }) => {
     js(`[...${button}.querySelectorAll('kbd')].map(chip => chip.textContent)`);
   const key = "document.querySelector('[aria-label=\"Key for Exit\"]')";
   await open();
-  // Keypad Enter carries Chromium's keypad location; Qt incorrectly lets it accept the whole dialog (KD-03).
+  // Keypad Enter must start recording a shortcut, not accept the whole dialog.
   for (const [activation, keypad, captured] of [
     ["Enter", false, "y"],
     ["Space", false, "u"],
