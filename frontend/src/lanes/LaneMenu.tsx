@@ -33,6 +33,7 @@ export const LaneViewsContext = createContext<LaneViews | null>(null);
  */
 export function LaneMenu({
   lane,
+  name = lane.label,
   catalogs,
   cadence,
   live = false,
@@ -44,6 +45,7 @@ export function LaneMenu({
   onClose,
 }: {
   lane: LaneState;
+  name?: string;
   /** The catalogs the backend offers for the lane to draw with. */
   catalogs: readonly CatalogInfoWire[];
   /** How evenly the video's frames are spaced, shown with the lane's timing. */
@@ -70,8 +72,8 @@ export function LaneMenu({
   return (
     <div className="flex w-popover max-w-full flex-col gap-m">
       <div className="flex items-center justify-between gap-s">
-        <span title={lane.label} className="min-w-0 truncate font-semibold text-fg">
-          {lane.label}
+        <span title={name} dir="rtl" className="min-w-0 truncate text-left font-semibold text-fg">
+          <bdi>{name}</bdi>
         </span>
         {onClose && <IconButton icon="x" label="Close" onClick={onClose} />}
       </div>
