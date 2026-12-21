@@ -6,7 +6,13 @@ All notable changes to ax-devil are recorded here. The format follows
 
 ## [Unreleased]
 
-### Changed
+## [0.1.0-beta.1]
 
-- Rust, React and Electron replace the Python app. Settings, workspaces, recovery files and caches do not migrate.
-  Custom render catalogs require schema v4. Plugins must use the [process protocol](docs/plugins.md).
+First public beta for Linux, Windows and Apple Silicon Macs.
+
+- View live Axis cameras and recordings, inspect objects frame by frame and compare analytics overlays.
+- Open datasets and simulator results, save workspaces and export images or video.
+- Share a session with guests who can follow the presenter or explore independently.
+
+**Coming from Python:** Settings, workspaces, recovery files and caches do not migrate. Custom render catalogs
+require schema v4. Plugins must use the new process protocol.

@@ -1,14 +1,23 @@
 #!/usr/bin/env bash
-# Fails unless the release tag (v1.2.3) names the version in Cargo.toml and in desktop/package.json.
+# Print the changelog entry for the tagged application version.
 #
 #   make verify-release-version TAG=v1.2.3
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 tag="${1:?usage: make verify-release-version TAG=v1.2.3}"
-cargo="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
-desktop="$(node -p 'require("./desktop/package.json").version')"
-if [[ ${tag#v} != "$cargo" || $desktop != "$cargo" ]]; then
-  echo "Version mismatch: tag $tag, Cargo.toml $cargo, desktop/package.json $desktop" >&2
+version="$(node scripts/app-version.cjs)"
+if [[ $tag != "v$version" ]]; then
+  echo "Version mismatch: tag $tag, expected v$version from Cargo.toml" >&2
   exit 1
 fi
+awk -v heading="[$version]" '
+  /^## / { active = ($2 == heading); if (active) count++; next }
+  active { print; if (NF) content = 1 }
+  END {
+    if (count != 1 || !content) {
+      print "Expected one nonempty " heading " entry in CHANGELOG.md" > "/dev/stderr"
+      exit 1
+    }
+  }
+' CHANGELOG.md

@@ -44,8 +44,7 @@ fi
 FFMPEG_DIR="$(cd "$FFMPEG_DIR" && { pwd -W 2>/dev/null || pwd; })"
 export FFMPEG_DIR
 
-# The version has one source, Cargo.toml.
-version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+version="$(node scripts/app-version.cjs)"
 
 # FFMPEG_DIR is exported above, so the build finds the libraries it links.
 make build

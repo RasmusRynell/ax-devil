@@ -5,12 +5,15 @@
 **ax-devil** is a desktop app for viewing live Axis camera streams and offline recordings together with analytics
 overlays, inspecting objects frame by frame, and comparing results side by side.
 
+**Public beta.** Features and file formats may change before the stable release.
 See [usage](docs/usage.md) for sharing and [the changelog](CHANGELOG.md) for compatibility with the Python app.
+[Report bugs](https://github.com/RasmusRynell/ax-devil/issues) with the app version and operating system.
 
 ## Install
 
 Download the package for your system from the
-[GitHub Releases](https://github.com/RasmusRynell/ax-devil/releases) page. Builds are unsigned.
+[GitHub Releases](https://github.com/RasmusRynell/ax-devil/releases) page. Builds are unsigned, so Windows
+SmartScreen or macOS Gatekeeper may warn or block the first launch.
 
 - **Linux (Debian/Ubuntu `.deb`, recommended)**: `sudo apt install ./ax-devil-*-linux-amd64.deb`. Puts `ax-devil` on
   `PATH`, adds the application menu entry and registers `ax-devil://` links.
