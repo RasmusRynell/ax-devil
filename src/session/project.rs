@@ -281,6 +281,7 @@ fn row_info(row: Row, detail: String, audience: Audience) -> RowInfo {
         label,
         status,
         hidden,
+        restore_lanes,
         entry,
         warnings,
         location,
@@ -303,6 +304,7 @@ fn row_info(row: Row, detail: String, audience: Audience) -> RowInfo {
             RowStatus::Ready => RowStatusInfo::Ready,
         },
         hidden,
+        restore_lanes: restore_lanes.then_some(true),
         entry: entry.map(|entry| entry.to_string()),
         // Reasons name host paths, as a lane's warnings do.
         warnings: warnings

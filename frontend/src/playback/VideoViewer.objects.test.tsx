@@ -157,9 +157,9 @@ describe("video viewer objects", () => {
       { label: "DPM", slot: "DPM", source: 0 },
       { label: "GT", slot: "GT", source: 1 },
     ];
-    const { props, run, show } = await mount(lanes);
-    run("lane-fullscreen");
-    expect(props().cells?.map(({ lane }) => lane)).toEqual([0]);
+    const { props, show } = await mount(lanes);
+    fireEvent.click(screen.getByRole("button", { name: "GT: lane fullscreen" }));
+    expect(props().cells?.map(({ lane }) => lane)).toEqual([1]);
     show({ entryId: s.ids["list/B"], lanes });
     await slider();
     expect(fullscreen.exit).toHaveBeenCalledOnce();

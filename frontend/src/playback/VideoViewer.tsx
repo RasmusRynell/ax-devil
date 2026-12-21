@@ -41,6 +41,7 @@ export type VideoViewerProps = {
   next?: PreparedEntry | null;
   /** Hides one of the entry's lanes by its label; absent when this seat may not change the workspace. */
   onHideLane?: (label: string) => void;
+  onCompareLane?: React.ComponentProps<typeof Playback>["onCompareLane"];
   /** Keeps the matching of one of the entry's lanes, by its slot, in the workspace; absent when this seat may not. */
   onLaneMatching?: (slot: string, policy: LanePolicyWire) => void;
   connect?: Connect;
@@ -62,6 +63,7 @@ export function VideoViewer({
   hidden = NOTHING_HIDDEN,
   next,
   onHideLane,
+  onCompareLane,
   onLaneMatching,
   connect = connectWorker,
 }: VideoViewerProps) {
@@ -231,6 +233,7 @@ export function VideoViewer({
         hidden={hidden}
         canChange={canChange}
         onHideLane={onHideLane}
+        onCompareLane={onCompareLane}
       />
     )
   );

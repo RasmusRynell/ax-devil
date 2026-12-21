@@ -183,6 +183,10 @@ fn doc_command(
             target: hidden_ref(target),
             hidden,
         },
+        api_types::DocCommand::ShowOnlyLane { entry, lane } => {
+            DocCommand::ShowOnlyLane(entry, lane)
+        }
+        api_types::DocCommand::RestoreLanes { entry } => DocCommand::RestoreLanes(entry),
         api_types::DocCommand::RenameWorkspace { name, epoch } => {
             DocCommand::RenameWorkspace { name, epoch }
         }

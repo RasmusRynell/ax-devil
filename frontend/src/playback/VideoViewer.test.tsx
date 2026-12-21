@@ -423,7 +423,7 @@ describe("video viewer", () => {
     it("has no transport while every lane is hidden, and has it again once one is shown", async () => {
       const sent: ClientMessage[] = [];
       const hide = (...labels: string[]): Hidden => ({
-        entry: () => false,
+        ...NOTHING_HIDDEN,
         lane: (_, label) => labels.includes(label),
       });
       const view = (hidden: Hidden) => (

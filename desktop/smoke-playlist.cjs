@@ -224,6 +224,56 @@ module.exports.run = async ({ window }) => {
     }
   }
 
+  // Compare against a previously hidden lane, then recover the original pair from the sidebar.
+  const button = (name) => `document.querySelector('button[aria-label="${name}"]')`;
+  const menuItem = (name) =>
+    `[...document.querySelectorAll('[role=menuitem]')].find(m => m.textContent === '${name}')`;
+  const context = async (target, item) => {
+    await js(`(() => {
+      const node = ${target};
+      const box = node.getBoundingClientRect();
+      node.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: box.left + box.width / 2, clientY: box.top + 8 }));
+    })()`);
+    await wait(`!!${menuItem(item)}`);
+  };
+  await js(`${button("Hide DPM")}.click()`);
+  await wait(`!${button("DPM: settings")}`);
+  await context(`${button("GT: settings")}.closest('[data-lane-header]')`, "Show only this lane");
+  for (const theme of ["light", "dark"]) {
+    await setTheme(theme);
+    await shoot(`lane-menu-${theme}.webp`);
+  }
+  await js(`${menuItem("Show only this lane")}.click()`);
+  await wait(
+    `!!${button("Unhide DPM")} && !!${button("Unhide FRCNN")} && !${button("FRCNN: settings")}`,
+  );
+  await shoot("lane-only-dark.webp");
+  await js(`${button("Unhide DPM")}.click()`);
+  await wait(`!!${button("DPM: settings")} && !!${button("GT: settings")}`);
+  for (const [theme, zoom] of THEMES_AND_ZOOMS) {
+    await setView(window, zoom === 1 ? [1100, 720] : [1800, 1200], zoom);
+    await kit.moveTo(window, 8, 8);
+    await setTheme(theme);
+    await context(`${button("Hide GT")}.closest('[role=treeitem]')`, "Restore previous lanes");
+    assert.deepEqual(await js(`(${fit.panel.toString()})('[role=menu]')`), []);
+    await shoot(`lane-compare-${theme}-${zoom}.webp`);
+    await js(
+      "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))",
+    );
+    await wait("!document.querySelector('[role=menu]')");
+  }
+  await setView(window, [1100, 720], 1);
+  await context(`${button("Hide GT")}.closest('[role=treeitem]')`, "Restore previous lanes");
+  await js(`${menuItem("Restore previous lanes")}.click()`);
+  await wait(
+    `!${button("DPM: settings")} && !${button("Unhide DPM")} && !!${button("FRCNN: settings")}`,
+  );
+  await js(`${button("Show hidden items")}.click()`);
+  await wait(`!!${button("Unhide DPM")}`);
+  await js(`${button("Unhide DPM")}.click()`);
+  await wait(`!!${button("DPM: settings")}`);
+  await js(`${button("Show hidden items")}.click()`);
+
   // The smallest window, at normal zoom and 200%, with the sidebar closed: the lanes still fit and still draw.
   await setView(window, [960, 600], 1);
   await js("document.querySelector('[aria-label=Workspace]').click()");
@@ -233,6 +283,11 @@ module.exports.run = async ({ window }) => {
   await js(`${entryMenu}.click()`);
   await wait(`!!${keep}`);
   await js(`${keep}.click()`);
+  // Hide now edits the temporary selection, not the workspace comparison.
+  await context(`${button("GT: settings")}.closest('[data-lane-header]')`, "Hide");
+  assert.equal(await js(`!!${menuItem("Show only this lane")}`), false);
+  await js(`${menuItem("Hide")}.click()`);
+  await wait(`!${button("GT: settings")}`);
   await js("document.querySelector('[aria-label=\"Previous entry\"]').click()");
   await showEntry("MINI-02", 1);
   await wait("document.body.innerText.includes('No matching lanes')");

@@ -4,10 +4,15 @@ import type { EntryInfo, RowInfo } from "../generated/api";
 export type Hidden = {
   entry(id: string): boolean;
   lane(entry: string, label: string): boolean;
+  canRestore(entry: string): boolean;
 };
 
 /** Nothing hidden. */
-export const NOTHING_HIDDEN: Hidden = { entry: () => false, lane: () => false };
+export const NOTHING_HIDDEN: Hidden = {
+  entry: () => false,
+  lane: () => false,
+  canRestore: () => false,
+};
 
 /** The slots visible without a playlist override, including lanes whose display name varies by clip. */
 export function visibleSlots(entry: EntryInfo, hidden: Hidden): string[] {
@@ -20,7 +25,7 @@ export function keptVisibility(entry: EntryInfo, kept: string[]): Hidden | undef
   const selected = new Set(kept);
   const labels = new Set(entry.lanes.filter((_, i) => selected.has(slots[i])));
   if (!labels.size) return undefined;
-  return { entry: () => false, lane: (_, label) => !labels.has(label) };
+  return { ...NOTHING_HIDDEN, lane: (_, label) => !labels.has(label) };
 }
 
 const laneKey = (entry: string, label: string): string => `${entry}\u001f${label}`;
@@ -29,13 +34,17 @@ const laneKey = (entry: string, label: string): string => `${entry}\u001f${label
 export function hiddenOf(rows: readonly RowInfo[]): Hidden {
   const entries = new Set<string>();
   const lanes = new Set<string>();
+  const comparisons = new Set<string>();
   for (const row of rows) {
-    if (!row.hidden || row.entry === null) continue;
+    if (row.entry === null) continue;
+    if (row.restore_lanes) comparisons.add(row.entry);
+    if (!row.hidden) continue;
     if (row.kind === "lane") lanes.add(laneKey(row.entry, row.label));
     else entries.add(row.entry);
   }
   return {
     entry: (id) => entries.has(id),
     lane: (entry, label) => lanes.has(laneKey(entry, label)),
+    canRestore: (id) => comparisons.has(id),
   };
 }

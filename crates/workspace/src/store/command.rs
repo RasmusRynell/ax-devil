@@ -68,6 +68,10 @@ pub enum DocCommand {
         /// Whether it is hidden.
         hidden: bool,
     },
+    /// Shows one lane of an entry, remembering the original visibility until restored.
+    ShowOnlyLane(ContentId, String),
+    /// Restores the entry's lanes as they were before the first Show only.
+    RestoreLanes(ContentId),
     /// Sets how a lane matches its file's records to frames, in the item's recipe, so a saved workspace keeps it.
     /// Does nothing for an unknown item or a slot no entry of its resolved Content has, and resolves nothing: the
     /// Content does not depend on it.

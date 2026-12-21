@@ -11,6 +11,8 @@ export type Folds = {
   shown: { rows: ReadonlySet<string>; sections: ReadonlySet<SectionId> };
   /** The rows with children already seen, which got their first fold then and have only the user's since. */
   known: ReadonlySet<string>;
+  /** Entries already unfolded for a comparison, so the user can fold them again. */
+  comparing: ReadonlySet<string>;
 };
 
 /** The most entries a playlist can have and still start open; a longer one starts closed like any row with children. */
@@ -22,6 +24,7 @@ export const NO_FOLDS: Folds = {
   revealed: new Set(),
   shown: { rows: new Set(), sections: new Set() },
   known: new Set(),
+  comparing: new Set(),
 };
 
 /** `collapsed` with the rows of `tree` not in `known` that start closed, and the rows with children now known. */
@@ -117,7 +120,17 @@ export function revealShown(
   const turned = [...now.sections].filter((id) => !shown.sections.has(id));
   const stayed = [...folds.revealed].filter((id) => now.sections.has(id));
   const revealed = new Set<SectionId>([...stayed, ...turned]);
+  const comparing = new Set<string>();
+  for (const { info, parent, itemKind } of tree) {
+    if (!info.restore_lanes || !parent || comparing.has(parent)) continue;
+    comparing.add(parent);
+    if (!folds.comparing.has(parent)) {
+      collapsed = unfold(collapsed, tree, parent);
+      revealed.add(SECTION_OF[itemKind]);
+    }
+  }
   if (
+    same(comparing, folds.comparing) &&
     same(collapsed, folds.collapsed) &&
     same(revealed, folds.revealed) &&
     same(now.rows, shown.rows) &&
@@ -125,7 +138,7 @@ export function revealShown(
     first.known === folds.known
   )
     return folds;
-  return { collapsed, revealed, shown: now, known: first.known };
+  return { collapsed, revealed, shown: now, known: first.known, comparing };
 }
 
 const same = <T>(a: ReadonlySet<T>, b: ReadonlySet<T>) =>

@@ -80,8 +80,9 @@ describe("hiding", () => {
     expect((screen.getByRole("button", { name: "Hide GT" }) as HTMLButtonElement).disabled).toBe(
       true,
     );
-    fireEvent.contextMenu(screen.getByRole("treeitem", { name: /^A/ }));
+    fireEvent.contextMenu(screen.getByRole("treeitem", { name: /^GT/ }));
     expect(screen.getByRole("menuitem", { name: "Hide" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.queryByRole("menuitem", { name: "Show only this lane" })).toBeNull();
   });
 
   it("closes the row menu with Escape", async () => {

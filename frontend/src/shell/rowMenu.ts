@@ -1,5 +1,6 @@
 import type { ItemState } from "../generated/api";
 import type { MenuEntry } from "../kit/Menu";
+import { comparisonEntries } from "../lanes/laneContextMenu";
 import type { TreeRow } from "./treeModel";
 
 /** What a seat may do to a row's item: change the content, and read and write the host's files. */
@@ -97,7 +98,12 @@ export function rowMenu(
               ]
             : []),
         ],
-    row.target ? [action("hidden", row.info.hidden ? "Unhide" : "Hide", !powers.content)] : [],
+    row.target
+      ? [
+          ...(powers.content ? comparisonEntries(row.comparable, !!row.info.restore_lanes) : []),
+          action("hidden", row.info.hidden ? "Unhide" : "Hide", !powers.content),
+        ]
+      : [],
     owns
       ? [
           ...(withEdit && editable(item) ? [action("edit", "Edit", !canEdit(item, powers))] : []),

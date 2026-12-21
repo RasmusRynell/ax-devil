@@ -99,6 +99,20 @@ pub enum DocCommand {
         /// Whether it is hidden afterwards.
         hidden: bool,
     },
+    /// Show one lane and hide the rest of the entry.
+    ShowOnlyLane {
+        /// The recording or playlist entry.
+        #[ts(type = "string")]
+        entry: workspace::ContentId,
+        /// The lane's label.
+        lane: String,
+    },
+    /// Restore an entry's lane visibility before Show only.
+    RestoreLanes {
+        /// The recording or playlist entry.
+        #[ts(type = "string")]
+        entry: workspace::ContentId,
+    },
     /// Set how a lane matches its file's records to frames, in the item's saved recipe.
     SetLaneMatching {
         /// The item.

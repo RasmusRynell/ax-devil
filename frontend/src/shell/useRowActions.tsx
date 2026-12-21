@@ -3,6 +3,7 @@ import { isPluginCommand, pluginEntries } from "../client/commands";
 import { reasonOf } from "../client/errors";
 import { SettingsContext } from "../client/settings";
 import type { MenuEntry } from "../kit/Menu";
+import { comparisonCommand } from "../lanes/laneContextMenu";
 import { usePluginCommands } from "../plugins/listing";
 import { RunCommandContext } from "../plugins/RunDialog";
 import { useStreamStatuses, type StreamStatus } from "../live/streamState";
@@ -149,7 +150,12 @@ export function useRowActions(): RowActions {
     else if (id === "remove") removeRow(row, say);
     else if (isPluginCommand(id))
       runCommand(id, { item: row.item, entry: row.info.entry ?? undefined });
-    else toggleHidden(row, say);
+    else if (id === "hidden") toggleHidden(row, say);
+    else if (powers.content && row.target?.lane !== undefined) {
+      const change = comparisonCommand(id, row.target.entry, row.target.lane);
+      if (change)
+        void command({ type: "content", command: change }).then(() => say(null), fail(say));
+    }
   };
   const menuOf = (row: TreeRow, exporter: (() => void) | undefined, withEdit = true) =>
     rowMenu(
