@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ContentInfo, ContentRef, EntryInfo, LanePolicyWire } from "../generated/api";
 import {
   useCan,
@@ -12,6 +12,7 @@ import {
 } from "../session/session";
 import { NOTHING_HIDDEN, type Hidden } from "../viewer/hidden";
 import { usePaneBudget } from "./budget";
+import { HoldAutoplay } from "./holdAutoplay";
 import { connectWorker } from "../stream/connect";
 import { Playback } from "./PlaybackPane";
 import { Status } from "./PlaybackStatus";
@@ -85,9 +86,10 @@ export function VideoViewer({
   // The speed belongs to the viewer too: the entry that opens next plays at the speed the last one left.
   const heldSpeed = useRef<number | undefined>(undefined);
   const lanes = useLanePreferences(onLaneMatching);
+  const held = useContext(HoldAutoplay);
   // The effect that creates the stream reads these as they are then, and must not restart when they change.
-  const latest = useRef({ intent, canChange, following, clock });
-  latest.current = { intent, canChange, following, clock };
+  const latest = useRef({ intent, canChange, following, clock, held });
+  latest.current = { intent, canChange, following, clock, held };
   // Where the entry was left, for the stream that replaces the one that closed on the same entry. The published intent
   // still names the last anchor when the replacement starts, so reading it there would reopen at the frame playback
   // began from. A newer generation (a reload of the Content) also carries whether it was playing; another entry
@@ -156,6 +158,7 @@ export function VideoViewer({
         return () => clearTimeout(timer);
       },
     });
+    created.holdAutoplay(latest.current.held);
     created.start();
     if (running) created.follow(running, () => latest.current.clock.nowUs() ?? running.atUs);
     setStream(created);
@@ -213,6 +216,8 @@ export function VideoViewer({
     adopted.current = { stream, rev: presenter.rev };
     if (takes) stream.follow(intent, () => clock.nowUs() ?? intent.atUs, true);
   }, [stream, ownerSeat, intent, clock, viewer, takesPresenter, presenter.rev, presenter.byOther]);
+
+  useEffect(() => stream?.holdAutoplay(held), [stream, held]);
 
   return (
     stream && (

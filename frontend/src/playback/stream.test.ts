@@ -89,6 +89,23 @@ describe("preparing the next entry", () => {
 });
 
 describe("autoplay", () => {
+  it("shows the opening frame but starts its clock only when released", async () => {
+    const { stream, server, presented, intents, refresh } = await setup(undefined, {
+      autoplay: true,
+    });
+    stream.holdAutoplay(true);
+    server.open();
+    server.frames(0, 1, 2);
+    refresh();
+    refresh(5000);
+    expect(presented).toEqual([0]);
+    expect(intents).toEqual([]);
+    stream.holdAutoplay(false);
+    expect(intents.at(-1)).toMatchObject({ frame: 0, playing: true });
+    refresh(40);
+    expect(presented).toEqual([0, 1]);
+  });
+
   it("plays from the first frame once it is shown", async () => {
     const { stream, server, presented, intents, refresh } = await setup(undefined, {
       autoplay: true,
