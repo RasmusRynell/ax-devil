@@ -197,6 +197,7 @@ mod tests {
             label: label.to_owned(),
             status: RowStatus::Ready,
             hidden: false,
+            restore_lanes: false,
             entry: None,
             warnings: Vec::new(),
             location,

@@ -392,6 +392,10 @@ status: RowStatusInfo,
  */
 hidden: boolean, 
 /**
+ * Present on lanes whose entry has a comparison to restore.
+ */
+restore_lanes?: boolean, 
+/**
  * The entry that opening the row opens, by the id the playback socket takes.
  */
 entry: string | null, 

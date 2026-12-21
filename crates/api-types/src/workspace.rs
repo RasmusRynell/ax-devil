@@ -80,6 +80,10 @@ pub struct RowInfo {
     pub status: RowStatusInfo,
     /// Whether the user hid it.
     pub hidden: bool,
+    /// Present on lanes whose entry has a comparison to restore.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub restore_lanes: Option<bool>,
     /// The entry that opening the row opens, by the id the playback socket takes.
     pub entry: Option<String>,
     /// What resolving left out of an item's Content; empty for entries and lanes.

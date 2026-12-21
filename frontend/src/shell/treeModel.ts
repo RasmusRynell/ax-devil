@@ -20,12 +20,16 @@ export type TreeRow = {
   /** The key of the row this one is inside; `null` at level 1. */
   parent: string | null;
   hasChildren: boolean;
+  /** A lane with at least one sibling, counting hidden ones. */
+  comparable: boolean;
   /** Whether the row is a playlist, as opposed to one video. */
   playlist: boolean;
   /** The state of a live item's stream while a viewer reports one; `null` for every other row. */
   stream: StreamState | null;
   /** Hidden itself or inside a hidden entry. */
   dimmed: boolean;
+  /** Left out unless Show hidden is on. A comparison keeps its hidden siblings within reach. */
+  omitted: boolean;
   /** What Hide and Unhide act on; `null` when the row cannot be hidden. */
   target: HiddenTarget | null;
   /** What the row is, which opens its hover text: `Video · 2 overlays`, `Entry 2 of 3`; empty while it has no content. */
@@ -149,9 +153,11 @@ export function treeOf(
       level: (parent?.level ?? 0) + 1,
       parent: parent?.info.key ?? null,
       hasChildren: false,
+      comparable: false,
       playlist,
       stream: stream?.state ?? null,
       dimmed: info.hidden || (parent?.dimmed ?? false),
+      omitted: (parent?.dimmed ?? false) || (info.hidden && !info.restore_lanes),
       target:
         opens !== null && info.status.status === "Ready" && hideable
           ? { entry: opens, lane: info.kind === "lane" ? info.label : undefined }
@@ -184,6 +190,7 @@ export function treeOf(
   );
   for (const siblings of inside.values())
     siblings.forEach((row, at) => {
+      row.comparable = row.info.kind === "lane" && siblings.length > 1;
       row.facts = factsOf(
         row,
         at,
@@ -229,7 +236,7 @@ export function shownKeys(
 }
 
 /**
- * The rows to draw: those inside a collapsed row are left out, hidden ones unless `showHidden`, and those the search
+ * The rows to draw: those inside a collapsed row are left out, hidden ones unless revealed, and those the search
  * (`query`) leaves out.
  */
 export function visibleRows(
@@ -238,7 +245,7 @@ export function visibleRows(
   showHidden: boolean,
   query: string,
 ): VisibleRow[] {
-  const allowed = shownKeys(tree, ({ dimmed }) => showHidden || !dimmed, query);
+  const allowed = shownKeys(tree, ({ omitted }) => showHidden || !omitted, query);
   const left = new Set<string>();
   const shown: TreeRow[] = [];
   for (const row of tree) {
@@ -347,6 +354,6 @@ export function listedCount(tree: readonly TreeRow[], listed: readonly SectionId
 
 /** How many of `rows` Show hidden would add to the list of those the search leaves in: none while it is on. */
 export function filteredOut(rows: readonly TreeRow[], showHidden: boolean, query: string): number {
-  const allowed = shownKeys(rows, ({ dimmed }) => showHidden || !dimmed, query).size;
+  const allowed = shownKeys(rows, ({ omitted }) => showHidden || !omitted, query).size;
   return shownKeys(rows, () => true, query).size - allowed;
 }

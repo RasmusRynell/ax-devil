@@ -80,6 +80,7 @@ module.exports.run = async ({ window }) =>
           ["Unhide and open", false],
           ["Information", false],
           ["Copy path", false],
+          ["Show only this lane", false],
           ["Unhide", false],
         ],
       );

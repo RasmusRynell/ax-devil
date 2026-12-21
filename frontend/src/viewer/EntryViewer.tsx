@@ -51,6 +51,11 @@ export function EntryViewer({
       next={next}
       hidden={selection?.hidden ?? hidden}
       onHideLane={selection ? selection.hide : changes ? hideLane : undefined}
+      onCompareLane={
+        !selection && changes
+          ? (change) => void command({ type: "content", command: change }).catch(() => undefined)
+          : undefined
+      }
       onLaneMatching={useLaneMatching(item)}
     />
   );

@@ -24,6 +24,8 @@ import info from "../../../assets/icons/info.svg";
 import layers from "../../../assets/icons/layers.svg";
 import layoutList from "../../../assets/icons/layout-list.svg";
 import listVideo from "../../../assets/icons/list-video.svg";
+import maximize from "../../../assets/icons/maximize.svg";
+import minimize from "../../../assets/icons/minimize.svg";
 import minus from "../../../assets/icons/minus.svg";
 import mousePointer2 from "../../../assets/icons/mouse-pointer-2.svg";
 import pause from "../../../assets/icons/pause.svg";
@@ -83,6 +85,8 @@ export const ICONS = {
   layers,
   "layout-list": layoutList,
   "list-video": listVideo,
+  maximize,
+  minimize,
   minus,
   "mouse-pointer-2": mousePointer2,
   pause,
