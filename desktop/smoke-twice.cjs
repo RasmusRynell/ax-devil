@@ -23,7 +23,11 @@ const OVERLAY = path.join(SMOKE_ROOT, "fixtures/decoders/onvif_xml/frames.xml");
 
 // Runs `scenario(window)` in a window of its own, on a second backend started like `ax-devil <command> ...args`
 // (`local`, or `open` for a workspace file) with the environment `env` added, and stops that backend afterwards.
-async function inBackendWindow(args, scenario, { command = "local", env = {} } = {}) {
+async function inBackendWindow(
+  args,
+  scenario,
+  { command = "local", env = {}, dismissSetup = true } = {},
+) {
   const served = await startProcess(
     backendExecutable(app),
     [command, ...args],
@@ -48,9 +52,10 @@ async function inBackendWindow(args, scenario, { command = "local", env = {} } =
     await window.loadURL(localUrl(served.origin));
     // The first run's Quick Setup comes first when this backend's page has not seen it.
     await wait("document.querySelector('h1')?.textContent === 'ax-devil'");
-    await js(
-      "[...document.querySelectorAll('dialog button')].find((b) => b.textContent === 'Done')?.click()",
-    );
+    if (dismissSetup)
+      await js(
+        "[...document.querySelectorAll('dialog button')].find((b) => b.textContent === 'Done')?.click()",
+      );
     await scenario(window, served.origin);
   } finally {
     window.destroy();

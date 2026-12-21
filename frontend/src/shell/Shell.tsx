@@ -26,6 +26,7 @@ import { AddVideoDialog } from "./AddVideoDialog";
 import { ClearCacheDialog } from "./ClearCacheDialog";
 import { Banner } from "../kit/Banner";
 import { probeWebgl2 } from "../playback/webgl2Missing";
+import { HoldAutoplay } from "../playback/holdAutoplay";
 import { GraphicsBanner, GraphicsDialog } from "./GraphicsAlert";
 import { TitleBar } from "./TitleBar";
 import { QuickSetupDialog } from "./QuickSetupDialog";
@@ -66,6 +67,7 @@ type Dialog =
   | "shortcuts"
   | "clear-cache"
   | "quick-setup"
+  | "first-run"
   | "about"
   | "add-video"
   | "add-live-stream"
@@ -132,7 +134,7 @@ function ShellBody({ version }: { version: string }) {
   const { owner } = useAccess();
   // Settings arrive before the shell renders, so a first run is known here.
   const [dialog, setDialog] = useState<Dialog | null>(
-    owner && values["ui.quick_setup_done"] === false ? "quick-setup" : null,
+    owner && values["ui.quick_setup_done"] === false ? "first-run" : null,
   );
   // A late close of one dialog cannot dismiss another that has opened since.
   const [addSeed, setAddSeed] = useState<AddSeed>({});
@@ -407,7 +409,9 @@ function ShellBody({ version }: { version: string }) {
               }`}
             >
               {viewers.length > 0 || main.views.length > 0 ? (
-                <SplitArea onClosePlugin={main.close} />
+                <HoldAutoplay value={dialog === "first-run"}>
+                  <SplitArea onClosePlugin={main.close} />
+                </HoldAutoplay>
               ) : (
                 <Welcome recents={recents} onRun={run} />
               )}
@@ -440,9 +444,9 @@ function ShellBody({ version }: { version: string }) {
               }}
             />
           )}
-          {dialog === "quick-setup" && (
+          {(dialog === "quick-setup" || dialog === "first-run") && (
             <QuickSetupDialog
-              onClose={closer("quick-setup")}
+              onClose={closer(dialog)}
               onNotice={(message) => setRefused({ title: "Quick Setup", message })}
             />
           )}

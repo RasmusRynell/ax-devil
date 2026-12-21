@@ -80,8 +80,8 @@ export class PlaybackStream implements LaneControl {
   #speed = 1;
   /** The frame to reopen on. */
   #resumeAt: number | undefined;
-  /** An ordinary open plays from its first frame once shown, unless the viewer acts first. */
   #autoplay: boolean;
+  #autoplayHeld = false;
   #wasPlaying = false;
   /** A lost connection took a running clock; the reopened one is paused. */
   #stoppedByLoss = false;
@@ -116,9 +116,14 @@ export class PlaybackStream implements LaneControl {
     return { frame: this.#clock?.playhead ?? this.#resumeAt ?? 0, speed: this.#speed, playing };
   }
 
-  /** Whether an open still owes its autoplay. */
   get autoplayPending(): boolean {
     return this.#autoplay;
+  }
+
+  /** Defer only autoplay, never an explicit or shared clock. */
+  holdAutoplay(held: boolean): void {
+    this.#autoplayHeld = held;
+    if (!held && this.#autoplay && this.#clock?.info()) this.play();
   }
 
   /** Connects and asks for the video. */
@@ -431,10 +436,7 @@ export class PlaybackStream implements LaneControl {
     this.#publish();
   }
 
-  /**
-   * One display refresh: present the newest due frame, if any, then report the window. Asked for only while playing,
-   * after a change or awaited frame.
-   */
+  /** Present the newest due frame, then report the window. */
   #tick = (): void => {
     this.#cancelFrame = undefined;
     const clock = this.#clock;
@@ -448,7 +450,7 @@ export class PlaybackStream implements LaneControl {
       // At the last frame there is nothing to play: it stays and says so.
       const spent = this.#resumeAt !== undefined && clock.playhead >= this.#frameCount - 1;
       if (this.#autoplay && spent) this.pause();
-      else if (this.#autoplay) this.play();
+      else if (this.#autoplay && !this.#autoplayHeld) this.play();
     }
     this.#sendWant();
     this.#holdForData(clock, presented !== undefined);
