@@ -165,11 +165,6 @@ module.exports.run = async ({ window }) => {
       // Offline lists what to add under its sections: a video, then a row per playlist source, which opens its dialog.
       await setView(window, [1200, 800], 1);
       await js("document.querySelector('[aria-label=Offline]').click()");
-      const recent = `[...document.querySelectorAll('[role=tree][aria-label=Recent] [role=treeitem]')].find(row => row.textContent.includes('north'))`;
-      await wait(recent);
-      await js(`${recent}.querySelector('[aria-label="Add to favorites"]').click()`);
-      const favorite = `document.querySelector('[role=tree][aria-label=Favorites] [role=treeitem]')`;
-      await wait(`${favorite}?.textContent.includes("north")`);
       const add =
         "[...document.querySelectorAll('[aria-label=Sidebar] [data-cursor-id^=\"row:\"]:not([role=treeitem])')]";
       await wait(
@@ -207,19 +202,44 @@ module.exports.run = async ({ window }) => {
             [],
             `The Offline view fits the ${view.join("x")} window at ${zoom * 100}% zoom`,
           );
-          await js(`${favorite}.click()`);
-          await wait(
-            `${dialogButton("Add to workspace")} && document.querySelector("dialog").textContent.includes("north")`,
-          );
-          await shoot(`offline-preview-${shown}${suffix}.webp`);
-          assert.deepEqual(await js(`(${fit.dialog.toString()})()`), [], "The setup preview fits");
+        }
+      }
+      await setView(window, [1200, 800], 1);
+      const favorites = `document.querySelector('nav [aria-label=Favorites]')`;
+      const favorite = `document.querySelector('[role=tree][aria-label=Favorites] [role=treeitem]')`;
+      const newFavorite = `[...${SIDEBAR}.querySelectorAll('button')].find(b=>b.textContent==='New')`;
+      const choice = (name) =>
+        `[...document.querySelectorAll('[role=menuitem]')].find(b=>b.textContent===${JSON.stringify(name)})`;
+      await js(`${favorites}.click()`);
+      await wait(newFavorite);
+      await js(`${newFavorite}.click()`);
+      await js(`${choice("Video and overlays")}.click()`);
+      const fields = `document.querySelectorAll("dialog[open] input")`;
+      await wait(`${fields}.length >= 2`);
+      await setValue(`${fields}[0]`, FIXTURE);
+      await setValue(`${fields}[1]`, "North gate");
+      await wait(`${dialogButton("Save favorite")}?.matches(':enabled:not([aria-disabled=true])')`);
+      await js(`${dialogButton("Save favorite")}.click()`);
+      await wait(`${favorite}?.textContent.includes("North gate")`);
+      for (const zoom of [1, 1.5, 2]) {
+        await setView(window, [960, 600], zoom);
+        for (const shown of ["light", "dark"]) {
+          await setTheme(window, shown);
+          await shoot(`favorites-${shown}-${zoom * 100}.webp`);
+          assert.ok(await js(`${favorite}.getBoundingClientRect().right <= innerWidth`));
+          await js(`${newFavorite}.click()`);
+          await js(`${choice("Plugin action")}.click()`);
+          await wait("document.querySelector('dialog[open]')");
+          await shoot(`favorite-plugin-${shown}-${zoom * 100}.webp`);
+          assert.deepEqual(await js(`(${fit.dialog.toString()})()`), [], "Plugin favorite fits");
           await js(`${dialogButton("Cancel")}.click()`);
           await wait("!document.querySelector('dialog')");
         }
       }
       await setView(window, [1200, 800], 1);
       await js("document.querySelector('[aria-label=Workspace]').click()");
-      await wait("document.querySelector('[aria-label=\"Workspace items\"]')");
+      await wait(`${clips}.length === 2`);
+      assert.equal(await js(`${rows}.length`), 2, "Saving a favorite does not launch it");
       // The items go, leaving the workspace as it was.
       await setView(window, [1200, 800], 1);
       for (let left = 2; left > 0; left--) {
@@ -229,21 +249,17 @@ module.exports.run = async ({ window }) => {
         pressShortcut(window, "Delete");
         await wait(`${clips}.length === ${left - 1}`);
       }
-      // A favorite outlives removal of its workspace item and opens a new, independent copy.
-      await js("document.querySelector('[aria-label=Offline]').click()");
+      // A single click launches the named favorite into the empty workspace.
+      await js(`${favorites}.click()`);
       await wait(favorite);
       await js(`${favorite}.click()`);
-      await wait(dialogButton("Add to workspace"));
-      await js(`${dialogButton("Add to workspace")}.click()`);
-      await wait(
-        `!document.querySelector('dialog') && ${SIDEBAR}.querySelector('[data-section=videos] [aria-current=true]')`,
-      );
+      await wait("document.querySelector('[aria-label^=\"Pin:\"]')");
       await js("document.querySelector('[aria-label=Workspace]').click()");
-      await wait(`${clips}.length === 1`);
-      await js(`${clips}[0].click()`);
+      await wait(`${rows}[0]?.textContent.includes("North gate")`);
+      await js(`${rows}[0].click()`);
       await frames({ js });
       pressShortcut(window, "Delete");
-      await wait(`${clips}.length === 0`);
+      await wait(`${rows}.length === 0`);
     } finally {
       await removeTemp(folder);
     }

@@ -7,7 +7,7 @@
 //! A command future can be dropped at any await. Bookkeeping (`synced`, `listed`, `copy`) is therefore made invalid
 //! before the disk changes and valid only after it succeeded, so a cancelled step is repaired by the next sync.
 
-mod offline;
+mod favorites;
 mod operations;
 mod recovery;
 
@@ -100,7 +100,7 @@ pub struct WorkspaceFiles {
     /// `None` keeps no recovery copies and no recent workspaces.
     storage: Option<Arc<WorkspaceStorage>>,
     sessions: Mutex<HashMap<SessionId, Arc<tokio::sync::Mutex<SessionFiles>>>>,
-    /// Rises with every change to recent workspaces or offline setups.
+    /// Rises with every change to recent workspaces or favorites.
     recents: watch::Sender<u64>,
 }
 
@@ -119,7 +119,7 @@ impl WorkspaceFiles {
         }
     }
 
-    /// The count of changes this backend made to recent workspaces and offline setups.
+    /// The count of changes this backend made to recent workspaces and favorites.
     pub fn recent_revisions(&self) -> watch::Receiver<u64> {
         self.recents.subscribe()
     }
@@ -233,12 +233,8 @@ impl WorkspaceFiles {
             return;
         };
         let result = match launch {
-            Launch::Items(items) => self
-                .command(
-                    handle,
-                    Command::Content(DocCommand::AddItems { items, open: true }),
-                )
-                .await
+            Launch::Items(items) => handle
+                .command(Command::Content(DocCommand::AddItems { items, open: true }))
                 .map(drop)
                 .map_err(Failure::from),
             Launch::Open { path, workspace } => {

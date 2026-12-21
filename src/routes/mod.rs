@@ -233,8 +233,8 @@ pub(crate) const ROUTES: &[Route] = &[
     json::<api::CancelNetwork>(Who::Owner, |m| on(m, network::cancel)),
     json::<api::ResolveResolver>(Who::Owner, |m| on(m, resolve::resolve)),
     json::<api::RecentWorkspaces>(Who::Owner, |m| on(m, workspaces::recent)),
-    json::<api::ListOffline>(Who::Owner, |m| on(m, workspaces::offline)),
-    json::<api::ChangeOffline>(Who::Owner, |m| on(m, workspaces::change_offline)),
+    json::<api::ListFavorites>(Who::Owner, |m| on(m, workspaces::favorites)),
+    json::<api::ChangeFavorites>(Who::Owner, |m| on(m, workspaces::change_favorites)),
     raw(
         MethodFilter::GET,
         "/api/thumbnail",

@@ -15,11 +15,11 @@
   or toggle and disconnects existing remote Owners.
 - For role boundaries, route permissions, and settings scopes, see [docs/architecture/access.md](architecture/access.md).
 
-## Offline history
+## Favorites
 
-- Offline history belongs to the backend and is shared by its Owners, not Guests. It keeps the last 20 distinct
-  video and playlist setups added from the app or CLI. Favorites stay outside that limit. Reusing a setup reads
-  the source files again; editing the setup does not change copies already added to a workspace.
+- Favorites are shared by the backend's Owners across workspaces. Saving one does not run it. Launching a video,
+  playlist or live stream creates an independent workspace item. Use defaults or `$NAME` references for live
+  usernames and passwords. Plugin actions use the installed plugin and, when needed, the active viewer.
 
 ## Export
 

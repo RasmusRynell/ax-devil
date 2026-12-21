@@ -263,17 +263,21 @@ async fn save_as_replaces_another_file_only_when_allowed() {
 }
 
 #[tokio::test]
-async fn offline_setups_keep_the_same_files_after_the_working_directory_changes() {
+async fn favorites_keep_their_names_and_files_across_backends_and_edits() {
     let folder = tempfile::tempdir().unwrap();
     let address = backend(folder.path(), None).await;
-    let duplicate = json!({"type":"duplicate","recipe":{
-        "type":"Video","path":"gate.mp4","label":"Gate",
+    let create = json!({"type":"create","name":" Gate ","launch":{"type":"item","recipe":{
+        "type":"Video","path":"gate.mp4","label":"Old",
         "overlays":[{"path":"frames.jsonl","handler":"ADF_V1_FRAME"}]
-    }});
-    let list = session_client::post(&address, "/api/offline", &duplicate).await;
-    let read = || session_client::get(&address, "/api/offline", crate::common::LOCAL_KEY);
+    }}});
+    let list = session_client::post(&address, "/api/favorites", &create).await;
+    let other = backend(folder.path(), None).await;
+    let read = || session_client::get(&other, "/api/favorites", crate::common::LOCAL_KEY);
     let saved = read().await;
-    let recipe = &saved[0]["recipe"];
+    assert_eq!(list, saved);
+    let recipe = &saved[0]["launch"]["recipe"];
+    assert_eq!(saved[0]["name"], "Gate");
+    assert_eq!(recipe["label"], "Gate");
     let cwd = std::env::current_dir().unwrap();
     assert_eq!(recipe["path"], json!(cwd.join("gate.mp4")));
     assert_eq!(
@@ -281,12 +285,25 @@ async fn offline_setups_keep_the_same_files_after_the_working_directory_changes(
         json!(cwd.join("frames.jsonl"))
     );
 
-    let edit = json!({"type":"edit","id":list[0]["id"],"recipe":{
+    let both = session_client::post(&other, "/api/favorites", &create).await;
+    let duplicate = both
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["id"] != list[0]["id"])
+        .unwrap();
+    let edit = json!({"type":"edit","id":list[0]["id"],"name":"Training","launch":{"type":"item","recipe":{
         "type":"Playlist","resolver":"mot_challenge","settings":{"root":"train"}
-    }});
-    session_client::post(&address, "/api/offline", &edit).await;
+    }}});
+    session_client::post(&address, "/api/favorites", &edit).await;
+    let remove = json!({"type":"remove","id":duplicate["id"]});
+    let remaining = session_client::post(&other, "/api/favorites", &remove).await;
+    assert_eq!(remaining, read().await);
+    assert_eq!(remaining.as_array().unwrap().len(), 1);
+    assert_eq!(remaining[0]["id"], list[0]["id"]);
+    assert_eq!(remaining[0]["launch"]["recipe"]["label"], "Training");
     assert_eq!(
-        read().await[0]["recipe"]["settings"]["root"],
+        remaining[0]["launch"]["recipe"]["settings"]["root"],
         json!(cwd.join("train"))
     );
 }
@@ -311,14 +328,6 @@ async fn a_launch_handed_to_the_running_backend_starts_the_next_window() {
     })
     .await;
     assert_eq!(started["modified"], true);
-    let library = || session_client::get(&address, "/api/offline", crate::common::LOCAL_KEY);
-    let setups = library().await;
-    assert_eq!(setups[0]["recipe"]["path"], json!(video));
-    let forget = json!({"type": "remove", "id": setups[0]["id"]});
-    assert_eq!(
-        session_client::post(&address, "/api/offline", &forget).await,
-        json!([])
-    );
 
     // A workspace file is opened by the window that takes it.
     let saved = folder.path().join(format!("handed{SUFFIX}"));
@@ -342,12 +351,10 @@ async fn a_launch_handed_to_the_running_backend_starts_the_next_window() {
     })
     .await;
     assert_eq!(opened["modified"], false);
-    assert_eq!(
-        library().await,
-        json!([]),
-        "opening a workspace is not an add"
-    );
     next.say(add_video(1)).await;
     assert_eq!(ack(&mut next, 1).await, json!({"status": "ok"}));
-    assert_eq!(library().await[0]["recipe"]["path"], json!(video));
+    assert_eq!(
+        session_client::get(&address, "/api/favorites", crate::common::LOCAL_KEY).await,
+        json!([])
+    );
 }

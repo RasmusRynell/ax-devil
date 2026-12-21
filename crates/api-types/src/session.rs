@@ -330,7 +330,7 @@ pub enum Topic {
     Settings,
     /// `GET /api/sessions`.
     Sessions,
-    /// `GET /api/workspaces/recent` and `GET /api/offline`.
+    /// `GET /api/workspaces/recent` and `GET /api/favorites`.
     Recents,
     /// `GET /api/plugins`.
     Plugins,

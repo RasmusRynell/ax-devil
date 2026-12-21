@@ -180,45 +180,62 @@ pub enum ItemRecipe {
     Live(Box<NewLive>),
 }
 
-/// A recent or favorite offline setup. Live streams never enter this list.
+/// A named launch shared by the owner's windows.
 #[derive(Serialize, Deserialize, TS)]
-pub struct OfflineSetup {
+pub struct Favorite {
     /// Stable across edits and subsequent uses.
     pub id: String,
-    /// The label, or the file name or resolver id when unnamed.
+    /// The name to show and use for an added item.
     pub name: String,
-    /// Kept outside the recent limit.
-    pub favorite: bool,
-    /// A video or playlist to add again.
-    pub recipe: ItemRecipe,
+    /// What to launch.
+    pub launch: FavoriteLaunch,
 }
 
-/// One change to the owner's offline setups.
+/// What a favorite launches, independent of the current workspace.
 #[derive(Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase")]
-pub enum OfflineChange {
-    /// Keep a setup or return it to the recent list.
-    Favorite {
-        /// The setup.
-        id: String,
-        /// Whether to keep it.
-        favorite: bool,
+pub enum FavoriteLaunch {
+    /// Add an item.
+    Item {
+        /// A video, playlist or live stream without literal credentials.
+        recipe: ItemRecipe,
     },
-    /// Replace a setup in place.
+    /// Run a plugin command on the current selection.
+    Plugin {
+        /// The qualified command id.
+        command: String,
+        /// Lane slots by input key.
+        #[ts(type = "Record<string, string>")]
+        lanes: std::collections::BTreeMap<String, String>,
+        /// Options for the command's handler.
+        #[ts(type = "Record<string, unknown>")]
+        options: serde_json::Map<String, serde_json::Value>,
+    },
+}
+
+/// One explicit change to the owner's favorites.
+#[derive(Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum FavoriteChange {
+    /// Keep an independent favorite.
+    Create {
+        /// The name to show.
+        name: String,
+        /// What to launch.
+        launch: FavoriteLaunch,
+    },
+    /// Replace a favorite in place.
     Edit {
-        /// The setup.
+        /// The favorite.
         id: String,
-        /// The new video or playlist.
-        recipe: ItemRecipe,
+        /// The new name.
+        name: String,
+        /// What to launch.
+        launch: FavoriteLaunch,
     },
-    /// Keep a separate favorite, even if another setup uses the same files.
-    Duplicate {
-        /// The new video or playlist.
-        recipe: ItemRecipe,
-    },
-    /// Forget a setup.
+    /// Forget a favorite.
     Remove {
-        /// The setup.
+        /// The favorite.
         id: String,
     },
 }

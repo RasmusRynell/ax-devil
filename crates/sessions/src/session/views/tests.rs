@@ -125,4 +125,7 @@ fn a_guest_sees_plugin_views_only_when_sharing_allows_them() {
     let shown = view.clone().for_guest(true);
     assert_eq!(shown.sidebar.view, view.sidebar.view);
     assert_eq!(shown.layout, view.layout);
+    let mut private = view;
+    private.sidebar.view = SidebarView::Favorites;
+    assert_eq!(private.for_guest(true).sidebar.view, SidebarView::Workspace);
 }

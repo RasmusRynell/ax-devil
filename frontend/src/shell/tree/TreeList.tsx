@@ -99,6 +99,8 @@ interface Props<S> {
   current: string | null;
   /** Whether Ctrl, Alt and Meta keys are the tree's (see `treeKey`). */
   chords: boolean;
+  /** Action lists open on the first click instead of selecting for a double click. */
+  singleClick?: boolean;
   onCurrent: (key: string) => void;
   /** The keyboard moved to a place in the rows, which may be outside them. */
   onMove: (to: number | "first" | "last") => void;
@@ -234,14 +236,18 @@ export function TreeList<S>(props: Props<S>) {
               aria-current={shown.open || undefined}
               aria-busy={shown.busy || undefined}
               title={(!shown.picture && shown.title) || undefined}
-              onClick={() => {
+              onClick={(event) => {
                 // The focus first: a tree that takes it starts on its first row, which the click then overrides.
                 ref.current?.focus({ preventScroll: true });
                 onCurrent(key);
-                if (can.info) onCommand(placed, "info", { side: false, pointer: true });
+                if (props.singleClick) {
+                  if (event.detail <= 1) onCommand(placed, "open", { side: false, pointer: true });
+                } else if (can.info) onCommand(placed, "info", { side: false, pointer: true });
               }}
-              onDoubleClick={(event) =>
-                onCommand(placed, "open", { side: event.ctrlKey, pointer: true })
+              onDoubleClick={
+                props.singleClick
+                  ? undefined
+                  : (event) => onCommand(placed, "open", { side: event.ctrlKey, pointer: true })
               }
               onContextMenu={(event) => {
                 if (!can.menu) return;
