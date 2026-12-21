@@ -95,7 +95,7 @@ export function DialogFrame({
       data-cursor-region="popup"
       onCancel={onCancel}
       onClose={onClose}
-      className="m-auto open:flex open:flex-col max-h-[calc(100%-2*var(--spacing-xl))] [@media(max-height:20rem)]:max-h-[calc(100%-2*var(--spacing-xs))] min-h-[min(12.5rem,100%)] min-w-[min(20rem,100%)] max-w-full overflow-auto rounded-popup border border-line-strong bg-popup p-0 text-fg shadow-popup backdrop:bg-scrim backdrop:backdrop-blur-[1px]"
+      className="m-auto open:flex open:flex-col max-h-[calc(100%-2*var(--spacing-xl))] [@media(max-height:20rem)]:max-h-[calc(100%-2*var(--spacing-xs))] min-w-[min(20rem,100%)] max-w-full overflow-auto rounded-popup border border-line-strong bg-popup p-0 text-fg shadow-popup backdrop:bg-scrim backdrop:backdrop-blur-[1px]"
     >
       {/* The footer (the form's last child) sits at the bottom of a dialog taller than its content. */}
       <form

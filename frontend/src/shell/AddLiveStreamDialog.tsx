@@ -343,25 +343,29 @@ export function AddLiveStreamDialog({
     >
       <fieldset disabled={adding} className="contents">
         <DialogBody>
-          <div className="w-form max-w-full min-w-0">
-            <Form>
-              <ConnectionRows
-                {...props}
-                resolutions={resolutions}
-                sizes={sizes}
-                hostUsable={hostUsable}
-              />
-              <OverlayGroup
-                {...props}
-                handlers={handlers}
-                handlersFailure={handlersFailure}
-                onRetryHandlers={() => setHandlersAsked((asked) => asked + 1)}
-                lists={lists}
-                hostUsable={hostUsable}
-                onMode={onMode}
-                onRefresh={onRefresh}
-              />
-            </Form>
+          <div className="@container w-live-form max-w-full min-w-0">
+            <div className="grid grid-cols-1 gap-l @live-pair:grid-cols-[9fr_11fr] @live-pair:gap-xl">
+              <Form>
+                <ConnectionRows
+                  {...props}
+                  resolutions={resolutions}
+                  sizes={sizes}
+                  hostUsable={hostUsable}
+                />
+              </Form>
+              <Form>
+                <OverlayGroup
+                  {...props}
+                  handlers={handlers}
+                  handlersFailure={handlersFailure}
+                  onRetryHandlers={() => setHandlersAsked((asked) => asked + 1)}
+                  lists={lists}
+                  hostUsable={hostUsable}
+                  onMode={onMode}
+                  onRefresh={onRefresh}
+                />
+              </Form>
+            </div>
           </div>
         </DialogBody>
       </fieldset>

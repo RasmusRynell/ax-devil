@@ -10,8 +10,8 @@ import {
 } from "../present";
 import type { FilterOptionInfo } from "../generated/api";
 import { Button } from "../kit/Button";
-import { SearchField } from "../kit/Fields";
-import { Form, FormCheck, FormRow } from "../kit/Form";
+import { Checkbox, SearchField } from "../kit/Fields";
+import { Form, FormRow } from "../kit/Form";
 import { Icon } from "../kit/Icon";
 import { FIELD } from "../kit/look";
 import { Refusal } from "../kit/Refusal";
@@ -107,14 +107,18 @@ function Classes({
       {visible.length === 0 ? (
         <p className="col-span-full text-small text-muted">No matching classes.</p>
       ) : (
-        visible.map((option) => (
-          <FormCheck
-            key={option.id}
-            label={option.label}
-            checked={isOn(option)}
-            onChange={(on) => onChange({ filter: withClass(filter, option, on) })}
-          />
-        ))
+        <div className="col-span-full grid grid-cols-1 gap-x-l gap-y-s @tools:grid-cols-2">
+          {visible.map((option) => (
+            <Checkbox
+              key={option.id}
+              leading
+              className="min-h-row min-w-0 [overflow-wrap:anywhere]"
+              label={option.label}
+              checked={isOn(option)}
+              onChange={(on) => onChange({ filter: withClass(filter, option, on) })}
+            />
+          ))}
+        </div>
       )}
     </Group>
   );

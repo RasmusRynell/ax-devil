@@ -170,7 +170,10 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
       error={refusal && !serverNote ? reasonOf(refusal) : null}
       footerStart={<Button onClick={resetAll}>Reset to defaults</Button>}
     >
-      <div ref={body} className="flex min-h-0 flex-col gap-m">
+      <div
+        ref={body}
+        className="@container flex min-h-0 w-form-wide max-w-full min-w-0 flex-col gap-m"
+      >
         <SearchField
           placeholder="Search shortcuts"
           query={{ value: search, onChange: setSearch }}
@@ -180,7 +183,7 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
           {sections.map(({ category, commands }) => (
             <li key={category}>
               <FormSection heading={category} />
-              <ul className="m-0 flex list-none flex-col p-0">
+              <ul className="m-0 grid list-none grid-cols-1 gap-x-xl p-0 @pair:grid-cols-2">
                 {commands.map(({ id, label, key: standard }) => {
                   const shown = note?.id === id ? note : null;
                   const takeFrom = shown?.takeFrom;

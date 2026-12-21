@@ -70,7 +70,7 @@ export function LaneMenu({
   const changed = changedControls(lane);
   const names = TABS.map((name) => (name === "Filter" && changed > 0 ? `Filter ${changed}` : name));
   return (
-    <div className="flex w-popover max-w-full flex-col gap-m">
+    <div className="flex w-lane-menu max-w-full flex-col gap-m">
       <div className="flex items-center justify-between gap-s">
         <span title={name} dir="rtl" className="min-w-0 truncate text-left font-semibold text-fg">
           <bdi>{name}</bdi>

@@ -164,7 +164,11 @@
   --spacing-welcome: 56ch;
   --spacing-field: 24ch;
   --spacing-field-wide: 42ch; /* a field that holds a `$NAME` reference */
-  --spacing-form: 72ch; /* the form of the Add Live Stream dialog */
+  --spacing-form: 80ch;
+  --spacing-form-wide: 108ch; /* two field groups, or a form beside navigation */
+  --container-pair: 100ch;
+  --spacing-live-form: 112ch;
+  --container-live-pair: 108ch;
   --spacing-label: 22ch; /* the most a form's label column takes; a longer label wraps */
   --spacing-nav: 16ch; /* the vertical list of pages, wide enough for "Stream defaults" */
   /* Container thresholds for docked transport, media tools takeover, and workspace hub layout. */
@@ -178,7 +182,11 @@
   --container-transport-least: 16ch;
   --container-pages: 64ch; /* the room a list of pages needs beside its page; in less it runs along the top */
   --spacing-panel: 48ch;
-  --spacing-popover: 44ch; /* the content of the lane settings popover, inside the 48ch a popover may take */
+  --spacing-popover: 44ch;
+  --spacing-lane-menu: 62ch;
+  --spacing-popover-limit: calc(
+    var(--spacing-lane-menu) + 2 * (var(--spacing-m) + var(--spacing-hairline))
+  );
   --spacing-setup: calc(var(--text-size-larger) * 26); /* room for all five text-size tiles */
   --spacing-preview: calc(var(--text-size-system) * 6.4); /* the miniature window on a theme tile */
   --spacing-sample: calc(
