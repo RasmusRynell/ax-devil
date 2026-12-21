@@ -259,7 +259,15 @@ describe("playlist viewer", () => {
   });
 
   it("offers no way to move between entries when there is one, and shows the first when all are hidden", async () => {
-    await mount("one-entry", undefined, groups);
+    const { room } = await mount("two", undefined, groups);
+    const toggle = () => {
+      fireEvent.click(screen.getByRole("button", { name: "Entry: A" }));
+      fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Keep lane selection" }));
+    };
+    toggle();
+    act(() => room.show(groups, "one-entry"));
+    // A reload can leave only one clip. Its temporary selection must still be reversible.
+    toggle();
     expect(screen.getByText("playing A")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Next entry" })).toBeNull();
     expect(screen.queryByLabelText("Entry")).toBeNull();

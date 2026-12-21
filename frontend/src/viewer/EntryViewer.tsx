@@ -50,7 +50,7 @@ export function EntryViewer({
       entry={entry}
       next={next}
       hidden={selection?.hidden ?? hidden}
-      onHideLane={changes ? (selection ? selection.hide : hideLane) : undefined}
+      onHideLane={selection ? selection.hide : changes ? hideLane : undefined}
       onLaneMatching={useLaneMatching(item)}
     />
   );

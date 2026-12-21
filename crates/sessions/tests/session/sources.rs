@@ -368,6 +368,17 @@ async fn playlist_changes_name_only_the_entries_whose_considered_overlays_change
     let pending = owner.state().doc.workspace.changed[&id].clone();
     assert_eq!(pending.item, Some(5));
     assert_eq!(pending.entries[&a], 3);
+    let Content::Playlist(list) = &content else {
+        unreachable!()
+    };
+    let mut view = crate::showing(id);
+    view.kept_lanes = Some(std::collections::BTreeMap::from([(
+        list.playlists[0].id.to_string(),
+        vec![list.entries[0].overlays[0].slot.clone()],
+    )]));
+    owner.view(view, 2).unwrap();
+    change("overlays/b.txt", "visible through kept selection");
+    assert_eq!(owner.state().doc.workspace.changed[&id].entries[&b], 6);
     owner
         .command(Command::Content(DocCommand::Resolve(id)))
         .unwrap();

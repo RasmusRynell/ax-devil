@@ -133,15 +133,16 @@ export function PlaylistViewer({ item, viewer, content }: ViewerProps<"Playlist"
     );
   const listed = within.filter((entry) => entry.id === current.id || !hidden.entry(entry.id));
   const visible = visibleSlots(current, override ?? hidden);
+  const showMenu = within.length > 1 || !!kept;
   const hide = (lane: string) => {
     const slot = (current.slots ?? current.lanes)[current.lanes.indexOf(lane)];
     keep((override && kept ? kept : visible).filter((value) => value !== slot));
   };
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {(within.length > 1 || playlists.length > 1) && (
+      {(showMenu || playlists.length > 1) && (
         <div className="flex h-row shrink-0 items-center border-b border-line bg-panel">
-          {within.length > 1 && (
+          {showMenu && (
             <>
               <IconButton
                 icon="chevron-left"
@@ -213,7 +214,10 @@ export function PlaylistViewer({ item, viewer, content }: ViewerProps<"Playlist"
           next={upNext}
           selection={
             kept
-              ? { hidden: override ?? hidden, hide: visible.length > 1 ? hide : undefined }
+              ? {
+                  hidden: override ?? hidden,
+                  hide: canChoose && visible.length > 1 ? hide : undefined,
+                }
               : undefined
           }
         />
