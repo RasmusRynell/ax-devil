@@ -41,7 +41,13 @@ export function useDifferences(
   const selected = (slot?: string) => available.find((i) => lanes[i].slot === slot);
   let a = selected(pair?.left);
   let b = selected(pair?.right);
-  if (pair?.enabled && (a === undefined || b === undefined) && available.length === 2) {
+  // A different recording may use entirely different slots. Never replace just one
+  // member of a known pair, or switch pairs because a lane was hidden.
+  if (
+    pair?.enabled &&
+    available.length === 2 &&
+    !lanes.some(({ slot }) => slot === pair.left || slot === pair.right)
+  ) {
     [a, b] = available;
   }
   const comparison = useMemo(

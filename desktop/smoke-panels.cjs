@@ -377,15 +377,15 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
   })()`);
   await pressAfterBlur(menu, "Apply to all lanes");
   await wait(`!document.querySelector(${JSON.stringify(menu)})`);
-  await wait(`document.querySelector('[aria-label="GT: warnings"]')`);
-  await js(`document.querySelector('[aria-label="GT: warnings"]').click()`);
-  const warnings = '[role=dialog][aria-label="GT: warnings"]';
+  await wait(`document.querySelector('[aria-label="GT: errors"]')`);
+  await js(`document.querySelector('[aria-label="GT: errors"]').click()`);
+  const errors = '[role=dialog][aria-label="GT: errors"]';
   await wait(
-    `document.querySelector(${JSON.stringify(warnings)}).textContent.includes('Reload refused')`,
+    `document.querySelector(${JSON.stringify(errors)}).textContent.includes('Reload refused')`,
   );
   for (const theme of THEMES) {
     await setTheme(theme);
-    await fits(warnings, `The Apply refusal must fit at 150% zoom, ${theme}`);
+    await fits(errors, `The Apply refusal must fit at 150% zoom, ${theme}`);
     await frames({ js });
     await shoot(`catalog-apply-refused-${theme}-200.webp`);
   }
@@ -395,8 +395,8 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
     await frames({ js });
     await shoot(`catalog-apply-refused-${theme}.webp`);
   }
-  await pressAfterBlur(warnings, "Dismiss");
-  await wait(`!document.querySelector('[aria-label="GT: warnings"]')`);
+  await pressAfterBlur(errors, "Dismiss");
+  await wait(`!document.querySelector('[aria-label="GT: errors"]')`);
   // GT and DPM differ throughout this clip. The pair survives a visit to a single-lane entry.
   await js(`document.querySelector('[aria-label="GT: settings"]').click()`);
   await wait(`document.querySelector('${menu}')`);

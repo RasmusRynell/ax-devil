@@ -118,8 +118,8 @@ describe("lane chip", () => {
         />
       </FakeSettings>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "DET: warnings" }));
-    expect(screen.getByRole("dialog", { name: "DET: warnings" }).textContent).toContain(
+    fireEvent.click(screen.getByRole("button", { name: "DET: errors" }));
+    expect(screen.getByRole("dialog", { name: "DET: errors" }).textContent).toContain(
       "The plugin stopped with exit code 3",
     );
   });
@@ -157,8 +157,8 @@ describe("lane chip", () => {
         />
       </FakeSettings>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "DET: warnings" }));
-    const panel = screen.getByRole("dialog", { name: "DET: warnings" });
+    fireEvent.click(screen.getByRole("button", { name: "DET: errors" }));
+    const panel = screen.getByRole("dialog", { name: "DET: errors" });
     expect(panel.textContent).toContain("/layers/0 (3:5): unknown mark");
     expect(panel.textContent).toContain("/rules/1: no field");
   });

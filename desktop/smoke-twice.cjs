@@ -13,6 +13,7 @@ const {
   colourCount,
   delay,
   goToFrame,
+  isolatedState,
   laneCellsLabelled,
   page,
   restoreTheme,
@@ -71,14 +72,18 @@ module.exports.inBackendWindow = inBackendWindow;
 module.exports.VIDEO = VIDEO;
 
 module.exports.run = async () => {
+  // ONVIF matches by time. Put the first box at the recording's zero, not in 2024.
+  const overlay = path.join(isolatedState(), "frames.xml");
+  const xml = await fs.readFile(OVERLAY, "utf8");
+  await fs.writeFile(overlay, xml.replaceAll("2024-01-01", "1970-01-01"));
   await inBackendWindow(
     [
       "--video",
       VIDEO,
       "--overlay",
-      OVERLAY,
+      overlay,
       "--overlay",
-      OVERLAY,
+      overlay,
       "--handler-type",
       "ONVIF_XML",
       "--handler-type",
@@ -90,11 +95,13 @@ module.exports.run = async () => {
       await wait(`${SHOWN} >= 0`);
       await goToFrame(window, 0);
       const cells = await laneCellsLabelled(window, ["frames", "frames (2)"]);
-      // Both lanes show their boxes of frame 0.
+      // Check the picture, so a coloured chip on the header cannot pass for a box.
       for (const cell of cells) {
+        const picture = { ...cell, y: cell.y + (cell.bottom - cell.y) / 4 };
         const deadline = Date.now() + 5000;
-        while ((await colourCount(window, cell)) === 0 && Date.now() < deadline) await delay(100);
-        assert.ok(await colourCount(window, cell), `${cell.label}: no boxes on frame 0`);
+        while ((await colourCount(window, picture)) === 0 && Date.now() < deadline)
+          await delay(100);
+        assert.ok(await colourCount(window, picture), `${cell.label}: no boxes on frame 0`);
       }
       await saveScreenshot(window, "overlay-twice.webp");
     },

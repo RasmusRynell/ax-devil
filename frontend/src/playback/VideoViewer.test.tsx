@@ -356,7 +356,7 @@ describe("video viewer", () => {
       await slider();
       return sent;
     };
-    const ready: ServerMessage = {
+    const ready = {
       type: "LaneStatus",
       lane: 1,
       status: {
@@ -378,7 +378,7 @@ describe("video viewer", () => {
         mean_sample_bytes: 100,
         ingest: { state: "Complete" },
       },
-    };
+    } satisfies ServerMessage;
 
     it("sends the lane menu's changes the backend selects by as a new policy, and keeps the rest to itself", async () => {
       const onLaneMatching = vi.fn();
@@ -454,14 +454,19 @@ describe("video viewer", () => {
       expect(screen.getByRole("button", { name: "Pause" })).toBeTruthy();
     });
 
-    it("lists a lane's warnings on its tag", async () => {
+    it("groups warnings by lane in one toolbar button and updates the count", async () => {
       await mountLanes();
       answer(ready);
-      fireEvent.click(screen.getByRole("button", { name: "GT: warnings" }));
-      const panel = screen.getByRole("dialog", { name: "GT: warnings" });
+      answer({ ...ready, lane: 0 });
+      fireEvent.click(screen.getByRole("button", { name: "2 warnings" }));
+      const panel = screen.getByRole("dialog", { name: "2 warnings" });
+      expect(panel.textContent).toContain("DPM");
+      expect(panel.textContent).toContain("GT");
       expect(panel.textContent).toContain("Skipped 2 rows");
       expect(panel.textContent).toContain("They are not drawn");
       expect(panel.textContent).toContain("row 4");
+      answer({ ...ready, status: { ...ready.status, warnings: [] } });
+      expect(screen.getByRole("dialog", { name: "1 warning" }).textContent).not.toContain("GT");
     });
   });
 });

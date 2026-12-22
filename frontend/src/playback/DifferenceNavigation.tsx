@@ -95,7 +95,7 @@ export function useDifferenceNavigation(
     recording,
     view.status,
     enabled && canSeek && !following,
-    !comparison || failed || !!view.frameError,
+    !comparison || failed || !!view.frameError || typeof maskResult === "string",
     result,
   );
   const actions = useMemo((): ViewerActions => {

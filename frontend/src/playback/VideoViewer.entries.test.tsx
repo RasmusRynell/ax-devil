@@ -1,4 +1,6 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { readyLane } from "../inspect/fakeFileAnswer";
+import { useDifferences } from "../lanes/LaneMenuDiff";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { FakeSocket } from "../session/fakeSession";
@@ -24,6 +26,27 @@ vi.mock("./VideoCanvas", () => ({ VideoCanvas: () => null }));
 
 installViewerHarness();
 const s = scenario("playlist");
+
+it("keeps the chosen slots across entries without substituting another visible lane", () => {
+  const base = readyLane().states[0];
+  const lanes = ["A", "B", "C"].map((slot) => ({ ...base, label: slot, slot }));
+  const { result, rerender } = renderHook(
+    ({ shown, suffix, slots }) =>
+      useDifferences(
+        lanes.map((lane, i) => ({ ...lane, slot: slots[i], label: `${lane.slot}${suffix}` })),
+        shown,
+        false,
+      ),
+    { initialProps: { shown: [0, 1, 2], suffix: "", slots: ["A", "B", "C"] } },
+  );
+  act(() => result.current.controls(0)!.choose("B", true));
+  rerender({ shown: [0, 2], suffix: "", slots: ["A", "B", "C"] });
+  expect(result.current.comparison).toBeNull();
+  rerender({ shown: [0, 2], suffix: "", slots: ["X", "Y", "Z"] });
+  expect(result.current.comparison).toMatchObject({ a: 0, b: 2 });
+  rerender({ shown: [0, 1, 2], suffix: " next", slots: ["A", "B", "C"] });
+  expect(result.current.comparison).toMatchObject({ a: 0, b: 1 });
+});
 const { list } = s.ids;
 const [A, B] = [s.ids["list/A"], s.ids["list/B"]];
 
@@ -75,7 +98,7 @@ it("crosses empty videos in both directions and pauses at the near end's first c
   expect(clips[0].stream.getSnapshot()).toMatchObject({ playhead: 12, playing: false });
   blocked = true;
   fireEvent.click(screen.getByRole("button", { name: "First difference in next video" }));
-  // Both directions are available only on the middle entry, after travel has stopped.
+  // Both directions are available only after stopping on the middle entry.
   expect(
     screen.getByRole("button", { name: "First difference in next video" }).hasAttribute("disabled"),
   ).toBe(false);

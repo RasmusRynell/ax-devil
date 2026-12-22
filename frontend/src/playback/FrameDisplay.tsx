@@ -41,6 +41,7 @@ import { LaneGrid } from "./LaneGrid";
 import { ObjectLayer, type ObjectLayerHandle } from "./ObjectLayer";
 import type { Geometry } from "./renderer";
 import { useSharedViewport } from "./sharedViewport";
+import { ViewerWarnings } from "./ViewerWarnings";
 import type { TransportTools } from "./Transport";
 import type { PlaybackView } from "./view";
 import { FIT, ZOOM_STEP } from "./viewport";
@@ -316,6 +317,9 @@ export function FrameDisplay({
             {/* With every lane hidden there is nothing to play: no transport, so no pick or press outlives the lanes. */}
             {!allHidden(view.lanes, shown) &&
               bar({
+                warnings: (
+                  <ViewerWarnings video={view.warnings} lanes={view.lanes} names={comparisons} />
+                ),
                 open: tools,
                 selected: outlined && view.selection != null,
                 shortcut: shortcuts["media-tools"] ?? null,

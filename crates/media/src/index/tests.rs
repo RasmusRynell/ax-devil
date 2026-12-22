@@ -52,6 +52,7 @@ fn packets_without_unique_timestamps_cannot_be_indexed_without_decoding() {
     let scanned = |pts: Vec<i64>, keyframes: Vec<u64>, last_duration: i64| {
         Some(Scanned {
             pts,
+            estimated_tail: 0,
             keyframes,
             last_duration,
         })
@@ -78,6 +79,21 @@ fn packets_without_unique_timestamps_cannot_be_indexed_without_decoding() {
         ]),
         None
     );
+}
+
+#[test]
+fn only_trailing_frames_can_extend_the_last_measured_interval() {
+    let scan = |times: &[Option<i64>]| {
+        scan::decoded_frames(&times.iter().map(|&t| (t, true)).collect::<Vec<_>>())
+    };
+    let index = scan(&[Some(10), Some(40), Some(80), None, None]).unwrap();
+    assert_eq!(index.pts, [10, 40, 80, 120, 160]);
+    assert_eq!(index.estimated_tail, 2);
+    assert_eq!(index.keyframes, [0, 1, 2]);
+    assert!(scan(&[Some(10), None, Some(80)]).is_none());
+    assert!(scan(&[Some(10), None]).is_none());
+    assert!(scan(&[Some(10), Some(10), None]).is_none());
+    assert!(scan(&[Some(0), Some(i64::MAX), None]).is_none());
 }
 
 #[test]

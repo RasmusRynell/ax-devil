@@ -1,6 +1,7 @@
 // The smoke test's playlist scenario: a MOT Challenge dataset added through the Add Playlist dialog, whose lanes draw
 // their files' boxes on the picture, checked on the real canvas in both themes, the smallest window and 200% zoom.
 const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
 const path = require("node:path");
 const fit = require("./fit.cjs");
 const { objects } = require("./smoke-objects.cjs");
@@ -23,7 +24,6 @@ const {
   showChrome,
 } = kit;
 
-const DATASET = path.join(SMOKE_ROOT, "fixtures/datasets/mot");
 const THEMES_AND_ZOOMS = [
   ["light", 1],
   ["dark", 1],
@@ -35,6 +35,13 @@ const THEMES_AND_ZOOMS = [
 module.exports.timeoutMs = 240_000;
 
 module.exports.run = async ({ window }) => {
+  // Give MINI-02 one video warning and one overlay warning without changing the shared fixture.
+  const DATASET = path.join(kit.isolatedState(), "mot");
+  await fs.cp(path.join(SMOKE_ROOT, "fixtures/datasets/mot"), DATASET, { recursive: true });
+  const mini = path.join(DATASET, "test/MINI-02");
+  const info = path.join(mini, "seqinfo.ini");
+  await fs.writeFile(info, (await fs.readFile(info, "utf8")).replace("imWidth=64", "imWidth=65"));
+  await fs.appendFile(path.join(mini, "det/det.txt"), "\nincomplete row\n");
   const { js, wait } = page(window);
   const shoot = async (name) => {
     await frames({ js });
@@ -305,6 +312,18 @@ module.exports.run = async ({ window }) => {
   await wait(`!!${keep}`);
   await js(`${keep}.click()`);
   await wait("!document.body.innerText.includes('No matching lanes')");
+  await setView(window, [960, 600], 1.5);
+  const warnings = '[role=dialog][aria-label="2 warnings"]';
+  await wait(`!!${button("2 warnings")}`);
+  await js(`${button("2 warnings")}.click()`);
+  await wait(`document.querySelector('${warnings}')?.innerText.includes('seqinfo.ini')`);
+  await wait(`document.querySelector('${warnings}')?.innerText.includes('DET')`);
+  for (const theme of ["light", "dark"]) {
+    await setTheme(theme);
+    await shoot(`playlist-warnings-${theme}.webp`);
+    assert.deepEqual(await js(`(${fit.panel.toString()})('${warnings}')`), []);
+  }
+  await js(`${button("2 warnings")}.click()`);
   await js("document.querySelector('[aria-label=\"Next entry\"]').click()");
   await showEntry("MINI-01", 3);
   // The transport takes two seconds to fade each time it has been shown, and the picture is captured without it: draw
