@@ -92,6 +92,7 @@ impl MotDecoder {
                 plugin: "mot".to_owned(),
                 name: "MOT Annotations".to_owned(),
                 extensions: vec![".txt".to_owned()],
+                topics: Vec::new(),
                 description: None,
                 input_mode: InputMode::Document,
                 live: false,

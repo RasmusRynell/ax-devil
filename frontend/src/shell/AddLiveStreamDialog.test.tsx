@@ -14,10 +14,18 @@ const HANDLERS = {
       handler: "ADF_V1_FRAME",
       display_name: "ADF v1 Frame",
       extensions: [],
+      topics: ["com.axis.scene.frame.v1"],
       options: [],
       live: true,
     },
-    { handler: "ACME", display_name: "Acme file", extensions: [".acme"], options: [], live: false },
+    {
+      handler: "ACME",
+      display_name: "Acme file",
+      extensions: [".acme"],
+      topics: [],
+      options: [],
+      live: false,
+    },
   ],
   resolvers: [],
 };
@@ -67,8 +75,8 @@ beforeEach(() => {
         : url === "/api/live/resolutions"
           ? sizes
           : JSON.parse(init?.body as string).overlay === "mqtt"
-            ? { overlay: "mqtt", sources: ["com.axis.scene.frame.v1#1"] }
-            : { overlay: "datahub", topics: ["com.axis.scene.frame.v1"] };
+            ? { choices: ["com.axis.scene.frame.v1#1"], recommendations: [] }
+            : { choices: ["com.axis.scene.frame.v1"], recommendations: [] };
     return {
       ok: true,
       status: 200,

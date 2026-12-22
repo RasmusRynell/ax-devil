@@ -138,7 +138,7 @@ impl LiveArgs {
 }
 
 /// Parses `TOPIC`, `TOPIC:CHANNEL`, or `TOPIC:CHANNEL:HANDLER` into a DataHub overlay.
-/// Object snapshot topics default to `ADF_V1_OBJECT_SNAPSHOT` when no handler is named.
+/// When `HANDLER` is omitted, intake resolves it from the decoders' declared `topics` (or the default handler).
 fn parse_extra_datahub(spec: &str) -> Result<NewLiveOverlay, String> {
     let mut parts = spec.splitn(3, ':');
     let topic = parts.next().unwrap_or_default().trim().to_owned();
@@ -155,12 +155,7 @@ fn parse_extra_datahub(spec: &str) -> Result<NewLiveOverlay, String> {
         .next()
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-        .or_else(|| {
-            topic
-                .contains("object_snapshot")
-                .then(|| "ADF_V1_OBJECT_SNAPSHOT".to_owned())
-        });
+        .map(str::to_owned);
     Ok(NewLiveOverlay::DataHub {
         handler,
         datahub: NewDataHub {

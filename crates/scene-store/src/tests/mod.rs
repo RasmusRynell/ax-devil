@@ -44,6 +44,7 @@ pub(super) fn spec(version: u32) -> Spec {
         plugin: "test".into(),
         name: "Test".into(),
         extensions: vec![".txt".into()],
+        topics: Vec::new(),
         description: None,
         input_mode: InputMode::Document,
         live: false,

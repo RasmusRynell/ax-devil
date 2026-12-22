@@ -35,6 +35,7 @@ static PACED: LazyLock<Spec> = LazyLock::new(|| Spec {
     plugin: "test".into(),
     name: "Paced".into(),
     extensions: vec![".paced".into()],
+    topics: Vec::new(),
     description: None,
     input_mode: InputMode::Document,
     live: false,

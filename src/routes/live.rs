@@ -10,8 +10,8 @@ use crate::{AppState, Failure, session::live::defaults};
 use api_types::{
     Audience, ErrorParams, ErrorWire,
     live::{
-        LiveConnection, LiveOptics, LiveReason, LiveResolutions, LiveTopics, ResolutionsRequest,
-        SourcesAnswer, SourcesOverlay, SourcesRequest,
+        LiveConnection, LiveOptics, LiveReason, LiveResolutions, ResolutionsRequest, SourcesAnswer,
+        SourcesOverlay, SourcesRequest,
     },
     project,
 };
@@ -167,15 +167,16 @@ pub(super) async fn sources(
 ) -> Result<Json<SourcesAnswer>, Failure> {
     let camera = camera(&state, request.connection)?;
     let timeout = live::timeout(&state.settings.state());
-    let answer = match request.overlay {
-        SourcesOverlay::Mqtt => live::camera_questions::analytics_sources(&camera, timeout)
-            .await
-            .map(SourcesAnswer::Mqtt),
-        SourcesOverlay::DataHub => live::camera_questions::datahub_topics(&camera, timeout)
-            .await
-            .map(|topics| SourcesAnswer::DataHub(LiveTopics { topics })),
-    };
-    answer.map(Json).map_err(camera_failed)
+    let choices = match request.overlay {
+        SourcesOverlay::Mqtt => live::camera_questions::analytics_sources(&camera, timeout).await,
+        SourcesOverlay::DataHub => live::camera_questions::datahub_topics(&camera, timeout).await,
+    }
+    .map_err(camera_failed)?;
+    let recommendations = state.plugins.handlers().recommendations(&choices);
+    Ok(Json(SourcesAnswer {
+        choices,
+        recommendations,
+    }))
 }
 
 #[cfg(test)]

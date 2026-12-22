@@ -346,6 +346,7 @@ static SPEC: LazyLock<Spec> = LazyLock::new(|| Spec {
     plugin: "test".into(),
     name: "Live test".into(),
     extensions: Vec::new(),
+    topics: Vec::new(),
     description: None,
     input_mode: InputMode::Stream,
     live: true,

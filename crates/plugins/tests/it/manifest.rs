@@ -245,6 +245,30 @@ fn options_are_filled_from_defaults_and_restricted_to_the_declared_keys() {
 }
 
 #[test]
+fn decoder_topics_load_in_order_and_refuse_blank_whitespace_or_duplicates() {
+    let folder = tempfile::tempdir().expect("folder");
+    let mut manifest = base();
+    manifest["handlers"][0]["topics"] = json!(["com.acme.primary.v1", "com.acme.fallback.v1"]);
+    let loaded = decoder(&install(folder.path(), &manifest));
+    assert_eq!(
+        loaded.spec().topics,
+        ["com.acme.primary.v1", "com.acme.fallback.v1"]
+    );
+
+    for bad in [
+        json!([""]),
+        json!(["com.acme.bad topic"]),
+        json!(["com.acme.dup", "com.acme.dup"]),
+        json!("com.acme.not_a_list"),
+    ] {
+        let (field, reason) = refused(|m| {
+            m["handlers"][0]["topics"] = bad.clone();
+        });
+        assert_eq!(field.as_deref(), Some("handlers[0].topics"), "{reason}");
+    }
+}
+
+#[test]
 fn a_plugin_provides_decoders_and_resolvers_skips_unknown_kinds_and_refuses_a_handler_id_twice() {
     let folder = tempfile::tempdir().expect("folder");
     let mut manifest = base();

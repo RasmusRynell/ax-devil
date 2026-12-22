@@ -15,6 +15,7 @@ const decoder = (handler: string, ...extensions: string[]): DecoderInfo => ({
   handler,
   display_name: handler,
   extensions,
+  topics: [],
   live: true,
   options: [],
 });

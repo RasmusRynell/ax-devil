@@ -3,6 +3,7 @@ import type {
   HandlersInfo,
   LiveExpansions,
   LiveResolutions,
+  SourcesAnswer,
   SettingsState,
 } from "../generated/api";
 import { SETTINGS, type SettingKey } from "../generated/settings";
@@ -318,6 +319,7 @@ export interface Listing {
   /** Whether the list was asked for under the connection as it stands now. */
   fresh: boolean;
   choices: readonly string[];
+  recommendations: SourcesAnswer["recommendations"];
 }
 
 /**
@@ -402,7 +404,16 @@ export function OverlayGroup({
   if (mqttInvalid && !mqttExpanded) setMqttExpanded(true);
   const mode = form.overlay;
   // Only a decoder of streaming, timestamped records can decode a live stream.
-  const decoders = (handlers?.decoders ?? []).filter((decoder) => decoder.live);
+  const live = (handlers?.decoders ?? []).filter((decoder) => decoder.live);
+  const topic = mode === "mqtt" ? form.source_key : form.topic;
+  const preferred =
+    mode === "mqtt" || mode === "datahub"
+      ? (lists[mode].recommendations.find(([choice]) => choice === topic)?.[1] ?? [])
+      : [];
+  const decoders = [
+    ...preferred.flatMap((id) => live.filter((decoder) => decoder.handler === id)),
+    ...live.filter((decoder) => !preferred.includes(decoder.handler)),
+  ];
   const modes = optionsOf("camera.overlay") as readonly (readonly [OverlayMode, string])[];
   // A saved handler that is no longer installed stays visible instead of a blank select.
   const missing =

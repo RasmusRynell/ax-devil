@@ -15,6 +15,7 @@ const DECODERS = [
     handler: "ADF_V1_FRAME",
     display_name: "ADF v1 Frame",
     extensions: [],
+    topics: ["com.axis.scene.frame.v1"],
     options: [],
     live: true,
   },

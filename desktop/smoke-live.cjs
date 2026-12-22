@@ -153,7 +153,7 @@ module.exports.run = async ({ window }) =>
           focus_position: 0.63, zoom_moving: false, focus_moving: false
         }]}));
         if (url === "/api/live/resolutions") return Promise.resolve(Response.json({listed:true, common:[], heads:[]}));
-        if (url === "/api/live/sources") return Promise.resolve(Response.json({overlay:"datahub", topics:[]}));
+        if (url === "/api/live/sources") return Promise.resolve(Response.json({choices:[], recommendations:[]}));
         return window.realFetch(url, init);
       };
     })()`);

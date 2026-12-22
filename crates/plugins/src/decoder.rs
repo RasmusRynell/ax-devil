@@ -36,6 +36,7 @@ impl PluginDecoder {
             plugin: program.manifest().id.clone(),
             name: handler.name.clone(),
             extensions: handler.extensions.clone(),
+            topics: handler.topics.clone(),
             description: handler.description.clone(),
             input_mode,
             live,

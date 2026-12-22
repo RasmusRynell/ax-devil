@@ -141,6 +141,69 @@ impl Handlers {
             .collect()
     }
 
+    /// The live decoders that declare they can decode `topic`, ordered by their declared preference (earliest position
+    /// in a decoder's `topics` list first, then registry order). An explicitly named decoder is still allowed whatever
+    /// its `topics` say.
+    ///
+    /// A declared topic without `#` matches both an exact topic (`com.axis.scene.frame.v1`) and a keyed instance such
+    /// as an MQTT analytics data source (`com.axis.scene.frame.v1#1`). A declared topic containing `#` requires an
+    /// exact match.
+    pub fn decoders_for_topic(&self, topic: &str) -> Vec<&Arc<dyn Decoder>> {
+        self.ranked_decoders(topic)
+            .into_iter()
+            .map(|(_, _, decoder)| decoder)
+            .collect()
+    }
+
+    fn ranked_decoders(&self, topic: &str) -> Vec<(usize, usize, &Arc<dyn Decoder>)> {
+        let topic = topic.trim();
+        if topic.is_empty() {
+            return Vec::new();
+        }
+        let mut ranked: Vec<(usize, usize, &Arc<dyn Decoder>)> = self
+            .decoders
+            .iter()
+            .enumerate()
+            .filter_map(|(registry_index, decoder)| {
+                let spec = decoder.spec();
+                if !spec.live {
+                    return None;
+                }
+                let rank = spec
+                    .topics
+                    .iter()
+                    .position(|declared| matches_topic(topic, declared))?;
+                Some((rank, registry_index, decoder))
+            })
+            .collect();
+        ranked.sort_by_key(|&(rank, registry_index, _)| (rank, registry_index));
+        ranked
+    }
+
+    /// Decodable camera choices and their ordered handler ids. Prefer the best match,
+    /// breaking ties by registry order and then camera order.
+    pub fn recommendations(&self, choices: &[String]) -> Vec<(String, Vec<String>)> {
+        let mut matches: Vec<_> = choices
+            .iter()
+            .filter_map(|choice| {
+                let ranked = self.ranked_decoders(choice);
+                let &(rank, index, _) = ranked.first()?;
+                let ids = ranked
+                    .into_iter()
+                    .map(|(_, _, decoder)| decoder.spec().id.clone())
+                    .collect();
+                Some(((rank, index), (choice.clone(), ids)))
+            })
+            .collect();
+        matches.sort_by_key(|(key, _)| *key);
+        matches.into_iter().map(|(_, entry)| entry).collect()
+    }
+
+    /// The highest-priority live decoder that declares it can decode `topic`, if any.
+    pub fn preferred_decoder_for_topic(&self, topic: &str) -> Option<&Arc<dyn Decoder>> {
+        self.decoders_for_topic(topic).into_iter().next()
+    }
+
     /// The playlist resolvers in registry order.
     pub fn resolvers(&self) -> &[Arc<dyn PlaylistResolver>] {
         &self.resolvers
@@ -152,6 +215,17 @@ impl Handlers {
             .iter()
             .find(|resolver| resolver.spec().id == id)
     }
+}
+
+/// Whether `topic` matches `declared` (see [`Handlers::decoders_for_topic`]).
+fn matches_topic(topic: &str, declared: &str) -> bool {
+    if topic == declared {
+        return true;
+    }
+    !declared.contains('#')
+        && topic
+            .split_once('#')
+            .is_some_and(|(base, _)| base == declared)
 }
 
 /// Whether the lowercased file `name` has this lowercase `extension` (see [`Handlers::decoders_for`]).
@@ -345,5 +419,66 @@ mod tests {
         assert_eq!(found(".txt"), ["ANY"]);
         // A named decoder is taken without looking at its extensions.
         assert!(handlers.decoder("MOT_FILE").is_some());
+    }
+
+    #[test]
+    fn live_decoders_match_declared_topics_in_preference_order_including_mqtt_instance_keys() {
+        let live_with = |id: &str, topics: &[&str], live: bool| -> Arc<dyn Decoder> {
+            let adf = Handlers::built_in()
+                .decoder("ADF_V1_FRAME")
+                .unwrap()
+                .spec()
+                .clone();
+            Arc::new(Reads(Spec {
+                id: id.into(),
+                topics: topics.iter().map(|&t| t.to_owned()).collect(),
+                live,
+                ..adf
+            }))
+        };
+        let handlers = Handlers::built_in().with_decoders([
+            live_with("SECONDARY", &["com.acme.alt", "com.acme.shared"], true),
+            live_with("PRIMARY", &["com.acme.shared"], true),
+            live_with("OFFLINE_ONLY", &["com.acme.offline"], false),
+            live_with("CHANNEL_TWO", &["com.acme.chan#2"], true),
+        ]);
+        let ids = |topic: &str| -> Vec<String> {
+            handlers
+                .decoders_for_topic(topic)
+                .into_iter()
+                .map(|d| d.spec().id.clone())
+                .collect()
+        };
+
+        assert_eq!(ids("com.axis.scene.frame.v1"), ["ADF_V1_FRAME"]);
+        assert_eq!(ids("com.axis.scene.frame.v1#1"), ["ADF_V1_FRAME"]);
+        assert_eq!(
+            ids("com.axis.scene.object_snapshot.v1"),
+            ["ADF_V1_OBJECT_SNAPSHOT"]
+        );
+        assert_eq!(
+            ids("com.axis.analytics_scene_description.v0.beta#1"),
+            ["ADF_BETA_FRAME"]
+        );
+        // PRIMARY declares com.acme.shared at index 0, SECONDARY at index 1, so PRIMARY wins.
+        assert_eq!(ids("com.acme.shared"), ["PRIMARY", "SECONDARY"]);
+        let choices = ["unknown", "com.acme.shared#2", "com.acme.alt"].map(String::from);
+        let recommendations = handlers.recommendations(&choices);
+        assert_eq!(recommendations[0].0, "com.acme.alt");
+        assert_eq!(recommendations[1].1, ["PRIMARY", "SECONDARY"]);
+        assert_eq!(
+            handlers
+                .preferred_decoder_for_topic("com.acme.shared")
+                .map(|d| d.spec().id.as_str()),
+            Some("PRIMARY")
+        );
+        // Non-live decoders are excluded from live topic lookup.
+        assert!(ids("com.acme.offline").is_empty());
+        assert!(ids("com.axis.scene.object_track.v1").is_empty());
+        // A declared topic with `#` matches only that exact instance.
+        assert_eq!(ids("com.acme.chan#2"), ["CHANNEL_TWO"]);
+        assert!(ids("com.acme.chan#1").is_empty());
+        assert!(ids("com.acme.chan").is_empty());
+        assert!(ids("  ").is_empty());
     }
 }

@@ -38,6 +38,7 @@ pub(crate) async fn get_handlers(State(state): State<AppState>) -> Json<Handlers
             display_name: spec.name.clone(),
             description: spec.description.clone(),
             extensions: spec.extensions.clone(),
+            topics: spec.topics.clone(),
             options: spec.options.fields.clone(),
             live: decoder.spec().live,
         }
@@ -200,6 +201,7 @@ mod tests {
             plugin: plugin.into(),
             name: format!("{handler} from {plugin}"),
             extensions: vec![".listed".into()],
+            topics: Vec::new(),
             description: None,
             input_mode: InputMode::Document,
             live: false,

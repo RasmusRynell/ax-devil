@@ -43,6 +43,7 @@ impl CvatDecoder {
                 plugin: "axis-cvat".to_owned(),
                 name: "CVAT".to_owned(),
                 extensions: vec![".xml".to_owned()],
+                topics: Vec::new(),
                 description: None,
                 input_mode: InputMode::Document,
                 live: false,

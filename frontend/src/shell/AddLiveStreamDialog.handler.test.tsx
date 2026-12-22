@@ -12,11 +12,26 @@ const HANDLERS = {
       handler: "ADF_V1_FRAME",
       display_name: "ADF v1 Frame",
       extensions: [],
+      topics: ["com.axis.scene.frame.v1"],
       options: [],
       live: true,
     },
-    { handler: "ONVIF_XML", display_name: "ONVIF XML", extensions: [], options: [], live: true },
-    { handler: "FILE", display_name: "File only", extensions: [], options: [], live: false },
+    {
+      handler: "ONVIF_XML",
+      display_name: "ONVIF XML",
+      extensions: [],
+      topics: [],
+      options: [],
+      live: true,
+    },
+    {
+      handler: "FILE",
+      display_name: "File only",
+      extensions: [],
+      topics: [],
+      options: [],
+      live: false,
+    },
   ],
   resolvers: [],
 };
@@ -29,7 +44,13 @@ installFakeSession({
         await handlers;
         return Response.json(HANDLERS);
       }
-      return Response.json({ listed: false, common: [], heads: [], topics: [], sources: [] });
+      return Response.json({
+        listed: false,
+        common: [],
+        heads: [],
+        choices: [],
+        recommendations: [],
+      });
     });
   },
 });
@@ -102,7 +123,7 @@ it("says the data handlers did not load, and lists them once Retry gets them", a
   let fail = true;
   vi.stubGlobal("fetch", async (url: string) =>
     url !== "/api/handlers"
-      ? Response.json({ listed: false, common: [], heads: [], topics: [], sources: [] })
+      ? Response.json({ listed: false, common: [], heads: [], choices: [], recommendations: [] })
       : fail
         ? Response.json({ code: "Internal", params: {}, reason: "Backend busy" }, { status: 500 })
         : Response.json(HANDLERS),
@@ -117,4 +138,46 @@ it("says the data handlers did not load, and lists them once Retry gets them", a
     expect(optionLabels(screen.getByLabelText("Data handler"))).toContain("ADF v1 Frame"),
   );
   expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+});
+
+it("auto-selects a matching decoder when switching topics while still allowing manual override", async () => {
+  const withPlugin = {
+    decoders: [
+      ...HANDLERS.decoders,
+      {
+        handler: "acme_frames",
+        display_name: "Acme Frames",
+        extensions: [],
+        topics: ["com.acme.frames"],
+        options: [],
+        live: true,
+      },
+    ],
+    resolvers: [],
+  };
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url === "/api/handlers") return Response.json(withPlugin);
+    if (url === "/api/live/sources") {
+      return Response.json({
+        choices: ["com.axis.scene.frame.v1", "com.acme.frames"],
+        recommendations: [
+          ["com.axis.scene.frame.v1", ["ADF_V1_FRAME"]],
+          ["com.acme.frames", ["acme_frames"]],
+        ],
+      });
+    }
+    return Response.json({ listed: false, common: [], heads: [] });
+  });
+  await open();
+  pick("Overlay mode", "DataHub WebSocket");
+  await waitFor(() =>
+    expect(optionLabels(screen.getByLabelText("DataHub topic"))).toContain("com.acme.frames"),
+  );
+  expect(value("Data handler")).toBe("ADF v1 Frame");
+  pick("DataHub topic", "com.acme.frames");
+  expect(value("Data handler")).toBe("Acme Frames");
+  expect(optionLabels(screen.getByLabelText("Data handler"))[1]).toBe("Acme Frames");
+  // Manual override sticks.
+  pick("Data handler", "ONVIF XML");
+  expect(value("Data handler")).toBe("ONVIF XML");
 });

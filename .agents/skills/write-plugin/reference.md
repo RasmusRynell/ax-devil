@@ -40,6 +40,7 @@ Decoder handler (`"kind": "decoder"`):
 | `input` | yes | `"document"`: the request line is followed by the raw document bytes on stdin, then EOF. `"stream"`: the records follow on stdin one at a time ([Stream](#stream)); a file is read line by line, and with `time` in `bases` the decoder also takes live sources |
 | `scene_version` | yes | The Scene version written, `"4.3"` (`"4.0"` to `"4.2"` output still loads); a different major or a newer minor does not load |
 | `extensions` | no | File name endings the decoder opens, lowercase with the dot, such as `.acme.jsonl`. Without any, it is picked only by id |
+| `topics` | no | Distinct live topics the decoder guarantees it reads, preferred first. No whitespace. `topic` also matches MQTT `topic#1` |
 | `bases` | no | `["frame"]`, `["time"]` or both: what a lane may match your records to video frames by. Frame: record k belongs to frame k (or the frame number you key by); a record is a `skipped` line or the samples in a row with one start key. Time: by the records' timestamps. Default `["frame"]` |
 | `default_basis` | no | One of `bases`, the one a lane starts with; default the first listed |
 | `options` | no | A list of fields, below, of kind `text`, `choice`, `file`, `folder` or `integer` only |

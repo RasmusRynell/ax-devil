@@ -36,6 +36,9 @@ pub struct Spec {
     /// File name endings the decoder reads: lowercase, with the dot. Empty means it may read any file. See
     /// `Handlers::decoders_for` for how they are compared.
     pub extensions: Vec<String>,
+    /// Live topics or data source keys the decoder guarantees it can decode, ordered by preference (first is most
+    /// preferred). Empty means none declared. See `Handlers::decoders_for_topic` for how they are compared.
+    pub topics: Vec<String>,
     /// How a reader splits input into records for this decoder.
     pub input_mode: InputMode,
     /// Whether this decoder can consume a live stream of timestamped records.
