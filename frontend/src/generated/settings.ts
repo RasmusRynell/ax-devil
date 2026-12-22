@@ -970,6 +970,24 @@ export const COMMANDS = [
     "description": null
   },
   {
+    "id": "next-difference",
+    "label": "Next Difference",
+    "category": "Playback",
+    "scope": "view",
+    "key": "D",
+    "repeats": false,
+    "description": null
+  },
+  {
+    "id": "previous-difference",
+    "label": "Previous Difference",
+    "category": "Playback",
+    "scope": "view",
+    "key": "Shift+D",
+    "repeats": false,
+    "description": null
+  },
+  {
     "id": "previous-entry",
     "label": "Previous Playlist Entry",
     "category": "Navigation",

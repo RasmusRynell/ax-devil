@@ -233,6 +233,7 @@ impl<I: Incoming> Live<'_, I> {
             }
             Some(Ok(
                 ClientMessage::FileQuery(FileQueryWire { lane, request, .. })
+                | ClientMessage::SamplePage { lane, request, .. }
                 | ClientMessage::Appearances(AppearancesWire { lane, request, .. })
                 | ClientMessage::EventQuery(EventQueryWire { lane, request, .. })
                 | ClientMessage::FindEvent(FindEventWire { lane, request, .. })

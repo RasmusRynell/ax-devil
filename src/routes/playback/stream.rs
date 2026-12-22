@@ -239,6 +239,17 @@ impl<I: Incoming> Playing<'_, I> {
                 self.file_scopes
                     .ask(self.lanes.overlays(), self.gate.is_own(), wire)
             }
+            Some(Ok(ClientMessage::SamplePage {
+                lane,
+                request,
+                start,
+            })) => self.file_scopes.samples(
+                self.lanes.overlays(),
+                self.gate.is_own(),
+                lane,
+                request,
+                start,
+            ),
             Some(Ok(ClientMessage::Appearances(wire))) => {
                 self.file_scopes
                     .ask_appearances(self.lanes.overlays(), self.gate.is_own(), wire)

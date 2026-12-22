@@ -156,6 +156,16 @@ pub enum ClientMessage {
     },
     /// Asks for rows of a lane's File scope list; the answer is `File`.
     FileQuery(FileQueryWire),
+    /// Asks for a bounded page of the lane's matched samples, independent of playback.
+    SamplePage {
+        /// Lane in the open recording.
+        lane: u16,
+        /// Identifies the answer among File scope requests.
+        request: u32,
+        /// First video frame to include.
+        #[ts(type = "number")]
+        start: u64,
+    },
     /// Stops wanting a lane's File scope list: the lane's running or waiting query is cancelled and never answered, and
     /// what the backend kept for the lane's paging is dropped. Nothing is sent back. A lane the video
     /// does not have ends the session, as for `FileQuery`.

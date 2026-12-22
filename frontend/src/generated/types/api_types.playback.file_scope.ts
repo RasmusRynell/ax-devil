@@ -48,7 +48,15 @@ unavailable: FileScopeUnavailable, };
 /**
  * What a found File scope answer holds, by the kind of request it answers.
  */
-export type FileBody = { "kind": "Objects", 
+export type FileBody = { "kind": "SamplePage", 
+/**
+ * First video frame in the page.
+ */
+start: number, 
+/**
+ * Frame count and base64 Sample Item, or null when there is nothing to draw.
+ */
+runs: Array<[number, string | null]>, } | { "kind": "Objects", 
 /**
  * How many objects the video shows that the class toggles keep.
  */

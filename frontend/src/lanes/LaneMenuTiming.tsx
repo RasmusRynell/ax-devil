@@ -39,9 +39,7 @@ function percent(matched: number, samples: number): number {
 const seconds = (us: number) => `${(Math.abs(us) / 1e6).toFixed(1)} s`;
 
 /** How loudly an alignment speaks: a file mostly off the frames is wrong, one that ends far or misses some frames needs a look. */
-export function alignmentTone(
-  alignment: AlignmentWire | null | undefined,
-): "danger" | "caution" | null {
+function alignmentTone(alignment: AlignmentWire | null | undefined): "danger" | "caution" | null {
   if (alignment?.verdict === "weak") return "danger";
   if (alignment?.verdict === "ends_far" || alignment?.verdict === "partial") return "caution";
   return null;
@@ -58,7 +56,7 @@ function Alignment({
   alignment: AlignmentWire | null;
 }) {
   const share = alignment && percent(alignment.matched, alignment.samples);
-  // The lane's warning icon flags unmatched samples, so the line itself stays plain.
+  // The viewer's warnings flag unmatched samples, so the line itself stays plain.
   const tone = alignment?.verdict === "partial" ? null : alignmentTone(alignment);
   const toned = tone ? TONE_TEXT[tone] : "";
   return (

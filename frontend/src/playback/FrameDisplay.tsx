@@ -14,6 +14,8 @@ import { FRESH_MEMORY, type FieldId, type InspectorMemory } from "../inspect/fie
 import { ContextMenu } from "../kit/ContextMenu";
 import type { LaneDisplay, Selection } from "../lanes/contract";
 import { comparisonNames } from "../lanes/comparisonNames";
+import { useDifferences } from "../lanes/LaneMenuDiff";
+import { useDifferenceNavigation, type Recording } from "./DifferenceNavigation";
 import {
   comparisonCommand,
   comparisonEntries,
@@ -39,6 +41,7 @@ import { LaneGrid } from "./LaneGrid";
 import { ObjectLayer, type ObjectLayerHandle } from "./ObjectLayer";
 import type { Geometry } from "./renderer";
 import { useSharedViewport } from "./sharedViewport";
+import { ViewerWarnings } from "./ViewerWarnings";
 import type { TransportTools } from "./Transport";
 import type { PlaybackView } from "./view";
 import { FIT, ZOOM_STEP } from "./viewport";
@@ -63,6 +66,7 @@ export type FrameSource = LaneDisplay &
  */
 export function FrameDisplay({
   source,
+  recording,
   view,
   viewer,
   item,
@@ -82,6 +86,7 @@ export function FrameDisplay({
   children,
 }: {
   source: FrameSource;
+  recording?: Recording;
   view: PlaybackView;
   viewer: number;
   item: string;
@@ -130,6 +135,8 @@ export function FrameDisplay({
   // The media tools' pages, lists and width, kept while they are closed; the selected object is the page on top.
   const { outlined, pick, chooseLane, panel } = useMediaTools(source, objectDetails, tools, source);
   const shown = useMemo(() => shownLanes(view.lanes, hidden, entry), [view.lanes, hidden, entry]);
+  const diff = useDifferences(view.lanes, shown, comparisons);
+  const navigation = useDifferenceNavigation(recording, view, diff, canSeek);
   const fullscreen = useLaneFullscreen(pane, shown, source);
   const shownViewport = useRef(viewport);
   shownViewport.current = viewport;
@@ -198,13 +205,14 @@ export function FrameDisplay({
     useMemo(
       () => ({
         ...actions(),
+        ...navigation.actions,
         "zoom-in": () => zoom(ZOOM_STEP),
         "zoom-out": () => zoom(1 / ZOOM_STEP),
         "zoom-reset": () => onViewport?.(FIT),
         "media-tools": toggleTools,
         "lane-fullscreen": fullscreen.toggle,
       }),
-      [actions, zoom, onViewport, toggleTools, fullscreen.toggle],
+      [actions, navigation.actions, zoom, onViewport, toggleTools, fullscreen.toggle],
     ),
   );
   return (
@@ -290,6 +298,7 @@ export function FrameDisplay({
                   objectDetails={objectDetails}
                   laneNames={laneNames}
                   comparisons={comparisons}
+                  diff={diff}
                   onHover={hover}
                   onSelect={pick}
                   onDrawn={drawn}
@@ -304,8 +313,12 @@ export function FrameDisplay({
               {overlay}
             </div>
             {/* With every lane hidden there is nothing to play: no bar, so no pick or press outlives the lanes. */}
+            {navigation.bar}
             {!allHidden(view.lanes, shown) &&
               bar({
+                warnings: (
+                  <ViewerWarnings video={view.warnings} lanes={view.lanes} names={comparisons} />
+                ),
                 open: tools,
                 selected: outlined && view.selection != null,
                 shortcut: shortcuts["media-tools"] ?? null,

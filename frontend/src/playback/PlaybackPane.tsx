@@ -3,9 +3,6 @@ import { useAddBookmark, useSeekRequest } from "../bookmarks/viewerLink";
 import { useSettings } from "../client/settings";
 import { ExportDialog, ExportNotice } from "../export/ExportDialog";
 import { choicesOf } from "../export/lanes";
-import { Icon } from "../kit/Icon";
-import { NoticeList } from "../kit/NoticeList";
-import { Popover } from "../kit/Popover";
 import { useAllowed, useDoc, useSessionId } from "../session/session";
 import { useHeaderDetails } from "../viewer/actions";
 import { bindViewer, type BoundViewer } from "../viewer/bound";
@@ -111,6 +108,7 @@ export function Playback({
   return (
     <FrameDisplay
       source={stream}
+      recording={stream}
       view={view}
       viewer={viewer}
       item={item}
@@ -133,20 +131,6 @@ export function Playback({
           onBookmark={allowed.content ? addBookmark : undefined}
           bookmarkShortcut={shortcuts["add-bookmark"] ?? null}
           bookmarkedFrames={bookmarkedFrames}
-          warnings={
-            view.warnings.length > 0 && (
-              <div data-keeps-chrome="warnings" className="flex shrink-0">
-                <Popover
-                  onCanvas
-                  label={`${name}: warnings`}
-                  trigger={<Icon name="triangle-alert" />}
-                  className="size-row justify-center"
-                >
-                  <NoticeList notices={view.warnings.map((problem) => ({ problem }))} />
-                </Popover>
-              </div>
-            )
-          }
         />
       )}
       waiting={<Opening view={view} name={name} />}

@@ -76,6 +76,8 @@ export const MENUS: readonly { label: string; items: readonly Layout[] }[] = [
         viewer("step-back"),
         viewer("step-forward-10"),
         viewer("step-back-10"),
+        viewer("next-difference"),
+        viewer("previous-difference"),
         SEPARATOR,
         viewer("speed-up"),
         viewer("speed-down"),

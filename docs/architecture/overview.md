@@ -88,10 +88,10 @@ tells the viewer its data window and every sample it stops holding, within a byt
 opens; the viewer evicts only on that word. Revisions drop stale items, so there are no acknowledgements or per-seek
 epochs.
 
-File scope lists a lane's whole file, which no window holds: `scene-store` builds a history at ingest, and the socket
-answers one query per lane (a newer one cancels the older) with one page of rows, placed on the video under the lane's
-Lane Policy. Replies name their revisions and no frame, so the gate never holds them; only a viewer with its own
-authority is answered, and it needs the ingest ended.
+File scope reaches beyond the playback window only for viewers that choose their own frames, after ingest ends.
+Each kind of query returns a page under the lane's data and policy revisions; a newer query replaces the older one.
+Lists use `scene-store` history. A viewer comparing two overlays pages through their matched Sample Items
+instead, so scanning and drawing use one comparison rule without seeking or decoding video.
 
 Per lane, `frontend/src/present/` compiles the lane's catalog document (served over the socket, built-in or user; a
 changed user file is pushed to the sockets that asked for it), filters rows, evaluates Marks from the Sample Item, lays
