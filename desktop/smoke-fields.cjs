@@ -9,9 +9,7 @@ const {
   SHOWN,
   SMOKE_ROOT,
   colourCount,
-  delay,
   goToFrame,
-  laneCells,
   page,
   setTheme,
   setView,
@@ -54,7 +52,7 @@ module.exports.run = () =>
       // A real left click on the middle of a lane's picture, where both cars are. Opening or closing the media tools
       // resizes the canvas at once, but the lane cells follow a moment later; until the last cell ends where the canvas
       // does, and the click point has stopped moving, a click lands where the lanes used to be.
-      const select = async (lane) => {
+      const picture = async (lane) => {
         // The pane follows the area a frame behind, and the lanes follow the pane: wait for the pane to fill the area.
         await wait(`(() => {
           const area = document.querySelector('main > div');
@@ -65,15 +63,20 @@ module.exports.run = () =>
           const headers = document.querySelectorAll('[data-lane-header]');
           const cells = document.querySelectorAll('[data-cursor-id^="frame:"]');
           const end = document.querySelector('canvas[role=img]').getBoundingClientRect().right;
-          return headers.length > 0 && cells.length === headers.length && Math.abs(headers[headers.length - 1].getBoundingClientRect().right - end) <= 1;
+          return headers.length === 2 && cells.length === headers.length && Math.abs(headers[headers.length - 1].getBoundingClientRect().right - end) <= 1;
         })()`);
-        const { x, y } = await settled(
+        return settled(
           window,
           `(() => {
           const r = document.querySelectorAll('[data-cursor-id^="frame:"]')[${lane}].getBoundingClientRect();
-          return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+          return { x: r.left, y: r.top, right: r.right, bottom: r.bottom };
         })()`,
         );
+      };
+      const select = async (lane) => {
+        const rect = await picture(lane);
+        const x = Math.round((rect.x + rect.right) / 2);
+        const y = Math.round((rect.y + rect.bottom) / 2);
         for (const type of ["mouseMove", "mouseDown", "mouseUp"])
           window.webContents.sendInputEvent({ type, x, y, button: "left", clickCount: 1 });
         await wait(`document.querySelector('${INSPECTOR} [aria-busy=false]')`);
@@ -85,14 +88,9 @@ module.exports.run = () =>
       // The media tools show the page of the object picked on a picture.
       pressShortcut(window, "Ctrl+B");
       await wait(`document.querySelector('${PANEL}')`);
-      const cells = await until(async () => {
-        const found = await laneCells(window);
-        return found.length === 2 && found;
-      }, "two lanes");
-      for (const cell of cells) {
-        const deadline = Date.now() + 5000;
-        while ((await colourCount(window, cell)) === 0 && Date.now() < deadline) await delay(100);
-        assert.ok(await colourCount(window, cell), `${cell.label}: no boxes on frame 0`);
+      for (const lane of [0, 1]) {
+        const rect = await picture(lane);
+        await until(() => colourCount(window, rect), `boxes in lane ${lane + 1} on frame 0`);
       }
 
       // The first lane's car: its class and score, its colours as swatches under their attribute, and its motion.
