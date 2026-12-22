@@ -6,7 +6,13 @@
  * events share, and tells the backend to free what it kept for a lane when none of them wants it any more.
  */
 
-import type { FileBody, FileRowWire, FileSortWire, Located } from "../generated/api";
+import type {
+  DifferencesWire,
+  FileBody,
+  FileRowWire,
+  FileSortWire,
+  Located,
+} from "../generated/api";
 import { Appearances } from "./appearances";
 import { FileEvents } from "./fileEvents";
 import {
@@ -90,6 +96,41 @@ const OBJECTS: FileRequestSpec<"Objects", Wanted, Basis & { classes: number[] },
       : null,
 };
 
+type WantedDifferences = Pick<DifferencesWire, "peer" | "start" | "options">;
+export type DifferencePage = Extract<FileBody, { kind: "Differences" }> & { data: number };
+
+function differences(host: FileRequestsHost, masks: boolean) {
+  return new FileRequests<"Differences", WantedDifferences, Basis, DifferencePage>(
+    {
+      kind: "Differences",
+      shape: "lookup",
+      basis: basisOf,
+      message: (lane, request, wanted) => ({
+        type: "Differences",
+        lane,
+        request,
+        masks,
+        ...wanted,
+      }),
+      page: (body, { peer, start }, data) => {
+        const state = host.lanes.states[peer];
+        return body.start === start &&
+          body.peer_data === readyOf(state)?.data_revision &&
+          body.peer_policy === state.policyRevision
+          ? { ...body, data }
+          : null;
+      },
+    },
+    // A handoff can refresh File scope before the comparison controls unmount.
+    {
+      ...host,
+      send: (message) => {
+        if (host.owner()) host.send(message);
+      },
+    },
+  );
+}
+
 export class FileScope {
   readonly #send: (message: ClientMessage) => void;
   readonly #listeners = new Set<() => void>();
@@ -99,13 +140,9 @@ export class FileScope {
   readonly appearances: Appearances;
   /** The events the lane's file holds. */
   readonly events: FileEvents;
-  /** Consecutive samples for a whole-video comparison, independent of the objects list. */
-  readonly samples: FileRequests<
-    "SamplePage",
-    number,
-    Basis,
-    Extract<FileBody, { kind: "SamplePage" }>
-  >;
+  /** Scan pages and playback masks advance independently for the same pair. */
+  readonly differences: ReturnType<typeof differences>;
+  readonly masks: ReturnType<typeof differences>;
   #ids = 0;
   #owner = true;
 
@@ -128,22 +165,15 @@ export class FileScope {
     this.#objects = new FileRequests(OBJECTS, host);
     this.appearances = new Appearances(host);
     this.events = new FileEvents(host);
-    this.samples = new FileRequests(
-      {
-        kind: "SamplePage",
-        shape: "lookup",
-        basis: basisOf,
-        message: (lane, request, start) => ({ type: "SamplePage", lane, request, start }),
-        page: (body, start) => (body.start === start ? body : null),
-      },
-      host,
-    );
+    this.differences = differences(host, false);
+    this.masks = differences(host, true);
     this.#requests = [
       this.#objects,
       this.appearances.requests,
       this.events.list,
       this.events.one,
-      this.samples,
+      this.differences,
+      this.masks,
     ];
   }
 

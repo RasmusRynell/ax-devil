@@ -7,6 +7,7 @@
 //!
 //! [`serial`] writes Scenes as JSON (goldens, the plugin wire) and postcard (cache artifacts) from one data model.
 
+pub mod differences;
 mod error;
 mod filter;
 mod geometry;

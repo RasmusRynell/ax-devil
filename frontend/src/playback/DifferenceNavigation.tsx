@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSettings } from "../client/settings";
 import { IconButton } from "../kit/IconButton";
 import type { useDifferences } from "../lanes/LaneMenuDiff";
 import type { LaneState } from "../lanes/lanes";
-import { useFollowing } from "../session/session";
 import type { ViewerActions } from "../viewer/actions";
+import { awaitingMasks, watchMasks, type DifferenceFilter } from "./differenceMasks";
 import { differencePosition, scanDifferences, type ScanResult } from "./differenceScan";
 import { usePlaylistDifferences } from "./playlistDifferences";
 import type { PlaybackStream } from "./stream";
@@ -17,7 +17,7 @@ function basis(lane?: LaneState) {
   if (!status || status === "plain" || status.status === "Loading") return "loading";
   if (status.status === "Failed" || status.ingest.state === "Incomplete") return "failed";
   if (status.ingest.state === "Reading") return "loading";
-  return `${status.data_revision}:${lane.policyRevision}`;
+  return `${lane.source}:${status.data_revision}:${lane.policyRevision}`;
 }
 
 /** Keep scan results scoped to one recording, lane pair, timing and comparison rule set. */
@@ -27,9 +27,8 @@ export function useDifferenceNavigation(
   diff: ReturnType<typeof useDifferences>,
   canSeek: boolean,
 ) {
-  const following = useFollowing();
   const { shortcuts } = useSettings();
-  const { comparison, enabled } = diff;
+  const { comparison, enabled, following } = diff;
   const a = basis(comparison ? view.lanes[comparison.a] : undefined);
   const b = basis(comparison ? view.lanes[comparison.b] : undefined);
   const count = view.status === "ready" ? view.frameCount : 0;
@@ -47,6 +46,33 @@ export function useDifferenceNavigation(
       return null;
     return { recording, comparison, count, a, b };
   }, [recording, comparison, count, following, a, b]);
+  const masks = useRef<ReturnType<typeof watchMasks> | null>(null);
+  const [cached, setCached] = useState<{
+    scan: typeof scan;
+    result: DifferenceFilter | string;
+  } | null>(null);
+  const frame = view.shown?.sequenceId ?? view.playhead;
+  useEffect(() => {
+    setCached(null);
+    if (!scan) return;
+    const watcher = watchMasks(scan.recording.files, scan.comparison, scan.count, (result) =>
+      setCached({ scan, result }),
+    );
+    masks.current = watcher;
+    return () => {
+      watcher.stop();
+      masks.current = null;
+    };
+  }, [scan]);
+  useEffect(() => masks.current?.show(frame), [scan, frame]);
+  const maskResult = scan && cached?.scan === scan ? cached.result : undefined;
+  const filter = useMemo(
+    () =>
+      scan && typeof maskResult !== "string"
+        ? (maskResult ?? awaitingMasks(scan.comparison))
+        : undefined,
+    [scan, maskResult],
+  );
   const [answer, setAnswer] = useState<{ scan: typeof scan; result: ScanResult } | null>(null);
   useEffect(() => {
     setAnswer(null);
@@ -69,25 +95,29 @@ export function useDifferenceNavigation(
     recording,
     view.status,
     enabled && canSeek && !following,
-    !comparison || failed,
+    !comparison || failed || !!view.frameError || typeof maskResult === "string",
     result,
   );
   const actions = useMemo((): ViewerActions => {
     if (!recording || !runs?.length || !canSeek) return {};
     const jump = (direction: "next" | "previous") => {
-      const target = differencePosition(runs, recording.getSnapshot().playhead)[direction];
+      const { playing, shown, playhead } = recording.getSnapshot();
+      const target = differencePosition(runs, playing && shown ? shown.sequenceId : playhead)[
+        direction
+      ];
       if (target === undefined) return;
       recording.pause();
       recording.seek(target);
     };
     return { "next-difference": () => jump("next"), "previous-difference": () => jump("previous") };
   }, [recording, runs, canSeek]);
-  if (!recording || !enabled) return { actions, bar: null };
+  if (!recording || !enabled) return { actions, bar: null, filter };
   const summary = () => {
-    if (!comparison) return "Comparison pair missing";
     if (following) return "Not available while following";
+    if (!comparison) return "Comparison pair missing";
     if (failed) return "Overlay incomplete or failed";
     if (!scan) return "Reading overlays…";
+    if (typeof maskResult === "string") return maskResult;
     if (!result) return "Scanning…";
     if ("status" in result) return result.status;
     if ("progress" in result) return `Scanning ${result.progress}%`;
@@ -130,5 +160,5 @@ export function useDifferenceNavigation(
       />
     </div>
   );
-  return { actions, bar };
+  return { actions, bar, filter };
 }

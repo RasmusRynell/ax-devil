@@ -154,7 +154,8 @@ pub(super) struct FileScopes {
     was_own: bool,
     cache: Arc<Cache>,
     objects: Latest,
-    samples: Latest,
+    scans: Latest,
+    masks: Latest,
     appearances: Latest,
     events: Events,
 }
@@ -167,30 +168,37 @@ impl FileScopes {
             was_own: false,
             cache: Arc::new(Cache::new(CACHE_BYTES)),
             objects: Latest::new(audience),
-            samples: Latest::new(audience),
+            scans: Latest::new(audience),
+            masks: Latest::new(audience),
             appearances: Latest::new(audience),
             events: Events::new(audience),
         }
     }
 
-    /// Reads a page for an overlay comparison without changing the viewer's playback window.
-    pub(super) fn samples(
+    /// Playback never waits behind a whole-recording scan.
+    pub(super) fn ask_differences(
         &mut self,
         overlays: &ViewerOverlays,
         own: bool,
-        lane: u16,
-        request: u32,
-        start: u64,
+        ask: api_types::playback::DifferencesWire,
     ) -> Flow<()> {
-        check_lane(overlays, lane)?;
+        check_lane(overlays, ask.lane)?;
+        check_lane(overlays, ask.peer)?;
+        if !(50..=100).contains(&ask.options.minimum_overlap)
+            || !(0.0..=1.0).contains(&ask.options.tolerance)
+        {
+            return Err(End::Failed(UserError::new(
+                ErrorCode::ProtocolViolation,
+                "Invalid overlay comparison tolerance",
+            )));
+        }
         self.was_own &= own;
-        self.samples.ask(
-            overlays,
-            &self.cache,
-            own,
-            (lane, request),
-            move |input, _, cancel, audience| samples::page(input, start, cancel, audience),
-        );
+        let jobs = if ask.masks {
+            &mut self.masks
+        } else {
+            &mut self.scans
+        };
+        jobs.compare(overlays, &self.cache, own, ask);
         Ok(())
     }
 
@@ -270,7 +278,8 @@ impl FileScopes {
     pub(super) fn authority(&mut self, overlays: &ViewerOverlays, own: bool, refused: bool) {
         if own && (!self.was_own || refused) {
             self.objects.ask_again(overlays, &self.cache);
-            self.samples.ask_again(overlays, &self.cache);
+            self.scans.ask_again(overlays, &self.cache);
+            self.masks.ask_again(overlays, &self.cache);
             self.appearances.ask_again(overlays, &self.cache);
             self.events.ask_again(overlays, &self.cache);
         }
@@ -289,7 +298,8 @@ impl FileScopes {
     pub(super) fn release(&mut self, overlays: &ViewerOverlays, lane: u16) -> Flow<()> {
         check_lane(overlays, lane)?;
         self.objects.release(lane);
-        self.samples.release(lane);
+        self.scans.release(lane);
+        self.masks.release(lane);
         self.appearances.release(lane);
         self.events.release(lane);
         self.cache.release(lane);
@@ -301,7 +311,8 @@ impl FileScopes {
         // Only the sets are polled, so a dropped call loses nothing; none of them ends.
         tokio::select! {
             reply = self.objects.next() => reply,
-            reply = self.samples.next() => reply,
+            reply = self.scans.next() => reply,
+            reply = self.masks.next() => reply,
             reply = self.appearances.next() => reply,
             reply = self.events.next() => reply,
         }
@@ -419,8 +430,8 @@ fn query(ask: &FileQueryWire) -> Query {
 
 mod appearances;
 mod cache;
+mod differences;
 mod events;
 mod latest;
-mod samples;
 #[cfg(test)]
 mod tests;

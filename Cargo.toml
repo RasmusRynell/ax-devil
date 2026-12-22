@@ -112,7 +112,6 @@ embed-assets = ["dep:rust-embed"]
 bzip2-rs = "0.1.2"
 api-types.workspace = true
 axum = { version = "0.8", features = ["ws"] }
-base64 = "0.22"
 bytes.workspace = true
 catalogs.workspace = true
 clap = { version = "4", features = ["derive", "string"] }

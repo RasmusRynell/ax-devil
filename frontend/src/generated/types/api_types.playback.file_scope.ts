@@ -24,6 +24,68 @@ request: number,
 entity: string, };
 
 /**
+ * Which fields make two overlay rows equivalent.
+ */
+export type DifferenceOptionsWire = { 
+/**
+ * Match by object ID rather than spatial overlap.
+ */
+by_id: boolean, 
+/**
+ * Require the requested box overlap.
+ */
+boxes: boolean, 
+/**
+ * Minimum intersection over union in percent.
+ */
+minimum_overlap: number, 
+/**
+ * Compare class names.
+ */
+classification: boolean, 
+/**
+ * Compare confidence scores.
+ */
+confidence: boolean, 
+/**
+ * Largest allowed difference in confidence.
+ */
+tolerance: number, 
+/**
+ * Comma-separated classification attribute names.
+ */
+attributes: string, };
+
+/**
+ * A scan returns only changed ranges. Playback asks independently for nearby row masks.
+ */
+export type DifferencesWire = { 
+/**
+ * First lane in the open recording.
+ */
+lane: number, 
+/**
+ * Second lane.
+ */
+peer: number, 
+/**
+ * Identifies this page request.
+ */
+request: number, 
+/**
+ * First video frame to compare.
+ */
+start: number, 
+/**
+ * Request playback masks instead of scan ranges.
+ */
+masks: boolean, 
+/**
+ * Viewer-local comparison rules.
+ */
+options: DifferenceOptionsWire, };
+
+/**
  * The answer to a File scope request (`FileQuery`, `Appearances`, `EventQuery` or `Event`): what the file holds, or
  * why it cannot be asked. The client matches it to its request by `ServerMessage::File`'s `lane` and `request`.
  */
@@ -48,15 +110,31 @@ unavailable: FileScopeUnavailable, };
 /**
  * What a found File scope answer holds, by the kind of request it answers.
  */
-export type FileBody = { "kind": "SamplePage", 
+export type FileBody = { "kind": "Differences", 
 /**
  * First video frame in the page.
  */
 start: number, 
 /**
- * Frame count and base64 Sample Item, or null when there is nothing to draw.
+ * First frame beyond this page.
  */
-runs: Array<[number, string | null]>, } | { "kind": "Objects", 
+end: number, 
+/**
+ * Second lane's data revision.
+ */
+peer_data: number, 
+/**
+ * Second lane's policy revision.
+ */
+peer_policy: number, 
+/**
+ * Half-open ranges of changed frames, for a scan.
+ */
+runs: Array<[number, number]>, 
+/**
+ * Sample indices followed by unchanged-row flags in Sample Item order, for playback.
+ */
+masks: Array<[number, number, Array<number>, Array<number>]>, } | { "kind": "Objects", 
 /**
  * How many objects the video shows that the class toggles keep.
  */

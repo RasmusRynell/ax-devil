@@ -122,10 +122,21 @@ const MOTION_STATES: [(MotionState, &str); 3] = [
 const HEADER_BYTES: usize = (COUNTS + SECTIONS) * 4;
 
 /// An entity that has a latest observation.
-struct Row<'a> {
-    entity: &'a Entity,
-    observation: &'a Observation,
-    primary: Option<&'a Classification>,
+pub(crate) struct Row<'a> {
+    pub(crate) entity: &'a Entity,
+    pub(crate) observation: &'a Observation,
+    pub(crate) primary: Option<&'a Classification>,
+}
+
+pub(crate) fn rows(scene: &Scene) -> impl Iterator<Item = Row<'_>> {
+    scene.entities().iter().filter_map(|entity| {
+        let observation = entity.latest_observation()?;
+        Some(Row {
+            entity,
+            observation,
+            primary: observation.primary_classification(),
+        })
+    })
 }
 
 /// The words of a row's class mask: bit `i % 32` of word `i / 32` set when option `i` of `policy` selects the entity
@@ -205,19 +216,7 @@ fn count(length: usize) -> Result<u32, SceneError> {
 ///
 /// `policy` supplies the class mask. Fails when the sample is too large for 32-bit offsets.
 pub fn encode_sample_item(scene: &Scene, policy: &FilterPolicy) -> Result<Vec<u8>, SceneError> {
-    let rows: Vec<Row> = scene
-        .entities()
-        .iter()
-        .filter_map(|entity| {
-            let observation = entity.latest_observation()?;
-            let primary = observation.primary_classification();
-            Some(Row {
-                entity,
-                observation,
-                primary,
-            })
-        })
-        .collect();
+    let rows: Vec<Row> = rows(scene).collect();
 
     let mut strings = Strings::new();
     let mut attributes = Attributes::new();
@@ -417,7 +416,7 @@ pub fn encode_sample_item(scene: &Scene, policy: &FilterPolicy) -> Result<Vec<u8
     Ok(item.bytes)
 }
 
-mod attributes;
+pub(crate) mod attributes;
 mod strings;
 use strings::Strings;
 #[cfg(test)]

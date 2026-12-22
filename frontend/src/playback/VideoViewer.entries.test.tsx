@@ -31,17 +31,20 @@ it("keeps the chosen slots across entries without substituting another visible l
   const base = readyLane().states[0];
   const lanes = ["A", "B", "C"].map((slot) => ({ ...base, label: slot, slot }));
   const { result, rerender } = renderHook(
-    ({ shown, suffix }) =>
+    ({ shown, suffix, slots }) =>
       useDifferences(
-        lanes.map((lane) => ({ ...lane, label: `${lane.slot}${suffix}` })),
+        lanes.map((lane, i) => ({ ...lane, slot: slots[i], label: `${lane.slot}${suffix}` })),
         shown,
+        false,
       ),
-    { initialProps: { shown: [0, 1, 2], suffix: "" } },
+    { initialProps: { shown: [0, 1, 2], suffix: "", slots: ["A", "B", "C"] } },
   );
   act(() => result.current.controls(0)!.choose("B", true));
-  rerender({ shown: [0, 2], suffix: "" });
+  rerender({ shown: [0, 2], suffix: "", slots: ["A", "B", "C"] });
   expect(result.current.comparison).toBeNull();
-  rerender({ shown: [0, 1, 2], suffix: " next" });
+  rerender({ shown: [0, 2], suffix: "", slots: ["X", "Y", "Z"] });
+  expect(result.current.comparison).toMatchObject({ a: 0, b: 2 });
+  rerender({ shown: [0, 1, 2], suffix: " next", slots: ["A", "B", "C"] });
   expect(result.current.comparison).toMatchObject({ a: 0, b: 1 });
 });
 const { list } = s.ids;
@@ -54,10 +57,17 @@ it("crosses empty videos in both directions and pauses at the near end's first c
     { start: 3, end: 6 },
     { start: 12, end: 17 },
   ];
+  let blocked = false;
   function Buttons({ index }: { index: number }) {
-    const button = usePlaylistDifferences(clips[index].stream, "ready", true, false, {
-      runs: index === 1 ? [] : runs,
-    });
+    const button = usePlaylistDifferences(
+      clips[index].stream,
+      "ready",
+      true,
+      blocked && index === 1,
+      {
+        runs: index === 1 ? [] : runs,
+      },
+    );
     return (
       <>
         {button("previous")}
@@ -86,6 +96,17 @@ it("crosses empty videos in both directions and pauses at the near end's first c
   expect(clips[2].stream.getSnapshot()).toMatchObject({ playhead: 3, playing: false });
   fireEvent.click(screen.getByRole("button", { name: "Last difference in previous video" }));
   expect(clips[0].stream.getSnapshot()).toMatchObject({ playhead: 12, playing: false });
+  blocked = true;
+  fireEvent.click(screen.getByRole("button", { name: "First difference in next video" }));
+  // Both directions are available only after stopping on the middle entry.
+  expect(
+    screen.getByRole("button", { name: "First difference in next video" }).hasAttribute("disabled"),
+  ).toBe(false);
+  expect(
+    screen
+      .getByRole("button", { name: "Last difference in previous video" })
+      .hasAttribute("disabled"),
+  ).toBe(false);
   for (const { stream } of clips) stream.close();
 });
 

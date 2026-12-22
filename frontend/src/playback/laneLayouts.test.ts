@@ -6,8 +6,8 @@ import { AtlasFull, compileFilter, type FontHandle, type Glyph } from "../presen
 import type { CompiledFilter, SampleView } from "../present";
 import { FakeText } from "../present/text/fakeSource";
 import type { LaneFrame } from "../lanes/contract";
-import { differenceFilter } from "../lanes/LaneMenuDiff";
-import { DEFAULT_DIFFERENCES } from "../present";
+import { awaitingMasks, maskWindow } from "./differenceMasks";
+import { DEFAULT_DIFFERENCES } from "../lanes/LaneMenuDiff";
 import { describeRow, LaneLayouts, type PlacedLane } from "./laneLayouts";
 
 // No page here: the shell's bridge is a field of a stand-in window.
@@ -54,7 +54,7 @@ const lane = (index: number, variant: number): PlacedLane => ({
 });
 
 describe("lane layouts", () => {
-  it("hides renumbered matches once on each side and restores picks when a peer changes or disappears", () => {
+  it("hides matched rows from picks only for the displayed sample pair and data revisions", () => {
     const layouts = new LaneLayouts(new FakeText());
     const box = [0, 0, 0.5, 0.5] as const;
     const person = { class: "person", box };
@@ -70,10 +70,25 @@ describe("lane layouts", () => {
         { ...person, id: "99" },
       ]),
     );
-    const filter = differenceFilter(0, 1, DEFAULT_DIFFERENCES);
+    const waiting = awaitingMasks({ a: 0, b: 1, options: DEFAULT_DIFFERENCES });
+    expect(waiting([a, b])).toEqual([undefined, undefined]);
+    expect(waiting([a, undefined])[0]).toBe(a);
+    const masks = maskWindow(0, 1, {
+      kind: "Differences",
+      start: 410,
+      end: 425,
+      data: 1,
+      peer_data: 1,
+      peer_policy: 1,
+      runs: [],
+      masks: [
+        [0, 0, [1, 0], [0, 1]],
+        [0, 1, [1, 1], [1, 1]],
+      ],
+    });
     const draw = (peer?: LaneFrame) =>
       layouts.layOut(
-        filter([a, peer]).map((frame, lane) => ({
+        masks.filter([a, peer]).map((frame, lane) => ({
           frame,
           lane,
           view: { width: 640, height: 480, dpr: 1 },
@@ -84,47 +99,14 @@ describe("lane layouts", () => {
     expect(layouts.find(0, "2")).not.toBeNull();
     expect(layouts.find(1, "1")).not.toBeNull();
     expect(layouts.find(1, "99")).toBeNull();
-    draw(
-      frameOf(
-        fullSample([
-          { ...person, id: "3" },
-          { ...person, id: "4" },
-        ]),
-      ),
-    );
+    draw({ ...b, sample: 1 });
     expect(layouts.pick(0, 0.25, 0.25)).toBeNull();
+    draw({ ...b, dataRevision: 2 });
+    expect(layouts.find(0, "1")).not.toBeNull();
+    draw({ ...b, sample: 2 });
+    expect(layouts.find(0, "1")).not.toBeNull();
     draw();
     expect(layouts.pick(0, 0.25, 0.25)).not.toBeNull();
-  });
-
-  it("reassigns an ambiguous match without reusing a row, even with duplicate IDs", () => {
-    const row = (x: number) => ({ id: "-1", box: [x, 0, x + 0.5, 1] as const });
-    const a = frameOf(fullSample([row(0.125), row(0)]));
-    const b = frameOf(fullSample([row(0.125), row(0.25)]));
-    for (const match of ["id", "spatial"] as const) {
-      const filter = differenceFilter(0, 1, { ...DEFAULT_DIFFERENCES, match, minimumOverlap: 55 });
-      expect(filter([a, b])[0]?.unchanged).toEqual(Uint8Array.of(1, 1));
-      const single = frameOf(fullSample([row(0.125)]));
-      expect(filter([a, single])[0]?.unchanged).toEqual(Uint8Array.of(1, 0));
-    }
-  });
-
-  it("distinguishes identity, box tolerance, confidence and selected attributes", () => {
-    const object = { id: "a", box: [0, 0, 1, 1] as const, confidence: 0.8, attrs: { hat: true } };
-    const a = frameOf(fullSample([object]));
-    const b = frameOf(fullSample([{ id: "b", box: [0, 0, 0.75, 1], confidence: 0.81 }]));
-    const hidden = (options: Partial<typeof DEFAULT_DIFFERENCES>) =>
-      differenceFilter(0, 1, {
-        ...DEFAULT_DIFFERENCES,
-        minimumOverlap: 75,
-        ...options,
-      })([a, b])[0]?.unchanged?.[0];
-    expect(hidden({})).toBe(1);
-    expect(hidden({ minimumOverlap: 76 })).toBe(0);
-    expect(hidden({ match: "id" })).toBe(0);
-    expect(hidden({ confidence: true })).toBe(0);
-    expect(hidden({ confidence: true, tolerance: 0.01 })).toBe(1);
-    expect(hidden({ attributes: "hat" })).toBe(0);
   });
 
   it("lays out an earlier lane again when a later one starts a new atlas page", () => {

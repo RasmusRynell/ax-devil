@@ -105,7 +105,12 @@ export function LaneChip({
       {/* The buttons keep their size while a long name or message truncates. */}
       <div className="ml-auto flex shrink-0 items-center">
         {diff?.active && (
-          <span className="px-s text-small" title={`Differences only: ${diff.peer}`}>
+          <span
+            className="px-s text-small"
+            role="img"
+            aria-label={`${name}: differences only`}
+            title={`Differences only: ${diff.peers.find(([slot]) => slot === diff.peer)?.[1]}`}
+          >
             Diff
           </span>
         )}

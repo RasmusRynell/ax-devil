@@ -7,6 +7,7 @@ import { InfoHud } from "./InfoHud";
 import { LaneChip } from "../lanes/LaneChip";
 import { LaneViewsContext } from "../lanes/LaneMenu";
 import { DiffContext, type useDifferences } from "../lanes/LaneMenuDiff";
+import type { DifferenceFilter } from "./differenceMasks";
 import { VideoPluginMountHost } from "../plugins/mounts";
 import { usePluginRegistry } from "../plugins/registry";
 import type { OverlayViewer } from "../plugins/types";
@@ -101,7 +102,7 @@ export function LaneGrid({
   laneNames?: boolean;
   /** Host-only display names keyed by the original lane label. */
   comparisons?: ReadonlyMap<string, string>;
-  diff?: ReturnType<typeof useDifferences>;
+  diff?: ReturnType<typeof useDifferences> & { filter?: DifferenceFilter };
   onHover?: (picked: Picked | null) => void;
   onSelect?: (selection: Selection) => void;
   /** Called after every draw with the pictures' geometry, to place outlines over the objects. */

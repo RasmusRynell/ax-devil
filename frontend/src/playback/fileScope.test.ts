@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { readFileSync } from "node:fs";
 import { differencePosition, scanDifferences, type ScanResult } from "./differenceScan";
-import { DEFAULT_DIFFERENCES } from "../present";
+import { DEFAULT_DIFFERENCES } from "../lanes/LaneMenuDiff";
+import { watchMasks } from "./differenceMasks";
 import { LANE_SETTINGS } from "../lanes/fakeOpened";
 import type { FileBody, FileRowWire, Located } from "../generated/api";
 import { after, found, READY, readyLane, unavailable } from "../inspect/fakeFileAnswer";
@@ -46,7 +46,7 @@ function scope() {
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
-it("merges differences across unequal sample pages and jumps between run starts", () => {
+it("merges split differences independently of playback mask requests and jumps between run starts", () => {
   const { lanes, files, sent } = scope();
   lanes.open(
     ["A", "B"].map((label, source) => ({ label, slot: label, source })),
@@ -54,41 +54,56 @@ it("merges differences across unequal sample pages and jumps between run starts"
   );
   lanes.setStatus(0, READY);
   lanes.setStatus(1, READY);
-  const item = readFileSync(
-    new URL("../../../fixtures/oracle/items/mot_gt_0.bin", import.meta.url),
-    "base64",
-  );
+  const comparison = { a: 0, b: 1, options: DEFAULT_DIFFERENCES };
   const results: ScanResult[] = [];
-  scanDifferences(files, { a: 0, b: 1, options: DEFAULT_DIFFERENCES }, 10, (result) =>
-    results.push(result),
-  );
-  const page = (lane: number, start: number, runs: [number, string | null][]) => {
-    vi.runAllTimers();
+  scanDifferences(files, comparison, 10, (result) => results.push(result));
+  const ready = vi.fn();
+  const masks = watchMasks(files, comparison, 10, ready);
+  masks.show(3);
+  const page = (
+    start: number,
+    end: number,
+    runs: [number, number][],
+    masks = false,
+    stale = false,
+  ) => {
     const ask = sent
-      .filter((m) => m.type === "SamplePage")
-      .find((m) => m.lane === lane && m.start === start);
-    if (!ask) throw new Error(`No page requested at ${start} of ${lane}`);
-    if (lane === 0 && start === 0) {
-      files.receive(unavailable(ask.request, { state: "Following" }));
-      vi.runAllTimers();
-    }
+      .filter((m) => m.type === "Differences")
+      .find((m) => m.masks === masks && m.start === start);
+    if (!ask) throw new Error(`No page requested at ${start}`);
     files.receive(
       found(
         ask.request,
-        { kind: "SamplePage", start, runs },
-        { lane, policy_revision: lanes.states[lane].policyRevision },
+        {
+          kind: "Differences",
+          start,
+          end,
+          runs,
+          masks: [],
+          peer_data: 1,
+          peer_policy: lanes.states[1].policyRevision + Number(stale),
+        },
+        { policy_revision: lanes.states[0].policyRevision },
       ),
     );
   };
-  page(0, 0, [[4, item]]);
-  page(1, 0, [
-    [2, item],
-    [4, null],
-    [2, item],
-    [2, null],
+  page(0, 4, [[2, 4]]);
+  page(3, 5, [], true, true);
+  expect(ready).not.toHaveBeenCalled();
+  page(3, 5, [], true);
+  page(4, 10, [
+    [4, 6],
+    [8, 10],
   ]);
-  page(0, 4, [[6, item]]);
-  vi.runAllTimers();
+  const nextMask = sent.filter((m) => m.type === "Differences" && m.masks).at(-1);
+  if (!nextMask || nextMask.type !== "Differences" || nextMask.start !== 5)
+    throw new Error("No mask prefetch");
+  files.receive(unavailable(nextMask.request, { state: "TooLarge" }));
+  expect(ready).toHaveBeenLastCalledWith(expect.stringMatching(/too large/i));
+  const beforeFollowing = sent.length;
+  files.setOwner(false);
+  expect(sent.slice(beforeFollowing).some((m) => m.type === "Differences")).toBe(false);
+  masks.stop();
   const runs = [
     { start: 2, end: 6 },
     { start: 8, end: 10 },

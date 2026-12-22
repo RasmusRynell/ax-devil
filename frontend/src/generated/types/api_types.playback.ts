@@ -6,7 +6,7 @@ import type { InspectionRead, InspectionReadResult, InspectionRelease, Inspectio
 import type { LiveAction, LiveEventsWire, LiveGapWire, LiveOpenedWire, LiveStatusWire } from "./api_types.live";
 import type { EventAskWire, EventQueryWire, FindEventWire } from "./api_types.playback.events";
 import type { ExportRequestWire, ExportStateWire } from "./api_types.playback.export";
-import type { AppearancesWire, FileAnswer, FileQueryWire } from "./api_types.playback.file_scope";
+import type { AppearancesWire, DifferencesWire, FileAnswer, FileQueryWire } from "./api_types.playback.file_scope";
 import type { LaneDefaultsWire, LaneInfo, LanePolicyWire, LaneStatusWire } from "./api_types.playback.lane";
 import type { CadenceWire, VideoPtsWire, Want } from "./api_types.playback.want";
 import type { ErrorCode } from "./foundation.error";
@@ -99,19 +99,7 @@ paths: Array<string>, } | { "type": "Export" } & ExportRequestWire | { "type": "
 /**
  * The job to cancel.
  */
-job: number, } | { "type": "FileQuery" } & FileQueryWire | { "type": "SamplePage", 
-/**
- * Lane in the open recording.
- */
-lane: number, 
-/**
- * Identifies the answer among File scope requests.
- */
-request: number, 
-/**
- * First video frame to include.
- */
-start: number, } | { "type": "FileRelease", 
+job: number, } | { "type": "FileQuery" } & FileQueryWire | { "type": "Differences" } & DifferencesWire | { "type": "FileRelease", 
 /**
  * The lane's position in `Opened.lanes`.
  */
