@@ -43,6 +43,23 @@ describe("popover", () => {
     fireEvent.click(screen.getByRole("button", { name: "Beneath" }));
     expect(beneath).toHaveBeenCalledTimes(2);
   });
+
+  it("keeps focus inside its panel so clicking non-focusable areas inside a focusable pane does not close it", () => {
+    render(
+      <div tabIndex={-1}>
+        <Popover label="Appearance" trigger="Appearance">
+          <button type="button">Inside</button>
+          <p>Background</p>
+        </Popover>
+      </div>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Appearance" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.tabIndex).toBe(-1);
+    dialog.focus();
+    expect(document.activeElement).toBe(dialog);
+    expect(screen.queryByRole("dialog")).not.toBeNull();
+  });
 });
 
 describe("popover placement", () => {

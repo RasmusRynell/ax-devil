@@ -54,12 +54,13 @@ export function Popup({ onClose, boundary, at, className = "", children }: Props
   return (
     <div
       ref={panel}
+      tabIndex={-1}
       data-cursor-region="popup"
       onBlur={(event) => {
         const next = event.relatedTarget as Node | null;
         if (next && !(boundary?.current ?? panel.current)?.contains(next)) close.current();
       }}
-      className={`rounded-popup border border-line-strong bg-popup p-xs shadow-popup ${at ? "fixed" : ""} ${className}`}
+      className={`rounded-popup border border-line-strong bg-popup p-xs shadow-popup outline-none ${at ? "fixed" : ""} ${className}`}
     >
       {children}
     </div>

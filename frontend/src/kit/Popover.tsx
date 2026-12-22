@@ -163,8 +163,9 @@ export function Popover({ label, trigger, children, onCanvas = false, className 
           id={panelId}
           role="dialog"
           aria-label={label}
+          tabIndex={-1}
           style={place}
-          className="fixed z-10 max-h-screen w-max max-w-popover-limit overflow-y-auto rounded-popup border border-line-strong bg-popup p-m text-fg shadow-popup"
+          className="fixed z-10 max-h-screen w-max max-w-popover-limit overflow-y-auto rounded-popup border border-line-strong bg-popup p-m text-fg shadow-popup outline-none"
         >
           {typeof children === "function" ? children(close) : children}
         </div>
