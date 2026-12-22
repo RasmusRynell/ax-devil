@@ -23,7 +23,7 @@ into `.tools/` unless `PATH` has Watchexec 2.x, or cargo-deny at the Makefile's 
 (into the user's download cache). After that, every target runs offline as long as `Cargo.lock`, `pnpm-lock.yaml`,
 `rust-toolchain.toml` and the pinned tool versions in the Makefile are unchanged. Test output and evidence go in
 `artifacts/`. The system FFmpeg libraries and clang that the
-`media` crate builds against are prerequisites no target installs ([README](../../README.md#build-from-source)).
+`media` crate builds against are prerequisites no target installs ([build from source](../building.md)).
 
 Debug and test builds carry line tables only (backtraces keep `file:line`; dependencies have none) to keep `target/`
 small. For a debugger, add `--profile dev-full` to a `scripts/cargo` build or test; it builds into `target/dev-full`.

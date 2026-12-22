@@ -15,7 +15,7 @@ A plugin can ship an in-process ES module via `"frontend"` in `ax-devil-plugin.j
 ```
 
 - `"frontend"` is a relative path inside the plugin directory (`.js` or `.mjs`, no `..` or absolute paths).
-- Files under the frontend entry's parent directory are served at `/plugins/{token}/...` (so `ctx.assetUrl("style.css")` resolves relative to that directory, and backend scripts outside it are not served). Modules load in **Owner seats only** (Guests never load plugin frontends).
+- Files under the frontend entry's parent directory are served at `/plugins/{token}/...` (so `ctx.assetUrl("style.css")` resolves relative to that directory, and backend scripts outside it are not served). When [sharing allows plugin views](../../../docs/architecture/access.md#sessions-and-seats), handle a read-only Guest context too.
 - A plugin with `"frontend"` does not need `"program"` unless it also declares backend handlers (`decoder`, `playlist_resolver`, `task`).
 
 ## Module Lifecycle
