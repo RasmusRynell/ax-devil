@@ -21,6 +21,8 @@ export interface LaneFrame {
   /** The sample's index in its source. */
   readonly sample: number;
   readonly columns: SampleView;
+  /** Rows hidden by this viewer's comparison, indexed like the original sample. */
+  readonly unchanged?: Uint8Array;
   readonly catalog: CompiledCatalog;
   /** Changes whenever the catalog choice, class toggles, hidden features or theme change what is drawn. */
   readonly styleRevision: number;

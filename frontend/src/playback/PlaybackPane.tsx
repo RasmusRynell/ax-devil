@@ -111,6 +111,7 @@ export function Playback({
   return (
     <FrameDisplay
       source={stream}
+      recording={stream}
       view={view}
       viewer={viewer}
       item={item}

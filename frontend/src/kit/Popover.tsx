@@ -123,7 +123,7 @@ export function Popover({ label, trigger, children, onCanvas = false, className 
   }, [open]);
 
   const onKey = (event: KeyboardEvent) => {
-    if (event.ctrlKey || event.altKey || event.metaKey || (event.key === "Escape" && !open)) return;
+    if (!open || event.ctrlKey || event.altKey || event.metaKey) return;
     event.stopPropagation();
     if (event.key !== "Escape") return;
     event.preventDefault();
@@ -136,7 +136,9 @@ export function Popover({ label, trigger, children, onCanvas = false, className 
     <div
       ref={root}
       onKeyDown={onKey}
-      onKeyUp={(event) => event.stopPropagation()}
+      onKeyUp={(event) => {
+        if (open) event.stopPropagation();
+      }}
       onBlur={(event) => {
         if (event.relatedTarget && !root.current?.contains(event.relatedTarget)) setOpen(false);
       }}

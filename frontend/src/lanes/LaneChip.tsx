@@ -6,6 +6,8 @@ import { NoticeList } from "../kit/NoticeList";
 import { Popover } from "../kit/Popover";
 import { laneNotices } from "./laneNotices";
 import { LaneMenu } from "./LaneMenu";
+import { useContext } from "react";
+import { DiffContext } from "./LaneMenuDiff";
 import { changedControls } from "./LaneMenuFilter";
 import { alignmentTone } from "./LaneMenuTiming";
 import type { LaneSettings, LaneState } from "./lanes";
@@ -79,6 +81,7 @@ export function LaneChip({
   stage?: { position: number; count: number };
 }) {
   const showName = !hideName;
+  const diff = useContext(DiffContext);
   const filters = lane.source === null ? 0 : changedControls(lane);
   const filtered = `${name}: filtered (${filters} changed)`;
   const notices = laneNotices(lane);
@@ -114,6 +117,16 @@ export function LaneChip({
       )}
       {/* The buttons keep their size while a long name or message truncates. */}
       <div className="ml-auto flex shrink-0 items-center">
+        {diff?.active && (
+          <span
+            className="px-s text-small"
+            role="img"
+            aria-label={`${name}: differences only`}
+            title={`Differences only: ${diff.peers.find(([slot]) => slot === diff.peer)?.[1]}`}
+          >
+            Diff
+          </span>
+        )}
         {filters > 0 && (
           <span
             role="img"

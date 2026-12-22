@@ -6,7 +6,7 @@
  * events share, and tells the backend to free what it kept for a lane when none of them wants it any more.
  */
 
-import type { FileRowWire, FileSortWire, Located } from "../generated/api";
+import type { FileBody, FileRowWire, FileSortWire, Located } from "../generated/api";
 import { Appearances } from "./appearances";
 import { FileEvents } from "./fileEvents";
 import {
@@ -99,6 +99,13 @@ export class FileScope {
   readonly appearances: Appearances;
   /** The events the lane's file holds. */
   readonly events: FileEvents;
+  /** Consecutive samples for a whole-video comparison, independent of the objects list. */
+  readonly samples: FileRequests<
+    "SamplePage",
+    number,
+    Basis,
+    Extract<FileBody, { kind: "SamplePage" }>
+  >;
   #ids = 0;
   #owner = true;
 
@@ -121,7 +128,23 @@ export class FileScope {
     this.#objects = new FileRequests(OBJECTS, host);
     this.appearances = new Appearances(host);
     this.events = new FileEvents(host);
-    this.#requests = [this.#objects, this.appearances.requests, this.events.list, this.events.one];
+    this.samples = new FileRequests(
+      {
+        kind: "SamplePage",
+        shape: "lookup",
+        basis: basisOf,
+        message: (lane, request, start) => ({ type: "SamplePage", lane, request, start }),
+        page: (body, start) => (body.start === start ? body : null),
+      },
+      host,
+    );
+    this.#requests = [
+      this.#objects,
+      this.appearances.requests,
+      this.events.list,
+      this.events.one,
+      this.samples,
+    ];
   }
 
   /** Calls `listener` whenever a lane's view changes; returns how to stop. */

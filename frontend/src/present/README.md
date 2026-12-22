@@ -11,8 +11,9 @@ export share it.
   functions. Judge short-lived garbage by layout and GC times in `make bench-present`, not allocation count alone.
 - Marks carry lengths tagged in pixels or image units, so zoom and resize only lay out again. `LayoutView.zoom` is the
   page zoom: pixel lengths are divided by it, so overlays keep their size on screen.
-- The backend never interprets a Lane Style; export carries it frozen.
-- A lane remembers its last result (`lane.ts`): the same sample, catalog, style and filter skip filter and evaluate;
+- Export carries Lane Style frozen. The viewer's pairwise diff mask is not a style: it only affects drawing and
+  picking, not the source objects or exports.
+- A lane remembers its last result (`lane.ts`): the same sample, catalog, style, filter and mask skip evaluation;
   the same displayed size, device ratio, zoom and atlas page skip layout too. Pan and opacity are not inputs. The key
   is the sample object, so whoever decodes must hand over a new object for new data.
 - Picking reads the lane's kept rows, not its marks: an object a catalog does not draw or a feature hides stays

@@ -1,11 +1,13 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { FakeSocket } from "../session/fakeSession";
 import { scenario } from "../session/fakeScenario";
 import { viewing } from "../session/fakeViews";
 import { SessionProvider } from "../session/session";
 import { SessionStore } from "../session/store";
-import { videoFrame } from "./fakePlayback";
+import { setup, videoFrame } from "./fakePlayback";
+import { PlaylistSteps, usePlaylistDifferences } from "./playlistDifferences";
 import type { ClientMessage } from "../stream/protocol";
 import {
   Viewer,
@@ -24,6 +26,66 @@ installViewerHarness();
 const s = scenario("playlist");
 const { list } = s.ids;
 const [A, B] = [s.ids["list/A"], s.ids["list/B"]];
+
+it("crosses empty videos in both directions and pauses at the near end's first changed frame", async () => {
+  const clips = await Promise.all([setup(), setup(), setup()]);
+  for (const { server } of clips) server.open(20);
+  const runs = [
+    { start: 3, end: 6 },
+    { start: 12, end: 17 },
+  ];
+  let blocked = false;
+  function Buttons({ index }: { index: number }) {
+    const button = usePlaylistDifferences(
+      clips[index].stream,
+      "ready",
+      true,
+      blocked && index === 1,
+      {
+        runs: index === 1 ? [] : runs,
+      },
+    );
+    return (
+      <>
+        {button("previous")}
+        {button("next")}
+      </>
+    );
+  }
+  function Playlist() {
+    const [entry, choose] = useState("0");
+    const index = Number(entry);
+    return (
+      <PlaylistSteps
+        value={{
+          entry,
+          choose,
+          previous: index > 0 ? String(index - 1) : undefined,
+          next: index < 2 ? String(index + 1) : undefined,
+        }}
+      >
+        <Buttons index={index} />
+      </PlaylistSteps>
+    );
+  }
+  render(<Playlist />);
+  fireEvent.click(screen.getByRole("button", { name: "First difference in next video" }));
+  expect(clips[2].stream.getSnapshot()).toMatchObject({ playhead: 3, playing: false });
+  fireEvent.click(screen.getByRole("button", { name: "Last difference in previous video" }));
+  expect(clips[0].stream.getSnapshot()).toMatchObject({ playhead: 12, playing: false });
+  blocked = true;
+  fireEvent.click(screen.getByRole("button", { name: "First difference in next video" }));
+  // Both directions are available only on the middle entry, after travel has stopped.
+  expect(
+    screen.getByRole("button", { name: "First difference in next video" }).hasAttribute("disabled"),
+  ).toBe(false);
+  expect(
+    screen
+      .getByRole("button", { name: "Last difference in previous video" })
+      .hasAttribute("disabled"),
+  ).toBe(false);
+  for (const { stream } of clips) stream.close();
+});
 
 describe("video viewer entries", () => {
   const seed = (room: ReturnType<typeof FakeSocket.host>, entry: string, frame: number) => {

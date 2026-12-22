@@ -161,6 +161,7 @@ export class LaneLayouts {
         style: { hidden: frame.hidden, theme: frame.theme },
         mask: frame.classMask,
         filter: frame.filter,
+        unchanged: frame.unchanged,
       },
       layout,
     );

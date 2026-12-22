@@ -152,6 +152,27 @@ fn rows(message: ServerMessage) -> (u32, u32, u64, u64, Vec<Row>) {
 }
 
 #[tokio::test]
+async fn comparison_pages_follow_lane_timing_without_granting_followers_the_whole_file() {
+    let folder = tempfile::tempdir().unwrap();
+    let (viewer, revision) = viewer(folder.path()).await;
+    let mut scopes = FileScopes::new(Audience::HOST);
+    scopes.ask_samples(&viewer, false, 0, 1, 88).ok().unwrap();
+    assert_eq!(answered(next(&mut scopes).await), (1, following()));
+    scopes.authority(&viewer, true, false);
+    let (data, policy, page) = body(next(&mut scopes).await);
+    assert_eq!((data, policy), (revision, 1));
+    let FileBody::SamplePage { start, runs } = page else {
+        panic!("expected a sample page");
+    };
+    assert_eq!(start, 88);
+    assert_eq!(runs.len(), 2);
+    assert!(
+        runs.iter()
+            .all(|(frames, item)| *frames == 1 && item.is_some())
+    );
+}
+
+#[tokio::test]
 async fn a_page_lists_the_objects_the_video_shows_under_the_revisions_the_lane_has_now() {
     let folder = tempfile::tempdir().unwrap();
     let (viewer, revision) = viewer(folder.path()).await;

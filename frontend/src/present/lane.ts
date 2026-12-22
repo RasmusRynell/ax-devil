@@ -18,6 +18,7 @@ export interface LaneInput {
   style: EvalStyle;
   mask: ClassMask;
   filter: CompiledFilter | null;
+  unchanged?: Uint8Array;
 }
 
 /** Whether `inner` lies inside `outer`, where null is the whole image. */
@@ -71,6 +72,7 @@ export class LanePresenter {
   private hidden = 0;
   private theme: string | null = null;
   private filter: CompiledFilter | null = null;
+  private unchanged?: Uint8Array;
   private enabled = new Uint32Array(0);
   private options = 0;
   private skipped = new Uint32Array(0);
@@ -112,6 +114,7 @@ export class LanePresenter {
       this.hidden === input.style.hidden &&
       this.theme === input.style.theme &&
       this.filter === input.filter &&
+      this.unchanged === input.unchanged &&
       this.options === input.mask.options &&
       this.enabled.length === input.mask.enabled.length &&
       this.enabled.every((word, i) => word === input.mask.enabled[i])
@@ -127,7 +130,8 @@ export class LanePresenter {
     this.filter = input.filter;
     this.enabled = Uint32Array.from(input.mask.enabled);
     this.options = input.mask.options;
-    filterRows(input.sample, input.filter, input.mask, this.rows);
+    this.unchanged = input.unchanged;
+    filterRows(input.sample, input.filter, input.mask, this.rows, input.unchanged);
     evaluate(input.sample, this.rows, input.catalog, input.style, this.marks, this.report);
     this.skipped = Uint32Array.from(this.report.skipped);
   }

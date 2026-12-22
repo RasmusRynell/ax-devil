@@ -1,6 +1,6 @@
 //! Wire types of File scope requests on the playback socket: the objects and events a lane's whole overlay file holds,
-//! as the lane shows them. The requests are `ClientMessage::FileQuery`, `Appearances`, `EventQuery` and `Event`; every
-//! answer is one `ServerMessage::File` holding a [`FileAnswer`], which the client matches to its request by lane and
+//! as the lane shows them. Each request for objects, appearances, events or matched samples gets
+//! one `ServerMessage::File` holding a [`FileAnswer`], which the client matches to its request by lane and
 //! request id. The query, rows and event types are `scene_store`'s own.
 
 use crate::ErrorWire;
@@ -98,6 +98,14 @@ pub enum FileAnswer {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind")]
 pub enum FileBody {
+    /// Consecutive runs of frames showing the same Sample Item under this lane's timing policy.
+    SamplePage {
+        /// First video frame in the page.
+        #[ts(type = "number")]
+        start: u64,
+        /// Frame count and base64 Sample Item, or null when there is nothing to draw.
+        runs: Vec<(u32, Option<String>)>,
+    },
     /// Rows of the objects list, the answer to `FileQuery`.
     Objects {
         /// How many objects the video shows that the class toggles keep.
