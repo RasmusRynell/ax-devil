@@ -1,5 +1,5 @@
 //! Wire types of File scope requests on the playback socket: the objects and events a lane's whole overlay file holds,
-//! as the lane shows them. Each request for objects, appearances, events or matched samples gets
+//! as the lane shows them. Each request for objects, appearances, events or differences gets
 //! one `ServerMessage::File` holding a [`FileAnswer`], which the client matches to its request by lane and
 //! request id. The query, rows and event types are `scene_store`'s own.
 
@@ -7,6 +7,43 @@ use crate::ErrorWire;
 use scene_store::{EventDetail, EventRow, Row, Search, Sort};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
+
+/// Which fields make two overlay rows equivalent.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+pub struct DifferenceOptionsWire {
+    /// Match by object ID rather than spatial overlap.
+    pub by_id: bool,
+    /// Require the requested box overlap.
+    pub boxes: bool,
+    /// Minimum intersection over union in percent.
+    pub minimum_overlap: u8,
+    /// Compare class names.
+    pub classification: bool,
+    /// Compare confidence scores.
+    pub confidence: bool,
+    /// Largest allowed difference in confidence.
+    pub tolerance: f64,
+    /// Comma-separated classification attribute names.
+    pub attributes: String,
+}
+
+/// A scan returns only changed ranges. Playback asks independently for nearby row masks.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+pub struct DifferencesWire {
+    /// First lane in the open recording.
+    pub lane: u16,
+    /// Second lane.
+    pub peer: u16,
+    /// Identifies this page request.
+    pub request: u32,
+    /// First video frame to compare.
+    #[ts(type = "number")]
+    pub start: u64,
+    /// Request playback masks instead of scan ranges.
+    pub masks: bool,
+    /// Viewer-local comparison rules.
+    pub options: DifferenceOptionsWire,
+}
 
 /// Asks for rows of a lane's File scope list: the objects its whole file holds that the video shows under the lane's
 /// matching, kept by the class toggles and the search, sorted and paged. The answer is `File`. One request runs per
@@ -98,13 +135,23 @@ pub enum FileAnswer {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind")]
 pub enum FileBody {
-    /// Consecutive runs of frames showing the same Sample Item under this lane's timing policy.
-    SamplePage {
+    /// Comparison of the same video frames under both lanes' timing policies.
+    Differences {
         /// First video frame in the page.
         #[ts(type = "number")]
         start: u64,
-        /// Frame count and base64 Sample Item, or null when there is nothing to draw.
-        runs: Vec<(u32, Option<String>)>,
+        /// First frame beyond this page.
+        #[ts(type = "number")]
+        end: u64,
+        /// Second lane's data revision.
+        peer_data: u32,
+        /// Second lane's policy revision.
+        peer_policy: u32,
+        /// Half-open ranges of changed frames, for a scan.
+        #[ts(type = "Array<[number, number]>")]
+        runs: Vec<(u64, u64)>,
+        /// Sample indices followed by unchanged-row flags in Sample Item order, for playback.
+        masks: Vec<(u32, u32, Vec<u8>, Vec<u8>)>,
     },
     /// Rows of the objects list, the answer to `FileQuery`.
     Objects {

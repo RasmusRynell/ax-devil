@@ -30,7 +30,6 @@ export { EvalReport } from "./evaluate/evaluate";
 export { Layouter } from "./layout/layout";
 export type { LayoutView, Region } from "./layout/sink";
 export { LanePresenter, type LaneInput } from "./lane";
-export { DEFAULT_DIFFERENCES, unchangedRows, type DifferenceOptions } from "./differences";
 export { pick, type Pick } from "./pick/pick";
 export { MarkBuffer } from "./marks/buffer";
 export { LaneQuads } from "./quads/lane";

@@ -90,8 +90,8 @@ epochs.
 
 File scope reaches beyond the playback window only for viewers that choose their own frames, after ingest ends.
 Each kind of query returns a page under the lane's data and policy revisions; a newer query replaces the older one.
-Replies name no presentation frame, so the gate never holds them. Lists use `scene-store` history. Diff pages
-through matched Sample Items before lane display filters, without seeking or decoding video.
+Replies name no presentation frame, so the gate never holds them. Lists use `scene-store` history. Diff compares
+Scenes before display filters. Scans return changed ranges; playback requests nearby row masks independently.
 
 Per lane, `frontend/src/present/` compiles the lane's catalog document (served over the socket, built-in or user; a
 changed user file is pushed to the sockets that asked for it), filters rows, evaluates Marks from the Sample Item, lays

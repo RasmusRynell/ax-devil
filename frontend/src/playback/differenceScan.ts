@@ -1,14 +1,8 @@
+import type { DifferenceOptionsWire } from "../generated/api";
 import type { FileScope } from "../inspect/fileScope";
-import {
-  readSample,
-  SampleFormatError,
-  unchangedRows,
-  type DifferenceOptions,
-  type SampleView,
-} from "../present";
 import { whyUnavailable } from "../tools/listStatus";
 
-export type Comparison = { a: number; b: number; options: DifferenceOptions };
+export type Comparison = { a: number; b: number; options: DifferenceOptionsWire };
 /** Start inclusive, end exclusive. */
 export type DifferenceRun = { start: number; end: number };
 export type ScanResult =
@@ -16,113 +10,52 @@ export type ScanResult =
   | { status: string }
   | { progress: number };
 
-function decode(item: string | null) {
-  if (item === null) return null;
-  const raw = atob(item);
-  const bytes = new Uint8Array(raw.length);
-  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-  return readSample(bytes);
-}
-
-function differs(a: SampleView | null, b: SampleView | null, options: DifferenceOptions) {
-  if ((a?.rows ?? 0) !== (b?.rows ?? 0)) return true;
-  return !!a && !!b && a.rows > 0 && unchangedRows(a, b, options).left.includes(0);
-}
-
-/** A cursor keeps the unused tail when the other lane's page ends first. */
-function cursor(lane: number, files: FileScope) {
-  let end = 0;
-  let run = 0;
-  let sample: SampleView | null = null;
-  return {
-    get end() {
-      return end;
-    },
-    get sample() {
-      return sample;
-    },
-    advance(frame: number) {
-      if (frame < end) return true;
-      const { page, pending, unavailable } = files.samples.view(lane);
-      // A temporary authority handoff keeps the request alive under the same id.
-      if (pending || unavailable?.state === "Following") return false;
-      if (unavailable) return whyUnavailable(unavailable, "Missing overlay");
-      if (!page || run === page.runs.length) {
-        if (page && !run) return "Overlay scan ended early";
-        run = 0;
-        files.samples.want(lane, frame);
-        return false;
-      }
-      const [length, item] = page.runs[run++];
-      if (length <= 0) return "Invalid overlay run";
-      sample = decode(item);
-      end = frame + length;
-      return true;
-    },
-  };
-}
-
-/** Compare matched samples, never video frames. Keep one page per lane and the changed runs. */
+/** Join consecutive backend pages into navigable runs, including runs split at a page boundary. */
 export function scanDifferences(
   files: FileScope,
   { a, b, options }: Comparison,
   count: number,
   report: (result: ScanResult) => void,
 ) {
-  const left = cursor(a, files),
-    right = cursor(b, files);
-  let frame = 0;
+  const requests = files.differences;
   const runs: DifferenceRun[] = [];
-  let progress = 0;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const schedule = () => {
-    if (timer === undefined) timer = setTimeout(step, 0);
-  };
-  const unsubscribe = files.subscribe(schedule);
+  let start = 0;
+  const ask = () => requests.want(a, { peer: b, options, start });
   const stop = () => {
     unsubscribe();
-    clearTimeout(timer);
-    files.samples.release(a);
-    files.samples.release(b);
+    requests.release(a);
   };
-  const finish = (result: ScanResult) => {
-    stop();
-    report(result);
-  };
-  function step() {
-    timer = undefined;
-    const deadline = performance.now() + 6;
-    try {
-      while (frame < count) {
-        const x = left.advance(frame),
-          y = right.advance(frame);
-        if (typeof x === "string") return finish({ status: x });
-        if (typeof y === "string") return finish({ status: y });
-        if (!x || !y) break;
-        const end = Math.min(left.end, right.end);
-        if (differs(left.sample, right.sample, options)) {
-          const last = runs.at(-1);
-          if (last?.end === frame) last.end = end;
-          else runs.push({ start: frame, end });
-        }
-        frame = end;
-        if (performance.now() >= deadline) {
-          schedule();
-          break;
-        }
-      }
-      if (frame >= count) return finish({ runs });
-      const percent = Math.floor((frame * 100) / count);
-      if (percent !== progress) {
-        progress = percent;
-        report({ progress });
-      }
-    } catch (error) {
-      if (!(error instanceof SampleFormatError || error instanceof DOMException)) throw error;
-      finish({ status: `Cannot read overlay: ${error.message}` });
+  const unsubscribe = files.subscribe(() => {
+    const { page, pending, unavailable } = requests.view(a);
+    if (pending) return;
+    if (unavailable) {
+      // During an authority handoff the backend answers the same request again.
+      if (unavailable.state === "Following") return;
+      stop();
+      report({ status: whyUnavailable(unavailable, "Missing overlay") });
+      return;
     }
-  }
-  schedule();
+    if (!page || page.start !== start) return;
+    if (page.end <= start || page.end > count) {
+      stop();
+      report({ status: "Invalid comparison page" });
+      return;
+    }
+    for (const [first, end] of page.runs) {
+      const last = runs.at(-1);
+      if (last?.end === first) last.end = end;
+      else runs.push({ start: first, end });
+    }
+    start = page.end;
+    if (start === count) {
+      stop();
+      report({ runs });
+    } else {
+      report({ progress: Math.floor((start * 100) / count) });
+      ask();
+    }
+  });
+  ask();
   return stop;
 }
 

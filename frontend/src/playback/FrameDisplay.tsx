@@ -26,7 +26,7 @@ import {
 import type { EventLog } from "../live/eventLog";
 import { usePluginCommands } from "../plugins/listing";
 import { RunCommandContext } from "../plugins/RunDialog";
-import { useAllowed, useDoc, useOverlays, useOwnerSeat } from "../session/session";
+import { useAllowed, useDoc, useFollowing, useOverlays, useOwnerSeat } from "../session/session";
 import { MediaToolsPanel, type ObjectSource } from "../tools/MediaToolsPanel";
 import { useMediaTools } from "../tools/useMediaTools";
 import { PaneActiveContext, useViewerActions, type ViewerActions } from "../viewer/actions";
@@ -134,7 +134,8 @@ export function FrameDisplay({
   // The media tools' pages, lists and width, kept while they are closed; the selected object is the page on top.
   const { outlined, pick, chooseLane, panel } = useMediaTools(source, objectDetails, tools, source);
   const shown = useMemo(() => shownLanes(view.lanes, hidden, entry), [view.lanes, hidden, entry]);
-  const diff = useDifferences(view.lanes, shown, comparisons);
+  const following = useFollowing();
+  const diff = useDifferences(view.lanes, shown, following, comparisons);
   const navigation = useDifferenceNavigation(recording, view, diff, canSeek);
   const fullscreen = useLaneFullscreen(pane, shown, source);
   const shownViewport = useRef(viewport);
@@ -297,7 +298,7 @@ export function FrameDisplay({
                   objectDetails={objectDetails}
                   laneNames={laneNames}
                   comparisons={comparisons}
-                  diff={diff}
+                  diff={recording ? { ...diff, filter: navigation.filter } : undefined}
                   onHover={hover}
                   onSelect={pick}
                   onDrawn={drawn}

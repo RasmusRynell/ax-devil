@@ -34,17 +34,17 @@ pub(super) enum Cells {
 }
 
 /// One attribute value of the kinds an item ships.
-enum Cell<'a> {
+#[derive(PartialEq)]
+pub(crate) enum Cell<'a> {
     Bool(bool),
     Number(f64),
     Str(&'a str),
-    Colors(Vec<Colour<'a>>),
+    Colors(Vec<ColorEntry<'a>>),
 }
 
-struct Colour<'a> {
-    rgba: u32,
-    score: f64,
-    name: Option<&'a str>,
+pub(crate) fn selected<'a>(primary: Option<&'a Classification>, name: &str) -> Option<Cell<'a>> {
+    let (_, value) = cell(primary?.attribute(name)?)?;
+    Some(value)
 }
 
 /// One attribute column: the interned name and its set cells.
@@ -75,15 +75,6 @@ impl Column {
     }
 }
 
-fn colour(value: &Value) -> Option<Colour<'_>> {
-    let ColorEntry { rgb, score, name } = ColorEntry::read(value)?;
-    Some(Colour {
-        rgba: u32::from_be_bytes([rgb.r, rgb.g, rgb.b, 255]),
-        score: score.unwrap_or(f64::NAN),
-        name,
-    })
-}
-
 /// The cell of an attribute value, or `None` for a value an item does not ship.
 fn cell(value: &Value) -> Option<(Kind, Cell<'_>)> {
     match value {
@@ -92,7 +83,7 @@ fn cell(value: &Value) -> Option<(Kind, Cell<'_>)> {
         Value::Str(text) => Some((Kind::Str, Cell::Str(text))),
         Value::List(items) => Some((
             Kind::Colors,
-            Cell::Colors(items.iter().map(colour).collect::<Option<_>>()?),
+            Cell::Colors(items.iter().map(ColorEntry::read).collect::<Option<_>>()?),
         )),
         Value::Null | Value::Map(_) => None,
     }
@@ -160,11 +151,12 @@ impl<'a> Attributes<'a> {
                     let first = u32::try_from(self.rgba.len()).unwrap_or(NO_ID);
                     let count = u32::try_from(colours.len()).unwrap_or(NO_ID);
                     cells.push((row, [first, count]));
-                    for colour in colours {
-                        self.rgba.push(colour.rgba);
-                        self.score.push(colour.score);
+                    for ColorEntry { rgb, score, name } in colours {
+                        self.rgba
+                            .push(u32::from_be_bytes([rgb.r, rgb.g, rgb.b, 255]));
+                        self.score.push(score.unwrap_or(f64::NAN));
                         self.name
-                            .push(colour.name.map_or(NO_ID, |name| strings.intern(name)));
+                            .push(name.map_or(NO_ID, |name| strings.intern(name)));
                     }
                 }
                 _ => {}

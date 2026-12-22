@@ -13,6 +13,10 @@ use workspace::OverlayRef;
 /// A viewer of a MOT file on two lanes, ready, whose lanes have policy revision 1: object 1 is on every one of 90
 /// frames and object 2 on the first 30. Returns the data revision.
 pub(super) async fn viewer(folder: &Path) -> (ViewerOverlays, u32) {
+    viewer_with_peer(folder, false).await
+}
+
+async fn viewer_with_peer(folder: &Path, changed: bool) -> (ViewerOverlays, u32) {
     let gt = folder.join("gt.txt");
     let rows: String = (1..=90)
         .flat_map(|frame| {
@@ -21,7 +25,7 @@ pub(super) async fn viewer(folder: &Path) -> (ViewerOverlays, u32) {
                 .map(move |id| format!("{frame},{id},10,10,20,20,1,1,1\n"))
         })
         .collect();
-    std::fs::write(&gt, rows).unwrap();
+    std::fs::write(&gt, &rows).unwrap();
     let overlay = OverlayRef {
         label: "GT".into(),
         slot: "GT".into(),
@@ -39,8 +43,19 @@ pub(super) async fn viewer(folder: &Path) -> (ViewerOverlays, u32) {
     ));
     let timeline =
         Timeline::new((0..90).map(|n| MediaTime::from_us(n * 33_333)).collect()).unwrap();
+    let mut peer = overlay.clone();
+    if changed {
+        let path = folder.join("peer.txt");
+        let rows: String = rows
+            .lines()
+            .filter(|line| !line.starts_with("2,2,") && !line.starts_with("3,2,"))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        std::fs::write(&path, rows).unwrap();
+        peer.source = workspace::LaneSource::File(path);
+    }
     let mut viewer = service.open_viewer(
-        vec![Some(overlay.clone()), Some(overlay)],
+        vec![Some(overlay), Some(peer)],
         timeline,
         53_687_091,
         scene_store::Admission::Compute,
@@ -59,7 +74,9 @@ pub(super) async fn viewer(folder: &Path) -> (ViewerOverlays, u32) {
         {
             viewer.set_policy(lane, 1, Some(scene::matching::MatchPolicy::default()), true);
             ready |= 1 << lane;
-            revision = status.data_revision;
+            if lane == 0 {
+                revision = status.data_revision;
+            }
         }
     }
     (viewer, revision)
@@ -152,24 +169,71 @@ fn rows(message: ServerMessage) -> (u32, u32, u64, u64, Vec<Row>) {
 }
 
 #[tokio::test]
-async fn comparison_pages_follow_lane_timing_without_granting_followers_the_whole_file() {
+async fn comparison_resumes_with_ranges_and_independent_playback_masks_after_following() {
+    use api_types::playback::{DifferenceOptionsWire, DifferencesWire};
     let folder = tempfile::tempdir().unwrap();
-    let (viewer, revision) = viewer(folder.path()).await;
+    let (viewer, revision) = viewer_with_peer(folder.path(), true).await;
     let mut scopes = FileScopes::new(Audience::HOST);
-    scopes.ask_samples(&viewer, false, 0, 1, 88).ok().unwrap();
+    let ask = DifferencesWire {
+        lane: 0,
+        peer: 1,
+        request: 1,
+        start: 0,
+        masks: false,
+        options: DifferenceOptionsWire {
+            by_id: false,
+            boxes: true,
+            minimum_overlap: 100,
+            classification: true,
+            confidence: false,
+            tolerance: 0.0,
+            attributes: String::new(),
+        },
+    };
+    scopes
+        .ask_differences(&viewer, false, ask.clone())
+        .ok()
+        .unwrap();
     assert_eq!(answered(next(&mut scopes).await), (1, following()));
     scopes.authority(&viewer, true, false);
-    let (data, policy, page) = body(next(&mut scopes).await);
-    assert_eq!((data, policy), (revision, 1));
-    let FileBody::SamplePage { start, runs } = page else {
-        panic!("expected a sample page");
+    scopes
+        .ask_differences(
+            &viewer,
+            true,
+            DifferencesWire {
+                masks: true,
+                request: 2,
+                start: 1,
+                ..ask
+            },
+        )
+        .ok()
+        .unwrap();
+    let mut pages = [body(next(&mut scopes).await), body(next(&mut scopes).await)];
+    pages.sort_by_key(|(_, _, page)| matches!(page, FileBody::Differences { start: 1, .. }));
+    let [
+        (
+            data,
+            policy,
+            FileBody::Differences {
+                runs, masks, end, ..
+            },
+        ),
+        (
+            _,
+            _,
+            FileBody::Differences {
+                masks: playback, ..
+            },
+        ),
+    ] = pages
+    else {
+        panic!("expected scan and playback results");
     };
-    assert_eq!(start, 88);
-    assert_eq!(runs.len(), 2);
-    assert!(
-        runs.iter()
-            .all(|(frames, item)| *frames == 1 && item.is_some())
-    );
+    assert_eq!((data, policy, end), (revision, 1, 90));
+    assert_eq!(runs, [(1, 3)]);
+    assert!(masks.is_empty());
+    assert_eq!(playback[0], (1, 1, vec![1, 0], vec![1]));
 }
 
 #[tokio::test]

@@ -2,41 +2,27 @@ import { createContext, useId, useMemo, useState } from "react";
 import { Checkbox } from "../kit/Fields";
 import { Form, FormInput, FormRow, FormSelect } from "../kit/Form";
 import { Slider } from "../kit/Slider";
-import { DEFAULT_DIFFERENCES, unchangedRows, type DifferenceOptions } from "../present";
-import type { LaneFrame } from "./contract";
+import type { DifferenceOptionsWire } from "../generated/api";
 import type { LaneState } from "./lanes";
 
-type Frames = readonly (LaneFrame | undefined)[];
-
-/** Reuse both masks while sticky samples repeat, even when their opacity changes. */
-export function differenceFilter(a: number, b: number, options: DifferenceOptions) {
-  let cached:
-    | { a: LaneFrame["columns"]; b: LaneFrame["columns"]; left: Uint8Array; right: Uint8Array }
-    | undefined;
-  return (frames: Frames): Frames => {
-    const x = frames[a],
-      y = frames[b];
-    if (!x || !y) {
-      cached = undefined;
-      return frames;
-    }
-    if (cached?.a !== x.columns || cached.b !== y.columns) {
-      cached = { a: x.columns, b: y.columns, ...unchangedRows(x.columns, y.columns, options) };
-    }
-    const result = frames.slice();
-    result[a] = { ...x, unchanged: cached.left };
-    result[b] = { ...y, unchanged: cached.right };
-    return result;
-  };
-}
+export const DEFAULT_DIFFERENCES: DifferenceOptionsWire = {
+  by_id: false,
+  boxes: true,
+  minimum_overlap: 100,
+  classification: true,
+  confidence: false,
+  tolerance: 0,
+  attributes: "",
+};
 
 interface Controls {
   active: boolean;
   peers: [string, string][];
   peer: string;
   choose: (peer: string, enabled: boolean) => void;
-  options: DifferenceOptions;
-  change: (changes: Partial<DifferenceOptions>) => void;
+  options: DifferenceOptionsWire;
+  change: (changes: Partial<DifferenceOptionsWire>) => void;
+  following: boolean;
 }
 
 /** A comparison belongs to the pair, not either lane's saved style. */
@@ -46,6 +32,7 @@ export const DiffContext = createContext<Controls | null>(null);
 export function useDifferences(
   lanes: readonly LaneState[],
   shown: readonly number[],
+  following: boolean,
   names?: ReadonlyMap<string, string>,
 ) {
   const [pair, setPair] = useState<{ left: string; right: string; enabled: boolean } | null>(null);
@@ -61,11 +48,6 @@ export function useDifferences(
     () => (pair?.enabled && a !== undefined && b !== undefined ? { a, b, options } : null),
     [a, b, pair?.enabled, options],
   );
-  const filter = useMemo(
-    () =>
-      comparison ? differenceFilter(comparison.a, comparison.b, comparison.options) : undefined,
-    [comparison],
-  );
   const controls = (index: number): Controls | null => {
     if (available.length < 2 || !available.includes(index)) return null;
     const slot = lanes[index].slot;
@@ -77,7 +59,8 @@ export function useDifferences(
       });
     const other = index === a ? b : index === b ? a : undefined;
     return {
-      active: other !== undefined && !!filter,
+      active: other !== undefined && !!comparison && !following,
+      following,
       peers,
       peer: other === undefined ? peers[0][0] : lanes[other].slot,
       choose: (peer, enabled) => setPair({ left: slot, right: peer, enabled }),
@@ -85,13 +68,28 @@ export function useDifferences(
       change: (changes) => setOptions((now) => ({ ...now, ...changes })),
     };
   };
-  return { filter, controls, comparison, enabled: !!pair?.enabled, disable: () => setPair(null) };
+  return {
+    controls,
+    comparison,
+    following,
+    enabled: !!pair?.enabled,
+    disable: () => setPair(null),
+  };
 }
 
 /** Live controls for both lanes of the comparison. */
-export function LaneMenuDiff({ active, peers, peer, choose, options, change }: Controls) {
+export function LaneMenuDiff({
+  active,
+  peers,
+  peer,
+  choose,
+  options,
+  change,
+  following,
+}: Controls) {
   const box = useId(),
     confidence = useId();
+  if (following) return <span role="status">Not available while following</span>;
   return (
     <div className="flex flex-col gap-s">
       <div className="flex flex-wrap gap-m">
@@ -128,15 +126,15 @@ export function LaneMenuDiff({ active, peers, peer, choose, options, change }: C
           options={peers}
           onChange={(next) => choose(next, true)}
         />
-        <FormSelect<DifferenceOptions["match"]>
+        <FormSelect
           label="Match by"
-          value={options.match}
+          value={options.by_id ? "id" : "spatial"}
           options={[
             ["spatial", "Box overlap"],
             ["id", "Object ID"],
           ]}
           help="Box overlap pairs objects at 50% IoU or higher, ignoring IDs."
-          onChange={(match) => change({ match })}
+          onChange={(match) => change({ by_id: match === "id" })}
         />
         {options.boxes && (
           <FormRow label="Minimum IoU" id={box}>
@@ -147,9 +145,9 @@ export function LaneMenuDiff({ active, peers, peer, choose, options, change }: C
               min={50}
               max={100}
               step={1}
-              value={options.minimumOverlap}
+              value={options.minimum_overlap}
               format={(v) => `${v}%`}
-              onChange={(minimumOverlap) => change({ minimumOverlap })}
+              onChange={(minimum_overlap) => change({ minimum_overlap })}
             />
           </FormRow>
         )}

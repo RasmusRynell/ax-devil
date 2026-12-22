@@ -6,7 +6,10 @@
 //! becomes the owner after it asked: the authority travels on another socket than the question. A release drops it.
 
 use super::{Cache, Reply, Stop, input};
-use api_types::{Audience, playback::FileAnswer};
+use api_types::{
+    Audience,
+    playback::{FileAnswer, FileScopeUnavailable},
+};
 use foundation::CancelToken;
 use overlays::{FileScopeInput, ViewerOverlays};
 use std::{
@@ -18,8 +21,9 @@ use tokio::task::{Id, JoinSet};
 type Job = Box<dyn FnOnce(CancelToken) -> Option<Reply> + Send>;
 
 /// How a request is answered, which can be asked again.
+type Work = Box<dyn FnOnce(&Cache, &CancelToken, Audience) -> Result<FileAnswer, Stop> + Send>;
 type Question = Arc<
-    dyn Fn(&FileScopeInput, &Cache, &CancelToken, Audience) -> Result<FileAnswer, Stop>
+    dyn Fn(&ViewerOverlays, FileScopeInput, Audience) -> Result<Work, FileScopeUnavailable>
         + Send
         + Sync,
 >;
@@ -67,8 +71,54 @@ impl Latest {
         + Sync
         + 'static,
     ) {
+        let answer = Arc::new(answer);
+        self.prepare(
+            overlays,
+            cache,
+            own,
+            (lane, request),
+            Arc::new(move |_, input, _| {
+                let answer = Arc::clone(&answer);
+                Ok(Box::new(move |cache, cancel, audience| {
+                    answer(&input, cache, cancel, audience)
+                }))
+            }),
+        );
+    }
+
+    /// Capture both lanes anew when the viewer regains authority, not when it first asks.
+    pub(super) fn compare(
+        &mut self,
+        overlays: &ViewerOverlays,
+        cache: &Arc<Cache>,
+        own: bool,
+        ask: api_types::playback::DifferencesWire,
+    ) {
+        let key = (ask.lane, ask.request);
+        self.prepare(
+            overlays,
+            cache,
+            own,
+            key,
+            Arc::new(move |overlays, left, audience| {
+                let right = input(overlays, true, ask.peer, audience)?;
+                let ask = ask.clone();
+                Ok(Box::new(move |_, cancel, audience| {
+                    super::differences::page(&left, &right, &ask, cancel, audience)
+                }))
+            }),
+        );
+    }
+
+    fn prepare(
+        &mut self,
+        overlays: &ViewerOverlays,
+        cache: &Arc<Cache>,
+        own: bool,
+        (lane, request): (u16, u32),
+        question: Question,
+    ) {
         self.release(lane);
-        let question: Question = Arc::new(answer);
         self.held.insert(lane, (request, Arc::clone(&question)));
         self.run(overlays, cache, own, (lane, request), question);
     }
@@ -95,13 +145,15 @@ impl Latest {
         (lane, request): (u16, u32),
         question: Question,
     ) {
-        match input(overlays, own, lane, self.audience) {
-            Ok(input) => {
+        match input(overlays, own, lane, self.audience)
+            .and_then(|left| question(overlays, left, self.audience))
+        {
+            Ok(work) => {
                 cache.open(lane);
                 let (cache, audience) = (Arc::clone(cache), self.audience);
                 let job: Job = Box::new(move |token| {
                     token.check().ok()?;
-                    match question(&input, &cache, &token, audience) {
+                    match work(&cache, &token, audience) {
                         Ok(answer) => Some(Reply::file(lane, request, answer)),
                         Err(Stop::Cancelled) => None,
                         Err(Stop::Unavailable(why)) => Some(Reply::unavailable(lane, request, why)),
