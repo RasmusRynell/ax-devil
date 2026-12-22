@@ -14,6 +14,7 @@ use tracing::debug;
 pub(super) struct Scanned {
     /// Presentation-ordered pts of every frame.
     pub(super) pts: Vec<i64>,
+    pub(super) estimated_tail: u64,
     /// The sequence ids of the keyframes.
     pub(super) keyframes: Vec<u64>,
     /// The container's duration of the last frame in ticks; 0 when it gave none, as the decode scan never does.
@@ -59,6 +60,7 @@ pub(super) fn order(mut packets: Vec<(Option<i64>, bool, i64)>) -> Option<Scanne
         .map_or(0, |(_, _, duration)| (*duration).max(0));
     Some(Scanned {
         pts: stamped.into_iter().map(|(pts, _, _)| pts).collect(),
+        estimated_tail: 0,
         keyframes,
         last_duration,
     })
@@ -154,15 +156,11 @@ pub(super) fn decode_scan(
         read: 0,
         reported: 0.0,
     };
-    let mut frames: Vec<(i64, bool)> = Vec::new();
-    let mut missing_pts = false;
-    let mut collect = |decoder: &mut ffmpeg_next::decoder::Video, frames: &mut Vec<(i64, bool)>| {
+    let mut frames = Vec::new();
+    let mut collect = |decoder: &mut ffmpeg_next::decoder::Video| {
         let mut frame = Video::empty();
         while decoder.receive_frame(&mut frame).is_ok() {
-            match ffi::frame_time(&frame) {
-                Some(pts) => frames.push((pts, frame.is_key())),
-                None => missing_pts = true,
-            }
+            frames.push((ffi::frame_time(&frame), frame.is_key()));
         }
     };
     loop {
@@ -177,24 +175,49 @@ pub(super) fn decode_scan(
         }
         // A packet the decoder rejects costs its frame; the frames that do decode are still indexed.
         if decoder.send_packet(&packet).is_ok() {
-            collect(&mut decoder, &mut frames);
+            collect(&mut decoder);
         }
     }
     // A read that FFmpeg gave up because of the cancel ends the loop like the end of the file does.
     cancel.check()?;
     let _ = decoder.send_eof();
-    collect(&mut decoder, &mut frames);
-    if missing_pts {
-        return Err(Interrupt::Failed(source::error(
+    collect(&mut decoder);
+    decoded_frames(&frames).ok_or_else(|| {
+        Interrupt::Failed(source::error(
             ErrorCode::IndexingFailed,
             "A frame of the video has no timestamp",
             path,
-        )));
+        ))
+    })
+}
+
+/// ASF can run out of decode timestamps while draining delayed frames. Never seek to an
+/// estimated timestamp: the decoder needs a preceding matched frame to identify these frames.
+pub(super) fn decoded_frames(frames: &[(Option<i64>, bool)]) -> Option<Scanned> {
+    let known = frames
+        .iter()
+        .rposition(|(pts, _)| pts.is_some())
+        .map_or(0, |i| i + 1);
+    let mut pts = frames[..known]
+        .iter()
+        .map(|(time, _)| *time)
+        .collect::<Option<Vec<_>>>()?;
+    let missing = frames.len() - known;
+    if missing > 0 {
+        let [.., previous, last] = pts.as_slice() else {
+            return None;
+        };
+        let step = last.checked_sub(*previous).filter(|gap| *gap > 0)?;
+        let mut time = *last;
+        for _ in 0..missing {
+            time = time.checked_add(step)?;
+            pts.push(time);
+        }
     }
-    let keyframes = keyframes_of(frames.iter().map(|(_, key)| *key));
-    Ok(Scanned {
-        pts: frames.into_iter().map(|(pts, _)| pts).collect(),
-        keyframes,
+    Some(Scanned {
+        pts,
+        estimated_tail: missing as u64,
+        keyframes: keyframes_of(frames[..known].iter().map(|(_, key)| *key)),
         last_duration: 0,
     })
 }
