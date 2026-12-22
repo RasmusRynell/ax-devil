@@ -1,68 +1,72 @@
 <p align="center">
-  <img src="assets/ax-devil-banner.png" alt="ax-devil: Axis camera viewer with analytics overlays" width="100%" />
+  <img src="assets/ax-devil-banner.png" alt="ax-devil" width="100%" />
 </p>
 
-**ax-devil** is a desktop app for viewing live Axis camera streams and offline recordings together with analytics
-overlays, inspecting objects frame by frame, and comparing results side by side.
+**A desktop viewer for video analytics.** Compare detector runs, inspect tracked objects and review
+live Axis cameras or recordings together. Extend it with [plugins](docs/plugins.md) for your own
+data formats and review tools.
 
-**Public beta.** Features and file formats may change before the stable release.
-See [usage](docs/usage.md) for sharing and [the changelog](CHANGELOG.md) for compatibility with the Python app.
-[Report bugs](https://github.com/RasmusRynell/ax-devil/issues) with the app version and operating system.
+[**Download the beta**](https://github.com/RasmusRynell/ax-devil/releases) ·
+[User guide](docs/usage.md) · [Changelog](CHANGELOG.md)
+
+<p align="center">
+  <img src="docs/media/demo-compare.webp" alt="Compare a simulated detector with ground truth and mark the missed detection and recovery" width="100%" />
+</p>
+
+*Watch the red car. The simulated detector on the left loses it, but the ground truth on the right keeps it in view.*
 
 ## Install
 
-Download the package for your system from the
-[GitHub Releases](https://github.com/RasmusRynell/ax-devil/releases) page. Builds are unsigned, so Windows
-SmartScreen or macOS Gatekeeper may warn or block the first launch.
+[Installation instructions](docs/usage.md#install) for Linux, Windows and macOS (Apple Silicon).
+[Coming from Python?](CHANGELOG.md#010-beta1)
 
-- **Linux (Debian/Ubuntu `.deb`, recommended)**: `sudo apt install ./ax-devil-*-linux-amd64.deb`. Puts `ax-devil` on
-  `PATH`, adds the application menu entry and registers `ax-devil://` links.
-- **Linux (`AppImage`, no root required)**: `chmod +x ax-devil-*-linux-x86_64.AppImage` and move it to
-  `~/.local/bin/ax-devil` for terminal use. Without FUSE pass `--appimage-extract-and-run`; on Ubuntu 24.04+ pass
-  `--no-sandbox` if Chromium's sandbox refuses to start.
-- **Windows (`.exe` installer or portable `.zip`)**: run `ax-devil-*-win-x64.exe` (installs per-user without admin
-  rights) or unpack the `.zip` and run `ax-devil.exe`.
-- **macOS (Apple Silicon `.dmg`)**: copy `ax-devil.app` into `/Applications` and clear quarantine with
-  `xattr -dr com.apple.quarantine /Applications/ax-devil.app`. For terminal use, symlink
-  `/Applications/ax-devil.app/Contents/MacOS/ax-devil` into a folder on `PATH`.
+## See the same scene differently
 
-## Build from source
+Watch the same intersection with two built-in styles. Chunky colors objects by class.
+Tracking gives each track its own color so you can follow a car through traffic.
 
-Requirements: Make, Node 24 (`.node-version`), the pnpm in `package.json`, curl, a C toolchain (`cc`) with clang and
-`pkg-config`, and the FFmpeg 6.1+ development libraries (`libavcodec`, `libavformat`, `libavutil`, `libswscale`;
-Debian/Ubuntu: `libavcodec-dev libavformat-dev libavutil-dev libswscale-dev`, macOS: `brew install ffmpeg`). Linux,
-macOS and Windows (in Git Bash) build and package; the desktop tests need Linux with Xvfb. Rust comes from
-[rustup](https://rustup.rs) if installed; otherwise `make` installs the pinned toolchain inside the checkout on first
-use.
+<p align="center">
+  <img src="docs/media/demo-catalogs.webp" alt="Compare Chunky and Tracking at an intersection" width="100%" />
+</p>
 
-```bash
-make desktop   # The app in an Electron window, with live reload
-make web       # Open the private Owner link printed in the terminal
-make build     # Release build: target/release/ax-devil with the frontend embedded
-make check     # The gate: every check and test suite
-```
+## Find what matters
 
-`make help` lists every target; there is no separate setup step. Testing is described in
-[docs/runbooks/testing.md](docs/runbooks/testing.md).
+Search an entire recording for a train, then follow its track across the bridge.
 
-### Alongside an installed package
+<p align="center">
+  <img src="docs/media/demo-train.webp" alt="Search for a train and follow its track across the bridge" width="100%" />
+</p>
 
-Keep the `make web` link private: it grants full Owner access. After a backend restart, open the new link.
+## Review together
 
-The installed `ax-devil` defaults to port `7330`, while `make desktop` and `make web` default to backend port `7332`
-(UI `7331`) and skip the single-instance lock and `ax-devil://` registration, so both can run at once without extra
-flags. They still share the same config, plugins, state and cache directories; use an isolated home (see `make help`
-and [docs/runbooks/testing.md](docs/runbooks/testing.md)) to keep a checkout run separate from your installed settings
-and plugins.
+Share a session in the browser. Guests can follow along, check an earlier frame independently and
+rejoin without interrupting the presenter.
 
-## Contributing
+<p align="center">
+  <img src="docs/media/demo-sharing.webp" alt="A guest inspects an earlier frame and rejoins the presenter" width="100%" />
+</p>
 
-Start with [AGENTS.md](AGENTS.md), which coding agents and people follow alike, then the
-[architecture overview](docs/architecture/overview.md) and [module map](docs/architecture/module-map.md).
+## Extend ax-devil with plugins
 
-To check staged text before committing, run `ln -s "$PWD/scripts/pre-commit" "$(git rev-parse --git-path hooks)/pre-commit"`
-from the repo root. If you already have a pre-commit hook, call `scripts/pre-commit` from it instead.
+Read your own file formats, build playlists or run analysis on existing tracks. Plugins can also
+add commands, panels and overlays that update as the video plays.
 
-## License
+For example, build a traffic counter that lets you draw a line across a road and see how many
+vehicles cross it in each direction as the video plays.
 
-[MIT](LICENSE). Icons: [Lucide](assets/icons/LICENSE), ISC.
+[Plugin guide](docs/plugins.md)
+
+## Learn more
+
+[Try the MOT Challenge example](docs/datasets/mot-challenge.md#open-it) ·
+[Build and contribute](docs/building.md) ·
+[Report a bug](https://github.com/RasmusRynell/ax-devil/issues)
+
+---
+
+[MIT](LICENSE) · [Lucide icons](assets/icons/LICENSE) (ISC)
+
+Footage and annotations: [UVG-VCM](https://tie-ultravideo.rd.tuni.fi/UVG-VCM/index.html),
+Ultra Video Group, Tampere University ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) ·
+[paper](https://ieeexplore.ieee.org/document/11618360)). Resized for the demos. The highway comparison
+and shared review simulate a missed detection.

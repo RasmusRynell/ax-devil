@@ -10,8 +10,8 @@ All notable changes to ax-devil are recorded here. The format follows
 
 First public beta for Linux, Windows and Apple Silicon Macs.
 
-- View live Axis cameras and recordings, inspect objects frame by frame and compare analytics overlays.
-- Open datasets and simulator results, save workspaces and export images or video.
+- View live Axis cameras and recordings, inspect objects frame by frame and compare detector runs with ground truth.
+- Open datasets as playlists, bookmark frames in a workspace and export annotated images or video.
 - Share a session with guests who can follow the presenter or explore independently.
 
 **Coming from Python:** Settings, workspaces, recovery files and caches do not migrate. Custom render catalogs

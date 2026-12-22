@@ -1,12 +1,57 @@
 # Using ax-devil
 
+## Install
+
+Download the package for your system from [GitHub Releases](https://github.com/RasmusRynell/ax-devil/releases).
+Builds are unsigned. Windows SmartScreen or macOS Gatekeeper may block the first launch.
+
+- **Debian/Ubuntu x64:** `sudo apt install ./ax-devil-*-linux-amd64.deb` adds `ax-devil` to `PATH`, creates
+  an application menu entry and registers `ax-devil://` links.
+- **Linux x64 without root:** `chmod +x ax-devil-*-linux-x86_64.AppImage` and run the AppImage. For terminal use,
+  move it to `~/.local/bin/ax-devil`. Without FUSE, pass `--appimage-extract-and-run`. If Ubuntu blocks
+  Chromium's sandbox, prefer the Debian package over disabling the sandbox.
+- **Windows x64:** run the `.exe` installer (no admin rights needed) or unpack the portable `.zip` and run
+  `ax-devil.exe`.
+- **macOS (Apple Silicon):** open the `.dmg` and copy `ax-devil.app` to `/Applications`. If Gatekeeper blocks
+  a build you trust, use **Open Anyway** in System Settings under Privacy & Security. For terminal use,
+  symlink `/Applications/ax-devil.app/Contents/MacOS/ax-devil` into a folder on `PATH`.
+
+## Comparing overlays
+
+For a frame-by-frame comparison, attach both results to **one recording**. Its lanes share playback, zoom and
+pan. Two recordings opened side by side have independent clocks, even if they point to the same file.
+
+Built-in decoders read Axis ADF, ONVIF XML, CVAT, UVG-VCM and [MOT annotations](datasets/mot-challenge.md).
+`ax-devil list-handlers` includes [installed plugins](plugins.md). If an extension such as `.json` could mean
+several formats, specify a decoder for **every** overlay, in order. For example, with two CVAT exports:
+
+```bash
+ax-devil local --video recording.mp4 \
+  --overlay baseline.xml --handler-type CVAT \
+  --overlay candidate.xml --handler-type CVAT
+```
+
+If boxes appear early or late, check how each lane matches samples to frames. Matching by frame number assumes
+the same frame sequence; matching by timestamp assumes compatible clocks. In a playlist, changing a lane's
+matching applies across entries, not just to the clip on screen.
+
+## Workspaces
+
+A `.ax-devil.workspace` file saves what to open, bookmarks, notes and review progress, not copies of the media.
+The backend needs access to the original files and any required plugins when it reopens the workspace.
+Bookmarks belong to recordings and playlist entries, not live streams.
+
+Live connection details are saved as entered. Use `$NAME` references to environment variables on the backend
+instead of literal passwords. To show someone the review without handing over the file, share a session.
+
 ## Remote access and sharing
 
+- A **Join Link** lets anyone who has it join one session as a Guest. Guests follow the presenter or, if allowed,
+  explore independently without changing the presenter's view. They do not need copies of the recordings.
+- A **Server Password** grants Owner access to the backend, not just one session. Do not give it to spectators.
 - There are no user accounts or per-device identities. One machine runs the backend and owns all files, cameras,
   plugins, and Global settings; User settings stay local to each computer.
-- Any number of Owners (local or remote, browser or desktop app) can attach to the same backend at once. Owners in a
-  session share one Presenter View, keep the session alive while at least one Owner is attached, and can each share the
-  session with Guests.
+- Owners in the same session control one Presenter View. Guests alone cannot keep the session alive.
 - Remote connections require an installed package or release build (`make build`); development builds do not serve an
   embedded frontend to other machines.
 - Plain HTTP exposes traffic and credentials on the network; use a trusted LAN or place a TLS reverse proxy in front.
