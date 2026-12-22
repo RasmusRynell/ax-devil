@@ -28,6 +28,8 @@ pub struct DecoderInfo {
     pub description: Option<String>,
     /// The file name endings it reads: lowercase, with the dot. Empty means any file.
     pub extensions: Vec<String>,
+    /// Live topics or data source keys it guarantees it can decode, in preference order (most preferred first).
+    pub topics: Vec<String>,
     /// The options it takes, in the order they are shown; empty for a decoder without any.
     pub options: Vec<Field>,
     /// Whether it can decode a live stream's overlay, not only a file.

@@ -82,6 +82,7 @@ impl Acme {
         let spec = handler_api::Spec {
             id: "ACME".into(),
             extensions: vec![".acme.dat".into()],
+            topics: Vec::new(),
             options: Form {
                 fields: vec![option],
             },

@@ -54,6 +54,7 @@ impl Gate {
                 plugin: "test".into(),
                 name: "Gate".into(),
                 extensions: vec![".gate".into()],
+                topics: Vec::new(),
                 description: None,
                 input_mode: InputMode::Document,
                 live: false,

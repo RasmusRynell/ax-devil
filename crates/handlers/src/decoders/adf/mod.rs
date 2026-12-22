@@ -116,16 +116,18 @@ struct AdfDecoder {
 
 /// Every ADF decoder: beta, then v1, each as frames and as consolidated tracks.
 pub(crate) fn decoders() -> Vec<Arc<dyn Decoder>> {
-    let adf = |id, plugin, name, format, lines, read, tsv_prefix| -> Arc<dyn Decoder> {
-        Arc::new(AdfDecoder::new(
-            id, plugin, name, format, lines, read, tsv_prefix,
-        ))
-    };
+    let adf =
+        |id, plugin, name, topics: &[&str], format, lines, read, tsv_prefix| -> Arc<dyn Decoder> {
+            Arc::new(AdfDecoder::new(
+                id, plugin, name, topics, format, lines, read, tsv_prefix,
+            ))
+        };
     vec![
         adf(
             "ADF_BETA_FRAME",
             "adf-v1-beta",
             "ADF v1 Beta Frame",
+            &["com.axis.analytics_scene_description.v0.beta"],
             Format::Beta,
             Lines::Frames,
             frame::read_beta,
@@ -135,6 +137,7 @@ pub(crate) fn decoders() -> Vec<Arc<dyn Decoder>> {
             "ADF_BETA_CONSOLIDATED",
             "adf-v1-beta",
             "ADF v1 Beta Consolidated",
+            &["com.axis.consolidated_track.v1.beta"],
             Format::Beta,
             Lines::Tracks,
             |record, notes| consolidated::read(record, false, notes),
@@ -144,6 +147,7 @@ pub(crate) fn decoders() -> Vec<Arc<dyn Decoder>> {
             "ADF_V1_FRAME",
             "adf-v1",
             "ADF v1 Frame",
+            &["com.axis.scene.frame.v1"],
             Format::V1,
             Lines::Frames,
             frame::read_v1,
@@ -153,6 +157,7 @@ pub(crate) fn decoders() -> Vec<Arc<dyn Decoder>> {
             "ADF_V1_CONSOLIDATED",
             "adf-v1",
             "ADF v1 Consolidated Tracks",
+            &["com.axis.scene.object_track.v1"],
             Format::V1,
             Lines::Tracks,
             |record, notes| consolidated::read(record, true, notes),
@@ -162,6 +167,7 @@ pub(crate) fn decoders() -> Vec<Arc<dyn Decoder>> {
             "ADF_V1_OBJECT_SNAPSHOT",
             "adf-v1",
             "ADF v1 Object Snapshot",
+            &["com.axis.scene.object_snapshot.v1"],
             Format::V1,
             Lines::Snapshots,
             snapshot::read_v1,
@@ -171,10 +177,12 @@ pub(crate) fn decoders() -> Vec<Arc<dyn Decoder>> {
 }
 
 impl AdfDecoder {
+    #[allow(clippy::too_many_arguments)] // private factory for the five built-in ADF variants
     fn new(
         id: &str,
         plugin: &str,
         name: &str,
+        topics: &[&str],
         format: Format,
         lines: Lines,
         read: Read,
@@ -190,6 +198,7 @@ impl AdfDecoder {
                 plugin: plugin.to_owned(),
                 name: name.to_owned(),
                 extensions: vec![".jsonl".to_owned(), ".json".to_owned()],
+                topics: topics.iter().map(|&topic| topic.to_owned()).collect(),
                 description: None,
                 input_mode: InputMode::Stream,
                 live: matches!(lines, Lines::Frames | Lines::Snapshots),

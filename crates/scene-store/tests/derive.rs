@@ -38,6 +38,7 @@ impl Counting {
                 name: id.into(),
                 description: None,
                 extensions: Vec::new(),
+                topics: Vec::new(),
                 input_mode: InputMode::Document,
                 live: false,
                 bases: vec![MatchBasis::Frame],

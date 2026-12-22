@@ -217,6 +217,38 @@ fn text(entered: &Option<String>, default: &str) -> String {
     }
 }
 
+/// The trimmed `entered` handler, else — when a topic was explicitly entered — the highest-priority live decoder
+/// declaring `resolved_topic`, else the trimmed `default` (falling back to the topic's preferred decoder if `default`
+/// is blank).
+fn handler_for_topic(
+    entered: &Option<String>,
+    entered_topic: &Option<String>,
+    resolved_topic: &str,
+    default: &str,
+    handlers: &Handlers,
+) -> String {
+    if let Some(entered) = entered.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        return entered.to_owned();
+    }
+    let has_entered_topic = entered_topic
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|s| !s.is_empty());
+    let preferred = || {
+        handlers
+            .preferred_decoder_for_topic(resolved_topic)
+            .map(|decoder| decoder.spec().id.clone())
+    };
+    let default = default.trim();
+    if has_entered_topic {
+        preferred().unwrap_or_else(|| default.to_owned())
+    } else if !default.is_empty() {
+        default.to_owned()
+    } else {
+        preferred().unwrap_or_default()
+    }
+}
+
 /// The `entered` user exactly as typed, spaces included, or `default` when it is none or empty.
 fn login(entered: &Option<String>, default: &str) -> String {
     match entered.as_deref() {
@@ -301,9 +333,16 @@ pub fn live(
                 handler: text(&entered, &defaults.rtsp_handler),
             },
             NewLiveOverlay::Mqtt { handler, broker } => {
+                let entered_source = broker.source_key.clone();
                 let broker = mqtt_settings(&broker, &defaults.mqtt);
                 LiveOverlay::Mqtt {
-                    handler: text(&handler, &defaults.mqtt.handler),
+                    handler: handler_for_topic(
+                        &handler,
+                        &entered_source,
+                        &broker.source_key,
+                        &defaults.mqtt.handler,
+                        handlers,
+                    ),
                     broker_host: broker.broker_host,
                     broker_port: narrow(
                         broker.broker_port,
@@ -316,9 +355,16 @@ pub fn live(
                 }
             }
             NewLiveOverlay::DataHub { handler, datahub } => {
+                let entered_topic = datahub.topic.clone();
                 let datahub = datahub_settings(&datahub, &defaults.datahub);
                 LiveOverlay::DataHub {
-                    handler: text(&handler, &defaults.datahub.handler),
+                    handler: handler_for_topic(
+                        &handler,
+                        &entered_topic,
+                        &datahub.topic,
+                        &defaults.datahub.handler,
+                        handlers,
+                    ),
                     topic: datahub.topic,
                     channel: narrow(
                         datahub.channel,

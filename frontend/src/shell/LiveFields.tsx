@@ -13,6 +13,7 @@ import { Button } from "../kit/Button";
 import { FormCombo, FormInput, FormSection, FormSelect, FormStack } from "../kit/Form";
 import {
   chosen,
+  orderLiveDecoders,
   typable,
   type FieldKey,
   type LiveForm,
@@ -401,8 +402,18 @@ export function OverlayGroup({
   const mqttInvalid = MQTT_ADVANCED.some((field) => props.errors[field]);
   if (mqttInvalid && !mqttExpanded) setMqttExpanded(true);
   const mode = form.overlay;
-  // Only a decoder of streaming, timestamped records can decode a live stream.
-  const decoders = (handlers?.decoders ?? []).filter((decoder) => decoder.live);
+  // Only a decoder of streaming, timestamped records can decode a live stream; those declaring the active topic go first.
+  const activeTopic =
+    mode === "mqtt"
+      ? props.favorite
+        ? form.source_key
+        : chosen(form.source_key, lists.mqtt.choices)
+      : mode === "datahub"
+        ? props.favorite
+          ? form.topic
+          : chosen(form.topic, lists.datahub.choices)
+        : "";
+  const decoders = orderLiveDecoders(activeTopic, handlers?.decoders ?? []);
   const modes = optionsOf("camera.overlay") as readonly (readonly [OverlayMode, string])[];
   // A saved handler that is no longer installed stays visible instead of a blank select.
   const missing =

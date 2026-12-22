@@ -330,6 +330,46 @@ fn invalid_stream_settings_report_the_field_and_reason() {
     );
 }
 
+#[test]
+fn topic_selects_preferred_decoder_when_handler_is_omitted_and_respects_explicit_override() {
+    let hub = |handler, topic: &str| {
+        datahub_overlay(
+            handler,
+            NewDataHub {
+                topic: Some(topic.into()),
+                channel: Some(1),
+            },
+        )
+    };
+    let snapshot = "com.axis.scene.object_snapshot.v1";
+    let item = live(
+        NewLive {
+            overlay: Some(mqtt_overlay(NewMqtt {
+                broker_host: Some("broker".into()),
+                source_key: Some("com.axis.analytics_scene_description.v0.beta#1".into()),
+                ..NewMqtt::default()
+            })),
+            extra_overlays: Some(vec![
+                hub(None, snapshot),
+                hub(Some("ADF_V1_FRAME"), snapshot),
+                hub(None, "com.acme.unknown.v1"),
+            ]),
+            ..host("cam")
+        },
+        &defaults(),
+        &Handlers::built_in(),
+    )
+    .unwrap();
+    let stream = recipe(&item);
+    assert_eq!(stream.overlay.handler(), Some("ADF_BETA_FRAME"));
+    assert_eq!(
+        stream.extra_overlays[0].handler(),
+        Some("ADF_V1_OBJECT_SNAPSHOT")
+    );
+    assert_eq!(stream.extra_overlays[1].handler(), Some("ADF_V1_FRAME"));
+    assert_eq!(stream.extra_overlays[2].handler(), Some("ADF_V1_FRAME"));
+}
+
 fn resolve(item: &WorkspaceItem, env: &Environment) -> Result<Content, UserError> {
     match item.recipe.resolve(
         &item.id,

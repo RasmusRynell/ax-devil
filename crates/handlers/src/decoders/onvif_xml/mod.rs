@@ -33,6 +33,7 @@ impl OnvifXmlDecoder {
                 plugin: "axis-onvif-xml".to_owned(),
                 name: "Axis ONVIF XML".to_owned(),
                 extensions: vec![".xml".to_owned()],
+                topics: Vec::new(),
                 description: None,
                 input_mode: InputMode::Stream,
                 live: true,

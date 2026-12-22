@@ -29,6 +29,8 @@ import {
   headOf,
   hiddenSecrets,
   missingFields,
+  preferredDecoderForTopic,
+  preferredTopic,
   savedChoices,
   isField,
   newLive,
@@ -201,6 +203,27 @@ export function AddLiveStreamDialog({
     }));
   }, [handlers, values, start]);
 
+  const activeChoices =
+    mode === "mqtt" ? lists.mqtt.choices : mode === "datahub" ? lists.datahub.choices : [];
+  // When the camera lists topics or sources for a new stream, pick a decodable one if none is selected and align the
+  // decoder to it unless the user manually chose a handler.
+  useEffect(() => {
+    if (editing || saveFavorite || !handlers || (mode !== "mqtt" && mode !== "datahub")) return;
+    if (activeChoices.length === 0) return;
+    const field = mode === "mqtt" ? "source_key" : "topic";
+    setForm((now) => {
+      const currentChoice = chosen(now[field], activeChoices);
+      const nextChoice = currentChoice || preferredTopic(activeChoices, handlers.decoders);
+      if (!nextChoice) return now;
+      const preferred = edited.current.handler
+        ? undefined
+        : preferredDecoderForTopic(nextChoice, handlers.decoders);
+      const nextHandler = preferred ? preferred.handler : now.handler;
+      if (nextChoice === now[field] && nextHandler === now.handler) return now;
+      return { ...now, [field]: nextChoice, handler: nextHandler };
+    });
+  }, [activeChoices, editing, handlers, mode, saveFavorite]);
+
   const onMode = (next: OverlayMode) => {
     edited.current.mode = true;
     const prev = form.overlay;
@@ -259,7 +282,19 @@ export function AddLiveStreamDialog({
     form,
     favorite: !!saveFavorite,
     set: <K extends FieldKey>(field: K, value: LiveForm[K]) => {
-      if (field === "handler") edited.current.handler = true;
+      if (field === "handler") {
+        edited.current.handler = true;
+        setForm((now) => ({ ...now, [field]: value }));
+        return;
+      }
+      if ((field === "topic" || field === "source_key") && typeof value === "string" && handlers) {
+        const preferred = preferredDecoderForTopic(value, handlers.decoders);
+        if (preferred) {
+          edited.current.handler = false;
+          setForm((now) => ({ ...now, [field]: value, handler: preferred.handler }));
+          return;
+        }
+      }
       setForm((now) => ({ ...now, [field]: value }));
     },
     settings: values,

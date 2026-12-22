@@ -28,6 +28,7 @@ const DECODERS: DecoderInfo[] = [
     handler: "MOT_FILE",
     display_name: "MOT Annotations",
     extensions: [".txt"],
+    topics: [],
     live: true,
     options: [
       {

@@ -2,11 +2,15 @@ import { describe, expect, it } from "vite-plus/test";
 import { DEFAULT_SETTINGS } from "../client/fakeSettings";
 import {
   configuredOverlay,
+  decodersForTopic,
   formFrom,
   formValues,
   headOf,
   hiddenSecrets,
   newLive,
+  orderLiveDecoders,
+  preferredDecoderForTopic,
+  preferredTopic,
   startForm,
 } from "./liveForm";
 
@@ -15,6 +19,7 @@ const DECODERS = [
     handler: "ADF_V1_FRAME",
     display_name: "ADF v1 Frame",
     extensions: [],
+    topics: ["com.axis.scene.frame.v1"],
     options: [],
     live: true,
   },
@@ -114,5 +119,58 @@ describe("the live form of an edited stream", () => {
     expect(newLive(saved).rtsp_route).toBeUndefined();
     expect(newLive({ ...saved, rtsp_route: "web_api" }).rtsp_route).toBe("web_api");
     expect(formFrom(values, { rtsp_route: "web_api" }).rtsp_route).toBe("web_api");
+  });
+});
+
+describe("topic-based decoder matching", () => {
+  const decoders = [
+    {
+      handler: "SECONDARY",
+      display_name: "Secondary",
+      extensions: [],
+      topics: ["com.acme.other", "com.acme.shared"],
+      options: [],
+      live: true,
+    },
+    {
+      handler: "PRIMARY",
+      display_name: "Primary",
+      extensions: [],
+      topics: ["com.acme.shared"],
+      options: [],
+      live: true,
+    },
+    {
+      handler: "OFFLINE",
+      display_name: "Offline",
+      extensions: [],
+      topics: ["com.acme.shared"],
+      options: [],
+      live: false,
+    },
+    {
+      handler: "GENERIC",
+      display_name: "Generic",
+      extensions: [],
+      topics: [],
+      options: [],
+      live: true,
+    },
+  ];
+
+  it("ranks matching live decoders by topic preference, supports MQTT #instance keys, and orders them first", () => {
+    expect(decodersForTopic("com.acme.shared", decoders).map((d) => d.handler)).toEqual([
+      "PRIMARY",
+      "SECONDARY",
+    ]);
+    expect(preferredDecoderForTopic("com.acme.shared#1", decoders)?.handler).toBe("PRIMARY");
+    expect(orderLiveDecoders("com.acme.shared", decoders).map((d) => d.handler)).toEqual([
+      "PRIMARY",
+      "SECONDARY",
+      "GENERIC",
+    ]);
+    expect(preferredTopic(["com.acme.unknown", "com.acme.shared#2"], decoders)).toBe(
+      "com.acme.shared#2",
+    );
   });
 });

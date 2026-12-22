@@ -194,6 +194,30 @@ impl<'a> Fields<'a> {
         Ok(extensions)
     }
 
+    /// Live topics or data source keys the decoder guarantees it can decode, in preference order; none when absent.
+    fn topics(&mut self) -> Result<Vec<String>, ManifestError> {
+        let topics = self.strings("topics", false)?.unwrap_or_default();
+        let mut seen = HashSet::with_capacity(topics.len());
+        for topic in &topics {
+            if topic.is_empty()
+                || topic
+                    .chars()
+                    .any(|ch| ch.is_whitespace() || ch.is_control())
+            {
+                return Err(self.error(
+                    "topics",
+                    format!(
+                        "'{topic}' must be non-empty and contain no whitespace or control characters"
+                    ),
+                ));
+            }
+            if !seen.insert(topic.as_str()) {
+                return Err(self.error("topics", format!("'{topic}' is listed twice")));
+            }
+        }
+        Ok(topics)
+    }
+
     /// The `handlers` list: at least one unless the plugin has a `frontend` entry, with ids that differ. A handler of a
     /// kind this build does not know is set aside unread, since its fields are not ours to judge, and so is one that
     /// refers to something missing (see `kinds::resolve`); the plugin fails only if nothing usable is left.
@@ -293,6 +317,7 @@ impl<'a> Fields<'a> {
         let description = self.optional_non_empty("description")?;
         let scene_version = self.scene_version()?;
         let extensions = self.extensions()?;
+        let topics = self.topics()?;
         let options = self.form("options", false)?;
         let (bases, default_basis) = self.bases()?;
         Ok(DecoderHandler {
@@ -302,6 +327,7 @@ impl<'a> Fields<'a> {
             description,
             scene_version,
             extensions,
+            topics,
             options,
             bases,
             default_basis,

@@ -189,6 +189,9 @@ pub struct DecoderHandler {
     pub scene_version: SceneVersion,
     /// File name endings the decoder reads: lowercase, with the dot; empty means any file.
     pub extensions: Vec<String>,
+    /// Live topics or data source keys the decoder guarantees it can decode, ordered by preference (most preferred
+    /// first); empty means no topic preference.
+    pub topics: Vec<String>,
     /// The options the decoder takes.
     pub options: Form,
     /// What a lane may match the decoder's records to video frames by.
