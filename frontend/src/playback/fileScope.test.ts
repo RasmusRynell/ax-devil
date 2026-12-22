@@ -1,7 +1,11 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { readFileSync } from "node:fs";
+import { differencePosition, scanDifferences, type ScanResult } from "./differenceScan";
+import { DEFAULT_DIFFERENCES } from "../present";
+import { LANE_SETTINGS } from "../lanes/fakeOpened";
 import type { FileBody, FileRowWire, Located } from "../generated/api";
-import { after, found, READY, readyLane } from "../inspect/fakeFileAnswer";
+import { after, found, READY, readyLane, unavailable } from "../inspect/fakeFileAnswer";
 import { FileScope } from "../inspect/fileScope";
 import { setup } from "./fakePlayback";
 import type { ClientMessage } from "../stream/protocol";
@@ -41,6 +45,59 @@ function scope() {
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
+
+it("merges differences across unequal sample pages and jumps between run starts", () => {
+  const { lanes, files, sent } = scope();
+  lanes.open(
+    ["A", "B"].map((label, source) => ({ label, slot: label, source })),
+    LANE_SETTINGS,
+  );
+  lanes.setStatus(0, READY);
+  lanes.setStatus(1, READY);
+  const item = readFileSync(
+    new URL("../../../fixtures/oracle/items/mot_gt_0.bin", import.meta.url),
+    "base64",
+  );
+  const results: ScanResult[] = [];
+  scanDifferences(files, { a: 0, b: 1, options: DEFAULT_DIFFERENCES }, 10, (result) =>
+    results.push(result),
+  );
+  const page = (lane: number, start: number, runs: [number, string | null][]) => {
+    vi.runAllTimers();
+    const ask = sent
+      .filter((m) => m.type === "SamplePage")
+      .find((m) => m.lane === lane && m.start === start);
+    if (!ask) throw new Error(`No page requested at ${start} of ${lane}`);
+    if (lane === 0 && start === 0) {
+      files.receive(unavailable(ask.request, { state: "Following" }));
+      vi.runAllTimers();
+    }
+    files.receive(
+      found(
+        ask.request,
+        { kind: "SamplePage", start, runs },
+        { lane, policy_revision: lanes.states[lane].policyRevision },
+      ),
+    );
+  };
+  page(0, 0, [[4, item]]);
+  page(1, 0, [
+    [2, item],
+    [4, null],
+    [2, item],
+    [2, null],
+  ]);
+  page(0, 4, [[6, item]]);
+  vi.runAllTimers();
+  const runs = [
+    { start: 2, end: 6 },
+    { start: 8, end: 10 },
+  ];
+  expect(results.at(-1)).toEqual({ runs });
+  expect(differencePosition(runs, 4)).toEqual({ current: 1, next: 8, previous: 8 });
+  expect(differencePosition(runs, 6)).toEqual({ current: null, next: 8, previous: 2 });
+  expect(differencePosition(runs, 8)).toEqual({ current: 2, next: 2, previous: 2 });
+});
 
 describe("the objects list", () => {
   it("sends only the last of quick changes, parsed, with the lane's class toggles", () => {

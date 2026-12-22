@@ -7,7 +7,17 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const fit = require("./fit.cjs");
-const { delay, frames, moveTo, page, setView, settled, until } = require("./smoke-kit.cjs");
+const {
+  delay,
+  frames,
+  goToFrame,
+  moveTo,
+  page,
+  setView,
+  settled,
+  SHOWN,
+  until,
+} = require("./smoke-kit.cjs");
 
 const THEMES = ["light", "dark"];
 
@@ -103,7 +113,7 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
   await setView(window, [1100, 720], 1);
   for (const theme of THEMES) {
     await setTheme(theme);
-    for (const tab of ["Look", "Filter", "Timing"]) {
+    for (const tab of ["Look", "Diff", "Filter", "Timing"]) {
       await js(
         `[...document.querySelectorAll(${JSON.stringify(`${menu} [role=tab]`)})].find((b) => b.textContent === '${tab}').click()`,
       );
@@ -148,7 +158,7 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
   // The largest text in the smallest window, unzoomed: the widest the popover gets next to the window's edge.
   await js("document.documentElement.dataset.textSize = 'larger'");
   await setView(window, [960, 600], 1);
-  for (const tab of ["Look", "Filter", "Timing"]) {
+  for (const tab of ["Look", "Diff", "Filter", "Timing"]) {
     await js(
       `[...document.querySelectorAll(${JSON.stringify(`${menu} [role=tab]`)})].find((b) => b.textContent.startsWith('${tab}')).click()`,
     );
@@ -166,7 +176,7 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
   await setView(window, [960, 600], 1.5);
   for (const theme of THEMES) {
     await setTheme(theme);
-    for (const tab of ["Look", "Filter", "Timing"]) {
+    for (const tab of ["Look", "Diff", "Filter", "Timing"]) {
       await js(
         `[...document.querySelectorAll(${JSON.stringify(`${menu} [role=tab]`)})].find((b) => b.textContent === '${tab}').click()`,
       );
@@ -205,7 +215,18 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
           "Catalog help belongs to the focusable control at 150% zoom",
         );
       }
+      const toggle = `document.querySelector('${menu} [aria-label=Diff] input[type=checkbox]').click()`;
+      const paired = `document.querySelectorAll('[data-lane-header] [title^="Differences only:"]').length`;
+      if (tab === "Diff") {
+        await js(toggle);
+        await wait(`${paired} === 2`);
+        await wait(`document.querySelector('[aria-label="Next difference"]:enabled')`);
+      }
       await shoot(`lane-menu-${tab.toLowerCase()}-${theme}-200.webp`);
+      if (tab === "Diff") {
+        await js(toggle);
+        await wait(`${paired} === 0`);
+      }
     }
     // A new lane starts as the saved default says, so the Timing tab says so until the lane differs, then offers to
     // save its settings.
@@ -356,15 +377,15 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
   })()`);
   await pressAfterBlur(menu, "Apply to all lanes");
   await wait(`!document.querySelector(${JSON.stringify(menu)})`);
-  await wait(`document.querySelector('[aria-label="GT: warnings"]')`);
-  await js(`document.querySelector('[aria-label="GT: warnings"]').click()`);
-  const warnings = '[role=dialog][aria-label="GT: warnings"]';
+  await wait(`document.querySelector('[aria-label="GT: errors"]')`);
+  await js(`document.querySelector('[aria-label="GT: errors"]').click()`);
+  const errors = '[role=dialog][aria-label="GT: errors"]';
   await wait(
-    `document.querySelector(${JSON.stringify(warnings)}).textContent.includes('Reload refused')`,
+    `document.querySelector(${JSON.stringify(errors)}).textContent.includes('Reload refused')`,
   );
   for (const theme of THEMES) {
     await setTheme(theme);
-    await fits(warnings, `The Apply refusal must fit at 150% zoom, ${theme}`);
+    await fits(errors, `The Apply refusal must fit at 150% zoom, ${theme}`);
     await frames({ js });
     await shoot(`catalog-apply-refused-${theme}-200.webp`);
   }
@@ -374,8 +395,37 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
     await frames({ js });
     await shoot(`catalog-apply-refused-${theme}.webp`);
   }
-  await pressAfterBlur(warnings, "Dismiss");
-  await wait(`!document.querySelector('[aria-label="GT: warnings"]')`);
+  await pressAfterBlur(errors, "Dismiss");
+  await wait(`!document.querySelector('[aria-label="GT: errors"]')`);
+  // GT and DPM differ throughout this clip. The pair survives a visit to a single-lane entry.
+  await js(`document.querySelector('[aria-label="GT: settings"]').click()`);
+  await wait(`document.querySelector('${menu}')`);
+  await js(
+    `[...document.querySelectorAll('${menu} [role=tab]')].find(b=>b.textContent==='Diff').click()`,
+  );
+  await wait(`document.querySelector('${menu} [aria-label=Diff]')`);
+  await js(`document.querySelector('${menu} [aria-label=Diff] input').click()`);
+  const nextDiff = `document.querySelector('[aria-label="Next difference"]:enabled')`;
+  await wait(nextDiff);
+  pressShortcut(window, "Escape");
+  await wait(`!document.querySelector('${menu}')`);
+  await goToFrame(window, 2);
+  pressShortcut(window, "D");
+  await wait(`${SHOWN} === 0`);
+  await wait(`document.querySelector('[title="Difference 1 of 1"]')`);
+  await js(`document.querySelector('[aria-label="Last difference in previous video"]').click()`);
+  await showEntry("MINI-02", 1);
+  await wait(`document.querySelector('[title="Comparison pair missing"]')`);
+  await js(`document.querySelector('[aria-label="First difference in next video"]').click()`);
+  await wait(`document.querySelector('[aria-label="Entry: MINI-01"]')`);
+  await wait(nextDiff);
+  await wait(
+    `document.querySelector('[title="Difference 1 of 1"]') && ${SHOWN} === 0 && document.querySelector('[aria-label=Play]')`,
+  );
+  await goToFrame(window, 2);
+  pressShortcut(window, "Shift+D");
+  await wait(`${SHOWN} === 0`);
+  await js(`document.querySelector('[aria-label="Turn off differences"]').click()`);
   await moveTo(window, 0, 0);
   await js("document.querySelector('[aria-label=Workspace]').click()");
 };

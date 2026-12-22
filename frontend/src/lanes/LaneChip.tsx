@@ -6,8 +6,9 @@ import { NoticeList } from "../kit/NoticeList";
 import { Popover } from "../kit/Popover";
 import { laneNotices } from "./laneNotices";
 import { LaneMenu } from "./LaneMenu";
+import { useContext } from "react";
+import { DiffContext } from "./LaneMenuDiff";
 import { changedControls } from "./LaneMenuFilter";
-import { alignmentTone } from "./LaneMenuTiming";
 import type { LaneSettings, LaneState } from "./lanes";
 import type { CatalogInfoWire } from "../stream/protocol";
 
@@ -21,22 +22,10 @@ export function parsingMessage(
     : `Parsing overlay data: ${label}`;
 }
 
-const TONE_ON_CANVAS = {
-  danger: "text-on-canvas-danger",
-  caution: "text-on-canvas-caution",
-} as const;
-
-/** The warning icon's tone, from how the lane's samples line up with the video's frames. */
-function chipTone(lane: LaneState): string {
-  const ready = lane.status !== "plain" && lane.status.status === "Ready" ? lane.status : null;
-  const tone = alignmentTone(ready?.alignment);
-  return tone ? TONE_ON_CANVAS[tone] : TONE_ON_CANVAS.caution;
-}
-
 /**
  * The name tag over a lane's top-left corner: its label, that it is loading, a button for what there is to report,
  * a funnel while its filter hides objects, and the button that opens the lane's menu. A lane without a source has
- * neither warnings nor settings.
+ * neither errors nor settings.
  * With `hideName` (Show Lane Names off, or the info HUD covering the picture), the label goes and the rest stays.
  * Without `onHide` the menu cannot hide the lane, without `onApplyAll` it cannot copy to the others.
  */
@@ -79,6 +68,7 @@ export function LaneChip({
   stage?: { position: number; count: number };
 }) {
   const showName = !hideName;
+  const diff = useContext(DiffContext);
   const filters = lane.source === null ? 0 : changedControls(lane);
   const filtered = `${name}: filtered (${filters} changed)`;
   const notices = laneNotices(lane);
@@ -114,6 +104,11 @@ export function LaneChip({
       )}
       {/* The buttons keep their size while a long name or message truncates. */}
       <div className="ml-auto flex shrink-0 items-center">
+        {diff?.active && (
+          <span className="px-s text-small" title={`Differences only: ${diff.peer}`}>
+            Diff
+          </span>
+        )}
         {filters > 0 && (
           <span
             role="img"
@@ -128,11 +123,9 @@ export function LaneChip({
         {notices.length > 0 && (
           <Popover
             onCanvas
-            label={`${name}: warnings`}
+            label={`${name}: errors`}
             trigger={
-              <span
-                className={`inline-flex items-center gap-xs text-small tabular-nums ${chipTone(lane)}`}
-              >
+              <span className="inline-flex items-center gap-xs text-small text-on-canvas-danger tabular-nums">
                 <Icon name="triangle-alert" />
                 {notices.length}
               </span>

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../kit/Icon";
 import { TONE } from "../kit/look";
-import type { LaneDisplay, Picked, Selection, Viewport } from "../lanes/contract";
+import type { LaneDisplay, LaneFrame, Picked, Selection, Viewport } from "../lanes/contract";
 import {
   RendererUnavailable,
   VideoRenderer,
@@ -160,6 +160,7 @@ function Anchors({
  */
 export function VideoCanvas({
   stream,
+  differences,
   label,
   anchor,
   cells,
@@ -171,6 +172,7 @@ export function VideoCanvas({
   onDrawn,
 }: {
   stream: LaneDisplay;
+  differences?: (lanes: readonly (LaneFrame | undefined)[]) => readonly (LaneFrame | undefined)[];
   label: string;
   anchor: string;
   cells?: readonly LaneLayout[];
@@ -184,6 +186,12 @@ export function VideoCanvas({
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const renderer = useRef<VideoRenderer | null>(null);
+  const filter = useRef(differences);
+  useEffect(() => {
+    if (filter.current === differences) return;
+    filter.current = differences;
+    stream.represent();
+  }, [differences, stream]);
   const layout = useRef(cells);
   const [unavailable, setUnavailable] = useState<string | null>(null);
   const [picture, setPicture] = useState<{ width: number; height: number } | null>(null);
@@ -258,7 +266,7 @@ export function VideoCanvas({
       stream.setSurface({
         present: (frame, lanes) => {
           armed.current = true;
-          current.present(frame, lanes);
+          current.present(frame, filter.current ? filter.current(lanes) : lanes);
           const { width, height } = frame;
           setPicture((now) =>
             now?.width === width && now.height === height ? now : { width, height },

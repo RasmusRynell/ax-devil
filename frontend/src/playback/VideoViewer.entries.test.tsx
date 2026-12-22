@@ -1,11 +1,15 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { readyLane } from "../inspect/fakeFileAnswer";
+import { useDifferences } from "../lanes/LaneMenuDiff";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { FakeSocket } from "../session/fakeSession";
 import { scenario } from "../session/fakeScenario";
 import { viewing } from "../session/fakeViews";
 import { SessionProvider } from "../session/session";
 import { SessionStore } from "../session/store";
-import { videoFrame } from "./fakePlayback";
+import { setup, videoFrame } from "./fakePlayback";
+import { PlaylistSteps, usePlaylistDifferences } from "./playlistDifferences";
 import type { ClientMessage } from "../stream/protocol";
 import {
   Viewer,
@@ -22,8 +26,68 @@ vi.mock("./VideoCanvas", () => ({ VideoCanvas: () => null }));
 
 installViewerHarness();
 const s = scenario("playlist");
+
+it("keeps the chosen slots across entries without substituting another visible lane", () => {
+  const base = readyLane().states[0];
+  const lanes = ["A", "B", "C"].map((slot) => ({ ...base, label: slot, slot }));
+  const { result, rerender } = renderHook(
+    ({ shown, suffix }) =>
+      useDifferences(
+        lanes.map((lane) => ({ ...lane, label: `${lane.slot}${suffix}` })),
+        shown,
+      ),
+    { initialProps: { shown: [0, 1, 2], suffix: "" } },
+  );
+  act(() => result.current.controls(0)!.choose("B", true));
+  rerender({ shown: [0, 2], suffix: "" });
+  expect(result.current.comparison).toBeNull();
+  rerender({ shown: [0, 1, 2], suffix: " next" });
+  expect(result.current.comparison).toMatchObject({ a: 0, b: 1 });
+});
 const { list } = s.ids;
 const [A, B] = [s.ids["list/A"], s.ids["list/B"]];
+
+it("crosses empty videos in both directions and pauses at the near end's first changed frame", async () => {
+  const clips = await Promise.all([setup(), setup(), setup()]);
+  for (const { server } of clips) server.open(20);
+  const runs = [
+    { start: 3, end: 6 },
+    { start: 12, end: 17 },
+  ];
+  function Buttons({ index }: { index: number }) {
+    const button = usePlaylistDifferences(clips[index].stream, "ready", true, false, {
+      runs: index === 1 ? [] : runs,
+    });
+    return (
+      <>
+        {button("previous")}
+        {button("next")}
+      </>
+    );
+  }
+  function Playlist() {
+    const [entry, choose] = useState("0");
+    const index = Number(entry);
+    return (
+      <PlaylistSteps
+        value={{
+          entry,
+          choose,
+          previous: index > 0 ? String(index - 1) : undefined,
+          next: index < 2 ? String(index + 1) : undefined,
+        }}
+      >
+        <Buttons index={index} />
+      </PlaylistSteps>
+    );
+  }
+  render(<Playlist />);
+  fireEvent.click(screen.getByRole("button", { name: "First difference in next video" }));
+  expect(clips[2].stream.getSnapshot()).toMatchObject({ playhead: 3, playing: false });
+  fireEvent.click(screen.getByRole("button", { name: "Last difference in previous video" }));
+  expect(clips[0].stream.getSnapshot()).toMatchObject({ playhead: 12, playing: false });
+  for (const { stream } of clips) stream.close();
+});
 
 describe("video viewer entries", () => {
   const seed = (room: ReturnType<typeof FakeSocket.host>, entry: string, frame: number) => {

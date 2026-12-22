@@ -275,6 +275,22 @@ pub const COMMANDS: &[Command] = &[
         true,
     ),
     command(
+        "next-difference",
+        "Next Difference",
+        Category::Playback,
+        CommandScope::View,
+        Some("D"),
+        false,
+    ),
+    command(
+        "previous-difference",
+        "Previous Difference",
+        Category::Playback,
+        CommandScope::View,
+        Some("Shift+D"),
+        false,
+    ),
+    command(
         "previous-entry",
         "Previous Playlist Entry",
         Category::Navigation,

@@ -173,6 +173,7 @@ impl FrameIndex {
             time_base: opened.time_base,
             first_pts: scanned.pts.first().copied().unwrap_or_default(),
             last_duration: scanned.last_duration,
+            estimated_tail: scanned.estimated_tail,
             pts: scanned.pts,
             keyframes: scanned.keyframes,
         };
@@ -321,6 +322,16 @@ impl FrameIndex {
             i64::from(stored.time_base.1),
         )
         .filter(|duration| *duration > MediaTime::ZERO);
+        let mut warnings = Vec::new();
+        let count = stored.estimated_tail;
+        if count > 0 {
+            let tail = if count == 1 {
+                "frame".to_string()
+            } else {
+                format!("{count} frames")
+            };
+            warnings.push(format!("The video has no timestamps for the last {tail}. Timing was estimated from the preceding frame interval."));
+        }
         Ok(Self {
             cadence: Cadence::of_pts(&stored.pts, stored.time_base),
             origin: Origin::Packets(stored),
@@ -328,7 +339,7 @@ impl FrameIndex {
             keyframes,
             last_duration,
             info: info.clone(),
-            warnings: Vec::new(),
+            warnings,
         })
     }
 }

@@ -9,11 +9,12 @@ import { judgedRevision, type LaneSettings, type LaneState } from "./lanes";
 import { EXPORT_TIP, EXPORT_WAITS, HIDE_LANE_TIP } from "./laneContextMenu";
 import { changedControls, LaneMenuFilter } from "./LaneMenuFilter";
 import { LaneMenuLook } from "./LaneMenuLook";
+import { DiffContext, LaneMenuDiff } from "./LaneMenuDiff";
 import { LaneMenuTiming } from "./LaneMenuTiming";
 import type { CadenceWire } from "../stream/protocol";
 import { SECTION_HELP } from "./sectionHelp";
 
-const TABS = ["Look", "Filter", "Timing"] as const;
+const TABS = ["Look", "Filter", "Timing", "Diff"] as const;
 
 /** The video overlays a lane can show over its picture: which are on for it, and a way to turn one on or off. */
 export interface LaneViews {
@@ -26,7 +27,7 @@ export interface LaneViews {
 export const LaneViewsContext = createContext<LaneViews | null>(null);
 
 /**
- * What the user can change about one lane, in three tabs so that it fits a small window at large text: how it looks
+ * What the user can change about one lane and its comparison: how it looks
  * (catalog, theme, features), which objects it shows (classes, an expression) and how samples are matched to frames
  * (sync, sticky). Each change goes to `onChange` as the part of the lane's settings that differs. `onHide` is absent
  * for a seat that may not change the workspace; `onApplyAll` when the viewer has no other lane to copy to.
@@ -66,9 +67,13 @@ export function LaneMenu({
   const [tab, setTab] = useState<(typeof TABS)[number]>("Look");
   const panel = useId();
   const plugins = useContext(LaneViewsContext);
+  const diff = useContext(DiffContext);
+  const current = !diff && tab === "Diff" ? "Look" : tab;
   // The Filter tab counts the controls that differ from their defaults, as `Filter 2`.
   const changed = changedControls(lane);
-  const names = TABS.map((name) => (name === "Filter" && changed > 0 ? `Filter ${changed}` : name));
+  const names = TABS.filter((name) => name !== "Diff" || diff).map((name) =>
+    name === "Filter" && changed > 0 ? `Filter ${changed}` : name,
+  );
   return (
     <div className="flex w-lane-menu max-w-full flex-col gap-m">
       <div className="flex items-center justify-between gap-s">
@@ -80,14 +85,15 @@ export function LaneMenu({
       <Tabs
         label="Lane settings"
         tabs={names}
-        active={{ [names[1]]: changed > 0 }}
+        active={{ [names[1]]: changed > 0, Diff: !!diff?.active }}
         help={{ [names[1]]: SECTION_HELP.filter }}
-        value={names[TABS.indexOf(tab)]}
+        value={names[TABS.indexOf(current)]}
         onChange={(name) => setTab(TABS[names.indexOf(name)])}
         panelId={panel}
       />
-      <div id={panel} role="tabpanel" aria-label={tab}>
-        {tab === "Look" && (
+      <div id={panel} role="tabpanel" aria-label={current}>
+        {current === "Diff" && diff && <LaneMenuDiff {...diff} />}
+        {current === "Look" && (
           <LaneMenuLook lane={lane} catalogs={catalogs} onChange={onChange} onReload={onReload} />
         )}
         {tab === "Filter" && <LaneMenuFilter lane={lane} onChange={onChange} />}

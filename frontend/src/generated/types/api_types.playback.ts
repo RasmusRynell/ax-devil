@@ -99,7 +99,19 @@ paths: Array<string>, } | { "type": "Export" } & ExportRequestWire | { "type": "
 /**
  * The job to cancel.
  */
-job: number, } | { "type": "FileQuery" } & FileQueryWire | { "type": "FileRelease", 
+job: number, } | { "type": "FileQuery" } & FileQueryWire | { "type": "SamplePage", 
+/**
+ * Lane in the open recording.
+ */
+lane: number, 
+/**
+ * Identifies the answer among File scope requests.
+ */
+request: number, 
+/**
+ * First video frame to include.
+ */
+start: number, } | { "type": "FileRelease", 
 /**
  * The lane's position in `Opened.lanes`.
  */

@@ -127,6 +127,7 @@ export function filterRows(
   filter: CompiledFilter | null,
   mask: ClassMask,
   out: RowSet = new RowSet(),
+  unchanged?: Uint8Array,
 ): RowSet {
   if (mask.enabled.length !== sample.maskWords)
     throw new Error(`${mask.enabled.length} enabled words for a sample of ${sample.maskWords}`);
@@ -136,6 +137,7 @@ export function filterRows(
   let count = 0;
   for (let row = 0; row < sample.rows; row++) {
     const keep =
+      !unchanged?.[row] &&
       maskKeeps(sample.classMask, row * sample.maskWords, mask) &&
       (test === null || test(row) === 1);
     out.kept[row] = keep ? 1 : 0;

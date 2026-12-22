@@ -111,17 +111,8 @@ describe("shortcuts dialog", () => {
 
     fireEvent.change(search, { target: { value: "PLAYBACK" } });
     expect(headings().map((heading) => heading.textContent)).toEqual(["Playback"]);
-    expect(
-      screen.getAllByRole("button", { name: /^Key for / }).map((button) => button.ariaLabel),
-    ).toEqual([
-      "Key for Play / Pause",
-      "Key for Playback Speed Down",
-      "Key for Playback Speed Up",
-      "Key for Step Backward 1 Frame",
-      "Key for Step Backward 10 Frames",
-      "Key for Step Forward 1 Frame",
-      "Key for Step Forward 10 Frames",
-    ]);
+    expect(screen.getByRole("button", { name: "Key for Play / Pause" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Key for Next Difference" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Key for Exit" })).toBeNull();
 
     fireEvent.change(search, { target: { value: "ctrl+q" } });

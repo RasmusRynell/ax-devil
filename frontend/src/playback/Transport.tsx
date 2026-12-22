@@ -18,6 +18,7 @@ export type Controls = Pick<
 
 /** The Media tools button, with the key that does the same; it stays enabled for a seat that may not change the video, since the panel is a view-scope command. */
 export interface TransportTools {
+  warnings?: ReactNode;
   open: boolean;
   selected?: boolean;
   shortcut: string | null;
@@ -101,6 +102,7 @@ export function TransportBar({
           className={rail ? "min-w-0 flex-1 @deck:hidden" : "min-w-0 flex-1"}
         />
         {right}
+        {tools?.warnings}
         {zoomed && (
           <IconButton
             onCanvas
@@ -266,7 +268,6 @@ interface Props {
   /** For a seat that may not change what the window shows: the controls report the video and do nothing. */
   disabled?: boolean;
   tools?: TransportTools;
-  warnings?: ReactNode;
   /** Saves a bookmark at the current frame; omitted when bookmarks cannot be added. */
   onBookmark?: () => void;
   bookmarkShortcut?: string | null;
@@ -284,7 +285,6 @@ export function Transport({
   view,
   disabled = false,
   tools,
-  warnings,
   onBookmark,
   bookmarkShortcut,
   bookmarkedFrames = [],
@@ -406,7 +406,6 @@ export function Transport({
           >
             {timeUs === undefined ? "…" : timecode(timeUs)}
           </output>
-          {warnings}
           <SpeedPicker
             speed={view.speed}
             disabled={disabled}

@@ -6,6 +6,7 @@ import type { LaneDisplay, Picked, Selection, Viewport } from "../lanes/contract
 import { InfoHud } from "./InfoHud";
 import { LaneChip } from "../lanes/LaneChip";
 import { LaneViewsContext } from "../lanes/LaneMenu";
+import { DiffContext, type useDifferences } from "../lanes/LaneMenuDiff";
 import { VideoPluginMountHost } from "../plugins/mounts";
 import { usePluginRegistry } from "../plugins/registry";
 import type { OverlayViewer } from "../plugins/types";
@@ -59,6 +60,7 @@ export function LaneGrid({
   objectDetails,
   laneNames = true,
   comparisons,
+  diff,
   onHover,
   onSelect,
   onDrawn,
@@ -99,6 +101,7 @@ export function LaneGrid({
   laneNames?: boolean;
   /** Host-only display names keyed by the original lane label. */
   comparisons?: ReadonlyMap<string, string>;
+  diff?: ReturnType<typeof useDifferences>;
   onHover?: (picked: Picked | null) => void;
   onSelect?: (selection: Selection) => void;
   /** Called after every draw with the pictures' geometry, to place outlines over the objects. */
@@ -176,6 +179,7 @@ export function LaneGrid({
     >
       <span ref={measure} aria-hidden className="invisible absolute h-row" />
       <VideoCanvas
+        differences={diff?.filter}
         stream={stream}
         label={name}
         anchor={anchor}
@@ -243,32 +247,34 @@ export function LaneGrid({
                   : null
               }
             >
-              <LaneChip
-                lane={lanes[index]}
-                name={comparisons?.get(lanes[index].label)}
-                catalogs={view.catalogs}
-                cadence={view.cadence}
-                hideName={hideName}
-                live={live}
-                stage={{ position: shown.indexOf(index) + 1, count: shown.length }}
-                onChange={(change) => stream.setLane(index, change)}
-                onApplyAll={
-                  lanes.filter((lane) => lane.source !== null).length > 1
-                    ? () => void stream.applyToAll(index, owner)
-                    : undefined
-                }
-                onReload={() => stream.reloadCatalog(index)}
-                onDismissCatalogAction={() => stream.dismissCatalogAction(index)}
-                onHide={onHide && (() => onHide(lanes[index].label))}
-                fullscreen={only !== null}
-                onFullscreen={onFullscreen && !noHeader ? () => onFullscreen(index) : undefined}
-                onExport={
-                  onExport && {
-                    run: () => onExport(index),
-                    waits: !!choicesOf(lanes).find((choice) => choice.lane === index)?.cold,
+              <DiffContext value={diff?.controls(index) ?? null}>
+                <LaneChip
+                  lane={lanes[index]}
+                  name={comparisons?.get(lanes[index].label)}
+                  catalogs={view.catalogs}
+                  cadence={view.cadence}
+                  hideName={hideName}
+                  live={live}
+                  stage={{ position: shown.indexOf(index) + 1, count: shown.length }}
+                  onChange={(change) => stream.setLane(index, change)}
+                  onApplyAll={
+                    lanes.filter((lane) => lane.source !== null).length > 1
+                      ? () => void stream.applyToAll(index, owner)
+                      : undefined
                   }
-                }
-              />
+                  onReload={() => stream.reloadCatalog(index)}
+                  onDismissCatalogAction={() => stream.dismissCatalogAction(index)}
+                  onHide={onHide && (() => onHide(lanes[index].label))}
+                  fullscreen={only !== null}
+                  onFullscreen={onFullscreen && !noHeader ? () => onFullscreen(index) : undefined}
+                  onExport={
+                    onExport && {
+                      run: () => onExport(index),
+                      waits: !!choicesOf(lanes).find((choice) => choice.lane === index)?.cold,
+                    }
+                  }
+                />
+              </DiffContext>
             </LaneViewsContext>
           </div>
           {info && (

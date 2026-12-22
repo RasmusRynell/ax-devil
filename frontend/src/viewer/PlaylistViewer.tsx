@@ -6,6 +6,7 @@ import { IconButton } from "../kit/IconButton";
 import { Menu } from "../kit/Menu";
 import { Popover } from "../kit/Popover";
 import type { PreparedEntry } from "../playback/nextEntry";
+import { PlaylistSteps } from "../playback/playlistDifferences";
 import { useCan, useFollowing, useView } from "../session/session";
 import type { ViewerProps } from "../viewers";
 import { NO_ACTIONS, ViewerActionsContext, useViewerActions, type ViewerActions } from "./actions";
@@ -91,6 +92,10 @@ export function PlaylistViewer({ item, viewer, content }: ViewerProps<"Playlist"
     [setViewers, viewer],
   );
   const [previousId, nextId] = [previous?.id, next?.id];
+  const steps = useMemo(
+    () => (current ? { entry: current.id, previous: previousId, next: nextId, choose } : null),
+    [current, previousId, nextId, choose],
+  );
   // What the backend is asked to prepare: the next entry's lanes the user has not hidden, and nothing when it has
   // none left to show. An entry without overlays has its one plain lane. The lanes
   // are kept as one text so that the same lanes are the same value, whatever their labels hold.
@@ -206,21 +211,23 @@ export function PlaylistViewer({ item, viewer, content }: ViewerProps<"Playlist"
         <Banner role="status">No matching lanes. Showing this entry’s usual lanes.</Banner>
       )}
       <ViewerActionsContext.Provider value={setInner}>
-        <EntryViewer
-          item={item}
-          viewer={viewer}
-          content={content}
-          entry={current}
-          next={upNext}
-          selection={
-            kept
-              ? {
-                  hidden: override ?? hidden,
-                  hide: canChoose && visible.length > 1 ? hide : undefined,
-                }
-              : undefined
-          }
-        />
+        <PlaylistSteps value={steps}>
+          <EntryViewer
+            item={item}
+            viewer={viewer}
+            content={content}
+            entry={current}
+            next={upNext}
+            selection={
+              kept
+                ? {
+                    hidden: override ?? hidden,
+                    hide: canChoose && visible.length > 1 ? hide : undefined,
+                  }
+                : undefined
+            }
+          />
+        </PlaylistSteps>
       </ViewerActionsContext.Provider>
     </div>
   );

@@ -47,7 +47,8 @@ Rules for Workspace content, viewers, the sidebar, UI lifecycle, plugin loading 
 - Every frame has a sequence id and a timestamp: signed 64-bit integer microseconds on the media clock, a Scene
   datetime's time since the Unix epoch. Live frames carry direct or [estimated device time](../../crates/camera/README.md); an offline video's first frame is 0
   and its frames take their times from container presentation timestamps, never from FPS, so timestamp-keyed files for
-  a recording count from the epoch and variable frame rates work. Units convert in one place.
+  a recording count from the epoch and variable frame rates work. Only missing trailing times may extend the last
+  positive frame interval, with a viewer warning. Units convert in one place.
 - Decoders emit records and know nothing about the video. A lane's match basis is host policy, chosen from the bases
   its decoder declares and starting at its declared default; live is matched by time. Frame: a record belongs to the
   frame numbered by its key, for a time-keyed file its position (record k, frame k). Time: exact timestamp first,
