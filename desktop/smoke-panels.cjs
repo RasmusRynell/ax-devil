@@ -111,6 +111,15 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
     })()`);
   // Capture the same controls at normal size before the minimum-size fit evidence.
   await setView(window, [1100, 720], 1);
+  // Clicking padding inside the menu keeps it open over the focusable pane.
+  const at = await settled(
+    window,
+    `((r) => r && [r.left + 8, r.top + 8])(document.querySelector('${menu}')?.getBoundingClientRect())`,
+  );
+  await moveTo(window, ...at);
+  for (const type of ["mouseDown", "mouseUp"]) click(type, at);
+  await frames({ js });
+  assert.ok(await js(`!!document.querySelector('${menu}')`), "Misclick closed menu");
   for (const theme of THEMES) {
     await setTheme(theme);
     for (const tab of ["Look", "Diff", "Filter", "Timing"]) {
