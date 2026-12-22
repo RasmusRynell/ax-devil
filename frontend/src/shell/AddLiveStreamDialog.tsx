@@ -29,8 +29,6 @@ import {
   headOf,
   hiddenSecrets,
   missingFields,
-  preferredDecoderForTopic,
-  preferredTopic,
   savedChoices,
   isField,
   newLive,
@@ -72,14 +70,14 @@ function useListing(
     0,
   );
   const { state } = asked;
-  const listed =
-    state.phase === "ready"
-      ? state.value.overlay === "mqtt"
-        ? state.value.sources
-        : state.value.topics
-      : [];
+  const listed = state.phase === "ready" ? state.value.choices : [];
   const choices = kept && !listed.includes(kept) ? [kept, ...listed] : listed;
-  return { asked, fresh, choices };
+  return {
+    asked,
+    fresh,
+    choices,
+    recommendations: state.phase === "ready" ? state.value.recommendations : [],
+  };
 }
 
 /**
@@ -203,26 +201,26 @@ export function AddLiveStreamDialog({
     }));
   }, [handlers, values, start]);
 
-  const activeChoices =
-    mode === "mqtt" ? lists.mqtt.choices : mode === "datahub" ? lists.datahub.choices : [];
+  const active = mode === "mqtt" || mode === "datahub" ? lists[mode] : undefined;
+  const recommendations = active?.recommendations;
+  const activeChoices = active?.choices;
   // When the camera lists topics or sources for a new stream, pick a decodable one if none is selected and align the
   // decoder to it unless the user manually chose a handler.
   useEffect(() => {
     if (editing || saveFavorite || !handlers || (mode !== "mqtt" && mode !== "datahub")) return;
-    if (activeChoices.length === 0) return;
+    if (!activeChoices || !recommendations?.length) return;
     const field = mode === "mqtt" ? "source_key" : "topic";
     setForm((now) => {
       const currentChoice = chosen(now[field], activeChoices);
-      const nextChoice = currentChoice || preferredTopic(activeChoices, handlers.decoders);
-      if (!nextChoice) return now;
+      const nextChoice = currentChoice || recommendations[0][0];
       const preferred = edited.current.handler
         ? undefined
-        : preferredDecoderForTopic(nextChoice, handlers.decoders);
-      const nextHandler = preferred ? preferred.handler : now.handler;
+        : recommendations.find(([choice]) => choice === nextChoice)?.[1][0];
+      const nextHandler = preferred ?? now.handler;
       if (nextChoice === now[field] && nextHandler === now.handler) return now;
       return { ...now, [field]: nextChoice, handler: nextHandler };
     });
-  }, [activeChoices, editing, handlers, mode, saveFavorite]);
+  }, [activeChoices, recommendations, editing, handlers, mode, saveFavorite]);
 
   const onMode = (next: OverlayMode) => {
     edited.current.mode = true;
@@ -287,11 +285,11 @@ export function AddLiveStreamDialog({
         setForm((now) => ({ ...now, [field]: value }));
         return;
       }
-      if ((field === "topic" || field === "source_key") && typeof value === "string" && handlers) {
-        const preferred = preferredDecoderForTopic(value, handlers.decoders);
+      if (field === "topic" || field === "source_key") {
+        const preferred = recommendations?.find(([choice]) => choice === value)?.[1][0];
         if (preferred) {
           edited.current.handler = false;
-          setForm((now) => ({ ...now, [field]: value, handler: preferred.handler }));
+          setForm((now) => ({ ...now, [field]: value, handler: preferred }));
           return;
         }
       }

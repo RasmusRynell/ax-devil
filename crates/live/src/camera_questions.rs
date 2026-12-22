@@ -5,7 +5,6 @@ use std::time::Duration;
 
 use api_types::live::{
     LiveHeadResolutions, LiveLens, LiveOptics, LiveReason, LiveResolution, LiveResolutions,
-    LiveSources as SourcesWire,
 };
 use camera::Device;
 use workspace::ResolvedCamera;
@@ -103,14 +102,12 @@ pub async fn resolutions(
 pub async fn analytics_sources(
     camera: &ResolvedCamera,
     timeout: Duration,
-) -> Result<SourcesWire, LiveReason> {
+) -> Result<Vec<String>, LiveReason> {
     let sources = device(camera, timeout)?
         .analytics_sources()
         .await
         .map_err(|error| failed("its analytics sources", &error))?;
-    Ok(SourcesWire {
-        sources: sources.into_iter().map(|source| source.0).collect(),
-    })
+    Ok(sources.into_iter().map(|source| source.0).collect())
 }
 
 /// The DataHub topics `camera` offers. Contacts the camera, with its login.

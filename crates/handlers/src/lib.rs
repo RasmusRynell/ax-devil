@@ -149,6 +149,13 @@ impl Handlers {
     /// as an MQTT analytics data source (`com.axis.scene.frame.v1#1`). A declared topic containing `#` requires an
     /// exact match.
     pub fn decoders_for_topic(&self, topic: &str) -> Vec<&Arc<dyn Decoder>> {
+        self.ranked_decoders(topic)
+            .into_iter()
+            .map(|(_, _, decoder)| decoder)
+            .collect()
+    }
+
+    fn ranked_decoders(&self, topic: &str) -> Vec<(usize, usize, &Arc<dyn Decoder>)> {
         let topic = topic.trim();
         if topic.is_empty() {
             return Vec::new();
@@ -170,7 +177,26 @@ impl Handlers {
             })
             .collect();
         ranked.sort_by_key(|&(rank, registry_index, _)| (rank, registry_index));
-        ranked.into_iter().map(|(_, _, decoder)| decoder).collect()
+        ranked
+    }
+
+    /// Decodable camera choices and their ordered handler ids. Prefer the best match,
+    /// breaking ties by registry order and then camera order.
+    pub fn recommendations(&self, choices: &[String]) -> Vec<(String, Vec<String>)> {
+        let mut matches: Vec<_> = choices
+            .iter()
+            .filter_map(|choice| {
+                let ranked = self.ranked_decoders(choice);
+                let &(rank, index, _) = ranked.first()?;
+                let ids = ranked
+                    .into_iter()
+                    .map(|(_, _, decoder)| decoder.spec().id.clone())
+                    .collect();
+                Some(((rank, index), (choice.clone(), ids)))
+            })
+            .collect();
+        matches.sort_by_key(|(key, _)| *key);
+        matches.into_iter().map(|(_, entry)| entry).collect()
     }
 
     /// The highest-priority live decoder that declares it can decode `topic`, if any.
@@ -436,6 +462,10 @@ mod tests {
         );
         // PRIMARY declares com.acme.shared at index 0, SECONDARY at index 1, so PRIMARY wins.
         assert_eq!(ids("com.acme.shared"), ["PRIMARY", "SECONDARY"]);
+        let choices = ["unknown", "com.acme.shared#2", "com.acme.alt"].map(String::from);
+        let recommendations = handlers.recommendations(&choices);
+        assert_eq!(recommendations[0].0, "com.acme.alt");
+        assert_eq!(recommendations[1].1, ["PRIMARY", "SECONDARY"]);
         assert_eq!(
             handlers
                 .preferred_decoder_for_topic("com.acme.shared")

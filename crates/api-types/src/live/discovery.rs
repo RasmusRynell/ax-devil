@@ -174,13 +174,6 @@ pub enum CameraProperty {
     },
 }
 
-/// The analytics data sources a camera publishes, the answer of the sources route.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
-pub struct LiveSources {
-    /// The sources' keys, such as `com.axis.scene.frame.v1#1`.
-    pub sources: Vec<String>,
-}
-
 /// The camera a question is about. Anything left out takes the configured default, and text may be a `$NAME`
 /// reference, which expands under the same rule as the references of a stream.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -236,21 +229,13 @@ pub struct SourcesRequest {
     pub overlay: SourcesOverlay,
 }
 
-/// The DataHub topics a camera offers.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
-pub struct LiveTopics {
-    /// The topics' names.
-    pub topics: Vec<String>,
-}
-
 /// The answer of `POST /api/live/sources`: the list the request's overlay asked for.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(tag = "overlay", rename_all = "lowercase")]
-pub enum SourcesAnswer {
-    /// The MQTT analytics data sources.
-    Mqtt(LiveSources),
-    /// The DataHub topics.
-    DataHub(LiveTopics),
+pub struct SourcesAnswer {
+    /// MQTT source keys or DataHub topics in camera order.
+    pub choices: Vec<String>,
+    /// Decodable choices paired with matching handler ids, both in preference order.
+    pub recommendations: Vec<(String, Vec<String>)>,
 }
 
 /// The body of `POST /api/network/scan`.

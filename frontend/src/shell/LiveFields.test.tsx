@@ -89,11 +89,13 @@ describe("camera discovery failure reasons", () => {
               asked: { state: { phase: "failed", text: "Login rejected" }, reload: () => {} },
               fresh: true,
               choices: [],
+              recommendations: [],
             },
             datahub: {
               asked: { state: { phase: "idle" }, reload: () => {} },
               fresh: false,
               choices: [],
+              recommendations: [],
             },
           }}
           hostUsable

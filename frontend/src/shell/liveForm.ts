@@ -1,5 +1,4 @@
 import type {
-  DecoderInfo,
   HandlersInfo,
   KeptDataHubWire,
   KeptMqttWire,
@@ -248,78 +247,6 @@ export const typable = (entered: string, max: number) =>
 /** The choice `value` of a list the camera gave: the value itself while the list has it, else none. */
 export const chosen = (value: string, choices: readonly string[]) =>
   choices.includes(value) ? value : "";
-
-/**
- * Whether `topic` matches a decoder's `declared` topic. A declared topic without `#` matches both an exact topic
- * (`com.axis.scene.frame.v1`) and a keyed instance such as an MQTT data source (`com.axis.scene.frame.v1#1`).
- */
-export function matchesTopic(topic: string, declared: string): boolean {
-  const trimmed = topic.trim();
-  if (!trimmed) return false;
-  if (trimmed === declared) return true;
-  if (declared.includes("#")) return false;
-  const hash = trimmed.indexOf("#");
-  return hash !== -1 && trimmed.slice(0, hash) === declared;
-}
-
-/**
- * Live decoders that declare they can decode `topic`, ordered by their declared preference (earliest position in
- * `topics` first, then registry order).
- */
-export function decodersForTopic(topic: string, decoders: readonly DecoderInfo[]): DecoderInfo[] {
-  const trimmed = topic.trim();
-  if (!trimmed) return [];
-  const ranked: { rank: number; index: number; decoder: DecoderInfo }[] = [];
-  decoders.forEach((decoder, index) => {
-    if (!decoder.live) return;
-    const rank = decoder.topics.findIndex((declared) => matchesTopic(trimmed, declared));
-    if (rank !== -1) ranked.push({ rank, index, decoder });
-  });
-  ranked.sort((a, b) => a.rank - b.rank || a.index - b.index);
-  return ranked.map((entry) => entry.decoder);
-}
-
-/** The highest-priority live decoder that declares it can decode `topic`, if any. */
-export function preferredDecoderForTopic(
-  topic: string,
-  decoders: readonly DecoderInfo[],
-): DecoderInfo | undefined {
-  return decodersForTopic(topic, decoders)[0];
-}
-
-/** Live decoders with those declaring `topic` moved first (in preference order), keeping all others available. */
-export function orderLiveDecoders(topic: string, decoders: readonly DecoderInfo[]): DecoderInfo[] {
-  const live = decoders.filter((decoder) => decoder.live);
-  const matching = decodersForTopic(topic, live);
-  if (matching.length === 0) return live;
-  const matched = new Set(matching.map((decoder) => decoder.handler));
-  return [...matching, ...live.filter((decoder) => !matched.has(decoder.handler))];
-}
-
-/**
- * The first topic or data source in `choices` that a live decoder declares it can decode, preferring earlier topic
- * ranks across decoders; empty string when none match.
- */
-export function preferredTopic(
-  choices: readonly string[],
-  decoders: readonly DecoderInfo[],
-): string {
-  let best = "";
-  let bestRank = Infinity;
-  for (const decoder of decoders) {
-    if (!decoder.live) continue;
-    for (const [rank, topic] of decoder.topics.entries()) {
-      if (rank >= bestRank) break;
-      const match = choices.find((choice) => matchesTopic(choice, topic));
-      if (match) {
-        best = match;
-        bestRank = rank;
-        break;
-      }
-    }
-  }
-  return best;
-}
 
 /**
  * What is still to choose, in form order: the host (`hostMissing`: none typed and no usable configured one), the

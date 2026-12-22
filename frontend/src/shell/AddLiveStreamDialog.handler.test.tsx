@@ -44,7 +44,13 @@ installFakeSession({
         await handlers;
         return Response.json(HANDLERS);
       }
-      return Response.json({ listed: false, common: [], heads: [], topics: [], sources: [] });
+      return Response.json({
+        listed: false,
+        common: [],
+        heads: [],
+        choices: [],
+        recommendations: [],
+      });
     });
   },
 });
@@ -117,7 +123,7 @@ it("says the data handlers did not load, and lists them once Retry gets them", a
   let fail = true;
   vi.stubGlobal("fetch", async (url: string) =>
     url !== "/api/handlers"
-      ? Response.json({ listed: false, common: [], heads: [], topics: [], sources: [] })
+      ? Response.json({ listed: false, common: [], heads: [], choices: [], recommendations: [] })
       : fail
         ? Response.json({ code: "Internal", params: {}, reason: "Backend busy" }, { status: 500 })
         : Response.json(HANDLERS),
@@ -153,8 +159,11 @@ it("auto-selects a matching decoder when switching topics while still allowing m
     if (url === "/api/handlers") return Response.json(withPlugin);
     if (url === "/api/live/sources") {
       return Response.json({
-        overlay: "datahub",
-        topics: ["com.axis.scene.frame.v1", "com.acme.frames"],
+        choices: ["com.axis.scene.frame.v1", "com.acme.frames"],
+        recommendations: [
+          ["com.axis.scene.frame.v1", ["ADF_V1_FRAME"]],
+          ["com.acme.frames", ["acme_frames"]],
+        ],
       });
     }
     return Response.json({ listed: false, common: [], heads: [] });

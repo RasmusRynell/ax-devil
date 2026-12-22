@@ -182,24 +182,6 @@ common: Array<LiveResolution>,
 heads: Array<LiveHeadResolutions>, };
 
 /**
- * The analytics data sources a camera publishes, the answer of the sources route.
- */
-export type LiveSources = { 
-/**
- * The sources' keys, such as `com.axis.scene.frame.v1#1`.
- */
-sources: Array<string>, };
-
-/**
- * The DataHub topics a camera offers.
- */
-export type LiveTopics = { 
-/**
- * The topics' names.
- */
-topics: Array<string>, };
-
-/**
  * What an Axis camera said about itself without a login.
  */
 export type NetworkIdentity = { 
@@ -323,7 +305,15 @@ scan: number, };
 /**
  * The answer of `POST /api/live/sources`: the list the request's overlay asked for.
  */
-export type SourcesAnswer = { "overlay": "mqtt" } & LiveSources | { "overlay": "datahub" } & LiveTopics;
+export type SourcesAnswer = { 
+/**
+ * MQTT source keys or DataHub topics in camera order.
+ */
+choices: Array<string>, 
+/**
+ * Decodable choices paired with matching handler ids, both in preference order.
+ */
+recommendations: Array<[string, Array<string>]>, };
 
 /**
  * What kind of overlay the sources are for.
