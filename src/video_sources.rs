@@ -4,7 +4,7 @@
 //! The playback crate knows frames and windows but not FFmpeg, and the media crate knows FFmpeg but not windows;
 //! this module is where they meet.
 
-use crate::gop_cache::GopCache;
+use crate::gop_cache::{GopCache, GopCachePool, gop_budget_for};
 use foundation::{
     CancelToken, ErrorCode, FrameFailure, FrameRate, FrameSize, HostPath, Interrupt, UserError,
     VideoFrame,
@@ -145,6 +145,7 @@ pub(crate) fn input_of(video: &VideoRef) -> VideoInput {
 /// Opens viewers on videos over one playback registry.
 pub struct VideoSources {
     registry: Registry,
+    gop_pool: Arc<GopCachePool>,
     /// The cache folder; `media` keeps the frame indexes in a folder of their own under it.
     cache_dir: PathBuf,
     /// The details of each open source, held weakly by what the source itself keeps (its decoder factory), so an
@@ -157,6 +158,7 @@ impl VideoSources {
     pub fn new(registry: Registry, cache_dir: &Path) -> Self {
         Self {
             registry,
+            gop_pool: GopCachePool::new(gop_budget_for(256 * 1024 * 1024)),
             cache_dir: cache_dir.to_path_buf(),
             details: Mutex::new(HashMap::new()),
         }
@@ -165,6 +167,18 @@ impl VideoSources {
     /// The sources, for the cache allowance and the shutdown wait.
     pub fn registry(&self) -> &Registry {
         &self.registry
+    }
+
+    /// Updates both the decoded-frame cache and the shared compressed-GOP pool from `playback.video_cache`.
+    pub fn set_allowance(&self, bytes: usize) {
+        self.registry.set_allowance(bytes);
+        self.gop_pool.set_budget(gop_budget_for(bytes));
+    }
+
+    /// The shared compressed-GOP cache pool (for tests).
+    #[cfg(test)]
+    pub fn gop_pool(&self) -> &Arc<GopCachePool> {
+        &self.gop_pool
     }
 
     fn live_details(&self, key: &SourceKey) -> Option<Arc<Details>> {
@@ -268,6 +282,7 @@ impl VideoSources {
                 path.clone(),
                 Arc::clone(&index),
                 encoded,
+                Arc::clone(&self.gop_pool),
             ))),
             _ => None,
         };

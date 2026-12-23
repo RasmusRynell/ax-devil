@@ -14,14 +14,22 @@ use media::{EncodedStreamInfo, FrameIndex, PacketReader};
 use std::{
     collections::HashMap,
     path::PathBuf,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 use tokio::sync::watch;
 
-/// Maximum compressed packet bytes held per open video (~17 minutes of 1080p@50fps H.264).
-const GOP_CACHE_BUDGET_BYTES: usize = 256 * 1024 * 1024;
-/// Maximum open container packet readers kept warm in the pool for concurrent GOP misses.
+/// Upper cap on the shared backend-wide compressed-GOP cache (~17 minutes of 1080p@50fps H.264).
+const MAX_GOP_POOL_BUDGET_BYTES: usize = 256 * 1024 * 1024;
+/// Maximum open container packet readers kept warm per video for concurrent GOP misses.
 const MAX_POOLED_READERS: usize = 4;
+
+/// Compressed-GOP cache budget derived from the backend's `playback.video_cache` allowance.
+pub fn gop_budget_for(video_cache_bytes: usize) -> usize {
+    (video_cache_bytes / 8).min(MAX_GOP_POOL_BUDGET_BYTES)
+}
 
 /// One pre-serialized compressed video packet in container decode order.
 pub struct CachedPacket {
@@ -49,34 +57,130 @@ pub struct CachedGop {
     pub bytes: usize,
 }
 
-struct CacheEntry {
+struct PoolEntry {
     gop: Arc<CachedGop>,
     last_used: u64,
 }
 
-type LoadResult = Result<Arc<CachedGop>, UserError>;
-
-#[derive(Default)]
-struct CacheState {
-    gops: HashMap<u64, CacheEntry>,
-    in_flight: HashMap<u64, watch::Receiver<Option<LoadResult>>>,
+struct PoolState {
+    budget: usize,
     total_bytes: usize,
     tick: u64,
+    gops: HashMap<(u64, u64), PoolEntry>,
 }
 
-/// Shared compressed-GOP cache for one open container video.
+/// Backend-wide compressed-GOP cache budget shared across all open videos.
+pub struct GopCachePool {
+    next_video_id: AtomicU64,
+    state: Mutex<PoolState>,
+}
+
+impl GopCachePool {
+    /// Creates a shared compressed-GOP pool with `budget` bytes.
+    pub fn new(budget: usize) -> Arc<Self> {
+        Arc::new(Self {
+            next_video_id: AtomicU64::new(1),
+            state: Mutex::new(PoolState {
+                budget,
+                total_bytes: 0,
+                tick: 0,
+                gops: HashMap::new(),
+            }),
+        })
+    }
+
+    /// Current byte budget of the pool.
+    #[cfg(test)]
+    pub fn budget(&self) -> usize {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .budget
+    }
+
+    /// Updates the pool's byte budget and evicts least-recently-used GOPs until within budget.
+    pub fn set_budget(&self, budget: usize) {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.budget = budget;
+        evict_lru(&mut state);
+    }
+
+    fn allocate_video_id(&self) -> u64 {
+        self.next_video_id.fetch_add(1, Ordering::Relaxed)
+    }
+
+    fn get(&self, video_id: u64, keyframe: u64) -> Option<Arc<CachedGop>> {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let tick = state.tick.wrapping_add(1);
+        let entry = state.gops.get_mut(&(video_id, keyframe))?;
+        entry.last_used = tick;
+        let gop = Arc::clone(&entry.gop);
+        state.tick = tick;
+        Some(gop)
+    }
+
+    fn insert(&self, video_id: u64, keyframe: u64, gop: Arc<CachedGop>) {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if state.budget == 0 || state.gops.contains_key(&(video_id, keyframe)) {
+            return;
+        }
+        state.tick = state.tick.wrapping_add(1);
+        let tick = state.tick;
+        state.total_bytes = state.total_bytes.saturating_add(gop.bytes);
+        state.gops.insert(
+            (video_id, keyframe),
+            PoolEntry {
+                gop,
+                last_used: tick,
+            },
+        );
+        evict_lru(&mut state);
+    }
+
+    fn remove_video(&self, video_id: u64) {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut freed = 0usize;
+        state.gops.retain(|&(vid, _), entry| {
+            if vid == video_id {
+                freed = freed.saturating_add(entry.gop.bytes);
+                false
+            } else {
+                true
+            }
+        });
+        state.total_bytes = state.total_bytes.saturating_sub(freed);
+    }
+}
+
+type LoadResult = Result<Arc<CachedGop>, UserError>;
+type InFlightMap = HashMap<u64, watch::Receiver<Option<LoadResult>>>;
+
+/// Shared compressed-GOP cache for one open container video, backed by a backend-wide [`GopCachePool`].
 pub struct GopCache {
+    video_id: u64,
     path: PathBuf,
     index: Arc<FrameIndex>,
     info: EncodedStreamInfo,
     wire_info: EncodedVideoWire,
-    state: Arc<Mutex<CacheState>>,
+    pool: Arc<GopCachePool>,
+    in_flight: Arc<Mutex<InFlightMap>>,
     readers: Arc<Mutex<Vec<PacketReader>>>,
 }
 
+impl Drop for GopCache {
+    fn drop(&mut self) {
+        self.pool.remove_video(self.video_id);
+    }
+}
+
 impl GopCache {
-    /// Creates a cache for `path` backed by `index` and its probed `info`.
-    pub fn new(path: PathBuf, index: Arc<FrameIndex>, info: EncodedStreamInfo) -> Self {
+    /// Creates a cache for `path` backed by `index`, its probed `info`, and the shared `pool`.
+    pub fn new(
+        path: PathBuf,
+        index: Arc<FrameIndex>,
+        info: EncodedStreamInfo,
+        pool: Arc<GopCachePool>,
+    ) -> Self {
         let description_b64 = info.description.as_deref().map(encode_base64);
         let wire_info = EncodedVideoWire {
             codec: info.codec.clone(),
@@ -85,12 +189,15 @@ impl GopCache {
             coded_height: info.coded_height,
             has_b_frames: info.has_b_frames,
         };
+        let video_id = pool.allocate_video_id();
         Self {
+            video_id,
             path,
             index,
             info,
             wire_info,
-            state: Arc::new(Mutex::new(CacheState::default())),
+            pool,
+            in_flight: Arc::new(Mutex::new(HashMap::new())),
             readers: Arc::new(Mutex::new(Vec::new())),
         }
     }
@@ -121,26 +228,28 @@ impl GopCache {
     /// Cache misses run in a cache-owned task so cancelling a single viewer's wait (for example when a `Want` or
     /// periodic tick fires) does not abort the shared demux or discard its cache insertion.
     pub async fn get(&self, keyframe: u64) -> Result<Arc<CachedGop>, UserError> {
+        if let Some(gop) = self.pool.get(self.video_id, keyframe) {
+            return Ok(gop);
+        }
         let mut rx = {
-            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-            if let Some(entry) = state.gops.get_mut(&keyframe) {
-                let gop = Arc::clone(&entry.gop);
-                state.tick = state.tick.wrapping_add(1);
-                let tick = state.tick;
-                if let Some(entry) = state.gops.get_mut(&keyframe) {
-                    entry.last_used = tick;
-                }
+            let mut in_flight = self
+                .in_flight
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if let Some(gop) = self.pool.get(self.video_id, keyframe) {
                 return Ok(gop);
             }
-            if let Some(existing) = state.in_flight.get(&keyframe) {
+            if let Some(existing) = in_flight.get(&keyframe) {
                 existing.clone()
             } else {
                 let (tx, rx) = watch::channel(None);
-                state.in_flight.insert(keyframe, rx.clone());
+                in_flight.insert(keyframe, rx.clone());
+                let video_id = self.video_id;
                 let path = self.path.clone();
                 let index = Arc::clone(&self.index);
                 let readers = Arc::clone(&self.readers);
-                let state_ref = Arc::clone(&self.state);
+                let pool = Arc::clone(&self.pool);
+                let in_flight_ref = Arc::clone(&self.in_flight);
                 tokio::spawn(async move {
                     let result = tokio::task::spawn_blocking(move || {
                         demux_gop(&path, &index, &readers, keyframe)
@@ -154,25 +263,13 @@ impl GopCache {
                     })
                     .map(Arc::new);
 
-                    {
-                        let mut guard = state_ref.lock().unwrap_or_else(PoisonError::into_inner);
-                        if let Ok(ref gop) = result
-                            && !guard.gops.contains_key(&keyframe)
-                        {
-                            guard.tick = guard.tick.wrapping_add(1);
-                            let tick = guard.tick;
-                            guard.total_bytes = guard.total_bytes.saturating_add(gop.bytes);
-                            guard.gops.insert(
-                                keyframe,
-                                CacheEntry {
-                                    gop: Arc::clone(gop),
-                                    last_used: tick,
-                                },
-                            );
-                            evict_lru(&mut guard);
-                        }
-                        guard.in_flight.remove(&keyframe);
+                    if let Ok(ref gop) = result {
+                        pool.insert(video_id, keyframe, Arc::clone(gop));
                     }
+                    in_flight_ref
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .remove(&keyframe);
                     let _ = tx.send(Some(result));
                 });
                 rx
@@ -275,8 +372,8 @@ fn demux_gop(
     })
 }
 
-fn evict_lru(state: &mut CacheState) {
-    while state.total_bytes > GOP_CACHE_BUDGET_BYTES && state.gops.len() > 1 {
+fn evict_lru(state: &mut PoolState) {
+    while state.total_bytes > state.budget && !state.gops.is_empty() {
         let Some((&oldest_key, _)) = state.gops.iter().min_by_key(|(_, entry)| entry.last_used)
         else {
             break;
