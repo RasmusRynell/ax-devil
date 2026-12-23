@@ -14,9 +14,12 @@ const trustedCertificates = new Map();
 const UNTRUSTED_CERT_CODES = new Set([
   "DEPTH_ZERO_SELF_SIGNED_CERT",
   "SELF_SIGNED_CERT_IN_CHAIN",
+  "UNABLE_TO_GET_ISSUER_CERT",
+  "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
   "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
   "ERR_TLS_CERT_ALTNAME_INVALID",
   "CERT_HAS_EXPIRED",
+  "CERT_UNTRUSTED",
 ]);
 
 function isUntrustedCertError(error) {
@@ -72,6 +75,14 @@ function fetchInfoPinned(base, expectedFingerprint, timeoutMs) {
   return new Promise((resolve, reject) => {
     const url = new URL(`${base}/api/info`);
     const host = url.hostname.replace(/^\[|\]$/g, "");
+    let settled = false;
+    const finish = (error, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (error) reject(error);
+      else resolve(value);
+    };
     const request = https.request(
       {
         hostname: host,
@@ -85,34 +96,45 @@ function fetchInfoPinned(base, expectedFingerprint, timeoutMs) {
         const cert = response.socket.getPeerCertificate(false);
         if (cert?.fingerprint256 !== expectedFingerprint) {
           response.destroy();
-          reject(new Error("TLS certificate fingerprint changed"));
+          finish(new Error("TLS certificate fingerprint changed"));
           return;
         }
         if (response.statusCode >= 300 && response.statusCode < 400) {
           response.destroy();
-          reject(new Error("unexpected redirect"));
+          finish(new Error("unexpected redirect"));
           return;
         }
         if (response.statusCode < 200 || response.statusCode >= 300) {
           response.destroy();
-          reject(new Error(`${base} answered ${response.statusCode}`));
+          finish(new Error(`${base} answered ${response.statusCode}`));
           return;
         }
         const chunks = [];
         response.on("data", (chunk) => chunks.push(chunk));
+        response.on("error", (error) => finish(error));
+        response.on("aborted", () =>
+          finish(new Error("connection closed before response completed")),
+        );
+        response.on("close", () => {
+          if (!response.complete) {
+            finish(new Error("connection closed before response completed"));
+          }
+        });
         response.on("end", () => {
           try {
-            resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+            finish(null, JSON.parse(Buffer.concat(chunks).toString("utf8")));
           } catch (error) {
-            reject(error);
+            finish(error);
           }
         });
       },
     );
-    request.setTimeout(timeoutMs, () => {
-      request.destroy(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
-    });
-    request.on("error", reject);
+    const timer = setTimeout(() => {
+      const error = new DOMException("The operation was aborted due to timeout", "TimeoutError");
+      request.destroy(error);
+      finish(error);
+    }, timeoutMs);
+    request.on("error", (error) => finish(error));
     request.end();
   });
 }

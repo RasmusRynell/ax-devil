@@ -139,3 +139,23 @@ void test("self-signed HTTPS server requires approval and pins exact certificate
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+void test("interrupted HTTPS response after headers rejects instead of hanging", async () => {
+  const creds = makeSelfSignedCert();
+  const server = https.createServer(creds, (_req, res) => {
+    res.writeHead(200, { "content-type": "application/json", "content-length": "100" });
+    res.write('{"app":"ax-devil"');
+    res.socket.destroy();
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  const base = `https://127.0.0.1:${port}`;
+  try {
+    await assert.rejects(
+      () => verifyServer(base, { askTrust: async () => true }),
+      /connection closed before response completed|ECONNRESET|socket hang up/i,
+    );
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
