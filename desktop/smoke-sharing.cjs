@@ -69,7 +69,7 @@ module.exports.run = async ({ window, shell, ownerCsp }) => {
   const joinLink = "document.querySelector('aside input[aria-label=\"Join link\"]')";
   await wait(joinLink);
   const link = await js(`${joinLink}.value`);
-  assert.match(link, /^http:\/\/127\.0\.0\.1:\d+\/#join=/);
+  assert.match(link, /^https:\/\/127\.0\.0\.1:\d+\/#join=/);
   assert.match((await sessions())[0].link, /#join=/);
 
   const other = await shell.showRemote(link);

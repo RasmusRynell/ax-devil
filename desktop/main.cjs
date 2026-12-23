@@ -1,7 +1,7 @@
 // The desktop shell's lifecycle: which windows exist and how they move between the local backend and another
 // machine's server. Backend, window, link and remote details live in their own modules.
 const { createShutdown } = require("./shutdown.cjs");
-const { app, BrowserWindow, dialog, screen } = require("electron");
+const { app, BrowserWindow, dialog, screen, session } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -11,7 +11,14 @@ const { createDeviceValues } = require("./device.cjs");
 const { handOff } = require("./hand-off.cjs");
 const { localUrl, onRestart } = require("./local-owner.cjs");
 const { confirmLink, linkTarget, registerLinks, singleInstance } = require("./links.cjs");
-const { askAfterFailure, explainFailure, parseTarget, verifyServer } = require("./remote.cjs");
+const {
+  askAfterFailure,
+  explainFailure,
+  isTrustedCertificate,
+  isTrustedHostCertificate,
+  parseTarget,
+  verifyServer,
+} = require("./remote.cjs");
 const { installUncaughtHandler } = require("./uncaught.cjs");
 const { installIpc, localWindows, openWindow } = require("./window.cjs");
 const { readWindow, windowBounds, writeWindow } = require("./window-state.cjs");
@@ -225,7 +232,7 @@ async function showRemote(target, password, replace) {
     for (;;) {
       let reason;
       try {
-        await verifyServer(remote.base);
+        await verifyServer(remote.base, { parent: replace });
         const window = await openWindow(remote.origin, {
           url: remote.url,
           remote: true,
@@ -338,6 +345,14 @@ app.on("before-quit", (event) => {
 app.on("window-all-closed", () => {
   if (recovering === 0) app.quit();
 });
+app.on("certificate-error", (event, _webContents, url, _error, certificate, callback) => {
+  if (isTrustedCertificate(url, certificate?.data)) {
+    event.preventDefault();
+    callback(true);
+    return;
+  }
+  callback(false);
+});
 process.on("SIGINT", () => app.quit());
 process.on("SIGTERM", () => app.quit());
 
@@ -347,6 +362,15 @@ else
   app
     .whenReady()
     .then(async () => {
+      // Chromium's `certificate-error` event covers HTTP(S) page loads but not `wss://` WebSockets;
+      // `setCertificateVerifyProc` covers both and delegates non-pinned certs to Chromium (`-3`).
+      session.defaultSession.setCertificateVerifyProc((request, callback) => {
+        if (isTrustedHostCertificate(request.hostname, request.certificate?.data)) {
+          callback(0);
+          return;
+        }
+        callback(-3);
+      });
       if (smoke) {
         const window = await showLocal();
         const smokeTest = require("./smoke.cjs");
