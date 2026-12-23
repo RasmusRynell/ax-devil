@@ -22,13 +22,26 @@ pub(super) struct Identity {
 
 impl Identity {
     /// The lowest number and color that no seat in `taken` has.
-    pub(super) fn next<'a>(taken: impl Iterator<Item = &'a Identity> + Clone) -> Self {
-        let number = (1u32..)
-            .find(|number| taken.clone().all(|other| other.number != *number))
-            .unwrap_or_default();
-        let color = (0..=u8::MAX)
-            .find(|color| taken.clone().all(|other| other.color != *color))
-            .unwrap_or_default();
+    pub(super) fn next<'a>(taken: impl Iterator<Item = &'a Identity>) -> Self {
+        let mut numbers = Vec::new();
+        let mut colors = [false; 256];
+        for id in taken {
+            colors[usize::from(id.color)] = true;
+            if let Some(slot) = usize::try_from(id.number)
+                .ok()
+                .and_then(|n| n.checked_sub(1))
+            {
+                if slot >= numbers.len() {
+                    numbers.resize(slot + 1, false);
+                }
+                numbers[slot] = true;
+            }
+        }
+        let number = numbers
+            .iter()
+            .position(|used| !*used)
+            .map_or(numbers.len() + 1, |i| i + 1) as u32;
+        let color = colors.iter().position(|used| !*used).map_or(0, |i| i as u8);
         Self { number, color }
     }
 }

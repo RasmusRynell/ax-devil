@@ -14,6 +14,7 @@ import { LaneSet } from "../lanes/lanes";
 import type { LaneMatch } from "../lanes/laneData";
 import {
   PLAYBACK_PROTOCOL,
+  releaseFrame,
   type Envelope,
   type ServerMessage,
   type VideoFrame,
@@ -111,6 +112,7 @@ export class LiveSession implements LaneDisplay {
   pause(): void {
     if (this.#parts.paused || this.#parts.status !== "ready") return;
     this.#parts.paused = true;
+    this.#queued.forEach(releaseFrame);
     this.#queued = [];
     this.#overdue = false;
     this.#link.send({ type: "Live", action: "pause" });
@@ -319,11 +321,18 @@ export class LiveSession implements LaneDisplay {
   }
 
   #onEnvelope(envelope: Envelope): void {
-    if (!this.#opened) return;
+    if (!this.#opened) {
+      if (envelope.kind === "frame") releaseFrame(envelope.frame);
+      return;
+    }
     if (envelope.kind === "frame") {
       // What arrives after a pause was already on its way: the picture stays as it was paused.
-      if (this.#parts.paused) return;
-      this.#queued = [...this.#queued, envelope.frame].slice(-QUEUED);
+      if (this.#parts.paused) {
+        releaseFrame(envelope.frame);
+        return;
+      }
+      this.#queued.push(envelope.frame);
+      while (this.#queued.length > QUEUED) releaseFrame(this.#queued.shift());
       this.#arm();
     } else if (envelope.kind === "sample") {
       const reason = this.#data.addSample(envelope);
@@ -356,10 +365,12 @@ export class LiveSession implements LaneDisplay {
     if (!this.#overdue) while (at >= 0 && !draw.ready(this.#queued[at].sequenceId)) at--;
     if (at < 0) return this.#wait();
     const frame = this.#queued[at];
+    for (let i = 0; i < at; i++) releaseFrame(this.#queued[i]);
     this.#queued = this.#queued.slice(at + 1);
     this.#overdue = false;
     this.#cancelLate?.();
     this.#cancelLate = undefined;
+    releaseFrame(this.#presented);
     this.#presented = frame;
     this.#data.window(frame.sequenceId, NEVER);
     this.#data.present(frame, frame.sequenceId, this.#surface);
@@ -414,7 +425,9 @@ export class LiveSession implements LaneDisplay {
     this.#cancelLate?.();
     this.#cancelLate = undefined;
     this.#overdue = false;
+    this.#queued.forEach(releaseFrame);
     this.#queued = [];
+    releaseFrame(this.#presented);
     this.#presented = undefined;
     this.#held = [];
     this.#data.close();

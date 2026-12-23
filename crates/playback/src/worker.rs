@@ -2,13 +2,70 @@
 
 use crate::decoder::decode_threads;
 use crate::plan::reads_on;
-use crate::source::{ClaimShared, PARKED_SLOTS, Source, State};
-use crate::{FrameSet, SharedFrame, SpanDecoder, lock};
+use crate::source::{PARKED_SLOTS, Source, State};
+use crate::{FrameSet, SharedFrame, Span, SpanDecoder, lock};
 use foundation::{ErrorCode, FrameFailure, UserError};
 use std::ops::RangeInclusive;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError};
 use tracing::{debug, warn};
+
+pub(crate) struct Slot {
+    /// Where this worker's decoder stands, as of its last span.
+    pub(crate) position: Option<u64>,
+    pub(crate) claim: Option<Claim>,
+}
+
+pub(crate) struct Claim {
+    pub(crate) span: Span,
+    pub(crate) running: bool,
+    pub(crate) shared: Arc<ClaimShared>,
+}
+
+/// What a running span reads between frames, without a lock.
+pub(crate) struct ClaimShared {
+    abandoned: AtomicBool,
+    start: AtomicU64,
+    end: AtomicU64,
+}
+
+impl ClaimShared {
+    pub(crate) fn new(span: &Span) -> Self {
+        let shared = Self {
+            abandoned: AtomicBool::new(false),
+            start: AtomicU64::new(0),
+            end: AtomicU64::new(0),
+        };
+        shared.update(span);
+        shared
+    }
+
+    pub(crate) fn update(&self, span: &Span) {
+        self.start.store(*span.keep.start(), Ordering::Release);
+        self.end.store(*span.keep.end(), Ordering::Release);
+    }
+
+    pub(crate) fn abandon(&self) {
+        self.abandoned.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn is_abandoned(&self) -> bool {
+        self.abandoned.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn start(&self) -> u64 {
+        self.start.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn end(&self) -> u64 {
+        self.end.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn range(&self) -> RangeInclusive<u64> {
+        self.start()..=self.end()
+    }
+}
 
 /// One decode worker's own state: its index on the board and its decoder, opened on its first span.
 pub(crate) struct Worker {
@@ -106,7 +163,6 @@ impl Source {
             self.refresh(&mut state);
         }
         drop(state);
-        self.wake.notify_waiters();
         Step::Ran
     }
 
@@ -220,7 +276,12 @@ impl Source {
             return;
         }
         if self.cache.insert(frame.clone()) {
-            self.wake.notify_waiters();
+            let state = lock(&self.state);
+            for viewer in state.sessions.values() {
+                if self.viewer_needs(viewer, id) {
+                    viewer.wake.notify_one();
+                }
+            }
             return;
         }
         let mut state = lock(&self.state);
@@ -239,6 +300,7 @@ impl Source {
             }
             if viewer.parked.len() < PARKED_SLOTS {
                 viewer.parked.push(frame.clone());
+                viewer.wake.notify_one();
                 placed = true;
             } else {
                 starved = true;
@@ -246,10 +308,6 @@ impl Source {
         }
         if starved || !placed {
             state.unfit.insert(id);
-        }
-        drop(state);
-        if placed {
-            self.wake.notify_waiters();
         }
     }
 
@@ -268,8 +326,11 @@ impl Source {
                 error: failure.error.clone(),
             },
         );
-        drop(state);
-        self.wake.notify_waiters();
+        for viewer in state.sessions.values() {
+            if self.viewer_needs(viewer, id) {
+                viewer.wake.notify_one();
+            }
+        }
     }
 
     /// Marks every frame of `range` that is neither cached nor failed as failed with `error`.
@@ -277,8 +338,7 @@ impl Source {
         let end = (*range.end()).min(self.last());
         let mut state = lock(&self.state);
         fail_missing(&self.cache, &mut state, *range.start()..=end, error);
-        drop(state);
-        self.wake.notify_waiters();
+        Self::wake_all(&state);
     }
 }
 

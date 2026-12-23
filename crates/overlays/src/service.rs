@@ -10,7 +10,7 @@ use crate::{
     ViewerOverlays,
     sources::TrackSource,
     state::{Shared, State, lane_id},
-    worker,
+    worker::Pool,
 };
 
 /// How often [`OverlayService::warm`] looks at whether the file is read.
@@ -20,6 +20,7 @@ const WARM_POLL: Duration = Duration::from_millis(50);
 #[derive(Clone)]
 pub struct OverlayService {
     tracks: Arc<dyn TrackSource>,
+    pool: Arc<Pool>,
 }
 
 impl OverlayService {
@@ -29,7 +30,10 @@ impl OverlayService {
     }
 
     pub(crate) fn from_sources(tracks: Arc<dyn TrackSource>) -> Self {
-        Self { tracks }
+        Self {
+            tracks,
+            pool: Arc::new(Pool::new()),
+        }
     }
 
     /// Opens the track of `overlay` as `admission` allows, for a reader that is not a viewer: it may still be
@@ -69,8 +73,9 @@ impl OverlayService {
     /// `sample_budget` is the most bytes of Sample Items the viewer holds at once: the viewer never has more sent, but
     /// one item larger than it alone.
     ///
-    /// Each source loads, then encodes, on its own thread (loads share decoding through the track registry), so
-    /// nothing here blocks the caller. Lanes past `u16::MAX` are not opened.
+    /// Each source loads and encodes on the service's shared bounded worker pools (loads share decoding through the
+    /// track registry), so nothing here blocks the caller and opening hundreds of viewers spawns no new OS threads.
+    /// Lanes past `u16::MAX` are not opened.
     ///
     /// `admission` is what the viewer's demand may start: a viewer that is only [`Reuse`](Admission::Reuse)d never
     /// runs plugin code, so a lane nobody has built fails as not built yet.
@@ -95,36 +100,26 @@ impl OverlayService {
             .collect();
         let shared = Arc::new(Shared {
             state: std::sync::Mutex::new(state),
-            work: std::sync::Condvar::new(),
+            pool: Arc::clone(&self.pool),
             wake: tokio::sync::Notify::new(),
             cancel: foundation::CancelToken::new(),
             timeline,
         });
-        let mut threads = Vec::new();
+        let mut cached_any = false;
         for (index, overlay) in overlays.into_iter().enumerate() {
-            let (thread_shared, tracks) = (Arc::clone(&shared), Arc::clone(&self.tracks));
-            let spawned = thread::Builder::new()
-                .name(format!("overlays-source-{}", lane_id(index)))
-                .spawn(move || {
-                    worker::run(&thread_shared, tracks.as_ref(), index, &overlay, admission)
-                });
-            match spawned {
-                Ok(handle) => threads.push(handle),
-                Err(error) => {
-                    tracing::error!("cannot start an overlay source: {error}");
-                    shared.update(|state| {
-                        state.finish_load(
-                            index,
-                            Err(foundation::UserError::new(
-                                foundation::ErrorCode::Internal,
-                                format!("Cannot start loading the overlay: {error}"),
-                            )),
-                            &shared.timeline,
-                        );
-                    });
-                }
+            if let Some(track) = self.tracks.open_cached(&overlay)
+                && let Some(mean) = track.cached_mean_item_bytes()
+            {
+                crate::worker::attach_loaded(&shared, index, track, mean);
+                cached_any = true;
+                continue;
             }
+            self.pool
+                .spawn_load(&shared, Arc::clone(&self.tracks), index, overlay, admission);
         }
-        ViewerOverlays::new(shared, threads, lane_sources)
+        if cached_any {
+            shared.align();
+        }
+        ViewerOverlays::new(shared, lane_sources)
     }
 }

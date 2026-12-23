@@ -198,7 +198,7 @@ pub(super) fn content(next: &mut SessionState, fx: &mut Effects, command: DocCom
 
 /// Back to the presenter's view. Authorized only for a seat that follows or explores, so there is nothing to refuse.
 fn follow(next: &mut SessionState, seat: SeatId) {
-    if let Some(seat) = next.seats.get_mut(&seat) {
+    if let Some(seat) = Arc::make_mut(&mut next.seats).get_mut(&seat) {
         seat.view = None;
     }
 }
@@ -260,7 +260,7 @@ fn change_view(
             next.presenter_by = Some(seat);
         }
         Standing::Following | Standing::Exploring => {
-            if let Some(seat) = next.seats.get_mut(&seat) {
+            if let Some(seat) = Arc::make_mut(&mut next.seats).get_mut(&seat) {
                 seat.view = Some(Arc::new(view));
             }
         }
@@ -291,7 +291,7 @@ fn control(next: &mut SessionState, control: Control, fresh: &Fresh) -> Result<(
             next.sharing.as_mut().ok_or(Refusal::NotSharing)?.access = access;
             if access == Access::Watch {
                 // Guests only follow.
-                for seat in next.seats.values_mut() {
+                for seat in Arc::make_mut(&mut next.seats).values_mut() {
                     seat.view = None;
                 }
             }
@@ -308,7 +308,7 @@ fn control(next: &mut SessionState, control: Control, fresh: &Fresh) -> Result<(
         }
         Control::Stop => {
             next.sharing.take().ok_or(Refusal::NotSharing)?;
-            next.seats.retain(|_, seat| seat.kind.sharing().is_none());
+            Arc::make_mut(&mut next.seats).retain(|_, seat| seat.kind.sharing().is_none());
         }
     }
     Ok(())

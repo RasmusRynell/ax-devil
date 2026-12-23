@@ -23,8 +23,8 @@ pub use secret::{JoinLink, Secret, SessionId};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// Seats one session holds, Owner seats included.
-pub const MAX_SEATS: usize = 32;
+/// Seats one session holds, Owner seats included. Sized for 1,000+ concurrent viewers plus owners and reconnecting seats.
+pub const MAX_SEATS: usize = 1200;
 
 /// Sessions one server holds, those in their grace period included.
 pub const MAX_SESSIONS: usize = 64;

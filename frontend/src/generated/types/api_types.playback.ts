@@ -27,7 +27,12 @@ start_frame?: number,
  * The most bytes of Sample Items the viewer holds at once, fixed for the stream. The backend never has more
  * than this sent, except one item larger than it alone.
  */
-data_bytes: number, } | { "type": "Want" } & Want | { "type": "LanePolicy", 
+data_bytes: number, 
+/**
+ * Codec families the viewer can decode client-side via WebCodecs (e.g. `["h264", "hevc"]`); empty or absent
+ * when the viewer wants decoded frames (local planes or remote JPEG).
+ */
+webcodecs?: Array<string>, } | { "type": "Want" } & Want | { "type": "LanePolicy", 
 /**
  * The lane's position in `Opened.lanes`.
  */
@@ -114,6 +119,32 @@ action: LiveAction, } | { "type": "Appearances" } & AppearancesWire | { "type": 
 lane: number, } | { "type": "Close" };
 
 /**
+ * WebCodecs decoder configuration sent in `ServerMessage::Opened` when frames travel as compressed
+ * `KIND_ENCODED_PACKET` envelopes.
+ */
+export type EncodedVideoWire = { 
+/**
+ * RFC 6381 / WebCodecs codec string (for example `"avc1.64002a"`).
+ */
+codec: string, 
+/**
+ * Base64-encoded codec configuration record (`avcC` / `hvcC`), omitted when not needed.
+ */
+description_b64?: string, 
+/**
+ * Coded picture width in pixels.
+ */
+coded_width: number, 
+/**
+ * Coded picture height in pixels.
+ */
+coded_height: number, 
+/**
+ * Maximum B-frame reorder depth reported by the stream.
+ */
+has_b_frames: number, };
+
+/**
  * What the backend sends as text. `Opened` is followed by a Timeline envelope.
  */
 export type ServerMessage = { "type": "Indexing", 
@@ -173,7 +204,12 @@ video_pts: VideoPtsWire | null,
 /**
  * How evenly the video's frames are spaced; `null` for a one-frame video.
  */
-cadence: CadenceWire | null, } | { "type": "LaneStatus", 
+cadence: CadenceWire | null, 
+/**
+ * WebCodecs decoder configuration when frames are streamed as compressed `KIND_ENCODED_PACKET` envelopes;
+ * omitted when frames arrive as decoded planes or JPEG.
+ */
+encoded?: EncodedVideoWire, } | { "type": "LaneStatus", 
 /**
  * The lane's position in `Opened.lanes`.
  */
@@ -341,7 +377,7 @@ revision: number, } | { "type": "Error" } & ErrorWire;
  * Raised when the messages or the envelope change in a way an older frontend cannot read, or a message is added
  * that an older backend would reject.
  */
-export const PLAYBACK_PROTOCOL = 15;
+export const PLAYBACK_PROTOCOL = 16;
 
 /**
  * "AXDV" read as a little-endian u32.
@@ -389,6 +425,11 @@ export const KIND_SAMPLE = 4;
 export const KIND_FRAME_MAP = 5;
 
 /**
+ * Envelope kind: one compressed video packet for client-side WebCodecs decoding.
+ */
+export const KIND_ENCODED_PACKET = 6;
+
+/**
  * Flag bit 0: the frame is a keyframe.
  */
 export const FLAG_KEYFRAME = 1;
@@ -402,6 +443,16 @@ export const FLAG_LAST_FRAME = 2;
  * Flag bit 2 of a Sample: the head's `timestamp_us` is the sample's time on the video clock.
  */
 export const FLAG_SAMPLE_TIME = 4;
+
+/**
+ * Flag bit 3 of an EncodedPacket: reset and reconfigure the client's WebCodecs decoder before this packet.
+ */
+export const FLAG_RESET_DECODER = 8;
+
+/**
+ * Flag bit 4 of an EncodedPacket: flush the client's WebCodecs decoder after this packet so buffered frames emit.
+ */
+export const FLAG_FLUSH_DECODER = 16;
 
 /**
  * Video header layout byte: planar Y, U, V with 4:2:0 subsampling.

@@ -38,6 +38,7 @@ pub(super) const SAMPLE_BUDGET: u64 = 53_687_091;
 pub(super) struct Tracks {
     pub(super) registry: TrackRegistry,
     held: Option<&'static str>,
+    started: Mutex<Sender<()>>,
     cancelled: Mutex<Sender<()>>,
 }
 
@@ -54,6 +55,7 @@ impl TrackSource for Tracks {
             .and_then(|name| name.to_str());
         assert!(name != Some("panic.txt"), "the source thread dies");
         if name == self.held {
+            let _ = self.started.lock().expect("sender").send(());
             while !cancel.is_cancelled() {
                 std::thread::sleep(Duration::from_millis(5));
             }
@@ -70,6 +72,8 @@ pub(super) struct Env {
     dir: TempDir,
     pub(super) service: OverlayService,
     pub(super) tracks: Arc<Tracks>,
+    /// Receives once a held load has started in the worker pool.
+    pub(super) started: std::sync::mpsc::Receiver<()>,
     /// Receives once a held load has seen its cancellation.
     pub(super) cancelled: std::sync::mpsc::Receiver<()>,
 }
@@ -96,16 +100,19 @@ impl Env {
     fn with_handlers(handlers: Handlers, held: Option<&'static str>, cache: bool) -> Self {
         let dir = TempDir::new().expect("temp dir");
         let cache_dir = cache.then(|| dir.path().join("cache"));
+        let (started_tx, started) = channel();
         let (sender, cancelled) = channel();
         let tracks = Arc::new(Tracks {
             registry: TrackRegistry::new(handlers.decoder_lookup(), cache_dir.as_deref()),
             held,
+            started: Mutex::new(started_tx),
             cancelled: Mutex::new(sender),
         });
         Self {
             dir,
             service: OverlayService::from_sources(tracks.clone()),
             tracks,
+            started,
             cancelled,
         }
     }

@@ -65,7 +65,14 @@ pub(super) async fn run(
         pts,
         cadence,
         frame_rate,
+        gop_cache,
     } = opened;
+    let wire = Wire::of(&state.policy);
+    let negotiated_gop_cache = if wire == Wire::Jpeg {
+        gop_cache.filter(|cache| cache.supports_client(&opening.webcodecs))
+    } else {
+        None
+    };
     let setup = Setup {
         entry,
         matching: lease.matching(),
@@ -75,7 +82,8 @@ pub(super) async fn run(
         admission: super::admission(lease),
         session: lease.session(),
         size,
-        wire: Wire::of(&state.policy),
+        wire,
+        gop_cache: negotiated_gop_cache,
         warnings,
         pts,
         cadence,

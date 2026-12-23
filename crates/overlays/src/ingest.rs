@@ -13,7 +13,7 @@ use foundation::{Timeline, UserError, Warning};
 use handler_api::{Form, OverlayRef};
 use scene::Coverage;
 use scene::MatchBasis;
-use scene::matching::{Alignment, MatchPolicy, Tolerance, Verdict, alignment};
+use scene::matching::{Alignment, MatchPolicy, Tolerance, Verdict};
 use scene_store::{Ingest, TrackRead, TrackSnapshot};
 
 use crate::{
@@ -240,13 +240,15 @@ impl State {
 impl Shared {
     /// Computes the alignment warnings that are out of date and publishes them. The scan over the video's frames runs
     /// without the state lock, so overlay delivery goes on meanwhile.
-    pub(crate) fn align(&self) {
+    pub(crate) fn align(self: &Arc<Self>) {
         let jobs = self.lock().stale_alignments();
         for job in jobs {
             if self.cancel.is_cancelled() {
                 return;
             }
-            let alignment = job.run(&self.timeline);
+            let alignment =
+                self.pool
+                    .alignment(&job.snapshot, job.coverage, &self.timeline, &job.matching);
             let warning = misalignment(&alignment, &job.matching);
             self.update(|state| state.set_alignment(&job, alignment, warning));
         }
@@ -262,10 +264,6 @@ pub(crate) struct AlignmentJob {
 }
 
 impl AlignmentJob {
-    fn run(&self, timeline: &Timeline) -> Alignment {
-        alignment(&self.snapshot.keys, self.coverage, timeline, &self.matching)
-    }
-
     /// Whether `other` reads the same file as it is now and places it the same way.
     fn same_inputs(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.snapshot, &other.snapshot)

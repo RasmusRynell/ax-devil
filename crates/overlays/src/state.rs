@@ -8,7 +8,7 @@
 use std::{
     collections::{BTreeMap, HashSet, VecDeque},
     ops::RangeInclusive,
-    sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::Instant,
 };
 
@@ -19,9 +19,12 @@ use scene::matching::{Alignment, SampleKeys};
 use scene_store::{TrackRead, TrackSnapshot};
 use tokio::sync::Notify;
 
-use crate::{LanePolicy, LaneStatus, OverlayEvent, SampleItem, data::LaneWindow, ingest::Aligned};
+use crate::{
+    LanePolicy, LaneStatus, OverlayEvent, SampleItem, data::LaneWindow, ingest::Aligned,
+    worker::Pool,
+};
 
-/// Encoded items a source keeps waiting for the consumer; its thread stops encoding while they are full.
+/// Encoded items a source keeps waiting for the consumer; its worker stops encoding while they are full.
 pub(crate) const READY_PER_SOURCE: usize = 4;
 
 /// Notices kept for a consumer that is slow to read them; older problems are dropped first.
@@ -30,11 +33,11 @@ const NOTICE_LIMIT: usize = 64;
 /// Distinct problems one lane reports per load, so a file with many damaged samples cannot flood the consumer.
 const REPORTED_LIMIT: usize = 16;
 
-/// What a viewer's threads share.
+/// What a viewer's overlays share with the shared worker pool.
 pub(crate) struct Shared {
     pub(crate) state: Mutex<State>,
-    /// Wakes the source threads: a new window, space in `ready`, a finished load, or close.
-    pub(crate) work: Condvar,
+    /// Shared worker pool for track loads and sample encodes.
+    pub(crate) pool: Arc<Pool>,
     /// Wakes `next_event`: a notice, an item, a window change or close.
     pub(crate) wake: Notify,
     /// Cancelled on close; interrupts loads in progress.
@@ -47,11 +50,17 @@ impl Shared {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Marks the viewer closed, cancels loads and wakes everyone.
+    /// Marks the viewer closed, drops change listeners, cancels loads and wakes the consumer.
     pub(crate) fn close(&self) {
-        self.lock().closed = true;
+        {
+            let mut state = self.lock();
+            state.closed = true;
+            for source in &mut state.sources {
+                source.listener = None;
+                source.encode_scheduled = false;
+            }
+        }
         self.cancel.cancel();
-        self.work.notify_all();
         self.wake.notify_waiters();
     }
 
@@ -68,10 +77,23 @@ impl Shared {
         self.close();
     }
 
-    /// Runs `change` on the state, then wakes the source threads and the consumer.
-    pub(crate) fn update<T>(&self, change: impl FnOnce(&mut State) -> T) -> T {
-        let result = change(&mut self.lock());
-        self.work.notify_all();
+    /// Enqueues encode jobs for the given `sources` onto the shared worker pool.
+    pub(crate) fn spawn_encodes(self: &Arc<Self>, sources: Vec<usize>) {
+        for source in sources {
+            self.pool.spawn_encode(self, source);
+        }
+    }
+
+    /// Runs `change` on the state, fills ready items inline from the shared item cache, schedules worker encodes only
+    /// on cache misses, and wakes the consumer.
+    pub(crate) fn update<T>(self: &Arc<Self>, change: impl FnOnce(&mut State) -> T) -> T {
+        let (result, to_schedule) = {
+            let mut state = self.lock();
+            let result = change(&mut state);
+            let to_schedule = state.fill_ready_cached();
+            (result, to_schedule)
+        };
+        self.spawn_encodes(to_schedule);
         self.wake.notify_waiters();
         result
     }
@@ -144,6 +166,10 @@ pub(crate) struct Source {
     /// Samples that were encoded and did not fit the budget, with their sizes. Their items are dropped so that the
     /// encoder goes on to later samples; it encodes one again when its size fits.
     pub(crate) blocked: BTreeMap<u64, u64>,
+    /// Whether an encode job for this source is currently queued or running in the shared pool.
+    pub(crate) encode_scheduled: bool,
+    /// Keeps the track's `on_change` weak listener alive until this viewer closes.
+    pub(crate) listener: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 /// One send of a sample.
@@ -188,6 +214,8 @@ impl State {
                             evicting: BTreeMap::new(),
                             ready: Vec::new(),
                             blocked: BTreeMap::new(),
+                            encode_scheduled: false,
+                            listener: None,
                         });
                         sources.len() - 1
                     })
@@ -272,6 +300,43 @@ impl State {
             }
             Err(error) => self.fail(source, &error),
         }
+    }
+
+    /// Fills each loaded source's `ready` buffer inline from `scene-store`'s in-memory item cache, returning only
+    /// the sources that hit a cache miss and need the shared encode worker pool.
+    pub(crate) fn fill_ready_cached(&mut self) -> Vec<usize> {
+        if self.closed {
+            return Vec::new();
+        }
+        let mut to_schedule = Vec::new();
+        for source in 0..self.sources.len() {
+            if self.sources[source].window.is_empty()
+                || !matches!(self.sources[source].load, Load::Ready(..))
+            {
+                continue;
+            }
+            for _ in 0..READY_PER_SOURCE {
+                let Some((sample, data_revision)) = self.next_encode(source) else {
+                    break;
+                };
+                let cached = match &self.sources[source].load {
+                    Load::Ready(track, held) => usize::try_from(sample)
+                        .ok()
+                        .and_then(|index| track.cached_item_in(held, index)),
+                    _ => None,
+                };
+                if let Some(item) = cached {
+                    self.finish_encode(source, data_revision, sample, item, None);
+                } else {
+                    if !self.sources[source].encode_scheduled {
+                        self.sources[source].encode_scheduled = true;
+                        to_schedule.push(source);
+                    }
+                    break;
+                }
+            }
+        }
+        to_schedule
     }
 
     /// Commits an encoded sample if it still belongs: same revision, in the sample window and not sent. A problem

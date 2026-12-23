@@ -1,6 +1,16 @@
 //! The envelopes the backend sends, read with the offsets of the documented layout.
 
-use api_types::playback::{KIND_FRAME_MAP, KIND_SAMPLE, SAMPLE_HEADER_BYTES, ServerMessage};
+use api_types::playback::{
+    KIND_ENCODED_PACKET, KIND_FRAME_MAP, KIND_SAMPLE, SAMPLE_HEADER_BYTES, ServerMessage,
+};
+
+/// One encoded compressed video packet envelope (`KIND_ENCODED_PACKET`).
+pub struct EncodedPacket {
+    pub sequence_id: u64,
+    pub timestamp_us: i64,
+    pub flags: u32,
+    pub data: Vec<u8>,
+}
 
 /// One frame envelope, read with the offsets of the documented layout.
 pub struct Frame {
@@ -59,6 +69,7 @@ pub struct Map {
 pub enum Event {
     Message(ServerMessage),
     Frame(Frame),
+    EncodedPacket(EncodedPacket),
     Sample(Sample),
     Map(Map),
     Timeline(Vec<f64>),
@@ -89,6 +100,16 @@ pub fn parse_envelope(bytes: &[u8]) -> Event {
                 layout: bytes[36],
                 plane_lengths: lengths,
                 planes,
+            })
+        }
+        KIND_ENCODED_PACKET => {
+            assert_eq!(payload_at, 28);
+            let data = bytes[payload_at..].to_vec();
+            Event::EncodedPacket(EncodedPacket {
+                sequence_id: u64_at(bytes, 8),
+                timestamp_us: u64_at(bytes, 16) as i64,
+                flags: u32_at(bytes, 24),
+                data,
             })
         }
         KIND_SAMPLE => {

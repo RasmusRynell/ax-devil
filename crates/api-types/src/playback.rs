@@ -86,6 +86,11 @@ pub enum ClientMessage {
         /// than this sent, except one item larger than it alone.
         #[ts(type = "number")]
         data_bytes: u64,
+        /// Codec families the viewer can decode client-side via WebCodecs (e.g. `["h264", "hevc"]`); empty or absent
+        /// when the viewer wants decoded frames (local planes or remote JPEG).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        webcodecs: Option<Vec<String>>,
     },
     /// Replaces the viewer's window.
     Want(Want),
@@ -228,6 +233,11 @@ pub enum ServerMessage {
         video_pts: Option<VideoPtsWire>,
         /// How evenly the video's frames are spaced; `null` for a one-frame video.
         cadence: Option<CadenceWire>,
+        /// WebCodecs decoder configuration when frames are streamed as compressed `KIND_ENCODED_PACKET` envelopes;
+        /// omitted when frames arrive as decoded planes or JPEG.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        encoded: Option<Box<EncodedVideoWire>>,
     },
     /// A lane's overlay load changed.
     LaneStatus {
@@ -369,4 +379,22 @@ pub enum ServerMessage {
     },
     /// The session cannot go on and ends.
     Error(ErrorWire),
+}
+
+/// WebCodecs decoder configuration sent in `ServerMessage::Opened` when frames travel as compressed
+/// `KIND_ENCODED_PACKET` envelopes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct EncodedVideoWire {
+    /// RFC 6381 / WebCodecs codec string (for example `"avc1.64002a"`).
+    pub codec: String,
+    /// Base64-encoded codec configuration record (`avcC` / `hvcC`), omitted when not needed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub description_b64: Option<String>,
+    /// Coded picture width in pixels.
+    pub coded_width: u32,
+    /// Coded picture height in pixels.
+    pub coded_height: u32,
+    /// Maximum B-frame reorder depth reported by the stream.
+    pub has_b_frames: u8,
 }

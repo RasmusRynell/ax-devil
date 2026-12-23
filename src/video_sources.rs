@@ -4,6 +4,7 @@
 //! The playback crate knows frames and windows but not FFmpeg, and the media crate knows FFmpeg but not windows;
 //! this module is where they meet.
 
+use crate::gop_cache::GopCache;
 use foundation::{
     CancelToken, ErrorCode, FrameFailure, FrameRate, FrameSize, HostPath, Interrupt, UserError,
     VideoFrame,
@@ -65,6 +66,7 @@ struct Details {
     warnings: Vec<String>,
     input: VideoInput,
     index: Arc<FrameIndex>,
+    gop_cache: Option<Arc<GopCache>>,
 }
 
 /// A viewer of an open video.
@@ -82,6 +84,8 @@ pub struct OpenedVideo {
     pub cadence: Option<Cadence>,
     /// The rate the stream declares; `None` when it declares none.
     pub frame_rate: Option<FrameRate>,
+    /// Shared compressed GOP cache for WebCodecs streaming; `None` for image sequences or unsupported codecs.
+    pub gop_cache: Option<Arc<GopCache>>,
 }
 
 /// The path errors about `video` name: its file, or the pattern of its images.
@@ -233,6 +237,7 @@ impl VideoSources {
                 pts: details.index.pts_timing(),
                 cadence: details.index.cadence().cloned(),
                 frame_rate: details.index.info().frame_rate,
+                gop_cache: details.gop_cache.clone(),
             });
         }
         let input = input_of(video);
@@ -258,11 +263,20 @@ impl VideoSources {
                 size.width, size.height, sequence.width, sequence.height
             ));
         }
+        let gop_cache = match (&input, info.encoded.clone()) {
+            (VideoInput::File(path), Some(encoded)) => Some(Arc::new(GopCache::new(
+                path.clone(),
+                Arc::clone(&index),
+                encoded,
+            ))),
+            _ => None,
+        };
         let details = Arc::new(Details {
             size,
             warnings,
             input: input.clone(),
             index: Arc::clone(&index),
+            gop_cache,
         });
         let spec = SourceSpec {
             timeline: index.timeline().clone(),
@@ -276,18 +290,21 @@ impl VideoSources {
             .map_err(Interrupt::Failed)?;
         let mut open = lock(&self.details);
         open.retain(|_, weak| weak.strong_count() > 0);
-        let joined_other = open.get(&key).is_some_and(|weak| weak.strong_count() > 0);
-        if !joined_other {
+        let shared = if let Some(existing) = open.get(&key).and_then(Weak::upgrade) {
+            existing
+        } else {
             open.insert(key, Arc::downgrade(&details));
-        }
+            Arc::clone(&details)
+        };
         drop(open);
         Ok(OpenedVideo {
             session,
-            size: details.size,
-            warnings: details.warnings.clone(),
-            pts: details.index.pts_timing(),
-            cadence: details.index.cadence().cloned(),
+            size: shared.size,
+            warnings: shared.warnings.clone(),
+            pts: shared.index.pts_timing(),
+            cadence: shared.index.cadence().cloned(),
             frame_rate,
+            gop_cache: shared.gop_cache.clone(),
         })
     }
 }

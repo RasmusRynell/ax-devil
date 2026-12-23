@@ -71,6 +71,7 @@ impl TrackKey {
 
 type DecoderLookup = dyn Fn(&str) -> Option<Arc<dyn Decoder>> + Send + Sync;
 type DeriverLookup = dyn Fn(&str) -> Option<Arc<dyn Deriver>> + Send + Sync;
+type RefKeyMap = HashMap<(PathBuf, String), Vec<(handler_api::Settings, TrackKey)>>;
 
 /// Opens and shares tracks.
 pub struct TrackRegistry {
@@ -80,6 +81,9 @@ pub struct TrackRegistry {
     scene_cache_bytes: usize,
     tuning: Tuning,
     slots: Mutex<HashMap<TrackKey, Slot>>,
+    /// Maps `(raw_path, handler)` to `(options, TrackKey)` so repeated opens of already-loaded file tracks avoid
+    /// `canonicalize` syscalls and option re-validation.
+    ref_keys: Mutex<RefKeyMap>,
     /// Where lane files and bundles go when there is no cache folder; removed with the registry.
     pub(crate) scratch: OnceLock<tempfile::TempDir>,
 }
@@ -142,6 +146,7 @@ impl TrackRegistry {
             scene_cache_bytes: SCENE_CACHE_BYTES,
             tuning: Tuning::default(),
             slots: Mutex::new(HashMap::new()),
+            ref_keys: Mutex::new(HashMap::new()),
             scratch: OnceLock::new(),
         }
     }
@@ -178,6 +183,30 @@ impl TrackRegistry {
         cancel: &CancelToken,
     ) -> Result<Arc<Track>, Interrupt<UserError>> {
         self.open_as(overlay, Admission::Compute, cancel)
+    }
+
+    /// Returns an already-open reusable file track for `overlay` without filesystem canonicalization or blocking.
+    /// Returns `None` on a miss, for derived lanes, or if the file on disk was replaced.
+    pub fn open_cached(&self, overlay: &OverlayRef) -> Option<Arc<Track>> {
+        let LaneSource::File(raw_path) = &overlay.source else {
+            return None;
+        };
+        let key = {
+            let ref_keys = self.ref_keys.lock().unwrap_or_else(PoisonError::into_inner);
+            ref_keys
+                .get(&(raw_path.clone(), overlay.handler.clone()))?
+                .iter()
+                .find(|(opts, _)| *opts == overlay.options)
+                .map(|(_, key)| key.clone())?
+        };
+        let track = {
+            let slots = self.slots();
+            match slots.get(&key) {
+                Some(Slot::Open(weak)) => weak.upgrade()?,
+                _ => return None,
+            }
+        };
+        track.is_reusable().then_some(track)
     }
 
     /// Blocking. Shares an open track with the same key; else loads a valid artifact or decodes the file and writes
@@ -236,6 +265,20 @@ impl TrackRegistry {
             options: options.canonical(),
             code: target.code_hash(),
         };
+        if let LaneSource::File(raw_path) = &overlay.source {
+            let mut ref_keys = self.ref_keys.lock().unwrap_or_else(PoisonError::into_inner);
+            if ref_keys.len() >= 256 {
+                ref_keys.clear();
+            }
+            let entries = ref_keys
+                .entry((raw_path.clone(), overlay.handler.clone()))
+                .or_default();
+            if let Some((_, existing)) = entries.iter_mut().find(|(o, _)| *o == overlay.options) {
+                *existing = key.clone();
+            } else {
+                entries.push((overlay.options.clone(), key.clone()));
+            }
+        }
         loop {
             let pending = match self.claim(&key) {
                 Claim::Shared(track) => return Ok(track),

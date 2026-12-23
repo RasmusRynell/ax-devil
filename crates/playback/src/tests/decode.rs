@@ -216,12 +216,12 @@ fn a_viewer_moving_back_into_preroll_gets_the_frames_the_worker_skipped() {
 
 #[test]
 fn a_span_bridging_cached_frames_in_one_group_skips_packing_them() {
-    // Group size 20, budget 12: two sessions each get a 6-frame window.
+    // Group size 20, budget 12: two sessions with distinct window shapes each get a 6-frame window.
     let mut fx = Fixture::new(120, 20, 12);
     let first = fx.session();
     let second = fx.session();
     first.want(want(6, 1, 0, Forward));
-    second.want(want(6, 1, 0, Forward));
+    second.want(want(6, 2, 0, Forward));
     fx.drain();
     assert_eq!(*crate::lock(&fx.log.packed), [6, 7, 8, 9, 10, 11]);
 

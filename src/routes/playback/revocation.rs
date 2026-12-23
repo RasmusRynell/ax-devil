@@ -10,7 +10,7 @@ use std::sync::{
     Arc, Mutex,
     atomic::{AtomicI64, Ordering},
 };
-use tokio::sync::Semaphore;
+use tokio::sync::{Notify, Semaphore};
 
 const WAIT: Duration = Duration::from_secs(20);
 /// A tenth of the viewer's default 512 MiB frame budget.
@@ -21,13 +21,16 @@ async fn a_message_queued_when_the_authority_is_revoked_is_dropped_and_the_socke
     let (holder, authority) = watch::channel(Authority::default());
     let gate = Gate::new(authority, || 0);
     let delivered = Arc::new(Mutex::new(Vec::new()));
+    let entered = Arc::new(Notify::new());
     let permits = Arc::new(Semaphore::new(0));
     // A socket that takes each message only when it is let through, as one whose peer reads slowly does.
     let socket = Box::pin(sink::unfold((), {
-        let (delivered, permits) = (delivered.clone(), permits.clone());
+        let (delivered, entered, permits) = (delivered.clone(), entered.clone(), permits.clone());
         move |(), message: Message| {
-            let (delivered, permits) = (delivered.clone(), permits.clone());
+            let (delivered, entered, permits) =
+                (delivered.clone(), entered.clone(), permits.clone());
             async move {
+                entered.notify_one();
                 permits.acquire().await.unwrap().forget();
                 delivered.lock().unwrap().push(message);
                 Ok::<(), ()>(())
@@ -38,7 +41,8 @@ async fn a_message_queued_when_the_authority_is_revoked_is_dropped_and_the_socke
 
     let frame = |n: u8| Message::Binary(vec![n].into());
     outbox.send(frame(1).into()).await.unwrap();
-    // The first message is with the socket, the second waits behind it.
+    // Wait until the first message is with the socket, then queue the second behind it.
+    entered.notified().await;
     outbox.send(frame(2).into()).await.unwrap();
     holder.send_replace(Authority::Revoked);
     permits.add_permits(8);
@@ -67,12 +71,15 @@ async fn a_frame_queued_outside_a_narrowed_authority_is_dropped_and_the_rest_sti
     let gate = Gate::new(authority, || 0);
     gate.open(Timeline::new((0..90).map(|n| MediaTime::from_us(n * 33_333)).collect()).unwrap());
     let delivered = Arc::new(Mutex::new(Vec::new()));
+    let entered = Arc::new(Notify::new());
     let permits = Arc::new(Semaphore::new(0));
     let socket = Box::pin(sink::unfold((), {
-        let (delivered, permits) = (delivered.clone(), permits.clone());
+        let (delivered, entered, permits) = (delivered.clone(), entered.clone(), permits.clone());
         move |(), message: Message| {
-            let (delivered, permits) = (delivered.clone(), permits.clone());
+            let (delivered, entered, permits) =
+                (delivered.clone(), entered.clone(), permits.clone());
             async move {
+                entered.notify_one();
                 permits.acquire().await.unwrap().forget();
                 delivered.lock().unwrap().push(message);
                 Ok::<(), ()>(())
@@ -83,7 +90,8 @@ async fn a_frame_queued_outside_a_narrowed_authority_is_dropped_and_the_rest_sti
     let frame = |id: u8| Outgoing::frame(Message::Binary(vec![id].into()), u64::from(id));
 
     outbox.send(frame(60)).await.unwrap();
-    // Frame 60 is with the socket, frame 61 waits behind it, and then the viewer is made a follower of frame 10.
+    // Wait until frame 60 is with the socket, then queue frame 61 behind it and narrow authority to frame 10.
+    entered.notified().await;
     outbox.send(frame(61)).await.unwrap();
     holder.send_replace(paused_on(10));
     permits.add_permits(8);

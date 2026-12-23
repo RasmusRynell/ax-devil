@@ -261,8 +261,9 @@ impl Services {
         router: Router,
     ) -> Result<(), Box<dyn Error>> {
         let (mut graceful, mut expired) = (self.stop.subscribe(), self.stop.subscribe());
+        use axum::serve::ListenerExt;
         let server = axum::serve(
-            listener,
+            listener.tap_io(ax_devil::runtime::tune_tcp),
             router.into_make_service_with_connect_info::<SocketAddr>(),
         )
         .with_graceful_shutdown(async move {

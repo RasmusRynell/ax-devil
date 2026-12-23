@@ -14,6 +14,11 @@ pub(crate) trait TrackSource: Send + Sync {
         admission: Admission,
         cancel: &CancelToken,
     ) -> Result<Arc<dyn TrackRead>, Interrupt<UserError>>;
+
+    /// Non-blocking lookup of an already-open reusable track; returns `None` on a miss.
+    fn open_cached(&self, _overlay: &OverlayRef) -> Option<Arc<dyn TrackRead>> {
+        None
+    }
 }
 
 impl TrackSource for TrackRegistry {
@@ -25,5 +30,10 @@ impl TrackSource for TrackRegistry {
     ) -> Result<Arc<dyn TrackRead>, Interrupt<UserError>> {
         let track: Arc<dyn TrackRead> = TrackRegistry::open_as(self, overlay, admission, cancel)?;
         Ok(track)
+    }
+
+    fn open_cached(&self, overlay: &OverlayRef) -> Option<Arc<dyn TrackRead>> {
+        let track: Arc<dyn TrackRead> = TrackRegistry::open_cached(self, overlay)?;
+        Some(track)
     }
 }

@@ -25,6 +25,12 @@ impl<V: Clone> SharedCache<V> {
         }))
     }
 
+    /// Returns the cached value for `index` without blocking or loading on a miss.
+    pub(crate) fn get_cached(&self, index: usize) -> Option<V> {
+        let mut cache = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        cache.values.get(index)
+    }
+
     pub(crate) fn get_or_load(
         &self,
         index: usize,

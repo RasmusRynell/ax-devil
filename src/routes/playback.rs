@@ -34,6 +34,7 @@
 mod cached;
 mod catalogs;
 mod delivery;
+mod encoded;
 mod export;
 mod file_scope;
 mod gate;
@@ -109,12 +110,13 @@ fn admission(lease: &StreamLease) -> Admission {
 }
 
 /// What the viewer's `Open` asks for besides the stream.
-#[derive(Clone, Copy)]
 struct Opening {
     /// The frame to show first.
     start_frame: Option<u64>,
     /// The most bytes of Sample Items the viewer holds at once.
     data_bytes: u64,
+    /// Codec families the client's WebCodecs `VideoDecoder` supports (e.g. `["h264", "vp9"]`).
+    webcodecs: Vec<String>,
 }
 
 /// What a viewer sends: the read half of its socket.
@@ -241,11 +243,13 @@ async fn open_ticket(
             ticket,
             start_frame,
             data_bytes,
+            webcodecs,
         })) => (
             ticket,
             Opening {
                 start_frame,
                 data_bytes,
+                webcodecs: webcodecs.unwrap_or_default(),
             },
         ),
         Some(Err(error)) => return Err(End::Failed(error)),
@@ -292,6 +296,53 @@ async fn refuse<S: Sink<Message> + Unpin>(sink: &mut S, ended: End) {
     let _ = timeout(FLUSH_GRACE, finish).await;
 }
 
+/// Maximum immediately-ready playback messages coalesced into a single WebSocket flush.
+const MAX_WRITE_BATCH: usize = 8;
+/// Byte cap for coalescing small playback messages before flushing.
+const MAX_WRITE_BATCH_BYTES: usize = 64 * 1024;
+
+fn message_len(message: &Message) -> usize {
+    match message {
+        Message::Text(text) => text.len(),
+        Message::Binary(bytes) => bytes.len(),
+        Message::Ping(bytes) | Message::Pong(bytes) => bytes.len(),
+        Message::Close(_) => 0,
+    }
+}
+
+/// Evaluates authority and cancellation for one queued outgoing message, returning the message to send or `None` if
+/// dropped.
+fn resolve_outgoing(gate: &Gate, item: Outgoing) -> Option<Message> {
+    let Outgoing {
+        message,
+        frames,
+        data,
+        inspection,
+        refusal,
+        whole_file,
+    } = item;
+    if inspection
+        .as_ref()
+        .is_some_and(foundation::CancelToken::is_cancelled)
+    {
+        return None;
+    }
+    let withheld = if whole_file && !gate.is_own() {
+        gate.refuse_whole_file();
+        true
+    } else if inspection.is_some() && !gate.can_inspect() {
+        true
+    } else if frames.is_some_and(|frames| !gate.admits(&frames)) {
+        if let Some(data) = data {
+            gate.reject(data);
+        }
+        true
+    } else {
+        false
+    };
+    if withheld { refusal } else { Some(message) }
+}
+
 /// Owns the socket's write half, so the session loop keeps reading while a large frame is being written. Whatever is
 /// queued when the authority is revoked is dropped, not sent, and the socket closes with the revoked code. A queued
 /// frame, sample or map run the authority no longer reaches is dropped too, and the overlays are told to offer it
@@ -301,17 +352,9 @@ fn spawn_writer<S>(mut sink: S, gate: Gate) -> (Outbox, JoinHandle<()>)
 where
     S: Sink<Message> + Unpin + Send + 'static,
 {
-    let (outbox, mut queue) = mpsc::channel::<Outgoing>(1);
+    let (outbox, mut queue) = mpsc::channel::<Outgoing>(4);
     let writer = tokio::spawn(async move {
-        while let Some(Outgoing {
-            message,
-            frames,
-            data,
-            inspection,
-            refusal,
-            whole_file,
-        }) = queue.recv().await
-        {
+        while let Some(first) = queue.recv().await {
             // Wait for socket readiness before the final validity/authority checks, then submit without awaiting.
             if std::future::poll_fn(|cx| sink.poll_ready_unpin(cx))
                 .await
@@ -322,35 +365,45 @@ where
             if gate.is_revoked() {
                 break;
             }
-            if inspection
-                .as_ref()
-                .is_some_and(foundation::CancelToken::is_cancelled)
-            {
+            let Some(message) = resolve_outgoing(&gate, first) else {
                 continue;
-            }
-            let withheld = if whole_file && !gate.is_own() {
-                gate.refuse_whole_file();
-                true
-            } else if inspection.is_some() && !gate.can_inspect() {
-                true
-            } else if frames.is_some_and(|frames| !gate.admits(&frames)) {
-                if let Some(data) = data {
-                    gate.reject(data);
-                }
-                true
-            } else {
-                false
             };
-            let message = if withheld {
-                let Some(refusal) = refusal else {
-                    continue;
-                };
-                refusal
-            } else {
-                message
-            };
-            if sink.start_send_unpin(message).is_err() || sink.flush().await.is_err() {
+            let mut batched_bytes = message_len(&message);
+            if sink.start_send_unpin(message).is_err() {
                 return;
+            }
+            // Coalesce additional already-queued small messages into the same flush when the sink is immediately
+            // ready, so bursts of overlay statuses/maps/samples go out in one TCP write without pulling ahead of a
+            // busy sink or bypassing authority checks.
+            let mut batched = 1usize;
+            while batched < MAX_WRITE_BATCH && batched_bytes < MAX_WRITE_BATCH_BYTES {
+                let ready =
+                    std::future::poll_fn(|cx| std::task::Poll::Ready(sink.poll_ready_unpin(cx)))
+                        .await;
+                match ready {
+                    std::task::Poll::Ready(Ok(())) => {}
+                    std::task::Poll::Ready(Err(_)) => return,
+                    std::task::Poll::Pending => break,
+                }
+                if gate.is_revoked() {
+                    break;
+                }
+                let Ok(next) = queue.try_recv() else {
+                    break;
+                };
+                if let Some(message) = resolve_outgoing(&gate, next) {
+                    batched_bytes += message_len(&message);
+                    batched += 1;
+                    if sink.start_send_unpin(message).is_err() {
+                        return;
+                    }
+                }
+            }
+            if sink.flush().await.is_err() {
+                return;
+            }
+            if gate.is_revoked() {
+                break;
             }
         }
         if gate.is_revoked() {
