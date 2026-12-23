@@ -13,6 +13,7 @@ use ::sessions::Secret;
 use api_types::RemoteAccessState;
 use std::{
     net::SocketAddr,
+    path::PathBuf,
     sync::{Arc, Mutex, PoisonError, RwLock},
     time::Duration,
 };
@@ -26,10 +27,19 @@ pub(super) struct Open {
     pub(super) serving: JoinHandle<()>,
 }
 
+impl Open {
+    /// Stops the serving task and waits for it to drop its listener so an immediate rebind cannot hit `EADDRINUSE`.
+    async fn stop(self) {
+        self.serving.abort();
+        let _ = self.serving.await;
+    }
+}
+
 /// The listener the desktop opens for other machines while a session is shared or Owner remote access is enabled.
 /// It serves the full app; while remote access is off its password is `None`, so only Guest join links are admitted.
 pub struct ShareListener {
     address: SocketAddr,
+    tls_dir: PathBuf,
     pub(super) state: AppState,
     /// Active Owner password and whether it came from Settings, updated atomically under one lock.
     password: Arc<RwLock<Option<OwnerPassword>>>,
@@ -44,10 +54,13 @@ pub struct ShareListener {
 
 impl ShareListener {
     /// A listener for `address` that is closed until a session is shared or remote access is enabled.
-    pub fn new(address: SocketAddr, local: &AppState) -> Arc<Self> {
+    ///
+    /// Self-signed TLS material is persisted in `tls_dir` so teammates only accept the certificate once.
+    pub fn new(address: SocketAddr, local: &AppState, tls_dir: PathBuf) -> Arc<Self> {
         let password = Arc::new(RwLock::new(None));
         Arc::new(Self {
             address,
+            tls_dir,
             state: local.shared_with(Policy::Shared {
                 password: Arc::clone(&password),
             }),
@@ -188,7 +201,7 @@ impl ShareListener {
                     if !self.any_session_shared()
                         && let Some(open) = self.replace_open(None)
                     {
-                        open.serving.abort();
+                        open.stop().await;
                     }
                 }
                 *self.problem.lock().unwrap_or_else(PoisonError::into_inner) =
@@ -287,7 +300,7 @@ impl ShareListener {
         if !self.any_session_shared()
             && let Some(open) = self.replace_open(None)
         {
-            open.serving.abort();
+            open.stop().await;
             tracing::info!("Closed the sharing listener: remote access disabled");
         } else {
             self.state.sessions.listing_changed();
@@ -339,25 +352,31 @@ impl ShareListener {
         let bound = listener
             .local_addr()
             .map_err(|error| ShareError(error.to_string()))?;
-        let base = LinkBase::for_listener(None, bound);
-        if !base.is_https() {
-            tracing::warn!(
-                "Sharing plain HTTP on {bound}: what is shown crosses the network unencrypted. \
-                 Use a trusted network."
-            );
-        }
+        let tls_config = super::tls::load_or_generate_self_signed(
+            &self.tls_dir,
+            Some(super::host_ip_for(bound)),
+        )
+        .map_err(ShareError)?;
+        let tls_listener = super::tls::TlsListener::new(
+            listener,
+            tls_config,
+            Some(super::tls::DEFAULT_MAX_PER_IP_HANDSHAKES),
+        )
+        .map_err(|error| ShareError(format!("cannot start TLS listener: {error}")))?;
+        let base = LinkBase::for_listener(None, bound, true);
         let shared_state = self.state.clone().with_hosting(Hosting::Server {
             base: base.clone(),
             password: Arc::clone(&self.password),
             controller: Some(Arc::downgrade(self)),
         });
-        let app = app(shared_state).into_make_service_with_connect_info::<SocketAddr>();
+        let make_service = super::tls::make_service(app(shared_state));
         let mut stopping = self.state.stopping.clone();
         let serving = tokio::spawn(async move {
             // Its sockets end when the backend stops (see `session::socket`), so this does not wait them out.
-            let served = axum::serve(listener, app).with_graceful_shutdown(async move {
-                let _ = stopping.wait_for(|stopping| *stopping).await;
-            });
+            let served =
+                axum::serve(tls_listener, make_service).with_graceful_shutdown(async move {
+                    let _ = stopping.wait_for(|stopping| *stopping).await;
+                });
             if let Err(error) = served.await {
                 tracing::error!("The sharing listener stopped: {error}");
             }
@@ -386,7 +405,7 @@ impl ShareListener {
             let _changing = self.changing.lock().await;
             if !self.is_remote_enabled() && !self.any_session_shared() {
                 if let Some(open) = self.replace_open(None) {
-                    open.serving.abort();
+                    open.stop().await;
                     tracing::info!("Closed the sharing listener: no session is shared");
                 }
                 return;

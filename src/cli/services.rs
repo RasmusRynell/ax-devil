@@ -253,14 +253,13 @@ impl Services {
         .with_catalogs(self.catalogs.clone())
     }
 
-    /// Serves `router` until the stop signal, giving connections [`SHUTDOWN_GRACE`] to close, then ends every viewer,
-    /// closes the live connections and waits once for the decode threads to finish their frame and exit.
+    /// Serves `router` over plain TCP until the stop signal.
     pub(super) async fn serve(
         self,
         listener: tokio::net::TcpListener,
         router: Router,
     ) -> Result<(), Box<dyn Error>> {
-        let (mut graceful, mut expired) = (self.stop.subscribe(), self.stop.subscribe());
+        let mut graceful = self.stop.subscribe();
         let server = axum::serve(
             listener,
             router.into_make_service_with_connect_info::<SocketAddr>(),
@@ -268,8 +267,30 @@ impl Services {
         .with_graceful_shutdown(async move {
             let _ = graceful.wait_for(|stop| *stop).await;
         });
+        self.run_server(server.into_future()).await
+    }
+
+    /// Serves `router` over native TLS until the stop signal.
+    pub(super) async fn serve_tls(
+        self,
+        listener: ax_devil::share::tls::TlsListener,
+        router: Router,
+    ) -> Result<(), Box<dyn Error>> {
+        let mut graceful = self.stop.subscribe();
+        let server = axum::serve(listener, ax_devil::share::tls::make_service(router))
+            .with_graceful_shutdown(async move {
+                let _ = graceful.wait_for(|stop| *stop).await;
+            });
+        self.run_server(server.into_future()).await
+    }
+
+    async fn run_server<F>(self, server: F) -> Result<(), Box<dyn Error>>
+    where
+        F: std::future::Future<Output = std::io::Result<()>>,
+    {
+        let mut expired = self.stop.subscribe();
         let served = tokio::select! {
-            served = server.into_future() => served,
+            served = server => served,
             () = async {
                 let _ = expired.wait_for(|stop| *stop).await;
                 tokio::time::sleep(SHUTDOWN_GRACE).await;

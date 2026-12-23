@@ -1,11 +1,18 @@
 use super::*;
 use crate::test_support::TestApp;
 
+fn test_listener(addr: SocketAddr, app: &TestApp) -> (tempfile::TempDir, Arc<ShareListener>) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let listener = ShareListener::new(addr, &app.state, dir.path().join("tls"));
+    (dir, listener)
+}
+
 #[tokio::test]
 async fn a_listener_that_cannot_open_says_why_there_is_no_link() {
     let app = TestApp::new();
     let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let hosting = Hosting::Lan(ShareListener::new(taken.local_addr().unwrap(), &app.state));
+    let (_tls_dir, listener) = test_listener(taken.local_addr().unwrap(), &app);
+    let hosting = Hosting::Lan(listener);
     assert_eq!(hosting.link_problem(), None);
     let listed = app.state.sessions.listing_revisions();
 
@@ -28,7 +35,7 @@ async fn a_listener_that_cannot_open_says_why_there_is_no_link() {
 #[tokio::test]
 async fn the_session_list_is_told_when_the_listener_opens_and_when_it_closes() {
     let app = TestApp::new();
-    let listener = ShareListener::new("127.0.0.1:0".parse().unwrap(), &app.state);
+    let (_tls_dir, listener) = test_listener("127.0.0.1:0".parse().unwrap(), &app);
     let mut listed = app.state.sessions.listing_revisions();
     let open = Open {
         base: LinkBase::parse_public("http://share.test").unwrap(),
@@ -45,7 +52,7 @@ async fn the_session_list_is_told_when_the_listener_opens_and_when_it_closes() {
 #[tokio::test]
 async fn remote_access_enable_regenerate_and_disable_manage_the_owner_password_and_listener() {
     let app = TestApp::new();
-    let listener = ShareListener::new("127.0.0.1:0".parse().unwrap(), &app.state);
+    let (_tls_dir, listener) = test_listener("127.0.0.1:0".parse().unwrap(), &app);
     listener.replace_open(Some(Open {
         base: LinkBase::parse_public("http://share.test").unwrap(),
         serving: tokio::spawn(async {}),
@@ -115,7 +122,7 @@ async fn disabling_or_regenerating_remote_access_revokes_remote_owners_but_keeps
     use ::sessions::session::{Access, Command, Control, Overlays};
 
     let app = TestApp::new();
-    let listener = ShareListener::new("127.0.0.1:0".parse().unwrap(), &app.state);
+    let (_tls_dir, listener) = test_listener("127.0.0.1:0".parse().unwrap(), &app);
     listener.replace_open(Some(Open {
         base: LinkBase::parse_public("http://share.test").unwrap(),
         serving: tokio::spawn(async {}),
@@ -208,7 +215,7 @@ fn configured_password_is_percent_encoded_in_owner_link() {
 #[tokio::test]
 async fn configured_remote_access_uses_settings_password_without_exposing_it() {
     let app = TestApp::new();
-    let listener = ShareListener::new("127.0.0.1:0".parse().unwrap(), &app.state);
+    let (_tls_dir, listener) = test_listener("127.0.0.1:0".parse().unwrap(), &app);
     listener.replace_open(Some(Open {
         base: LinkBase::parse_public("http://share.test").unwrap(),
         serving: tokio::spawn(async {}),
@@ -403,7 +410,7 @@ async fn full_shared_session_still_counts_as_shared_for_listener_liveness() {
     use ::sessions::{CursorOptions, MAX_SEATS};
 
     let app = TestApp::new();
-    let listener = ShareListener::new("127.0.0.1:0".parse().unwrap(), &app.state);
+    let (_tls_dir, listener) = test_listener("127.0.0.1:0".parse().unwrap(), &app);
     let local = app
         .state
         .sessions
