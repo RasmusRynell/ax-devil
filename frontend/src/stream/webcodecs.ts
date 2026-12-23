@@ -67,14 +67,18 @@ type PacketMeta = {
   last: boolean;
 };
 
+const MAX_LOOKAHEAD_FRAMES = 16;
+
 /**
  * Stateful WebCodecs `VideoDecoder` wrapper owned by the playback worker.
- * Emits `ProtocolVideoFrame`s carrying transferable `ImageBitmap`s for frames inside the viewer's `Want` window.
+ * Emits `ProtocolVideoFrame`s carrying transferable `ImageBitmap`s for frames inside the viewer's `Want` window,
+ * holding any lookahead reference frames decoded slightly ahead of the window until `want` advances to include them.
  */
 export class EncodedDecoder {
   readonly #decoder: VideoDecoder;
   readonly #config: VideoDecoderConfig;
   readonly #meta = new Map<number, PacketMeta>();
+  readonly #lookahead = new Map<number, ProtocolVideoFrame>();
   #window: Window | undefined;
   #awaitingKey = true;
   #closed = false;
@@ -107,9 +111,13 @@ export class EncodedDecoder {
     }
   }
 
-  /** Updates the viewer's `Want` window so out-of-window pre-roll frames are dropped without GPU readback. */
+  /**
+   * Updates the viewer's `Want` window, dropping any held lookahead frames that fell behind it and delivering any
+   * lookahead frames that have now entered the window.
+   */
   want(window: Window): void {
     this.#window = window;
+    this.#flushLookahead();
   }
 
   /** Feeds one compressed packet in container decode order into `VideoDecoder`. */
@@ -118,6 +126,7 @@ export class EncodedDecoder {
     try {
       if (packet.reset) {
         this.#meta.clear();
+        this.#clearLookahead();
         this.#decoder.reset();
         this.#decoder.configure(this.#config);
         this.#awaitingKey = true;
@@ -163,6 +172,7 @@ export class EncodedDecoder {
     if (this.#closed) return;
     this.#closed = true;
     this.#meta.clear();
+    this.#clearLookahead();
     if (this.#decoder.state !== "closed") {
       try {
         this.#decoder.close();
@@ -172,10 +182,44 @@ export class EncodedDecoder {
     }
   }
 
-  #wanted(sequenceId: number): boolean {
-    if (!this.#window) return true;
-    const { playhead, ahead, behind } = this.#window;
-    return sequenceId >= playhead - behind && sequenceId <= playhead + ahead;
+  #beforeWindow(sequenceId: number): boolean {
+    if (!this.#window) return false;
+    return sequenceId < this.#window.playhead - this.#window.behind;
+  }
+
+  #afterWindow(sequenceId: number): boolean {
+    if (!this.#window) return false;
+    return sequenceId > this.#window.playhead + this.#window.ahead;
+  }
+
+  #clearLookahead(): void {
+    for (const frame of this.#lookahead.values()) frame.bitmap?.close();
+    this.#lookahead.clear();
+  }
+
+  #holdLookahead(frame: ProtocolVideoFrame): void {
+    const existing = this.#lookahead.get(frame.sequenceId);
+    existing?.bitmap?.close();
+    this.#lookahead.set(frame.sequenceId, frame);
+    while (this.#lookahead.size > MAX_LOOKAHEAD_FRAMES) {
+      const oldestKey = this.#lookahead.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.#lookahead.get(oldestKey)?.bitmap?.close();
+      this.#lookahead.delete(oldestKey);
+    }
+  }
+
+  #flushLookahead(): void {
+    if (this.#closed || this.#lookahead.size === 0) return;
+    for (const [sequenceId, frame] of this.#lookahead) {
+      if (this.#beforeWindow(sequenceId)) {
+        frame.bitmap?.close();
+        this.#lookahead.delete(sequenceId);
+      } else if (!this.#afterWindow(sequenceId)) {
+        this.#lookahead.delete(sequenceId);
+        this.onFrame(frame);
+      }
+    }
   }
 
   #handleOutput(vf: globalThis.VideoFrame): void {
@@ -183,7 +227,8 @@ export class EncodedDecoder {
     const meta = this.#meta.get(sequenceId);
     this.#meta.delete(sequenceId);
 
-    if (this.#closed || !this.#wanted(sequenceId)) {
+    // Pre-roll frames strictly before the window are never needed; close without GPU readback.
+    if (this.#closed || this.#beforeWindow(sequenceId)) {
       vf.close();
       return;
     }
@@ -192,11 +237,11 @@ export class EncodedDecoder {
     const height = vf.displayHeight || vf.codedHeight;
     void createImageBitmap(vf)
       .then((bitmap) => {
-        if (this.#closed || !this.#wanted(sequenceId)) {
+        if (this.#closed || this.#beforeWindow(sequenceId)) {
           bitmap.close();
           return;
         }
-        this.onFrame({
+        const frame: ProtocolVideoFrame = {
           sequenceId,
           timestampUs: meta?.timestampUs ?? 0,
           keyframe: meta?.keyframe ?? false,
@@ -210,7 +255,12 @@ export class EncodedDecoder {
           planes: [EMPTY, EMPTY, EMPTY],
           bitmap,
           byteLength: width * height * 4,
-        });
+        };
+        if (this.#afterWindow(sequenceId)) {
+          this.#holdLookahead(frame);
+        } else {
+          this.onFrame(frame);
+        }
       })
       .catch((err: unknown) => {
         if (!this.#closed) this.onError(`WebCodecs bitmap creation failed: ${String(err)}`);

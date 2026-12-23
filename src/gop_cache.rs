@@ -54,29 +54,14 @@ struct CacheEntry {
     last_used: u64,
 }
 
+type LoadResult = Result<Arc<CachedGop>, UserError>;
+
 #[derive(Default)]
 struct CacheState {
     gops: HashMap<u64, CacheEntry>,
-    in_flight: HashMap<u64, watch::Receiver<bool>>,
+    in_flight: HashMap<u64, watch::Receiver<Option<LoadResult>>>,
     total_bytes: usize,
     tick: u64,
-}
-
-/// Ensures an `in_flight` entry is always removed and its waiters woken (level-triggered) even if the demux task is
-/// cancelled.
-struct InFlightGuard<'a> {
-    state: &'a Mutex<CacheState>,
-    keyframe: u64,
-    done: watch::Sender<bool>,
-}
-
-impl Drop for InFlightGuard<'_> {
-    fn drop(&mut self) {
-        let mut guard = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        guard.in_flight.remove(&self.keyframe);
-        drop(guard);
-        let _ = self.done.send(true);
-    }
 }
 
 /// Shared compressed-GOP cache for one open container video.
@@ -85,7 +70,7 @@ pub struct GopCache {
     index: Arc<FrameIndex>,
     info: EncodedStreamInfo,
     wire_info: EncodedVideoWire,
-    state: Mutex<CacheState>,
+    state: Arc<Mutex<CacheState>>,
     readers: Arc<Mutex<Vec<PacketReader>>>,
 }
 
@@ -105,7 +90,7 @@ impl GopCache {
             index,
             info,
             wire_info,
-            state: Mutex::new(CacheState::default()),
+            state: Arc::new(Mutex::new(CacheState::default())),
             readers: Arc::new(Mutex::new(Vec::new())),
         }
     }
@@ -132,79 +117,75 @@ impl GopCache {
     }
 
     /// Returns the cached compressed GOP starting at `keyframe`, demuxing it once on miss.
+    ///
+    /// Cache misses run in a cache-owned task so cancelling a single viewer's wait (for example when a `Want` or
+    /// periodic tick fires) does not abort the shared demux or discard its cache insertion.
     pub async fn get(&self, keyframe: u64) -> Result<Arc<CachedGop>, UserError> {
-        loop {
-            enum Action {
-                Hit(Arc<CachedGop>),
-                Wait(watch::Receiver<bool>),
-                Load(watch::Sender<bool>),
-            }
-            let action = {
-                let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut rx = {
+            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(entry) = state.gops.get_mut(&keyframe) {
+                let gop = Arc::clone(&entry.gop);
+                state.tick = state.tick.wrapping_add(1);
+                let tick = state.tick;
                 if let Some(entry) = state.gops.get_mut(&keyframe) {
-                    let gop = Arc::clone(&entry.gop);
-                    state.tick = state.tick.wrapping_add(1);
-                    let tick = state.tick;
-                    if let Some(entry) = state.gops.get_mut(&keyframe) {
-                        entry.last_used = tick;
-                    }
-                    Action::Hit(gop)
-                } else if let Some(rx) = state.in_flight.get(&keyframe) {
-                    Action::Wait(rx.clone())
-                } else {
-                    let (tx, rx) = watch::channel(false);
-                    state.in_flight.insert(keyframe, rx);
-                    Action::Load(tx)
+                    entry.last_used = tick;
                 }
-            };
-
-            let done = match action {
-                Action::Hit(gop) => return Ok(gop),
-                Action::Wait(mut rx) => {
-                    let _ = rx.wait_for(|&finished| finished).await;
-                    continue;
-                }
-                Action::Load(tx) => tx,
-            };
-
-            let _guard = InFlightGuard {
-                state: &self.state,
-                keyframe,
-                done,
-            };
-
-            let path = self.path.clone();
-            let index = Arc::clone(&self.index);
-            let readers = Arc::clone(&self.readers);
-            let gop =
-                tokio::task::spawn_blocking(move || demux_gop(&path, &index, &readers, keyframe))
+                return Ok(gop);
+            }
+            if let Some(existing) = state.in_flight.get(&keyframe) {
+                existing.clone()
+            } else {
+                let (tx, rx) = watch::channel(None);
+                state.in_flight.insert(keyframe, rx.clone());
+                let path = self.path.clone();
+                let index = Arc::clone(&self.index);
+                let readers = Arc::clone(&self.readers);
+                let state_ref = Arc::clone(&self.state);
+                tokio::spawn(async move {
+                    let result = tokio::task::spawn_blocking(move || {
+                        demux_gop(&path, &index, &readers, keyframe)
+                    })
                     .await
                     .unwrap_or_else(|_| {
                         Err(UserError::new(
                             ErrorCode::Internal,
                             "Demuxing a video GOP stopped unexpectedly",
                         ))
-                    })?;
+                    })
+                    .map(Arc::new);
 
-            let gop = Arc::new(gop);
-            {
-                let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-                state.tick = state.tick.wrapping_add(1);
-                let tick = state.tick;
-                if !state.gops.contains_key(&keyframe) {
-                    state.total_bytes = state.total_bytes.saturating_add(gop.bytes);
-                    state.gops.insert(
-                        keyframe,
-                        CacheEntry {
-                            gop: Arc::clone(&gop),
-                            last_used: tick,
-                        },
-                    );
-                    evict_lru(&mut state);
-                }
+                    {
+                        let mut guard = state_ref.lock().unwrap_or_else(PoisonError::into_inner);
+                        if let Ok(ref gop) = result
+                            && !guard.gops.contains_key(&keyframe)
+                        {
+                            guard.tick = guard.tick.wrapping_add(1);
+                            let tick = guard.tick;
+                            guard.total_bytes = guard.total_bytes.saturating_add(gop.bytes);
+                            guard.gops.insert(
+                                keyframe,
+                                CacheEntry {
+                                    gop: Arc::clone(gop),
+                                    last_used: tick,
+                                },
+                            );
+                            evict_lru(&mut guard);
+                        }
+                        guard.in_flight.remove(&keyframe);
+                    }
+                    let _ = tx.send(Some(result));
+                });
+                rx
             }
-            return Ok(gop);
-        }
+        };
+
+        let _ = rx.wait_for(Option::is_some).await;
+        rx.borrow().clone().unwrap_or_else(|| {
+            Err(UserError::new(
+                ErrorCode::Internal,
+                "Demuxing a video GOP stopped unexpectedly",
+            ))
+        })
     }
 }
 
@@ -220,7 +201,7 @@ fn demux_gop(
         pool.pop()
     };
     if reader.is_none() {
-        reader = Some(PacketReader::open(path, &cancel).map_err(interrupt_to_error)?);
+        reader = Some(PacketReader::open(path, index, &cancel).map_err(interrupt_to_error)?);
     }
     let mut reader = reader.expect("reader initialized above");
     let raw = reader

@@ -215,4 +215,92 @@ describe("EncodedDecoder", () => {
 
     decoder.close();
   });
+
+  it("holds decoded lookahead frames and delivers them when the window advances", async () => {
+    let outputCb: ((vf: globalThis.VideoFrame) => void) | undefined;
+
+    class FakeEncodedVideoChunk {
+      constructor(public readonly init: EncodedVideoChunkInit) {}
+    }
+    class FakeVideoDecoder {
+      state: CodecState = "unconfigured";
+      constructor(init: VideoDecoderInit) {
+        outputCb = init.output;
+      }
+      configure(): void {
+        this.state = "configured";
+      }
+      decode(): void {}
+      reset(): void {}
+      async flush(): Promise<void> {}
+      close(): void {
+        this.state = "closed";
+      }
+    }
+
+    const bitmapCloses: Array<ReturnType<typeof vi.fn>> = [];
+    vi.stubGlobal("EncodedVideoChunk", FakeEncodedVideoChunk);
+    vi.stubGlobal("VideoDecoder", FakeVideoDecoder);
+    vi.stubGlobal(
+      "createImageBitmap",
+      vi.fn(async () => {
+        const close = vi.fn();
+        bitmapCloses.push(close);
+        return { close } as unknown as ImageBitmap;
+      }),
+    );
+
+    const emitted: ProtocolVideoFrame[] = [];
+    const decoder = new EncodedDecoder(
+      {
+        codec: "avc1.64002a",
+        description_b64: "AQ==",
+        coded_width: 640,
+        coded_height: 360,
+        has_b_frames: 2,
+      },
+      (frame) => emitted.push(frame),
+      () => {},
+    );
+
+    // Window ends at frame 2; lookahead frame 3 is decoded early as a B-frame reference.
+    decoder.want({ playhead: 0, ahead: 2, behind: 0 });
+    decoder.feed({
+      sequenceId: 0,
+      timestampUs: 0,
+      keyframe: true,
+      last: false,
+      reset: false,
+      flush: false,
+      data: new Uint8Array([1]),
+    });
+    decoder.feed({
+      sequenceId: 3,
+      timestampUs: 60_000,
+      keyframe: false,
+      last: false,
+      reset: false,
+      flush: false,
+      data: new Uint8Array([2]),
+    });
+
+    outputCb?.({
+      timestamp: 3,
+      displayWidth: 640,
+      displayHeight: 360,
+      codedWidth: 640,
+      codedHeight: 360,
+      close: vi.fn(),
+    } as unknown as globalThis.VideoFrame);
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(emitted).toEqual([]);
+    expect(bitmapCloses[0]).not.toHaveBeenCalled();
+
+    // Advancing the window to include frame 3 immediately delivers the held lookahead frame.
+    decoder.want({ playhead: 1, ahead: 2, behind: 0 });
+    expect(emitted.map((f) => [f.sequenceId, f.timestampUs])).toEqual([[3, 60_000]]);
+
+    decoder.close();
+  });
 });

@@ -153,9 +153,29 @@ pub struct PacketReader {
 }
 
 impl PacketReader {
-    /// Opens `path` for compressed packet reading without initializing any video decoder.
-    pub fn open(path: &Path, cancel: &CancelToken) -> Result<Self, Interrupt<UserError>> {
+    /// Opens `path` for compressed packet reading without initializing any video decoder, validating that `path`
+    /// still matches `index` and its video stream identity.
+    pub fn open(
+        path: &Path,
+        index: &FrameIndex,
+        cancel: &CancelToken,
+    ) -> Result<Self, Interrupt<UserError>> {
+        let input = crate::VideoInput::File(path.to_path_buf());
+        if !index.describes(&input) {
+            return Err(Interrupt::Failed(source::error(
+                ErrorCode::FileChanged,
+                "The video changed after it was indexed; open it again",
+                path,
+            )));
+        }
         let opened = source::open(path, cancel)?;
+        if opened.stream != index.stream() {
+            return Err(Interrupt::Failed(source::error(
+                ErrorCode::FileChanged,
+                "The video's streams changed after it was indexed",
+                path,
+            )));
+        }
         Ok(Self {
             path: path.to_path_buf(),
             opened,
@@ -283,7 +303,7 @@ mod tests {
         assert!(encoded.description.as_ref().is_some_and(|d| d.len() >= 7));
         assert!(encoded.has_b_frames >= 1);
 
-        let mut reader = PacketReader::open(&path, &cancel).unwrap();
+        let mut reader = PacketReader::open(&path, &index, &cancel).unwrap();
         let mut seen = BTreeSet::new();
         for &kf in index.keyframes().as_slice() {
             let packets = reader.read_gop(&index, kf, &cancel).unwrap();

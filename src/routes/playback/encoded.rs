@@ -158,12 +158,12 @@ impl EncodedFeeder {
             }
 
             // Compute how many packets of this GOP we must send so every presentation frame <= win_hi is emitted
-            // without flushing mid-GOP (B-frame reorder tail = has_b_frames + 1 extra packets).
+            // without flushing mid-GOP (offset + 1 packets for 0..=offset, plus has_b_frames for B-frame reordering).
             let stop_idx = if win_hi >= active.gop.end_inclusive {
                 total
             } else {
                 let offset = win_hi.saturating_sub(active.gop.keyframe);
-                let needed = offset.saturating_add(self.has_b_frames).saturating_add(2);
+                let needed = offset.saturating_add(1).saturating_add(self.has_b_frames);
                 usize::try_from(needed).unwrap_or(total).min(total)
             };
 

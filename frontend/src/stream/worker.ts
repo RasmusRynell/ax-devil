@@ -91,7 +91,11 @@ scope.onmessage = ({ data }) => {
         encodedDecoder = new EncodedDecoder(
           incoming.message.encoded,
           (frame) => deliver({ type: "envelope", envelope: { kind: "frame", frame } }),
-          (reason) => deliver({ type: "malformed", reason }),
+          (reason) => {
+            encodedDecoder?.close();
+            encodedDecoder = undefined;
+            deliver({ type: "malformed", reason, recoverable: "webcodecs" });
+          },
         );
         if (lastWindow) encodedDecoder.want(lastWindow);
       }
