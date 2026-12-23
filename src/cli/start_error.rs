@@ -6,6 +6,7 @@ pub(super) enum StartError {
     Settings(settings::Error),
     Paths(String),
     Launch(String),
+    Tls(String),
     Fixed(&'static str),
     Electron(PathBuf),
     Listen {
@@ -26,7 +27,7 @@ impl StartError {
     pub(super) fn shown(&self) -> String {
         match self {
             Self::Settings(error) => error.to_string(),
-            Self::Paths(reason) | Self::Launch(reason) => reason.clone(),
+            Self::Paths(reason) | Self::Launch(reason) | Self::Tls(reason) => reason.clone(),
             Self::Fixed(reason) => (*reason).to_owned(),
             Self::Electron(path) => ax_devil::desktop::missing_electron(path),
             Self::Listen { address, kind } => format!(

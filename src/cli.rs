@@ -6,19 +6,18 @@
 
 use crate::paths::{self, Paths};
 use ax_devil::{
-    access::{Limits, Policy},
+    access::Policy,
     app, desktop,
     plugins::Plugins,
     session::{HandOff, Launch},
-    share::{self, Hosting, LinkBase, ShareListener},
+    share::{Hosting, ShareListener},
 };
 use clap::{Args, Parser, Subcommand, ValueHint};
 use handler_api::Settings;
 use handlers::Handlers;
 use plugins::PluginsCommand;
-use sessions::Secret;
 use std::{
-    net::{IpAddr, SocketAddr},
+    net::SocketAddr,
     path::PathBuf,
     process::{Command as Process, ExitCode},
     sync::Arc,
@@ -35,6 +34,8 @@ mod live;
 mod local_owner;
 pub(crate) mod openh264;
 mod plugins;
+mod serve;
+use serve::ServeArgs;
 mod start_error;
 use start_error::StartError;
 mod services;
@@ -49,10 +50,6 @@ mod playlist_tests;
 mod startup_tests;
 #[cfg(test)]
 mod tests;
-
-/// The environment variable that sets the server password for `serve`: printable ASCII without spaces, because a
-/// browser can send nothing else in a header. Unset or empty, a random password is generated.
-const PASSWORD_VARIABLE: &str = "AX_DEVIL_SERVER_PASSWORD";
 
 /// The links `--help` ends with, which the subcommands' help does not repeat.
 const HELP_LINKS: &str = "\
@@ -181,23 +178,6 @@ enum Command {
 }
 
 #[derive(Args)]
-struct ServeArgs {
-    /// The address to listen on.
-    #[arg(long, default_value = "127.0.0.1")]
-    bind: IpAddr,
-    /// The port to listen on; 0 picks a free one.
-    #[arg(long, default_value_t = 7340)]
-    port: u16,
-    /// The address other machines use to reach this server, when a reverse proxy sits in front of it.
-    #[arg(long, value_name = "URL", value_parser = LinkBase::parse_public)]
-    public_url: Option<LinkBase>,
-    /// Count open connections for the whole server only, not per client address: every client of a reverse proxy
-    /// has the proxy's address.
-    #[arg(long)]
-    behind_proxy: bool,
-}
-
-#[derive(Args)]
 struct AppArgs {
     /// Load this server's frontend instead of starting the local backend.
     #[arg(long, value_name = "URL")]
@@ -282,7 +262,7 @@ async fn run_backend(global: Global, command: Option<Command>, plugins: Arc<Plug
             Ok(paths) => match command {
                 Some(Command::Serve(args)) => (
                     "Application failed to start: ",
-                    serve(&paths, args, plugins, &interrupt).await,
+                    serve::run(&paths, args, plugins, &interrupt).await,
                 ),
                 command => match build_launch(&paths, command, &plugins) {
                     Ok(launch) => (
@@ -420,78 +400,13 @@ async fn host_desktop(
         .with_log_file(paths.log_file.clone());
     // The listener for other machines serves the sessions of this state and opens when one starts sharing or when
     // remote access on startup is enabled in Settings.
-    let share_listener = ShareListener::new(share_address, &state);
+    let tls_dir = paths::tls_dir().map_err(StartError::Paths)?;
+    let share_listener = ShareListener::new(share_address, &state, tls_dir);
     share_listener.reconcile_settings(false).await;
     let hosting = Hosting::Lan(share_listener);
     services
         .serve(listener, app(state.with_hosting(hosting)))
         .await?;
-    Ok(ExitCode::SUCCESS)
-}
-
-/// The backend for other machines. It reads the same settings file, but only the Server settings are reachable.
-async fn serve(
-    paths: &Paths,
-    args: ServeArgs,
-    plugins: Arc<Plugins>,
-    interrupt: &Interrupt,
-) -> Result<ExitCode, StartError> {
-    share::refuse_development_build().map_err(StartError::Fixed)?;
-    let services = Services::start(paths, plugins, None, interrupt)?;
-    let chosen = std::env::var(PASSWORD_VARIABLE)
-        .ok()
-        .filter(|text| !text.is_empty());
-    let generated = chosen.is_none();
-    let password = match chosen {
-        Some(text) => Secret::chosen(text)
-            .map_err(|_| StartError::Fixed("AX_DEVIL_SERVER_PASSWORD must use printable ASCII characters without spaces (! to ~), and not be empty."))?,
-        None => Secret::generate(),
-    };
-    let address = SocketAddr::from((args.bind, args.port));
-    let listener = tokio::net::TcpListener::bind(address)
-        .await
-        .map_err(|error| StartError::Listen {
-            address,
-            kind: error.kind(),
-        })?;
-    let bound = listener.local_addr()?;
-    let base = LinkBase::for_listener(args.public_url, bound);
-    if !bound.ip().is_loopback() && !base.is_https() {
-        tracing::warn!(
-            "Serving plain HTTP on {bound}: the password and everything shown cross the network unencrypted. \
-             Use a trusted network, or put a TLS reverse proxy in front and pass --public-url https://..."
-        );
-    }
-    announce(&if generated {
-        vec![
-            format!("ax-devil server password: {password}"),
-            format!("ax-devil: {}", base.link(&format!("password={password}"))),
-        ]
-    } else {
-        vec![format!("ax-devil: {}", base.url())]
-    });
-    let limits = if args.behind_proxy {
-        Limits::behind_proxy()
-    } else {
-        Limits::default()
-    };
-    let password = Arc::new(std::sync::RwLock::new(Some(
-        ax_devil::access::OwnerPassword {
-            secret: password,
-            configured: false,
-        },
-    )));
-    let state = services
-        .state(Policy::Shared {
-            password: Arc::clone(&password),
-        })
-        .with_limits(limits)
-        .with_hosting(Hosting::Server {
-            base,
-            password,
-            controller: None,
-        });
-    services.serve(listener, app(state)).await?;
     Ok(ExitCode::SUCCESS)
 }
 

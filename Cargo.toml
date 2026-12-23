@@ -142,9 +142,14 @@ tracing.workspace = true
 workspace.workspace = true
 workspace-files.workspace = true
 mime_guess = "2"
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring"] }
 rust-embed = { version = "8", optional = true }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pki-types = { version = "1", default-features = false, features = ["std"] }
 tempfile = "3"
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+tower-service = "0.3"
 tungstenite = "0.29"
 
 [dev-dependencies]

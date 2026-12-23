@@ -254,16 +254,19 @@ async fn a_shared_listener_without_an_owner_password_refuses_owner_routes_and_ke
 
 #[test]
 fn one_peer_or_one_crowd_cannot_use_up_the_sockets() {
-    let gate = Arc::new(ConnectionGate::new(Limits::default()));
+    let limits = Limits::default();
+    let gate = Arc::new(ConnectionGate::new(limits));
     let peer = |last: u8| IpAddr::V4(Ipv4Addr::new(10, 0, 0, last));
 
-    // A peer may have 4 sockets waiting for their first message, and 16 open in all.
-    let mut slots: Vec<_> = (0..4).map(|_| gate.admit(peer(1)).unwrap()).collect();
+    // A peer may have `peer_pending` sockets waiting for their first message, and `peer_sockets` open in all.
+    let mut slots: Vec<_> = (0..limits.peer_pending)
+        .map(|_| gate.admit(peer(1)).unwrap())
+        .collect();
     assert_eq!(gate.admit(peer(1)).err(), Some(Refused::PeerBusy));
     for slot in &mut slots {
         slot.hello_received();
     }
-    slots.extend((4..16).map(|_| {
+    slots.extend((limits.peer_pending..limits.peer_sockets).map(|_| {
         let mut slot = gate.admit(peer(1)).unwrap();
         slot.hello_received();
         slot
@@ -272,14 +275,15 @@ fn one_peer_or_one_crowd_cannot_use_up_the_sockets() {
     drop(slots.pop());
     assert!(gate.admit(peer(1)).is_ok());
 
-    // Sixteen peers with 4 waiting each fill the 64 server-wide, and the next peer is turned away too.
-    let waiting: Vec<_> = (2..18)
-        .flat_map(|last| (0..4).map(move |_| last))
+    // Enough peers at `peer_pending` each fill `pending` server-wide, and the next peer is turned away too.
+    let peers_to_fill = limits.pending / limits.peer_pending;
+    let waiting: Vec<_> = (2..2 + peers_to_fill as u8)
+        .flat_map(|last| (0..limits.peer_pending).map(move |_| last))
         .map(|last| gate.admit(peer(last)).unwrap())
         .collect();
-    assert_eq!(gate.admit(peer(100)).err(), Some(Refused::Busy));
+    assert_eq!(gate.admit(peer(200)).err(), Some(Refused::Busy));
     drop(waiting);
-    assert!(gate.admit(peer(100)).is_ok());
+    assert!(gate.admit(peer(200)).is_ok());
 }
 
 #[test]
@@ -294,8 +298,12 @@ fn behind_a_proxy_only_the_totals_bind() {
             })
             .collect::<Result<Vec<_>, Refused>>()
     };
-    let direct = Arc::new(ConnectionGate::new(Limits::default()));
-    assert_eq!(fill(&direct, 17).err(), Some(Refused::PeerBusy));
+    let default_limits = Limits::default();
+    let direct = Arc::new(ConnectionGate::new(default_limits));
+    assert_eq!(
+        fill(&direct, default_limits.peer_sockets + 1).err(),
+        Some(Refused::PeerBusy)
+    );
 
     let limits = Limits::behind_proxy();
     let proxied = Arc::new(ConnectionGate::new(limits));
@@ -315,6 +323,7 @@ fn serve_output(extra: &[&str]) -> (Vec<String>, String, Option<ExitStatus>) {
         .args(["serve", "--port", "0"])
         .args(extra)
         .env("HOME", home.path())
+        .env("XDG_STATE_HOME", home.path().join("state"))
         .env_remove("AX_DEVIL_SERVER_PASSWORD")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -382,6 +391,18 @@ fn serve_prints_a_generated_password_and_warns_about_plain_http_off_loopback() {
         .unwrap();
     assert_eq!(password.len(), 32);
     assert!(password.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    let url = printed[1].strip_prefix("ax-devil: https://").unwrap();
+    assert!(url.ends_with(&format!("/#password={password}")), "{url}");
+    assert!(
+        !log.contains("plain HTTP"),
+        "off-loopback defaults to native HTTPS: {log}"
+    );
+
+    let (printed, log, exit) = serve_output(&["--bind", "0.0.0.0", "--no-tls"]);
+    assert!(exit.is_none(), "{log}");
+    let password = printed[0]
+        .strip_prefix("ax-devil server password: ")
+        .unwrap();
     let url = printed[1].strip_prefix("ax-devil: http://").unwrap();
     assert!(url.ends_with(&format!("/#password={password}")), "{url}");
     assert_eq!(log.matches("WARN").count(), 1, "{log}");
@@ -389,4 +410,90 @@ fn serve_prints_a_generated_password_and_warns_about_plain_http_off_loopback() {
 
     let (_, log, _) = serve_output(&[]);
     assert!(!log.contains("WARN"), "loopback needs no warning: {log}");
+}
+
+#[tokio::test]
+async fn native_https_serves_wss_playback_without_proxy() {
+    use api_types::playback::{ClientMessage, ServerMessage};
+    use ax_devil::share::tls::{
+        DEFAULT_MAX_PER_IP_HANDSHAKES, TlsListener, load_or_generate_self_signed, make_service,
+    };
+    use futures_util::{SinkExt, StreamExt};
+    use rustls_pki_types::{CertificateDer, pem::PemObject};
+    use tokio::net::TcpListener;
+    use tokio_tungstenite::tungstenite::Message;
+
+    let backend = crate::common::Backend::start().await;
+    let video_id = backend
+        .add(&crate::common::fixture("cfr_h264_gop10_bf2.mp4"))
+        .await;
+    let router = app(backend.state.clone());
+
+    let tls_dir = tempfile::tempdir().unwrap();
+    let server_config = load_or_generate_self_signed(tls_dir.path(), None).expect("tls config");
+    let cert_der = CertificateDer::from_pem_file(tls_dir.path().join("cert.pem")).expect("cert");
+
+    let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = tcp.local_addr().unwrap();
+    let tls_listener =
+        TlsListener::new(tcp, server_config, Some(DEFAULT_MAX_PER_IP_HANDSHAKES)).unwrap();
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(tls_listener, make_service(router)).await;
+    });
+
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(cert_der).unwrap();
+    let client_config = rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_root_certificates(roots)
+    .with_no_client_auth();
+    let connector = tokio_rustls::TlsConnector::from(Arc::new(client_config));
+
+    let tcp_stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let tls_stream = connector
+        .connect("localhost".try_into().unwrap(), tcp_stream)
+        .await
+        .expect("TLS handshake");
+    let url = format!("wss://localhost:{}/api/playback", addr.port());
+    let (mut ws, _) = tokio_tungstenite::client_async(url, tls_stream)
+        .await
+        .expect("wss WebSocket handshake");
+
+    let open = serde_json::to_string(&ClientMessage::Open {
+        ticket: video_id.ticket(),
+        start_frame: None,
+        data_bytes: 0,
+    })
+    .unwrap();
+    ws.send(Message::Text(open.into())).await.unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut got_opened = false;
+    let mut got_frame = false;
+    while !got_frame {
+        let msg = tokio::time::timeout_at(deadline.into(), ws.next())
+            .await
+            .expect("wss playback timeout")
+            .unwrap()
+            .unwrap();
+        match msg {
+            Message::Text(text) => {
+                let parsed: ServerMessage = serde_json::from_str(&text).unwrap();
+                if matches!(parsed, ServerMessage::Opened { .. }) {
+                    got_opened = true;
+                }
+            }
+            Message::Binary(bytes) if bytes.len() > 6 => {
+                got_frame = true;
+            }
+            _ => {}
+        }
+    }
+    assert!(got_opened, "expected ServerMessage::Opened over wss://");
+    assert!(got_frame, "expected binary playback frame over wss://");
+
+    server.abort();
 }
