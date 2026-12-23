@@ -24,6 +24,12 @@ pub(super) struct EncodedFeeder {
     want: Option<Want>,
     /// Earliest frame still guaranteed to be kept by the client in the current continuous run.
     evicted_before: u64,
+    /// Previous `win_hi`, used to detect upper-window shrinks (e.g. pause near frame 0).
+    prev_win_hi: u64,
+    /// Lowest `win_hi` observed after an upper-window shrink (`u64::MAX` when no shrink is pending).
+    evicted_after: u64,
+    /// Highest frame sequence ID sent since the last decoder reset.
+    max_sent_seq: Option<u64>,
     active: Option<ActiveGop>,
     /// Next keyframe to load when `active` is `None`.
     pending_keyframe: Option<u64>,
@@ -41,6 +47,9 @@ impl EncodedFeeder {
             has_b_frames,
             want: None,
             evicted_before: 0,
+            prev_win_hi: 0,
+            evicted_after: u64::MAX,
+            max_sent_seq: None,
             active: None,
             pending_keyframe: None,
             need_reset: false,
@@ -49,6 +58,8 @@ impl EncodedFeeder {
 
     /// Resets feeder state (e.g. when switching back from `Follow` to `Own`).
     pub(super) fn reset(&mut self) {
+        self.evicted_after = u64::MAX;
+        self.max_sent_seq = None;
         self.active = None;
         self.pending_keyframe = None;
         self.need_reset = true;
@@ -62,11 +73,21 @@ impl EncodedFeeder {
 
         if first {
             self.evicted_before = win_lo;
+            self.prev_win_hi = win_hi;
+            self.evicted_after = u64::MAX;
+            self.max_sent_seq = None;
             self.pending_keyframe = Some(self.cache.keyframes().at_or_before(win_lo));
             self.active = None;
             self.need_reset = false;
             return;
         }
+
+        // Track upper-window shrinks: the client's FrameBuffer evicts frames > win_hi, so if the window later expands
+        // past that point and we had already sent frames beyond it, we must replay from the evicted boundary.
+        if win_hi < self.prev_win_hi {
+            self.evicted_after = self.evicted_after.min(win_hi);
+        }
+        self.prev_win_hi = win_hi;
 
         // Backward movement past frames the client may have evicted (or a seek whose entire window lies before the
         // currently active GOP) requires re-decoding from that GOP's keyframe.
@@ -76,6 +97,8 @@ impl EncodedFeeder {
             .is_some_and(|active| win_hi < active.gop.keyframe);
         if win_lo < self.evicted_before || window_before_active {
             self.evicted_before = win_lo;
+            self.evicted_after = u64::MAX;
+            self.max_sent_seq = None;
             self.active = None;
             self.pending_keyframe = Some(self.cache.keyframes().at_or_before(win_lo));
             self.need_reset = true;
@@ -83,6 +106,21 @@ impl EncodedFeeder {
         }
 
         self.evicted_before = win_lo;
+
+        // Window expanded back across frames that were previously sent and evicted when win_hi shrank (e.g. pause
+        // then resume near frame 0 without moving win_lo).
+        if win_hi > self.evicted_after {
+            let boundary = self.evicted_after;
+            self.evicted_after = u64::MAX;
+            if self.max_sent_seq.is_some_and(|sent| sent > boundary) {
+                let replay_from = boundary.saturating_add(1).max(win_lo);
+                self.max_sent_seq = None;
+                self.active = None;
+                self.pending_keyframe = Some(self.cache.keyframes().at_or_before(replay_from));
+                self.need_reset = true;
+                return;
+            }
+        }
 
         // Forward jump past the currently active GOP: if we finished this GOP and landed in its immediate successor,
         // advance contiguously without resetting the decoder; otherwise skip directly to the target GOP with a reset.
@@ -201,6 +239,7 @@ impl EncodedFeeder {
 
                 let seq = pkt.sequence_id;
                 active.next_idx += 1;
+                self.max_sent_seq = Some(self.max_sent_seq.map_or(seq, |prev| prev.max(seq)));
                 return Ok((seq, Message::Binary(bytes)));
             }
 

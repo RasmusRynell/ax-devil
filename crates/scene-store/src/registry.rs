@@ -185,19 +185,23 @@ impl TrackRegistry {
         self.open_as(overlay, Admission::Compute, cancel)
     }
 
-    /// Returns an already-open reusable file track for `overlay` without filesystem canonicalization or blocking.
-    /// Returns `None` on a miss, for derived lanes, if the current decoder changed, or if the file on disk was replaced.
+    /// Returns an already-open reusable file track for `overlay` without entering the blocking decode path.
+    /// Returns `None` on a miss, for derived lanes, if the current decoder changed, if a symlink target changed,
+    /// or if the file on disk was replaced.
     pub fn open_cached(&self, overlay: &OverlayRef) -> Option<Arc<Track>> {
         let LaneSource::File(raw_path) = &overlay.source else {
             return None;
         };
         let expected_code = (self.decoders)(&overlay.handler)?.code_hash();
+        let canonical = std::fs::canonicalize(raw_path).ok()?;
         let key = {
             let ref_keys = self.ref_keys.lock().unwrap_or_else(PoisonError::into_inner);
             ref_keys
                 .get(&(raw_path.clone(), overlay.handler.clone()))?
                 .iter()
-                .find(|(opts, key)| *opts == overlay.options && key.code == expected_code)
+                .find(|(opts, key)| {
+                    *opts == overlay.options && key.code == expected_code && key.path == canonical
+                })
                 .map(|(_, key)| key.clone())?
         };
         let track = {
