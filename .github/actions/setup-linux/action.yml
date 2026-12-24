@@ -1,0 +1,72 @@
+name: Set up Linux
+description: Toolchain, caches, display, clang and FFmpeg for the Linux check and desktop jobs.
+
+outputs:
+  cargo-cache-hit:
+    description: "true when the Cargo cache restored an exact key"
+    value: ${{ steps.cargo-cache.outputs.cache-hit }}
+
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      with:
+        node-version-file: .node-version
+        cache: pnpm
+
+    # Restore only: the check job saves it, and only on pushes, because a copy per pull request ref would pass the
+    # repository's 10 GB cap and evict the one every run restores.
+    - id: cargo-cache
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git
+          .tools
+          target
+        # target holds outputs linked against one FFmpeg, so the restore prefix names it.
+        key: cargo-${{ runner.os }}-${{ hashFiles('scripts/ffmpeg-build.sh', 'scripts/openh264.c') }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'Makefile') }}
+        restore-keys: cargo-${{ runner.os }}-${{ hashFiles('scripts/ffmpeg-build.sh', 'scripts/openh264.c') }}-
+
+    # The media crate generates its FFmpeg bindings with clang.
+    - name: Install the private display and clang
+      shell: bash
+      # The script installs from whichever Ubuntu mirror answers, with apt retries and timeouts.
+      run: scripts/apt-install.sh xauth xvfb openbox libxtst6 clang libclang-dev nasm zlib1g-dev
+
+    # The pinned FFmpeg the Linux package ships; the loader path is for the test binaries and the app.
+    - name: Choose the FFmpeg folder
+      shell: bash
+      run: |
+        echo "FFMPEG_DIR=$RUNNER_TEMP/ffmpeg" >> "$GITHUB_ENV"
+        echo "LD_LIBRARY_PATH=$RUNNER_TEMP/ffmpeg/lib" >> "$GITHUB_ENV"
+
+    # Do not feed a newer glibc build to the Ubuntu 22.04 package job.
+    - name: Restore FFmpeg
+      id: ffmpeg
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: ${{ env.FFMPEG_DIR }}
+        key: ffmpeg-ubuntu-24.04--${{ hashFiles('scripts/ffmpeg-build.sh', 'scripts/openh264.c') }}
+
+    - name: Get FFmpeg
+      if: steps.ffmpeg.outputs.cache-hit != 'true'
+      shell: bash
+      run: scripts/ffmpeg-build.sh linux "$FFMPEG_DIR"
+
+    # Test hosts install their own module. Never cache or redistribute it.
+    - name: Prepare MP4 tests
+      shell: bash
+      run: |
+        file="$RUNNER_TEMP/libopenh264-2.7.0-linux64.8.so"
+        curl -fsS --retry 3 "https://ciscobinary.openh264.org/${file##*/}.bz2" -o "$file.bz2"
+        echo "44ad0dd2c5af2bac84d26f89f2eb4e268708b8739323d15d33837f7221ce4980  $file.bz2" | sha256sum -c -
+        bzip2 -dc "$file.bz2" > "$file"
+        echo "AX_DEVIL_TEST_OPENH264=$file" >> "$GITHUB_ENV"
+
+    # Ubuntu 24.04 blocks the unprivileged user namespaces Electron's sandbox needs.
+    - name: Allow Electron's sandbox
+      shell: bash
+      run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
