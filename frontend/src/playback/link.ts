@@ -26,6 +26,8 @@ export class Link {
   #retries = 0;
   #cancelRetry: (() => void) | undefined;
   #closed = false;
+  #webcodecsDisabled = false;
+  #immediateRetry = false;
 
   constructor(
     deps: Pick<StreamDeps, "ticket" | "release" | "connect" | "after">,
@@ -44,9 +46,24 @@ export class Link {
       (ticket) => {
         if (!current()) return;
         this.#connection = this.#deps.connect((incoming) => {
-          if (current()) this.#handlers.incoming(incoming);
+          if (!current()) return;
+          if (incoming.type === "malformed" && incoming.recoverable === "webcodecs") {
+            if (!this.#webcodecsDisabled) {
+              this.#webcodecsDisabled = true;
+              this.#immediateRetry = true;
+              this.drop();
+              this.#handlers.lost();
+              return;
+            }
+          }
+          this.#handlers.incoming(incoming);
         });
-        this.#connection.send({ ...this.#handlers.open(), ticket });
+        const open = this.#handlers.open();
+        this.#connection.send({
+          ...open,
+          ticket,
+          ...(this.#webcodecsDisabled ? { webcodecs: [] } : {}),
+        });
       },
       (error: unknown) => {
         if (!current()) return;
@@ -68,6 +85,11 @@ export class Link {
   /** The socket closed on its own: forgets it and connects again after the next wait. */
   retry(): void {
     this.#connection = undefined;
+    if (this.#immediateRetry) {
+      this.#immediateRetry = false;
+      this.connect();
+      return;
+    }
     const wait = RETRY_MS[Math.min(this.#retries++, RETRY_MS.length - 1)];
     this.#cancelRetry = this.#deps.after(() => this.connect(), wait);
   }

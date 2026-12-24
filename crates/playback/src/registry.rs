@@ -123,6 +123,23 @@ impl Registry {
                 }
                 shared.poke_all();
             }));
+            let extra_source = Arc::downgrade(&source);
+            let extra_registry = Arc::downgrade(&self.shared);
+            source.set_spawn_extra(Box::new(move |index| {
+                let (Some(worker_source), Some(shared)) =
+                    (extra_source.upgrade(), extra_registry.upgrade())
+                else {
+                    return false;
+                };
+                let running = shared.retired.enter();
+                std::thread::Builder::new()
+                    .name(format!("playback-decode-{index}"))
+                    .spawn(move || {
+                        let _running = running;
+                        worker_source.run_worker(index);
+                    })
+                    .is_ok()
+            }));
             sources.insert(key.clone(), Arc::downgrade(&source));
             let session = Session::join(&source);
             (source, session)

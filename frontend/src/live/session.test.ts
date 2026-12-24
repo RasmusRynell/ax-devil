@@ -91,7 +91,7 @@ async function setup(lane = OVERLAY) {
         mapBytes({ first: frame, cells: [index] }),
       ]) {
         const incoming = decode(bytes);
-        if (incoming && incoming.type !== "jpeg") deliver(incoming);
+        if (incoming && incoming.type !== "jpeg" && incoming.type !== "encoded") deliver(incoming);
       }
     },
     events: (count: number, label = "Rename 1 → 2") =>

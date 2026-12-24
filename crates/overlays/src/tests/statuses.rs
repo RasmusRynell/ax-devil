@@ -96,6 +96,9 @@ async fn closing_cancels_a_load_in_progress() {
         }
     );
 
+    env.started
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the load started");
     viewer.close();
 
     env.cancelled

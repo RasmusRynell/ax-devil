@@ -66,6 +66,7 @@ pub fn start(settings: &Settings, cache_dir: &Path) -> Arc<VideoSources> {
     tracing::info!("Video cache: {} MiB", bytes as u64 / MIB);
     let registry = Registry::new(CachePool::new(bytes));
     let videos = Arc::new(VideoSources::new(registry, cache_dir));
+    videos.set_allowance(bytes);
     follow(settings, Arc::clone(&videos), available);
     videos
 }
@@ -89,9 +90,9 @@ pub fn follow(
             applied = bytes;
             tracing::info!("Video cache: {} MiB", bytes as u64 / MIB);
             let videos = Arc::clone(&videos);
-            // Shrinking frees frames, so it stays off the async workers.
+            // Shrinking frees frames and compressed GOPs, so it stays off the async workers.
             if let Err(error) =
-                tokio::task::spawn_blocking(move || videos.registry().set_allowance(bytes)).await
+                tokio::task::spawn_blocking(move || videos.set_allowance(bytes)).await
             {
                 tracing::error!("Cannot resize the video cache: {error}");
             }

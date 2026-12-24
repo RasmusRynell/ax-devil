@@ -54,7 +54,7 @@ impl Wire {
                 frame
                     .compressed(async move {
                         tokio::task::spawn_blocking(move || {
-                            let jpeg = media::frame_jpeg(&shared, EDGE)?;
+                            let jpeg = media::frame_jpeg_stream(&shared, EDGE)?;
                             let size = (jpeg.width, jpeg.height);
                             Ok(envelope::jpeg_frame(&shared, last, size, &jpeg.bytes))
                         })

@@ -254,16 +254,19 @@ async fn a_shared_listener_without_an_owner_password_refuses_owner_routes_and_ke
 
 #[test]
 fn one_peer_or_one_crowd_cannot_use_up_the_sockets() {
-    let gate = Arc::new(ConnectionGate::new(Limits::default()));
+    let limits = Limits::default();
+    let gate = Arc::new(ConnectionGate::new(limits));
     let peer = |last: u8| IpAddr::V4(Ipv4Addr::new(10, 0, 0, last));
 
-    // A peer may have 4 sockets waiting for their first message, and 16 open in all.
-    let mut slots: Vec<_> = (0..4).map(|_| gate.admit(peer(1)).unwrap()).collect();
+    // A peer may have `peer_pending` sockets waiting for their first message, and `peer_sockets` open in all.
+    let mut slots: Vec<_> = (0..limits.peer_pending)
+        .map(|_| gate.admit(peer(1)).unwrap())
+        .collect();
     assert_eq!(gate.admit(peer(1)).err(), Some(Refused::PeerBusy));
     for slot in &mut slots {
         slot.hello_received();
     }
-    slots.extend((4..16).map(|_| {
+    slots.extend((limits.peer_pending..limits.peer_sockets).map(|_| {
         let mut slot = gate.admit(peer(1)).unwrap();
         slot.hello_received();
         slot
@@ -272,14 +275,15 @@ fn one_peer_or_one_crowd_cannot_use_up_the_sockets() {
     drop(slots.pop());
     assert!(gate.admit(peer(1)).is_ok());
 
-    // Sixteen peers with 4 waiting each fill the 64 server-wide, and the next peer is turned away too.
-    let waiting: Vec<_> = (2..18)
-        .flat_map(|last| (0..4).map(move |_| last))
+    // Enough peers at `peer_pending` each fill `pending` server-wide, and the next peer is turned away too.
+    let peers_to_fill = limits.pending / limits.peer_pending;
+    let waiting: Vec<_> = (2..2 + peers_to_fill as u8)
+        .flat_map(|last| (0..limits.peer_pending).map(move |_| last))
         .map(|last| gate.admit(peer(last)).unwrap())
         .collect();
-    assert_eq!(gate.admit(peer(100)).err(), Some(Refused::Busy));
+    assert_eq!(gate.admit(peer(200)).err(), Some(Refused::Busy));
     drop(waiting);
-    assert!(gate.admit(peer(100)).is_ok());
+    assert!(gate.admit(peer(200)).is_ok());
 }
 
 #[test]
@@ -294,8 +298,12 @@ fn behind_a_proxy_only_the_totals_bind() {
             })
             .collect::<Result<Vec<_>, Refused>>()
     };
-    let direct = Arc::new(ConnectionGate::new(Limits::default()));
-    assert_eq!(fill(&direct, 17).err(), Some(Refused::PeerBusy));
+    let default_limits = Limits::default();
+    let direct = Arc::new(ConnectionGate::new(default_limits));
+    assert_eq!(
+        fill(&direct, default_limits.peer_sockets + 1).err(),
+        Some(Refused::PeerBusy)
+    );
 
     let limits = Limits::behind_proxy();
     let proxied = Arc::new(ConnectionGate::new(limits));

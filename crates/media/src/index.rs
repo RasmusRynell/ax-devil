@@ -46,6 +46,9 @@ pub struct VideoInfo {
     /// The rate the stream declares (its average, else its base rate); `None` when it declares none. It is probed on
     /// every load, not cached.
     pub frame_rate: Option<FrameRate>,
+    /// WebCodecs-compatible codec configuration when the stream can be sent as raw compressed packets; `None` for
+    /// image sequences, decode-scanned files, or unsupported codecs.
+    pub encoded: Option<crate::EncodedStreamInfo>,
 }
 
 impl VideoInfo {
@@ -332,13 +335,17 @@ impl FrameIndex {
             };
             warnings.push(format!("The video has no timestamps for the last {tail}. Timing was estimated from the preceding frame interval."));
         }
+        let mut info = info.clone();
+        if stored.scan != ScanKind::Packet {
+            info.encoded = None;
+        }
         Ok(Self {
             cadence: Cadence::of_pts(&stored.pts, stored.time_base),
             origin: Origin::Packets(stored),
             timeline,
             keyframes,
             last_duration,
-            info: info.clone(),
+            info,
             warnings,
         })
     }

@@ -15,8 +15,9 @@ import { OverlayPainter, type CellRect } from "../overlay/painter";
 import type { Region } from "../present";
 import type { LaneFrame, Picked, Selection, Viewport } from "../lanes/contract";
 import { describeRow, LaneLayouts, type FoundRow } from "./laneLayouts";
+import { FrameTextures } from "./frameTextures";
 import { NAME_TAG_SIZE, NameTags } from "./nameTags";
-import type { Matrix, VideoFrame } from "../stream/protocol";
+import type { VideoFrame } from "../stream/protocol";
 import { FRAGMENT, VERTEX } from "./shaders";
 import { WEBGL2_OPTIONS, webgl2Missing } from "./webgl2Missing";
 import { reaches, strokeWidth, type Outline } from "./outlines";
@@ -47,19 +48,11 @@ export class RendererUnavailable extends Error {
   }
 }
 
-/** Luma weights of red and blue by matrix; green is the rest. */
-const LUMA_WEIGHTS: Record<Matrix, { kr: number; kb: number }> = {
-  bt601: { kr: 0.299, kb: 0.114 },
-  bt709: { kr: 0.2126, kb: 0.0722 },
-};
-
 /** A color as GL components, 0 to 1. */
 export type Field = { red: number; green: number; blue: number };
 
 /** The viewer's field behind and between the pictures: the canvas token's near-black, `--color-canvas` (#0e0f10). */
 const FIELD: Field = { red: 0x0e / 255, green: 0x0f / 255, blue: 0x10 / 255 };
-
-type Planes = { key: string; textures: WebGLTexture[] };
 
 /** The part of `picture` inside `cell`, in the picture's CSS pixels; null when all of it is, so nothing is culled. */
 function onScreen(picture: CellRect, cell: CellRect, dpr: number): Region | null {
@@ -82,7 +75,7 @@ export class VideoRenderer {
   readonly #uniforms: Record<string, WebGLUniformLocation | null> = {};
   readonly #quad: WebGLVertexArrayObject;
   readonly #painter: OverlayPainter;
-  #planes: Planes | undefined;
+  readonly #planes: FrameTextures;
   #picture: { width: number; height: number } | undefined;
   #frame: VideoFrame | undefined;
   /** `null` is one cell for lane 0 covering the canvas. */
@@ -143,6 +136,7 @@ export class VideoRenderer {
     gl.uniform1i(this.#uniforms.plane2, 2);
     gl.bindVertexArray(null);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    this.#planes = new FrameTextures(gl, this.#uniforms);
     try {
       this.#painter = new OverlayPainter(gl);
     } catch (error) {
@@ -195,80 +189,9 @@ export class VideoRenderer {
   }
 
   #upload(frame: VideoFrame): void {
-    const gl = this.#gl;
-    gl.useProgram(this.#program);
-    const { format, width, height } = frame;
-    const chromaWidth = Math.ceil(width / 2);
-    const chromaHeight = Math.ceil(height / 2);
-    const key = `${format}:${width}x${height}`;
-    if (this.#planes?.key !== key) {
-      this.#dropPlanes();
-      // Full-resolution planes are sampled nearest so a pixel stays a pixel when zoomed. The half-resolution chroma
-      // planes stay linear: 4:2:0 chroma is interpolated, as in the reference's swscale conversion.
-      const texture = (internal: number, w: number, h: number, filter: number) => {
-        const created = gl.createTexture();
-        gl.bindTexture(gl.TEXTURE_2D, created);
-        gl.texStorage2D(gl.TEXTURE_2D, 1, internal, w, h);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        return created;
-      };
-      const textures =
-        format === "rgba"
-          ? [texture(gl.RGBA8, width, height, gl.NEAREST)]
-          : format === "nv12"
-            ? [
-                texture(gl.R8, width, height, gl.NEAREST),
-                texture(gl.RG8, chromaWidth, chromaHeight, gl.LINEAR),
-              ]
-            : [
-                texture(gl.R8, width, height, gl.NEAREST),
-                texture(gl.R8, chromaWidth, chromaHeight, gl.LINEAR),
-                texture(gl.R8, chromaWidth, chromaHeight, gl.LINEAR),
-              ];
-      this.#planes = { key, textures };
-    }
-    const upload = (
-      unit: number,
-      w: number,
-      h: number,
-      bytesPerPixel: number,
-      pixelFormat: number,
-      plane: number,
-    ) => {
-      gl.activeTexture(gl.TEXTURE0 + unit);
-      gl.bindTexture(gl.TEXTURE_2D, (this.#planes as Planes).textures[unit]);
-      gl.pixelStorei(gl.UNPACK_ROW_LENGTH, frame.strides[plane] / bytesPerPixel);
-      gl.texSubImage2D(
-        gl.TEXTURE_2D,
-        0,
-        0,
-        0,
-        w,
-        h,
-        pixelFormat,
-        gl.UNSIGNED_BYTE,
-        frame.planes[plane],
-      );
-    };
-    if (format === "rgba") upload(0, width, height, 4, gl.RGBA, 0);
-    else {
-      upload(0, width, height, 1, gl.RED, 0);
-      if (format === "nv12") upload(1, chromaWidth, chromaHeight, 2, gl.RG, 1);
-      else {
-        upload(1, chromaWidth, chromaHeight, 1, gl.RED, 1);
-        upload(2, chromaWidth, chromaHeight, 1, gl.RED, 2);
-      }
-    }
-    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
-    const { kr, kb } = LUMA_WEIGHTS[frame.matrix];
-    gl.uniform1i(this.#uniforms.mode, format === "rgba" ? 2 : format === "nv12" ? 1 : 0);
-    gl.uniform1f(this.#uniforms.kr, kr);
-    gl.uniform1f(this.#uniforms.kb, kb);
-    gl.uniform1f(this.#uniforms.limited, frame.fullRange ? 0 : 1);
-    this.#picture = { width, height };
+    this.#gl.useProgram(this.#program);
+    this.#planes.upload(frame);
+    this.#picture = { width: frame.width, height: frame.height };
     this.#frame = frame;
   }
 
@@ -283,7 +206,7 @@ export class VideoRenderer {
     gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
     this.#placed = [];
     const image = this.#picture;
-    if (!image || !this.#planes) return;
+    if (!image || !this.#planes.ready) return;
     const cells = this.#cells ?? [
       { lane: 0, rect: { x: 0, y: 0, width: canvasWidth, height: canvasHeight } },
     ];
@@ -477,15 +400,10 @@ export class VideoRenderer {
 
   /** Frees the GPU's copy of the picture and the overlay painter. */
   dispose(): void {
-    this.#dropPlanes();
+    this.#planes.dispose();
+    this.#frame = undefined;
     this.#painter.dispose();
     this.#gl.deleteVertexArray(this.#quad);
     this.#gl.deleteProgram(this.#program);
-  }
-
-  #dropPlanes(): void {
-    this.#planes?.textures.forEach((texture) => this.#gl.deleteTexture(texture));
-    this.#planes = undefined;
-    this.#frame = undefined;
   }
 }

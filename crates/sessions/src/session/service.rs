@@ -7,11 +7,12 @@ mod jobs;
 mod seats;
 
 use super::{
-    GrantId, Handle, Lease, Overlays, Refusal, Runner, SeatId, SessionState, Spawn, Ticket, View,
+    Command, GrantId, Handle, Lease, Overlays, Refusal, Runner, SeatId, SessionState, Spawn,
+    Ticket, View,
     handle::{Entry, StreamLease},
     roster::{Identity, Presence, RosterEntry, build},
     sources::Sources,
-    transition::{Effects, Input, Outcome, transition},
+    transition::{Effects, Input, Outcome, apply_stream_in_place, transition},
 };
 use crate::{CursorEvent, CursorOptions, JoinLink, MAX_SESSIONS, Secret, SessionId, common};
 use playback::Authority;
@@ -84,12 +85,41 @@ pub(super) struct Live {
     streams: BTreeMap<GrantId, watch::Sender<Authority>>,
 }
 
+/// Applies `input` in place when `state` is uniquely owned and `input` only mutates tickets/grants; otherwise falls
+/// back to [`transition`] and replaces `*state`. Returns `(visibly_changed, effects)`.
+fn apply_to(state: &mut Arc<SessionState>, input: Input) -> Result<(bool, Effects), Refusal> {
+    if state.ended.is_some() {
+        return Err(Refusal::SeatGone);
+    }
+    let stream_only = matches!(
+        input,
+        Input::Redeem { .. }
+            | Input::Release { .. }
+            | Input::Command {
+                command: Command::RequestTicket(..),
+                ..
+            }
+    );
+    if stream_only && let Some(unique) = Arc::get_mut(state) {
+        return Ok((false, apply_stream_in_place(unique, input)?));
+    }
+    let old_rev = state.revision;
+    let (next, fx) = transition(state, input)?;
+    let changed = next.revision != old_rev;
+    *state = Arc::new(next);
+    Ok((changed, fx))
+}
+
 impl Live {
     /// Runs the transition and installs its state. Revocations, new authority and cancellations take effect before
     /// the state is published, still under the lock, so nobody sees the new state while a stream or a job still
     /// follows the old one; only the starts of jobs are deferred.
     fn apply(&mut self, input: Input, deferred: &mut Deferred) -> Result<Applied, Refusal> {
-        let (next, effects) = transition(&self.state, input)?;
+        let released = match &input {
+            Input::Release { grant } => Some(*grant),
+            _ => None,
+        };
+        let (changed, effects) = apply_to(&mut self.state, input)?;
         let Effects {
             spawn,
             cancel,
@@ -97,7 +127,6 @@ impl Live {
             retarget,
             outcome,
         } = effects;
-        let next = Arc::new(next);
         let stream = match &outcome {
             Outcome::Opened {
                 grant, authority, ..
@@ -114,6 +143,10 @@ impl Live {
                 tx.send_replace(Authority::Revoked);
             }
         }
+        if let Some(grant) = released {
+            // A released grant has no holder left to tell.
+            self.streams.remove(&grant);
+        }
         for (grant, authority) in retarget {
             if let Some(tx) = self.streams.get(&grant) {
                 tx.send_replace(authority);
@@ -122,27 +155,26 @@ impl Live {
         for token in cancel {
             token.cancel();
         }
-        // A released grant has no holder left to tell.
-        self.streams.retain(|grant, _| next.has_grant(*grant));
         deferred
             .spawn
-            .extend(spawn.into_iter().map(|spawn| (next.id, spawn)));
-        let gone: Vec<SeatId> = self
-            .private
-            .keys()
-            .filter(|seat| !next.seats.contains_key(seat))
-            .copied()
-            .collect();
-        for seat in gone {
-            // The seat's token dies with it, so nothing can resume it.
-            self.private.remove(&seat);
-            self.hide_cursor(seat);
+            .extend(spawn.into_iter().map(|spawn| (self.state.id, spawn)));
+        if self.state.seats.len() < self.private.len() {
+            let gone: Vec<SeatId> = self
+                .private
+                .keys()
+                .filter(|seat| !self.state.seats.contains_key(seat))
+                .copied()
+                .collect();
+            for seat in gone {
+                // The seat's token dies with it, so nothing can resume it.
+                self.private.remove(&seat);
+                self.hide_cursor(seat);
+            }
         }
-        if next.revision != self.state.revision {
-            self.tx.send_replace(Arc::clone(&next));
+        if changed {
+            self.tx.send_replace(Arc::clone(&self.state));
+            self.publish_roster();
         }
-        self.state = next;
-        self.publish_roster();
         Ok(Applied { outcome, stream })
     }
 

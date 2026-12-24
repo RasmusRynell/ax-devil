@@ -10,17 +10,116 @@ use super::exit::{Exit, send, send_frame};
 use super::topics::Topics;
 use crate::AppState;
 use api_types::{Audience, SeatAccess, SessionServerMessage, SharingInfo, Topic};
-use axum::extract::ws::Message;
+use axum::extract::ws::{Message, Utf8Bytes};
 use futures_util::Sink;
 use sessions::{
     EndReason, SeatMode,
     session::{Can, Change, Handle, RosterEntry, SeatKind, SessionState, View, can},
 };
-use std::{convert::Infallible, sync::Arc, time::Duration};
+use std::{
+    convert::Infallible,
+    sync::{Arc, Mutex, OnceLock, PoisonError, Weak},
+    time::Duration,
+};
 use tokio::{
     sync::{mpsc, watch},
     time::{Instant, MissedTickBehavior, interval_at},
 };
+
+/// How many recent shared wire payloads to keep cached across concurrent sessions.
+const WIRE_CACHE_SLOTS: usize = 4;
+
+struct CachedDoc {
+    session: Weak<SessionState>,
+    audience: Audience,
+    plugins_rev: Option<u64>,
+    payload: Utf8Bytes,
+}
+
+struct CachedRoster {
+    roster: Weak<Vec<RosterEntry>>,
+    payload: Utf8Bytes,
+}
+
+/// Caches serialized `Doc` and `Roster` JSON as ref-counted `Utf8Bytes` so 250 guests viewing the same session
+/// project and serialize each revision once instead of 250 times. Keyed by `Weak` pointers so entries cannot alias
+/// freed memory and never retain old snapshots.
+struct WireCache {
+    docs: Mutex<Vec<CachedDoc>>,
+    rosters: Mutex<Vec<CachedRoster>>,
+}
+
+impl WireCache {
+    fn global() -> &'static Self {
+        static CACHE: OnceLock<WireCache> = OnceLock::new();
+        CACHE.get_or_init(|| Self {
+            docs: Mutex::new(Vec::with_capacity(WIRE_CACHE_SLOTS)),
+            rosters: Mutex::new(Vec::with_capacity(WIRE_CACHE_SLOTS)),
+        })
+    }
+
+    fn doc(
+        &self,
+        session: &Arc<SessionState>,
+        audience: Audience,
+        plugins_rev: Option<u64>,
+        build: impl FnOnce() -> Result<String, Exit>,
+    ) -> Result<Utf8Bytes, Exit> {
+        let key = Arc::downgrade(session);
+        {
+            let cache = self.docs.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(hit) = cache.iter().find(|entry| {
+                entry.audience == audience
+                    && entry.plugins_rev == plugins_rev
+                    && entry.session.strong_count() > 0
+                    && Weak::ptr_eq(&entry.session, &key)
+            }) {
+                return Ok(hit.payload.clone());
+            }
+        }
+        let payload = Utf8Bytes::from(build()?);
+        let mut cache = self.docs.lock().unwrap_or_else(PoisonError::into_inner);
+        cache.retain(|entry| entry.session.strong_count() > 0);
+        if cache.len() >= WIRE_CACHE_SLOTS {
+            cache.remove(0);
+        }
+        cache.push(CachedDoc {
+            session: key,
+            audience,
+            plugins_rev,
+            payload: payload.clone(),
+        });
+        Ok(payload)
+    }
+
+    fn roster(
+        &self,
+        roster: &Arc<Vec<RosterEntry>>,
+        build: impl FnOnce() -> Result<String, Exit>,
+    ) -> Result<Utf8Bytes, Exit> {
+        let key = Arc::downgrade(roster);
+        {
+            let cache = self.rosters.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(hit) = cache
+                .iter()
+                .find(|entry| entry.roster.strong_count() > 0 && Weak::ptr_eq(&entry.roster, &key))
+            {
+                return Ok(hit.payload.clone());
+            }
+        }
+        let payload = Utf8Bytes::from(build()?);
+        let mut cache = self.rosters.lock().unwrap_or_else(PoisonError::into_inner);
+        cache.retain(|entry| entry.roster.strong_count() > 0);
+        if cache.len() >= WIRE_CACHE_SLOTS {
+            cache.remove(0);
+        }
+        cache.push(CachedRoster {
+            roster: key,
+            payload: payload.clone(),
+        });
+        Ok(payload)
+    }
+}
 
 /// How often the server pings.
 const PING_INTERVAL: Duration = Duration::from_secs(10);
@@ -158,7 +257,7 @@ async fn send_parts<S: Sink<Message> + Unpin>(
     state: &AppState,
     sink: &mut S,
     handle: &Handle,
-    session: &SessionState,
+    session: &Arc<SessionState>,
     audience: Audience,
     sent: &mut Sent,
 ) -> Result<(), Exit> {
@@ -172,19 +271,25 @@ async fn send_parts<S: Sink<Message> + Unpin>(
         .is_some_and(|sharing| sharing.plugin_views);
     let plugins_rev = (plugin_views && !owner).then(|| *state.plugins.revisions().borrow());
     if sent.doc_rev != Some(session.doc_rev) || sent.plugin_views != plugins_rev {
-        let frontends = plugins_rev.map(|_| state.plugins.guest_frontends());
-        let doc = super::project::project(
-            &session.doc,
-            super::project::ProjectOptions {
-                audience,
-                plugin_frontends: frontends.as_deref(),
-            },
-        );
-        let message = SessionServerMessage::Doc {
-            doc_rev: session.doc_rev,
-            doc,
-        };
-        send(sink, &message).await?;
+        let payload = WireCache::global().doc(session, audience, plugins_rev, || {
+            let frontends = plugins_rev.map(|_| state.plugins.guest_frontends());
+            let doc = super::project::project(
+                &session.doc,
+                super::project::ProjectOptions {
+                    audience,
+                    plugin_frontends: frontends.as_deref(),
+                },
+            );
+            let message = SessionServerMessage::Doc {
+                doc_rev: session.doc_rev,
+                doc,
+            };
+            serde_json::to_string(&message).map_err(|error| {
+                tracing::error!("Cannot encode a session Doc message: {error}");
+                Exit::Gone
+            })
+        })?;
+        send_frame(sink, Message::Text(payload)).await?;
         sent.doc_rev = Some(session.doc_rev);
         sent.plugin_views = plugins_rev;
     }
@@ -252,6 +357,15 @@ async fn send_roster<S: Sink<Message> + Unpin>(
     sink: &mut S,
     roster: &mut watch::Receiver<Arc<Vec<RosterEntry>>>,
 ) -> Result<(), Exit> {
-    let participants = roster.borrow_and_update().to_vec();
-    send(sink, &SessionServerMessage::Roster { participants }).await
+    let current = Arc::clone(&*roster.borrow_and_update());
+    let payload = WireCache::global().roster(&current, || {
+        let message = SessionServerMessage::Roster {
+            participants: (*current).clone(),
+        };
+        serde_json::to_string(&message).map_err(|error| {
+            tracing::error!("Cannot encode a session Roster message: {error}");
+            Exit::Gone
+        })
+    })?;
+    send_frame(sink, Message::Text(payload)).await
 }

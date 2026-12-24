@@ -46,15 +46,14 @@ function inbox() {
 }
 
 describe("Inbox", () => {
-  it("hands an offline stream's frames on in order, every one, decoding one at a time", async () => {
+  it("delivers non-JPEG messages immediately without waiting behind JPEG decodes, and decodes offline frames with bounded concurrency", async () => {
     const { box, decoding, delivered, finish } = inbox();
-    box.push(jpeg(1));
+    for (let id = 1; id <= 6; id++) box.push(jpeg(id));
     box.push({ type: "malformed", reason: "x" });
-    box.push(jpeg(2));
-    box.push(jpeg(3));
-    expect(decoding).toHaveLength(1);
-    for (let i = 0; i < 3; i++) await finish();
-    expect(delivered).toEqual([1, "malformed", 2, 3]);
+    expect(delivered).toEqual(["malformed"]);
+    expect(decoding).toHaveLength(4);
+    for (let i = 0; i < 6; i++) await finish();
+    expect(delivered).toEqual(["malformed", 1, 2, 3, 4, 5, 6]);
   });
 
   it("keeps only a live stream's newest waiting frame while a decode is slow", async () => {
@@ -68,23 +67,25 @@ describe("Inbox", () => {
     expect(delivered).toEqual(["message", 1, 200]);
   });
 
-  it("drops the offline frames outside the newest Want's window, as the viewer would", async () => {
+  it("drops the offline frames outside the newest Want's window, including in-flight decodes", async () => {
     const { box, delivered, finish } = inbox();
     box.want({ playhead: 0, ahead: 5, behind: 0 });
     for (let id = 0; id <= 5; id++) box.push(jpeg(id));
     box.want({ playhead: 100, ahead: 2, behind: 1 });
     box.push(jpeg(4));
     for (let id = 99; id <= 102; id++) box.push(jpeg(id));
-    for (let i = 0; i < 6; i++) await finish();
-    expect(delivered).toEqual([0, 99, 100, 101, 102]);
+    for (let i = 0; i < 10; i++) await finish();
+    expect(delivered).toEqual([99, 100, 101, 102]);
   });
 
-  it("drops the frames still waiting when the socket closes, and hands on the close", async () => {
+  it("delivers close immediately and drops queued and in-flight JPEG frames after close", async () => {
     const { box, delivered, finish } = inbox();
     box.push(jpeg(1));
     box.push(jpeg(2));
     box.push({ type: "closed", code: 1006 });
+    expect(delivered).toEqual(["closed"]);
     await finish();
-    expect(delivered).toEqual([1, "closed"]);
+    await finish();
+    expect(delivered).toEqual(["closed"]);
   });
 });

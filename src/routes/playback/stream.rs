@@ -6,12 +6,13 @@ use super::{
     End, Flow, Incoming, Outbox, Outgoing,
     cached::CachedFeed,
     catalogs::CatalogFeed,
-    delivery::encode,
+    delivery::{encode, encode_failure},
+    encoded::EncodedFeeder,
     export::Exports,
     file_scope::{self, FileScopes},
     gate::Gate,
     inspect::Inspections,
-    lanes::{self, LaneEvent, Lanes},
+    lanes::{LaneEvent, Lanes},
     next_client,
     prepare::Preparing,
     setup::Setup,
@@ -21,16 +22,18 @@ use super::{
 use crate::video_sources::video_location;
 use api_types::{
     Audience,
-    playback::{
-        CadenceWire, ClientMessage, Direction as WireDirection, PLAYBACK_PROTOCOL, ServerMessage,
-        VideoPtsWire, Want as WireWant, envelope,
-    },
+    playback::{ClientMessage, Direction as WireDirection, Want as WireWant, envelope},
 };
 use axum::extract::ws::Message;
-use foundation::{ErrorCode, HostPath, UserError};
+use foundation::{ErrorCode, FrameFailure, HostPath, UserError};
+use futures_util::stream::{FuturesOrdered, StreamExt};
 use playback::{Delivery, Direction, Priority, Session, Want};
-use std::time::Duration;
+use std::{future::Future, pin::Pin, time::Duration};
 use tokio::{sync::watch, time::MissedTickBehavior};
+
+/// Maximum concurrent JPEG encodes per viewer so a 1080p@50fps remote stream saturates multiple cores
+/// instead of serializing behind one frame's encode time.
+const MAX_IN_FLIGHT_ENCODES: usize = 4;
 
 /// Before the viewer's first `Want`, which follows its Timeline within a round trip, it gets this many frames around
 /// the one it opened on.
@@ -50,11 +53,15 @@ enum Next {
     Lane(LaneEvent),
     /// `None` when the session or its source closed.
     Delivery(Option<Delivery>),
+    /// One pre-serialized compressed video packet from the shared GOP cache.
+    EncodedPacket(Result<(u64, Message), UserError>),
 }
 
 /// An open entry's session.
 struct Playing<'a, I> {
     session: &'a mut Session,
+    encoded: Option<EncodedFeeder>,
+    encoded_active: bool,
     gate: Gate,
     lanes: Lanes,
     catalogs: CatalogFeed,
@@ -88,42 +95,29 @@ pub(super) async fn stream(
     // What the viewer is told comes from the source it joined, which can be older than this open.
     let spec = session.spec();
     let timeline = spec.timeline.clone();
-    let frame_bytes = setup.wire.frame_bytes(setup.size, spec.frame_bytes as u64);
+    let jpeg_frame_bytes = setup.wire.frame_bytes(setup.size, spec.frame_bytes as u64);
+    let frame_bytes = match &setup.gop_cache {
+        Some(cache) => {
+            let info = cache.info();
+            let native = u64::from(info.coded_width)
+                .saturating_mul(u64::from(info.coded_height))
+                .saturating_mul(4);
+            native.max(jpeg_frame_bytes)
+        }
+        None => jpeg_frame_bytes,
+    };
     let last = timeline.last();
     let location = video_location(&setup.entry.video);
     gate.open(timeline.clone());
     let lanes = Lanes::open(&setup, timeline.clone(), location.clone());
     let catalogs = CatalogFeed::new(setup.library, setup.audience, setup.session);
-    let opened = text(&ServerMessage::Opened {
-        protocol: PLAYBACK_PROTOCOL,
-        frame_count: timeline.len(),
-        duration_us: timeline.duration().as_us(),
-        frame_bytes,
-        width: setup.size.width,
-        height: setup.size.height,
-        fps: setup
-            .frame_rate
-            .map(|rate| f64::from(rate.num()) / f64::from(rate.den())),
-        warnings: if setup.audience.host_details {
-            setup.warnings
-        } else {
-            Vec::new()
-        },
-        lanes: lanes.infos(setup.entry, setup.matching),
-        lane_defaults: lanes::lane_defaults(setup.library),
-        catalogs: catalogs.listing(),
-        video_pts: setup.pts.map(|pts| VideoPtsWire {
-            time_base: [pts.time_base.0, pts.time_base.1],
-            first_pts: pts.first_pts,
-        }),
-        cadence: setup.cadence.map(|cadence| CadenceWire {
-            variable: cadence.variable,
-            periods_us: cadence.periods_us,
-        }),
-    });
+    let opened = text(&setup.opened_message(&timeline, frame_bytes, &lanes, &catalogs));
+    let encoded = setup.gop_cache.map(|cache| EncodedFeeder::new(cache, last));
     // The overlays stop with `Playing`, which goes when the session ends, a revoked one included.
     let mut playing = Playing {
         session,
+        encoded,
+        encoded_active: false,
         gate: gate.clone(),
         lanes,
         catalogs,
@@ -159,9 +153,27 @@ pub(super) async fn stream(
 }
 
 impl<I: Incoming> Playing<'_, I> {
+    fn sync_encoded(&mut self, reset: bool) {
+        if self.encoded_active
+            && let (Some(feeder), Some(applied)) = (&mut self.encoded, self.gate.applied())
+        {
+            if reset {
+                feeder.reset();
+            }
+            feeder.set_want(applied);
+        }
+    }
+
     /// Gives the session `want` as the authority allows it, and the overlays the data window inside it.
     fn ask(&mut self, want: Want) -> Flow<()> {
-        self.gate.ask(self.session, want)?;
+        let active = self.encoded.is_some() && self.gate.is_own();
+        let transitioned = active != self.encoded_active;
+        self.encoded_active = active;
+        if transitioned && active {
+            self.session.clear_want();
+        }
+        self.gate.ask(self.session, want, !active)?;
+        self.sync_encoded(transitioned);
         self.lanes.follow(self.gate.applied(), self.data);
         Ok(())
     }
@@ -169,7 +181,15 @@ impl<I: Incoming> Playing<'_, I> {
     /// Judges the viewer's last want again, after the authority changed or as the presenter's clock moves, then
     /// gives the overlays back the data the writer dropped, which they offer again inside the window now.
     fn refresh(&mut self) -> Flow<()> {
-        self.gate.refresh(self.session)?;
+        let active = self.encoded.is_some() && self.gate.is_own();
+        let transitioned = active != self.encoded_active;
+        self.encoded_active = active;
+        if transitioned && active {
+            self.session.clear_want();
+        }
+        self.gate
+            .refresh(self.session, transitioned && !active, !active)?;
+        self.sync_encoded(transitioned);
         self.lanes.follow(self.gate.applied(), self.data);
         for event in self.gate.take_rejected() {
             self.lanes.undelivered(&event);
@@ -290,8 +310,11 @@ impl<I: Incoming> Playing<'_, I> {
 
     /// Applies the viewer's messages and sends what its video and overlays produce until the session ends.
     async fn pump(&mut self) -> Flow<()> {
+        type FrameEncode = Pin<Box<dyn Future<Output = (u64, Result<Message, UserError>)> + Send>>;
+
         let outbox = self.outbox;
         let mut room = None;
+        let mut in_flight: FuturesOrdered<FrameEncode> = FuturesOrdered::new();
         // A presenter's clock moves without a message, so what the viewer may have is judged again.
         let mut clock = tokio::time::interval(REJUDGE);
         clock.set_missed_tick_behavior(MissedTickBehavior::Skip);
@@ -306,24 +329,58 @@ impl<I: Incoming> Playing<'_, I> {
                 reserved = outbox.reserve(), if room.is_none() => {
                     room = Some(reserved.map_err(|_| End::Closed)?);
                 }
+                Some((sequence_id, result)) = in_flight.next(), if room.is_some() && !in_flight.is_empty() => {
+                    let outgoing = match result {
+                        Ok(message) => Outgoing::frame(message, sequence_id),
+                        Err(error) => encode_failure(
+                            FrameFailure {
+                                sequence_id,
+                                error: error.at(self.location.clone()),
+                            },
+                            self.audience,
+                            &mut self.failures,
+                        ),
+                    };
+                    if let Some(room) = room.take() {
+                        room.send(outgoing);
+                    }
+                }
                 next = next(
                     self.session,
+                    if self.encoded_active {
+                        self.encoded.as_mut()
+                    } else {
+                        None
+                    },
                     &mut self.catalogs,
                     &mut self.inspections,
                     &mut self.exports,
                     &mut self.file_scopes,
                     &mut self.cached,
                     &mut self.lanes,
-                ), if room.is_some() => {
-                    if let Some(message) = self.encode(next).await?
-                        && let Some(room) = room.take()
-                    {
-                        room.send(message);
+                ), if room.is_some() && in_flight.len() < MAX_IN_FLIGHT_ENCODES => {
+                    match next {
+                        Next::Delivery(Some(Delivery::Frame(frame))) if self.wire == Wire::Jpeg => {
+                            let sequence_id = frame.id().sequence_id;
+                            let last = sequence_id == self.last;
+                            let wire = self.wire;
+                            in_flight.push_back(Box::pin(async move {
+                                let result = wire.message(&frame, last).await;
+                                (sequence_id, result)
+                            }));
+                        }
+                        other => {
+                            if let Some(message) = self.encode(other).await?
+                                && let Some(room) = room.take()
+                            {
+                                room.send(message);
+                            }
+                        }
                     }
                 }
                 () = stopped(self.closing) => return Err(End::Closed),
                 () = self.gate.changed() => self.refresh()?,
-                _ = clock.tick() => self.refresh()?,
+                _ = clock.tick(), if self.gate.needs_clock_tick() => self.refresh()?,
                 // The setting may have changed since the viewer asked.
                 () = self.preparing.settings_changed() => self.preparing.follow(),
             }
@@ -352,6 +409,10 @@ impl<I: Incoming> Playing<'_, I> {
                 .await
                 .map(Some)
             }
+            Next::EncodedPacket(result) => match result {
+                Ok((sequence_id, message)) => Ok(Some(Outgoing::frame(message, sequence_id))),
+                Err(error) => Err(End::Failed(error.at(self.location.clone()))),
+            },
         }
     }
 }
@@ -360,8 +421,19 @@ impl<I: Incoming> Playing<'_, I> {
 /// the cache when it is due, then their data or the next frame, whichever ranks first, the data first on a tie. The
 /// cache comes before the frames so a continuous flow of them cannot starve it. The lanes hold an item back while
 /// a frame ranks before it; the rank is read again on every call.
+async fn next_video(session: &mut Session, encoded: Option<&mut EncodedFeeder>) -> Next {
+    if let Some(feeder) = encoded {
+        Next::EncodedPacket(feeder.next_packet().await)
+    } else {
+        Next::Delivery(session.next_delivery().await)
+    }
+}
+
+// All seven stream feeds are polled inside one `tokio::select!`; bundling them into a struct would borrow `self` as a whole.
+#[allow(clippy::too_many_arguments)]
 async fn next(
     session: &mut Session,
+    encoded: Option<&mut EncodedFeeder>,
     catalogs: &mut CatalogFeed,
     inspections: &mut Inspections,
     exports: &mut Exports,
@@ -369,7 +441,11 @@ async fn next(
     cached: &mut CachedFeed,
     lanes: &mut Lanes,
 ) -> Next {
-    let rank = session.next_rank();
+    let rank = if encoded.is_some() {
+        None
+    } else {
+        session.next_rank()
+    };
     tokio::select! {
         biased;
         message = catalogs.next() => Next::Catalog(message),
@@ -378,7 +454,7 @@ async fn next(
         reply = file_scopes.next() => Next::FileScope(reply),
         () = cached.tick() => Next::Cached,
         event = lanes.next(rank) => Next::Lane(event),
-        delivery = session.next_delivery() => Next::Delivery(delivery),
+        video = next_video(session, encoded) => video,
     }
 }
 

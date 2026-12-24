@@ -113,6 +113,14 @@ impl Gate {
             || matches!(*self.authority.borrow(), Authority::Revoked)
     }
 
+    /// Whether this viewer's allowed window advances with wall-clock time (only true for a playing follower).
+    pub(super) fn needs_clock_tick(&self) -> bool {
+        matches!(
+            *self.authority.borrow(),
+            Authority::Follow { intent } if intent.playing
+        )
+    }
+
     /// Whether the viewer chooses its own frames, which alone reaches the whole of a file.
     pub(super) fn is_own(&self) -> bool {
         matches!(*self.authority.borrow(), Authority::Own { .. })
@@ -174,15 +182,21 @@ impl Gate {
     }
 
     /// Gives the session `want` as the authority allows it now; [`End::Revoked`] once it is revoked.
-    pub(super) fn ask(&mut self, session: &Session, want: Want) -> Flow<()> {
+    /// When `feed_session` is `false` (encoded GOP mode), computes the clamped window without waking server decoders.
+    pub(super) fn ask(&mut self, session: &Session, want: Want, feed_session: bool) -> Flow<()> {
         self.asked = Some(want);
-        self.apply(session, true)
+        self.apply(session, true, feed_session)
     }
 
     /// Gives the session the viewer's last want as the authority allows it now, if that differs from what it has.
     /// Called when the authority changes and as a presenter's clock advances.
-    pub(super) fn refresh(&mut self, session: &Session) -> Flow<()> {
-        self.apply(session, false)
+    pub(super) fn refresh(
+        &mut self,
+        session: &Session,
+        always: bool,
+        feed_session: bool,
+    ) -> Flow<()> {
+        self.apply(session, always, feed_session)
     }
 
     /// The want the session was last given: the viewer's, as the authority allowed it. What else the viewer is sent
@@ -212,7 +226,7 @@ impl Gate {
             .await;
     }
 
-    fn apply(&mut self, session: &Session, always: bool) -> Flow<()> {
+    fn apply(&mut self, session: &Session, always: bool, feed_session: bool) -> Flow<()> {
         if self.is_revoked() {
             return Err(End::Revoked);
         }
@@ -224,7 +238,9 @@ impl Gate {
             clamp_demand(&authority, timeline, (self.now_us)(), asked).ok_or(End::Revoked)?;
         if always || self.applied != Some(want) {
             self.applied = Some(want);
-            session.want(want);
+            if feed_session {
+                session.want(want);
+            }
         }
         Ok(())
     }

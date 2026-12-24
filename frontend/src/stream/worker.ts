@@ -7,8 +7,10 @@
  */
 
 import { decodeJpeg } from "./jpeg";
+import type { Window } from "./FrameBuffer";
 import type { ClientMessage } from "./protocol";
-import { bufferOf, decode, Inbox, type Incoming, type Received } from "./wire";
+import { EncodedDecoder, probeSupportedWebCodecs } from "./webcodecs";
+import { decode, Inbox, transferablesOf, type Incoming, type Received } from "./wire";
 
 export type ToWorker =
   | { type: "connect"; url: string }
@@ -24,14 +26,36 @@ const scope = self as unknown as Scope;
 
 let socket: WebSocket | undefined;
 let held: string[] = [];
+let opening = false;
+let encodedDecoder: EncodedDecoder | undefined;
+let lastWindow: Window | undefined;
+
+function flushHeld(): void {
+  if (opening || socket?.readyState !== WebSocket.OPEN) return;
+  for (const text of held) socket.send(text);
+  held = [];
+}
+
+function sendJson(message: ClientMessage): void {
+  const text = JSON.stringify(message);
+  if (!opening && socket?.readyState === WebSocket.OPEN) socket.send(text);
+  else held.push(text);
+}
 
 function deliver(incoming: Incoming): void {
-  const transfer = incoming.type === "envelope" ? [bufferOf(incoming.envelope) as ArrayBuffer] : [];
+  if (incoming.type === "closed") {
+    encodedDecoder?.close();
+    encodedDecoder = undefined;
+  }
+  const transfer = incoming.type === "envelope" ? transferablesOf(incoming.envelope) : [];
   scope.postMessage(incoming, transfer);
   if (incoming.type === "closed") scope.close();
 }
 
 async function settle(received: Received): Promise<Incoming> {
+  if (received.type === "encoded") {
+    return { type: "malformed", reason: "encoded packet routed to JPEG settler" };
+  }
   if (received.type !== "jpeg") return received;
   try {
     return {
@@ -50,21 +74,63 @@ scope.onmessage = ({ data }) => {
     const opened = new WebSocket(data.url);
     socket = opened;
     opened.binaryType = "arraybuffer";
-    opened.onopen = () => {
-      held.forEach((text) => opened.send(text));
-      held = [];
-    };
+    opened.onopen = () => flushHeld();
     opened.onmessage = ({ data: received }: MessageEvent<string | ArrayBuffer>) => {
       const incoming = decode(received);
-      if (incoming) inbox.push(incoming);
+      if (!incoming) return;
+      if (incoming.type === "encoded") {
+        encodedDecoder?.feed(incoming.packet);
+        return;
+      }
+      if (
+        incoming.type === "message" &&
+        incoming.message.type === "Opened" &&
+        incoming.message.encoded
+      ) {
+        encodedDecoder?.close();
+        encodedDecoder = new EncodedDecoder(
+          incoming.message.encoded,
+          (frame) => deliver({ type: "envelope", envelope: { kind: "frame", frame } }),
+          (reason) => {
+            encodedDecoder?.close();
+            encodedDecoder = undefined;
+            deliver({ type: "malformed", reason, recoverable: "webcodecs" });
+          },
+        );
+        if (lastWindow) encodedDecoder.want(lastWindow);
+      }
+      inbox.push(incoming);
     };
-    opened.onclose = ({ code }) => inbox.push({ type: "closed", code });
+    opened.onclose = ({ code }) => {
+      encodedDecoder?.close();
+      encodedDecoder = undefined;
+      inbox.push({ type: "closed", code });
+    };
   } else if (data.type === "send") {
-    if (data.message.type === "Want") inbox.want(data.message);
-    const text = JSON.stringify(data.message);
-    if (socket?.readyState === WebSocket.OPEN) socket.send(text);
-    else held.push(text);
+    if (data.message.type === "Want") {
+      lastWindow = data.message;
+      inbox.want(data.message);
+      encodedDecoder?.want(data.message);
+    }
+    if (data.message.type === "Open" && data.message.webcodecs === undefined) {
+      const openMessage = data.message;
+      opening = true;
+      void probeSupportedWebCodecs().then((webcodecs) => {
+        opening = false;
+        const text = JSON.stringify({ ...openMessage, webcodecs });
+        if (socket?.readyState === WebSocket.OPEN) {
+          socket.send(text);
+          flushHeld();
+        } else {
+          held.unshift(text);
+        }
+      });
+      return;
+    }
+    sendJson(data.message);
   } else {
+    encodedDecoder?.close();
+    encodedDecoder = undefined;
     socket?.close();
   }
 };

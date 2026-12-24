@@ -52,6 +52,12 @@ pub trait TrackRead: Send + Sync {
     /// filters and shared by every viewer of the track.
     fn item_in(&self, snapshot: &TrackSnapshot, index: usize) -> Result<Arc<[u8]>, UserError>;
 
+    /// The encoded Sample Item of sample `index` if it is already resident in the in-memory item cache, without
+    /// blocking on disk I/O or encoding. Returns `None` on a cache miss or if the track does not support fast lookup.
+    fn cached_item_in(&self, _snapshot: &TrackSnapshot, _index: usize) -> Option<Arc<[u8]>> {
+        None
+    }
+
     /// The Sample Item of a Scene with no entities under the source's class filters: what stands in for a sample
     /// that cannot be read.
     fn empty_item(&self) -> Arc<[u8]> {
@@ -77,6 +83,20 @@ pub trait TrackRead: Send + Sync {
     /// The encoded Sample Item of sample `index` of the current snapshot; see [`item_in`](Self::item_in).
     fn item(&self, index: usize) -> Result<Arc<[u8]>, UserError> {
         self.item_in(&self.snapshot(), index)
+    }
+
+    /// The already-measured mean encoded item size if this track's ingest has ended and measurement finished.
+    fn cached_mean_item_bytes(&self) -> Option<u32> {
+        let snapshot = self.snapshot();
+        if snapshot.keys.is_empty() {
+            return (snapshot.ingest != Ingest::Reading).then_some(0);
+        }
+        match &snapshot.numbering {
+            Numbering::Artifact(generation) if snapshot.ingest != Ingest::Reading => {
+                generation.mean_item_bytes.get().copied()
+            }
+            _ => None,
+        }
     }
 
     /// Estimate the encoded size from evenly spaced samples, ignoring unreadable ones.

@@ -4,6 +4,7 @@ pub mod access;
 pub mod desktop;
 pub mod disk_cache;
 pub mod exports;
+pub mod gop_cache;
 pub mod plugins;
 mod prepare;
 pub mod render_host;

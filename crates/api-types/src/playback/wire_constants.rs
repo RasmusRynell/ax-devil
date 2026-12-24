@@ -15,7 +15,7 @@ pub(crate) use constants;
 constants! {
     /// Raised when the messages or the envelope change in a way an older frontend cannot read, or a message is added
     /// that an older backend would reject.
-    PLAYBACK_PROTOCOL: u32 = 15;
+    PLAYBACK_PROTOCOL: u32 = 16;
     /// "AXDV" read as a little-endian u32.
     ENVELOPE_MAGIC: u32 = 0x5644_5841;
     /// The envelope format version, byte 4.
@@ -34,12 +34,18 @@ constants! {
     KIND_SAMPLE: u8 = 4;
     /// Envelope kind: one run of one lane's Frame Map.
     KIND_FRAME_MAP: u8 = 5;
+    /// Envelope kind: one compressed video packet for client-side WebCodecs decoding.
+    KIND_ENCODED_PACKET: u8 = 6;
     /// Flag bit 0: the frame is a keyframe.
     FLAG_KEYFRAME: u32 = 1;
     /// Flag bit 1: the frame is the last of the video.
     FLAG_LAST_FRAME: u32 = 2;
     /// Flag bit 2 of a Sample: the head's `timestamp_us` is the sample's time on the video clock.
     FLAG_SAMPLE_TIME: u32 = 4;
+    /// Flag bit 3 of an EncodedPacket: reset and reconfigure the client's WebCodecs decoder before this packet.
+    FLAG_RESET_DECODER: u32 = 8;
+    /// Flag bit 4 of an EncodedPacket: flush the client's WebCodecs decoder after this packet so buffered frames emit.
+    FLAG_FLUSH_DECODER: u32 = 16;
     /// Video header layout byte: planar Y, U, V with 4:2:0 subsampling.
     LAYOUT_I420: u8 = 1;
     /// Video header layout byte: planar Y, then interleaved U and V.

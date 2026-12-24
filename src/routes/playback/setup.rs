@@ -1,10 +1,15 @@
 //! What a playback session knows of its viewer and of the entry it opened.
 
-use super::wire::Wire;
-use crate::{exports::ExportService, prepare::Preparer, video_sources::VideoSources};
-use api_types::Audience;
+use super::{catalogs::CatalogFeed, lanes, wire::Wire};
+use crate::{
+    exports::ExportService, gop_cache::GopCache, prepare::Preparer, video_sources::VideoSources,
+};
+use api_types::{
+    Audience,
+    playback::{CadenceWire, PLAYBACK_PROTOCOL, ServerMessage, VideoPtsWire},
+};
 use catalogs::Library;
-use foundation::{FrameRate, FrameSize};
+use foundation::{FrameRate, FrameSize, Timeline};
 use media::{Cadence, PtsTiming};
 use overlays::OverlayService;
 use scene::matching::MatchPolicy;
@@ -33,6 +38,8 @@ pub(super) struct Setup<'a> {
     pub(super) size: FrameSize,
     /// The form the viewer is sent frames in.
     pub(super) wire: Wire,
+    /// Shared compressed GOP cache when this remote viewer negotiated WebCodecs streaming.
+    pub(super) gop_cache: Option<Arc<GopCache>>,
     /// The video's warnings, which name the host's files.
     pub(super) warnings: Vec<String>,
     /// How the video's frame times come from its timestamps; `None` for an image sequence.
@@ -55,4 +62,47 @@ pub(super) struct Setup<'a> {
     pub(super) preparer: &'a Preparer,
     /// Says whether it is allowed.
     pub(super) settings: &'a Settings,
+}
+
+impl Setup<'_> {
+    /// Builds the `ServerMessage::Opened` payload describing this entry and its negotiated transport.
+    pub(super) fn opened_message(
+        &self,
+        timeline: &Timeline,
+        frame_bytes: u64,
+        lanes: &lanes::Lanes,
+        catalogs: &CatalogFeed,
+    ) -> ServerMessage {
+        ServerMessage::Opened {
+            protocol: PLAYBACK_PROTOCOL,
+            frame_count: timeline.len(),
+            duration_us: timeline.duration().as_us(),
+            frame_bytes,
+            width: self.size.width,
+            height: self.size.height,
+            fps: self
+                .frame_rate
+                .map(|rate| f64::from(rate.num()) / f64::from(rate.den())),
+            warnings: if self.audience.host_details {
+                self.warnings.clone()
+            } else {
+                Vec::new()
+            },
+            lanes: lanes.infos(self.entry, self.matching),
+            lane_defaults: lanes::lane_defaults(self.library),
+            catalogs: catalogs.listing(),
+            video_pts: self.pts.map(|pts| VideoPtsWire {
+                time_base: [pts.time_base.0, pts.time_base.1],
+                first_pts: pts.first_pts,
+            }),
+            cadence: self.cadence.as_ref().map(|cadence| CadenceWire {
+                variable: cadence.variable,
+                periods_us: cadence.periods_us.clone(),
+            }),
+            encoded: self
+                .gop_cache
+                .as_ref()
+                .map(|cache| Box::new(cache.wire_info())),
+        }
+    }
 }

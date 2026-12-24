@@ -1,6 +1,23 @@
-//! The backend's Tokio runtime, with a bounded stop.
+//! The backend's Tokio runtime, with a bounded stop, and TCP socket tuning for interactive streaming.
 
 use std::{future::Future, io, time::Duration};
+use tokio::net::TcpStream;
+
+/// Kernel TCP send buffer size for accepted streaming connections (256 KiB). Bounding the kernel send queue keeps
+/// userspace priority (control, inspection, overlay data, and seeks ahead of video frames) effective on slow links
+/// instead of letting megabytes of video frames pile up in the kernel buffer.
+#[cfg(unix)]
+const TCP_SEND_BUFFER_BYTES: usize = 256 * 1024;
+
+/// Tunes an accepted TCP stream for low-latency interactive streaming: disables Nagle's algorithm and bounds the
+/// kernel send buffer so small control/inspection/overlay replies are not head-of-line blocked behind video frames.
+pub fn tune_tcp(stream: &mut TcpStream) {
+    let _ = stream.set_nodelay(true);
+    #[cfg(unix)]
+    {
+        let _ = rustix::net::sockopt::set_socket_send_buffer_size(&*stream, TCP_SEND_BUFFER_BYTES);
+    }
+}
 
 /// Runs `future` to its end on a new multi-threaded runtime, then stops the runtime and waits at most `grace` for its
 /// blocking tasks.

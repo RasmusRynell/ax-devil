@@ -22,6 +22,7 @@ import { LaneSet } from "../lanes/lanes";
 import { Link } from "./link";
 import {
   PLAYBACK_PROTOCOL,
+  releaseFrame,
   type Envelope,
   type ServerMessage,
   type VideoFrame,
@@ -377,10 +378,8 @@ export class PlaybackStream implements LaneControl {
     if (envelope.kind === "timeline") {
       if (this.#opened && !this.#clock) this.#ready(this.#opened, envelope.times);
     } else if (envelope.kind === "frame") {
-      if (!this.#buffer || !this.#clock) return;
-      // A frame the window no longer covers, or that does not fit, is dropped here and freed.
+      if (!this.#buffer || !this.#clock) return releaseFrame(envelope.frame);
       const { sequenceId } = envelope.frame;
-      // A paused clock is waiting for exactly one frame, the requested one.
       if (this.#buffer.add(sequenceId, envelope.frame) && sequenceId === this.#clock.playhead)
         this.#arm();
     } else if (envelope.kind === "sample") {
@@ -417,7 +416,7 @@ export class PlaybackStream implements LaneControl {
   #ready(opened: Extract<ServerMessage, { type: "Opened" }>, times: Float64Array): void {
     if (times.length === 0 || times.length !== opened.frame_count || opened.frame_bytes <= 0)
       return this.#fail("The backend described the video inconsistently", "playback");
-    this.#buffer = new FrameBuffer<VideoFrame>(this.#budget, times.length);
+    this.#buffer = new FrameBuffer<VideoFrame>(this.#budget, times.length, releaseFrame);
     this.#data.open(times.length, sampleBudgetBytes(this.#ceiling));
     this.#planner = new WantPlanner(windowSize(this.#budget, opened.frame_bytes));
     this.#times = times;
@@ -523,6 +522,7 @@ export class PlaybackStream implements LaneControl {
     this.#cancelFrame = undefined;
     this.#clock = undefined;
     this.#times = undefined;
+    this.#buffer?.clear();
     this.#buffer = undefined;
     this.#data.close();
     this.#wait.stop();

@@ -4,6 +4,7 @@
 //! The playback crate knows frames and windows but not FFmpeg, and the media crate knows FFmpeg but not windows;
 //! this module is where they meet.
 
+use crate::gop_cache::{GopCache, GopCachePool, gop_budget_for};
 use foundation::{
     CancelToken, ErrorCode, FrameFailure, FrameRate, FrameSize, HostPath, Interrupt, UserError,
     VideoFrame,
@@ -65,6 +66,7 @@ struct Details {
     warnings: Vec<String>,
     input: VideoInput,
     index: Arc<FrameIndex>,
+    gop_cache: Option<Arc<GopCache>>,
 }
 
 /// A viewer of an open video.
@@ -82,6 +84,8 @@ pub struct OpenedVideo {
     pub cadence: Option<Cadence>,
     /// The rate the stream declares; `None` when it declares none.
     pub frame_rate: Option<FrameRate>,
+    /// Shared compressed GOP cache for WebCodecs streaming; `None` for image sequences or unsupported codecs.
+    pub gop_cache: Option<Arc<GopCache>>,
 }
 
 /// The path errors about `video` name: its file, or the pattern of its images.
@@ -141,6 +145,7 @@ pub(crate) fn input_of(video: &VideoRef) -> VideoInput {
 /// Opens viewers on videos over one playback registry.
 pub struct VideoSources {
     registry: Registry,
+    gop_pool: Arc<GopCachePool>,
     /// The cache folder; `media` keeps the frame indexes in a folder of their own under it.
     cache_dir: PathBuf,
     /// The details of each open source, held weakly by what the source itself keeps (its decoder factory), so an
@@ -153,6 +158,7 @@ impl VideoSources {
     pub fn new(registry: Registry, cache_dir: &Path) -> Self {
         Self {
             registry,
+            gop_pool: GopCachePool::new(gop_budget_for(256 * 1024 * 1024)),
             cache_dir: cache_dir.to_path_buf(),
             details: Mutex::new(HashMap::new()),
         }
@@ -161,6 +167,18 @@ impl VideoSources {
     /// The sources, for the cache allowance and the shutdown wait.
     pub fn registry(&self) -> &Registry {
         &self.registry
+    }
+
+    /// Updates both the decoded-frame cache and the shared compressed-GOP pool from `playback.video_cache`.
+    pub fn set_allowance(&self, bytes: usize) {
+        self.registry.set_allowance(bytes);
+        self.gop_pool.set_budget(gop_budget_for(bytes));
+    }
+
+    /// The shared compressed-GOP cache pool (for tests).
+    #[cfg(test)]
+    pub fn gop_pool(&self) -> &Arc<GopCachePool> {
+        &self.gop_pool
     }
 
     fn live_details(&self, key: &SourceKey) -> Option<Arc<Details>> {
@@ -233,6 +251,7 @@ impl VideoSources {
                 pts: details.index.pts_timing(),
                 cadence: details.index.cadence().cloned(),
                 frame_rate: details.index.info().frame_rate,
+                gop_cache: details.gop_cache.clone(),
             });
         }
         let input = input_of(video);
@@ -258,11 +277,21 @@ impl VideoSources {
                 size.width, size.height, sequence.width, sequence.height
             ));
         }
+        let gop_cache = match (&input, info.encoded.clone()) {
+            (VideoInput::File(path), Some(encoded)) => Some(Arc::new(GopCache::new(
+                path.clone(),
+                Arc::clone(&index),
+                encoded,
+                Arc::clone(&self.gop_pool),
+            ))),
+            _ => None,
+        };
         let details = Arc::new(Details {
             size,
             warnings,
             input: input.clone(),
             index: Arc::clone(&index),
+            gop_cache,
         });
         let spec = SourceSpec {
             timeline: index.timeline().clone(),
@@ -276,18 +305,21 @@ impl VideoSources {
             .map_err(Interrupt::Failed)?;
         let mut open = lock(&self.details);
         open.retain(|_, weak| weak.strong_count() > 0);
-        let joined_other = open.get(&key).is_some_and(|weak| weak.strong_count() > 0);
-        if !joined_other {
+        let shared = if let Some(existing) = open.get(&key).and_then(Weak::upgrade) {
+            existing
+        } else {
             open.insert(key, Arc::downgrade(&details));
-        }
+            Arc::clone(&details)
+        };
         drop(open);
         Ok(OpenedVideo {
             session,
-            size: details.size,
-            warnings: details.warnings.clone(),
-            pts: details.index.pts_timing(),
-            cadence: details.index.cadence().cloned(),
+            size: shared.size,
+            warnings: shared.warnings.clone(),
+            pts: shared.index.pts_timing(),
+            cadence: shared.index.cadence().cloned(),
             frame_rate,
+            gop_cache: shared.gop_cache.clone(),
         })
     }
 }

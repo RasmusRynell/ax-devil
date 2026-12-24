@@ -7,11 +7,14 @@ import {
   ENVELOPE_HEAD_BYTES,
   ENVELOPE_MAGIC,
   ENVELOPE_VERSION,
+  FLAG_FLUSH_DECODER,
   FLAG_KEYFRAME,
   FLAG_LAST_FRAME,
+  FLAG_RESET_DECODER,
   FLAG_SAMPLE_TIME,
   FRAME_MAP_HEADER_BYTES,
   FRAME_MAP_RUN_FRAMES,
+  KIND_ENCODED_PACKET,
   KIND_FRAME_MAP,
   KIND_SAMPLE,
   KIND_TIMELINE,
@@ -33,13 +36,16 @@ export {
   ENVELOPE_HEAD_BYTES,
   ENVELOPE_MAGIC,
   ENVELOPE_VERSION,
+  FLAG_FLUSH_DECODER,
   FLAG_KEYFRAME,
   FLAG_LAST_FRAME,
+  FLAG_RESET_DECODER,
   FLAG_SAMPLE_TIME,
   FRAME_MAP_EMPTY,
   FRAME_MAP_HEADER_BYTES,
   FRAME_MAP_NONE,
   FRAME_MAP_RUN_FRAMES,
+  KIND_ENCODED_PACKET,
   KIND_FRAME_MAP,
   KIND_SAMPLE,
   KIND_TIMELINE,
@@ -55,6 +61,7 @@ export {
 export type {
   CadenceWire,
   CatalogInfoWire,
+  EncodedVideoWire,
   MatchBasis,
   ClientMessage,
   Direction,
@@ -93,9 +100,16 @@ export type VideoFrame = {
   /** Always three entries; an unused plane has length 0. */
   strides: [number, number, number];
   planes: [Uint8Array, Uint8Array, Uint8Array];
+  /** Present for JPEG frames decoded in the worker; uploaded directly to WebGL2 without a 2D canvas readback. */
+  bitmap?: ImageBitmap;
   /** Plane bytes, what the frame buffer counts against its budget. */
   byteLength: number;
 };
+
+/** Releases any GPU-backed `ImageBitmap` held by `frame`. Safe on raw plane frames and `undefined`. */
+export function releaseFrame(frame: VideoFrame | undefined): void {
+  frame?.bitmap?.close();
+}
 
 /** One Sample Item of one source; `item` views the received message from the item's first byte. */
 export type SampleEnvelope = {
@@ -143,8 +157,25 @@ export type Envelope =
   /** Presentation time in microseconds by sequence id. */
   | { kind: "timeline"; times: Float64Array };
 
-/** What a binary message holds: an envelope, or a frame still to decode. */
-export type Parsed = Envelope | { kind: "jpeg"; frame: JpegFrame };
+/**
+ * One compressed video packet (`KIND_ENCODED_PACKET`) in container decode order, fed to WebCodecs `VideoDecoder`
+ * on the worker thread.
+ */
+export type EncodedPacket = {
+  sequenceId: number;
+  timestampUs: number;
+  keyframe: boolean;
+  last: boolean;
+  reset: boolean;
+  flush: boolean;
+  data: Uint8Array;
+};
+
+/** What a binary message holds: an envelope, or a frame/packet still to decode on the worker. */
+export type Parsed =
+  | Envelope
+  | { kind: "jpeg"; frame: JpegFrame }
+  | { kind: "encoded"; packet: EncodedPacket };
 
 /** A binary message that breaks the envelope format. The stream ends: the two sides disagree on the protocol. */
 export class EnvelopeError extends Error {
@@ -261,6 +292,22 @@ export function parseEnvelope(data: ArrayBufferLike | ArrayBufferView): Parsed |
   if (kind === KIND_SAMPLE) return parseSample(view, bytes, payload);
 
   if (kind === KIND_FRAME_MAP) return parseFrameMap(view, bytes, payload);
+
+  if (kind === KIND_ENCODED_PACKET) {
+    const flags = view.getUint32(24, true);
+    return {
+      kind: "encoded",
+      packet: {
+        sequenceId: readU64(view, 8),
+        timestampUs: readI64(view, 16),
+        keyframe: (flags & FLAG_KEYFRAME) !== 0,
+        last: (flags & FLAG_LAST_FRAME) !== 0,
+        reset: (flags & FLAG_RESET_DECODER) !== 0,
+        flush: (flags & FLAG_FLUSH_DECODER) !== 0,
+        data: bytes.subarray(payload),
+      },
+    };
+  }
 
   return null;
 }
