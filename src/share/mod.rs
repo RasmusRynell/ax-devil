@@ -4,6 +4,7 @@
 
 mod config;
 mod listener;
+pub mod tls;
 
 pub(crate) use config::validate_settings_patch;
 pub use config::{REMOTE_ENABLED_SETTING, REMOTE_PASSWORD_SETTING};
@@ -43,14 +44,11 @@ impl LinkBase {
 
     /// The links for a listener bound to `bound`: the `public` URL if there is one, else the address the listener is
     /// bound to, or this machine's LAN address when it is bound to every interface.
-    pub fn for_listener(public: Option<Self>, bound: SocketAddr) -> Self {
+    pub fn for_listener(public: Option<Self>, bound: SocketAddr, https: bool) -> Self {
         public.unwrap_or_else(|| {
-            let ip = if bound.ip().is_unspecified() {
-                lan_ip().unwrap_or(Ipv4Addr::LOCALHOST.into())
-            } else {
-                bound.ip()
-            };
-            Self(format!("http://{}", SocketAddr::new(ip, bound.port())))
+            let ip = host_ip_for(bound);
+            let scheme = if https { "https" } else { "http" };
+            Self(format!("{scheme}://{}", SocketAddr::new(ip, bound.port())))
         })
     }
 
@@ -67,6 +65,15 @@ impl LinkBase {
     /// The base without a path or fragment.
     pub fn url(&self) -> &str {
         &self.0
+    }
+}
+
+/// The routable host IP to advertise (and embed in self-signed TLS SANs) for a listener bound to `bound`.
+pub fn host_ip_for(bound: SocketAddr) -> IpAddr {
+    if bound.ip().is_unspecified() {
+        lan_ip().unwrap_or(Ipv4Addr::LOCALHOST.into())
+    } else {
+        bound.ip()
     }
 }
 
