@@ -1,4 +1,4 @@
-use crate::DECODE_WORKERS;
+use crate::source::MAX_DECODE_WORKERS;
 use foundation::{CancelToken, FrameFailure, Keyframes, Timeline, UserError, VideoFrame};
 use std::sync::Arc;
 
@@ -30,12 +30,10 @@ pub trait SpanDecoder: Send + 'static {
 pub type DecoderFactory =
     Arc<dyn Fn(&CancelToken, usize) -> Result<Box<dyn SpanDecoder>, UserError> + Send + Sync>;
 
-/// How many FFmpeg decode threads one decoder gets. The machine's cores are one budget for every decoder of every
-/// open source: a source runs `DECODE_WORKERS` decoders, so each decoder gets its share of the cores among all of
-/// them, at least 1 and at most 8, since more frame threads add latency and memory without adding speed. A decoder
-/// keeps the count it was opened with, so sources opened later share what is left.
+/// FFmpeg fixes its thread count at open. Reserve room for workers added later on this source and cap each
+/// decoder at eight threads because more frame threads add latency and memory without adding speed.
 pub(crate) fn decode_threads(cores: usize, sources_open: usize) -> usize {
-    (cores / (DECODE_WORKERS * sources_open.max(1))).clamp(1, 8)
+    (cores / sources_open.max(1) / MAX_DECODE_WORKERS).clamp(1, 8)
 }
 
 /// What the planner needs to know about a video.

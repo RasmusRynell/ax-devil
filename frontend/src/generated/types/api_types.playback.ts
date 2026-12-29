@@ -32,7 +32,7 @@ data_bytes: number,
  * Codec families the viewer can decode client-side via WebCodecs (e.g. `["h264", "hevc"]`); empty or absent
  * when the viewer wants decoded frames (local planes or remote JPEG).
  */
-webcodecs?: Array<string>, } | { "type": "Want" } & Want | { "type": "LanePolicy", 
+webcodecs?: Array<string>, } | { "type": "Want" } & Want | { "type": "FallbackToJpeg" } | { "type": "LanePolicy", 
 /**
  * The lane's position in `Opened.lanes`.
  */

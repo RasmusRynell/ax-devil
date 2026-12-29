@@ -38,9 +38,9 @@ ticket admits one stream and is checked by the playback socket. A Guest never le
 `src/routes/mod.rs` is the only place a route is mounted: method, path, the listeners that serve it and who may call it. A method it does not list answers
 405, and a conformance test calls every row as every kind of caller.
 
-The listener also decides how frames travel (`src/routes/playback/wire.rs`): decoded planes on the Local listener,
-compressed frames on the others, which the playback socket's worker decodes before the session sees them. However
-many viewers are sent a frame, it is compressed once, on the `playback::SharedFrame` they all hold.
+Local playback sends decoded planes. Shared viewers choosing their own frames can decode cached groups of
+packets with WebCodecs. Followers and fallback viewers receive JPEGs compressed once per `playback::SharedFrame`
+(`src/routes/playback/`).
 
 ### Desktop shell
 

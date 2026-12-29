@@ -93,6 +93,11 @@ async fn a_frame_queued_outside_a_narrowed_authority_is_dropped_and_the_rest_sti
     // Wait until frame 60 is with the socket, then queue frame 61 behind it and narrow authority to frame 10.
     entered.notified().await;
     outbox.send(frame(61)).await.unwrap();
+    // An encoded packet within the new window can still depend on frames outside it.
+    outbox
+        .send(Outgoing::encoded(Message::Binary(vec![11].into()), 11))
+        .await
+        .unwrap();
     holder.send_replace(paused_on(10));
     permits.add_permits(8);
     outbox.send(frame(12)).await.unwrap();
@@ -104,7 +109,7 @@ async fn a_frame_queued_outside_a_narrowed_authority_is_dropped_and_the_rest_sti
     assert_eq!(
         *delivered.lock().unwrap(),
         [sent(60), sent(12), Message::text("progress")],
-        "frame 60 was already with the socket; frame 61 was not and is not within four frames of 10"
+        "only frame 60 already on the socket and the decoded frame in the new window may pass"
     );
 }
 

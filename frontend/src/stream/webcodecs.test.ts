@@ -9,6 +9,7 @@ import {
   FLAG_RESET_DECODER,
   KIND_ENCODED_PACKET,
   parseEnvelope,
+  type EncodedPacket,
   type VideoFrame as ProtocolVideoFrame,
 } from "./protocol";
 import { EncodedDecoder } from "./webcodecs";
@@ -54,253 +55,201 @@ describe("KIND_ENCODED_PACKET protocol parsing", () => {
   });
 });
 
+function playback() {
+  let onOutput: VideoDecoderInit["output"];
+  const codec = {
+    configure: vi.fn(),
+    decode: vi.fn<(chunk: EncodedVideoChunk) => void>(),
+    reset: vi.fn(),
+    flush: vi.fn(() => Promise.resolve()),
+    close: vi.fn(),
+  };
+  vi.stubGlobal(
+    "VideoDecoder",
+    class {
+      constructor(init: VideoDecoderInit) {
+        onOutput = init.output;
+        Object.assign(this, codec);
+      }
+    },
+  );
+  vi.stubGlobal(
+    "EncodedVideoChunk",
+    class {
+      constructor(init: EncodedVideoChunkInit) {
+        Object.assign(this, init);
+      }
+    },
+  );
+  const releaseBitmap = vi.fn();
+  const copy = vi.fn(() => Promise.resolve({ close: releaseBitmap }));
+  vi.stubGlobal("createImageBitmap", copy);
+
+  const frames: ProtocolVideoFrame[] = [];
+  const fallback = vi.fn();
+  const decoder = new EncodedDecoder(
+    {
+      codec: "avc1.64002a",
+      description_b64: "AQ==",
+      coded_width: 640,
+      coded_height: 360,
+      has_b_frames: 2,
+    },
+    (frame) => frames.push(frame),
+    fallback,
+  );
+  function feed(sequenceId: number, flags: Partial<EncodedPacket> = {}) {
+    decoder.feed({
+      sequenceId,
+      timestampUs: sequenceId * 20_000,
+      keyframe: sequenceId === 0,
+      last: false,
+      reset: false,
+      flush: false,
+      data: new Uint8Array([1]),
+      ...flags,
+    });
+  }
+  const releaseFrame = vi.fn();
+  function output(timestamp: number) {
+    onOutput({
+      timestamp,
+      displayWidth: 640,
+      displayHeight: 360,
+      close: releaseFrame,
+    } as unknown as globalThis.VideoFrame);
+  }
+  return { decoder, codec, feed, output, frames, fallback, copy, releaseFrame, releaseBitmap };
+}
+
 describe("EncodedDecoder", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
-  it("drops out-of-window pre-roll frames without bitmap copy, preserves B-frame sequenceId, and handles reset/flush", async () => {
-    let outputCb: ((vf: globalThis.VideoFrame) => void) | undefined;
-    const calls: string[] = [];
-    const decodedTimestamps: number[] = [];
+  it("skips pre-roll copies and delivers B-frame references when the window reaches them", async () => {
+    const { decoder, codec, feed, output, frames, fallback, copy, releaseFrame } = playback();
+    decoder.want({ playhead: 10, ahead: 0, behind: 0 });
+    feed(0);
+    feed(11);
+    feed(10, { last: true, flush: true });
+    feed(12); // A delta after flush cannot be decoded until the next keyframe.
+    expect(codec.decode.mock.calls.map(([chunk]) => chunk.timestamp)).toEqual([0, 11, 10]);
+    expect(codec.flush).toHaveBeenCalledOnce();
 
-    class FakeEncodedVideoChunk {
-      readonly type: string;
-      readonly timestamp: number;
-      readonly data: AllowSharedBufferSource;
-      constructor(init: EncodedVideoChunkInit) {
-        this.type = init.type;
-        this.timestamp = init.timestamp;
-        this.data = init.data;
-      }
-    }
+    output(0);
+    output(10);
+    output(11);
+    expect(releaseFrame).toHaveBeenCalledTimes(3);
+    expect(copy).toHaveBeenCalledTimes(2);
+    await Promise.resolve();
+    expect(frames.map((frame) => frame.sequenceId)).toEqual([10]);
 
-    class FakeVideoDecoder {
-      state: CodecState = "unconfigured";
-      constructor(init: VideoDecoderInit) {
-        outputCb = init.output;
-      }
-      configure(): void {
-        this.state = "configured";
-        calls.push("configure");
-      }
-      decode(chunk: FakeEncodedVideoChunk): void {
-        decodedTimestamps.push(chunk.timestamp);
-        calls.push(`decode:${chunk.type}:${chunk.timestamp}`);
-      }
-      reset(): void {
-        calls.push("reset");
-      }
-      async flush(): Promise<void> {
-        calls.push("flush");
-      }
-      close(): void {
-        this.state = "closed";
-        calls.push("close");
-      }
-    }
-
-    const createdBitmaps = vi.fn(async () => ({ close: vi.fn() }) as unknown as ImageBitmap);
-    vi.stubGlobal("EncodedVideoChunk", FakeEncodedVideoChunk);
-    vi.stubGlobal("VideoDecoder", FakeVideoDecoder);
-    vi.stubGlobal("createImageBitmap", createdBitmaps);
-
-    const emitted: ProtocolVideoFrame[] = [];
-    const errors: string[] = [];
-    const decoder = new EncodedDecoder(
-      {
-        codec: "avc1.64002a",
-        description_b64: "AQ==",
-        coded_width: 1920,
-        coded_height: 1080,
-        has_b_frames: 2,
-      },
-      (frame) => emitted.push(frame),
-      (reason) => errors.push(reason),
-    );
-
-    // Active window is frames [9..11]; frame 0 is pre-roll and must be closed immediately.
-    decoder.want({ playhead: 10, ahead: 1, behind: 1 });
-    decoder.feed({
-      sequenceId: 0,
-      timestampUs: 0,
-      keyframe: true,
-      last: false,
-      reset: false,
-      flush: false,
-      data: new Uint8Array([1]),
-    });
-    // B-frame decode order: 11 arrives before 10.
-    decoder.feed({
-      sequenceId: 11,
-      timestampUs: 220_000,
-      keyframe: false,
-      last: false,
-      reset: false,
-      flush: false,
-      data: new Uint8Array([2]),
-    });
-    decoder.feed({
-      sequenceId: 10,
-      timestampUs: 200_000,
-      keyframe: false,
-      last: true,
-      reset: false,
-      flush: true,
-      data: new Uint8Array([3]),
-    });
-
-    const closePreRoll = vi.fn();
-    const close10 = vi.fn();
-    const close11 = vi.fn();
-    outputCb?.({
-      timestamp: 0,
-      displayWidth: 1920,
-      displayHeight: 1080,
-      codedWidth: 1920,
-      codedHeight: 1080,
-      close: closePreRoll,
-    } as unknown as globalThis.VideoFrame);
-    outputCb?.({
-      timestamp: 10,
-      displayWidth: 1920,
-      displayHeight: 1080,
-      codedWidth: 1920,
-      codedHeight: 1080,
-      close: close10,
-    } as unknown as globalThis.VideoFrame);
-    outputCb?.({
-      timestamp: 11,
-      displayWidth: 1920,
-      displayHeight: 1080,
-      codedWidth: 1920,
-      codedHeight: 1080,
-      close: close11,
-    } as unknown as globalThis.VideoFrame);
-
-    await new Promise((resolve) => setTimeout(resolve, 0));
-
-    expect(closePreRoll).toHaveBeenCalledOnce();
-    expect(close10).toHaveBeenCalledOnce();
-    expect(close11).toHaveBeenCalledOnce();
-    expect(createdBitmaps).toHaveBeenCalledTimes(2);
-    expect(emitted.map((f) => [f.sequenceId, f.timestampUs, f.last])).toEqual([
+    decoder.want({ playhead: 11, ahead: 0, behind: 0 });
+    expect(frames.map((frame) => [frame.sequenceId, frame.timestampUs, frame.last])).toEqual([
       [10, 200_000, true],
       [11, 220_000, false],
     ]);
-
-    // After flush, non-keyframe is ignored until a keyframe (or reset+keyframe) arrives.
-    decoder.feed({
-      sequenceId: 12,
-      timestampUs: 240_000,
-      keyframe: false,
-      last: false,
-      reset: false,
-      flush: false,
-      data: new Uint8Array([4]),
-    });
-    decoder.feed({
-      sequenceId: 20,
-      timestampUs: 400_000,
-      keyframe: true,
-      last: false,
-      reset: true,
-      flush: false,
-      data: new Uint8Array([5]),
-    });
-    expect(decodedTimestamps).toEqual([0, 11, 10, 20]);
-    expect(calls).toContain("flush");
-    expect(calls).toContain("reset");
-    expect(errors).toEqual([]);
-
+    expect(fallback).not.toHaveBeenCalled();
     decoder.close();
   });
 
-  it("holds decoded lookahead frames and delivers them when the window advances", async () => {
-    let outputCb: ((vf: globalThis.VideoFrame) => void) | undefined;
-
-    class FakeEncodedVideoChunk {
-      constructor(public readonly init: EncodedVideoChunkInit) {}
-    }
-    class FakeVideoDecoder {
-      state: CodecState = "unconfigured";
-      constructor(init: VideoDecoderInit) {
-        outputCb = init.output;
-      }
-      configure(): void {
-        this.state = "configured";
-      }
-      decode(): void {}
-      reset(): void {}
-      async flush(): Promise<void> {}
-      close(): void {
-        this.state = "closed";
-      }
-    }
-
-    const bitmapCloses: Array<ReturnType<typeof vi.fn>> = [];
-    vi.stubGlobal("EncodedVideoChunk", FakeEncodedVideoChunk);
-    vi.stubGlobal("VideoDecoder", FakeVideoDecoder);
-    vi.stubGlobal(
-      "createImageBitmap",
-      vi.fn(async () => {
-        const close = vi.fn();
-        bitmapCloses.push(close);
-        return { close } as unknown as ImageBitmap;
-      }),
-    );
-
-    const emitted: ProtocolVideoFrame[] = [];
-    const decoder = new EncodedDecoder(
-      {
-        codec: "avc1.64002a",
-        description_b64: "AQ==",
-        coded_width: 640,
-        coded_height: 360,
-        has_b_frames: 2,
-      },
-      (frame) => emitted.push(frame),
-      () => {},
-    );
-
-    // Window ends at frame 2; lookahead frame 3 is decoded early as a B-frame reference.
-    decoder.want({ playhead: 0, ahead: 2, behind: 0 });
-    decoder.feed({
-      sequenceId: 0,
-      timestampUs: 0,
-      keyframe: true,
-      last: false,
-      reset: false,
-      flush: false,
-      data: new Uint8Array([1]),
-    });
-    decoder.feed({
-      sequenceId: 3,
-      timestampUs: 60_000,
-      keyframe: false,
-      last: false,
-      reset: false,
-      flush: false,
-      data: new Uint8Array([2]),
-    });
-
-    outputCb?.({
-      timestamp: 3,
-      displayWidth: 640,
-      displayHeight: 360,
-      codedWidth: 640,
-      codedHeight: 360,
-      close: vi.fn(),
-    } as unknown as globalThis.VideoFrame);
-
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(emitted).toEqual([]);
-    expect(bitmapCloses[0]).not.toHaveBeenCalled();
-
-    // Advancing the window to include frame 3 immediately delivers the held lookahead frame.
-    decoder.want({ playhead: 1, ahead: 2, behind: 0 });
-    expect(emitted.map((f) => [f.sequenceId, f.timestampUs])).toEqual([[3, 60_000]]);
-
+  it("preserves metadata when an open GOP replays its reference while a flush drains", async () => {
+    const { decoder, feed, output, frames, fallback, releaseBitmap } = playback();
+    decoder.want({ playhead: 11, ahead: 0, behind: 0 });
+    feed(12, { keyframe: true, flush: true });
+    feed(12, { keyframe: true });
+    output(12);
+    output(12);
+    await Promise.resolve();
+    decoder.want({ playhead: 12, ahead: 0, behind: 0 });
+    expect(frames).toMatchObject([{ sequenceId: 12, timestampUs: 240_000, keyframe: true }]);
+    expect(releaseBitmap).toHaveBeenCalledOnce();
+    expect(fallback).not.toHaveBeenCalled();
     decoder.close();
+  });
+
+  it("discards a late bitmap and a cancelled flush after a seek to the same frame", async () => {
+    const { decoder, codec, feed, output, frames, fallback, releaseBitmap } = playback();
+    codec.flush.mockRejectedValueOnce(new DOMException("Reset", "AbortError"));
+    feed(0, { flush: true });
+    output(0);
+    feed(0, { reset: true });
+    output(0);
+    await Promise.resolve();
+    expect(codec.reset).toHaveBeenCalledOnce();
+    expect(frames).toHaveLength(1);
+    expect(releaseBitmap).toHaveBeenCalledOnce();
+    expect(fallback).not.toHaveBeenCalled();
+    decoder.close();
+  });
+
+  it("falls back once when the decoder stops consuming packets", () => {
+    const { codec, feed, fallback } = playback();
+    for (let i = 0; i < 2048; i++) feed(i);
+    expect(codec.decode.mock.calls.length).toBeGreaterThanOrEqual(64);
+    expect(codec.decode.mock.calls.length).toBeLessThan(2048);
+    expect(codec.close).toHaveBeenCalledOnce();
+    expect(fallback).toHaveBeenCalledOnce();
+  });
+
+  it("bounds unfinished copies across seeks and releases every late result on fallback", async () => {
+    const { feed, output, frames, copy, fallback, releaseFrame, releaseBitmap } = playback();
+    for (let i = 0; i < 128; i++) {
+      const seek = i % 4 === 0;
+      feed(i, { reset: seek, keyframe: seek });
+      output(i);
+    }
+    expect(releaseFrame).toHaveBeenCalledTimes(128);
+    expect(copy.mock.calls.length).toBeLessThan(128);
+    expect(fallback).toHaveBeenCalledOnce();
+    await Promise.resolve();
+    expect(releaseBitmap).toHaveBeenCalledTimes(copy.mock.calls.length);
+    expect(frames).toEqual([]);
+  });
+
+  it("releases the hardware surface even if bitmap creation throws before returning a promise", () => {
+    const { codec, feed, output, copy, fallback, releaseFrame } = playback();
+    copy.mockImplementationOnce(() => {
+      throw new DOMException("Copy failed", "InvalidStateError");
+    });
+    feed(0);
+    output(0);
+    expect(releaseFrame).toHaveBeenCalledOnce();
+    expect(codec.close).toHaveBeenCalledOnce();
+    expect(fallback).toHaveBeenCalledOnce();
+  });
+
+  it("releases held references when a later decode throws synchronously", async () => {
+    const { decoder, codec, feed, output, fallback, releaseBitmap } = playback();
+    decoder.want({ playhead: 0, ahead: 0, behind: 0 });
+    feed(0);
+    feed(3);
+    output(3);
+    await Promise.resolve();
+    codec.decode.mockImplementationOnce(() => {
+      throw new DOMException("Invalid chunk", "DataError");
+    });
+    feed(1);
+    expect(releaseBitmap).toHaveBeenCalledOnce();
+    expect(codec.close).toHaveBeenCalledOnce();
+    expect(fallback).toHaveBeenCalledOnce();
+  });
+
+  it("falls back instead of attaching an invented timestamp to an unmatched output", async () => {
+    const { feed, output, frames, fallback, releaseFrame } = playback();
+    feed(0);
+    output(7);
+    await Promise.resolve();
+    expect(releaseFrame).toHaveBeenCalledOnce();
+    expect(frames).toEqual([]);
+    expect(fallback).toHaveBeenCalledOnce();
+  });
+
+  it("falls back if a successful flush silently lost a requested frame", async () => {
+    const { feed, fallback } = playback();
+    feed(0, { flush: true });
+    await Promise.resolve();
+    expect(fallback).toHaveBeenCalledOnce();
   });
 });

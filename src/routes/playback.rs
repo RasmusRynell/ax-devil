@@ -151,7 +151,7 @@ struct Outgoing {
     /// What is sent instead of `message` when the viewer may not have it. Built from the ids of the question alone,
     /// before any content was read, so it never tells whether anything exists.
     refusal: Option<Message>,
-    /// Whether `message` carries the whole of a file, which only a viewer that chooses its own frames may have.
+    /// Whether `message` requires access to the whole file, including encoded video with inter-frame dependencies.
     whole_file: bool,
 }
 
@@ -161,6 +161,14 @@ impl Outgoing {
         Self {
             frames: Some(frame..=frame),
             ..Self::from(message)
+        }
+    }
+
+    /// A queued GOP packet must not cross into Follow mode, even if its own frame is still in range.
+    fn encoded(message: Message, frame: u64) -> Self {
+        Self {
+            whole_file: true,
+            ..Self::frame(message, frame)
         }
     }
 }
@@ -327,9 +335,12 @@ fn resolve_outgoing(gate: &Gate, item: Outgoing) -> Option<Message> {
     {
         return None;
     }
-    let withheld = if whole_file && !gate.is_own() {
-        gate.refuse_whole_file();
-        true
+    let withheld = if whole_file {
+        let allowed = gate.admits_file(frames.as_ref());
+        if !allowed {
+            gate.refuse_whole_file();
+        }
+        !allowed
     } else if inspection.is_some() && !gate.can_inspect() {
         true
     } else if frames.is_some_and(|frames| !gate.admits(&frames)) {

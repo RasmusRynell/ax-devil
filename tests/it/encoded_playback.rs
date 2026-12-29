@@ -1,13 +1,16 @@
-//! End-to-end integration tests for `Wire::Encoded` (shared compressed GOP streaming to WebCodecs clients).
+//! Compressed WebCodecs playback and JPEG fallback through the real sharing socket.
 
-use crate::common::{Backend, Event, fixture};
-use api_types::playback::{Direction, FLAG_FLUSH_DECODER, FLAG_KEYFRAME, FLAG_RESET_DECODER};
+use crate::common::{Backend, Event, Viewer, fixture};
+use api_types::playback::{
+    ClientMessage, Direction, FLAG_FLUSH_DECODER, FLAG_KEYFRAME, FLAG_LAST_FRAME,
+    FLAG_RESET_DECODER, LAYOUT_JPEG,
+};
 use ax_devil::access::Policy;
 use sessions::{
     CursorOptions,
     session::{Access, Command, Control, Reply},
 };
-use std::{collections::BTreeSet, sync::Arc};
+use std::sync::Arc;
 
 async fn shared_backend() -> Backend {
     Backend::start_with(
@@ -20,12 +23,71 @@ async fn shared_backend() -> Backend {
     .await
 }
 
+async fn packets_to_flush(viewer: &mut Viewer, times: &[f64], reset: bool) -> Vec<u64> {
+    let mut ids = Vec::new();
+    loop {
+        let Event::EncodedPacket(packet) = viewer.next().await else {
+            panic!("expected a compressed packet after {ids:?}");
+        };
+        let id = packet.sequence_id;
+        assert!(!packet.data.is_empty());
+        assert_eq!(packet.timestamp_us as f64, times[id as usize]);
+        assert_eq!(
+            packet.flags & FLAG_LAST_FRAME != 0,
+            id + 1 == times.len() as u64
+        );
+        if ids.is_empty() {
+            assert_ne!(packet.flags & FLAG_KEYFRAME, 0);
+        }
+        assert_eq!(
+            packet.flags & FLAG_RESET_DECODER != 0,
+            ids.is_empty() && reset
+        );
+        ids.push(id);
+        if packet.flags & FLAG_FLUSH_DECODER != 0 {
+            return ids;
+        }
+    }
+}
+
+async fn expect_jpeg(viewer: &mut Viewer, id: u64) {
+    let Event::Frame(frame) = viewer.next().await else {
+        panic!("expected JPEG frame {id}");
+    };
+    assert_eq!((frame.layout, frame.sequence_id), (LAYOUT_JPEG, id));
+}
+
 #[tokio::test]
-async fn webcodecs_streams_all_bframe_frames_with_reset_on_seek_and_flush_at_eof() {
+async fn open_gop_references_are_repeated_only_after_a_flush() {
     let backend = shared_backend().await;
-    let video = backend
-        .add_with_overlays(&fixture("cfr_h264_gop10_bf2.mp4"), &[])
+    let video = backend.add(&fixture("open_gop_h264.mkv")).await;
+    let mut viewer = backend.viewer().await;
+    viewer
+        .open_webcodecs(&video.ticket(), Some(0), Some(vec!["h264".into()]))
         .await;
+    let opened = viewer.opened().await;
+    assert_eq!(opened.frame_count, 90);
+    viewer.want(0, 89, 0, Direction::Forward).await;
+    let mut ids = packets_to_flush(&mut viewer, &opened.times, false).await;
+    // The following keyframe decodes before the previous group's final B-frame.
+    assert!(ids.windows(3).any(|run| run == [30, 29, 34]));
+    assert!(ids.windows(3).any(|run| run == [60, 59, 64]));
+    ids.sort_unstable();
+    assert_eq!(ids, (0..90).collect::<Vec<_>>());
+
+    viewer.want(29, 0, 0, Direction::Forward).await;
+    let before = packets_to_flush(&mut viewer, &opened.times, true).await;
+    assert!(before.ends_with(&[30, 29]));
+    viewer.want(30, 29, 0, Direction::Forward).await;
+    let after = packets_to_flush(&mut viewer, &opened.times, false).await;
+    assert_eq!(after[0], 30, "WebCodecs needs a fresh keyframe after flush");
+    assert!(after.ends_with(&[60, 59]));
+}
+
+#[tokio::test]
+async fn resets_cover_the_retained_window_and_fallback_serves_the_outstanding_want() {
+    let backend = shared_backend().await;
+    let video = backend.add(&fixture("cfr_h264_gop10_bf2.mp4")).await;
     video
         .owner
         .command(Command::Control(Control::Share {
@@ -37,90 +99,62 @@ async fn webcodecs_streams_all_bframe_frames_with_reset_on_seek_and_flush_at_eof
         .state
         .sessions
         .join(&link, CursorOptions::default())
-        .expect("guest admitted");
-    seat.view((*seat.state().presenter).clone(), 1)
-        .expect("explore own view");
+        .unwrap();
+    seat.view((*seat.state().presenter).clone(), 1).unwrap();
     let Ok(Reply::Ticket(ticket)) = seat.command(Command::RequestTicket(video.key.clone(), vec![]))
     else {
         panic!("ticket");
     };
-
     let mut viewer = backend.viewer().await;
     viewer
         .open_webcodecs(&ticket.to_string(), Some(0), Some(vec!["h264".into()]))
         .await;
     let opened = viewer.opened().await;
-    assert_eq!(opened.frame_count, 90);
     let encoded = opened.encoded.expect("H.264 stream negotiates WebCodecs");
-    assert!(
-        encoded.codec.starts_with("avc1."),
-        "expected avc1 codec string, got {}",
-        encoded.codec
-    );
-    assert!(
-        encoded.description_b64.is_some(),
-        "H.264 AVCC requires description_b64"
-    );
+    assert!(encoded.codec.starts_with("avc1."));
+    assert!(encoded.description_b64.is_some());
     assert_eq!(encoded.has_b_frames, 2);
 
-    // Stream all 90 frames across 9 GOPs and verify EOF flush.
-    viewer.want(0, 90, 0, Direction::Forward).await;
-    let mut seen = BTreeSet::new();
-    let mut saw_flush = false;
-    let mut keyframes = Vec::new();
-    while seen.len() < 90 {
-        match viewer.next().await {
-            Event::EncodedPacket(pkt) => {
-                assert!(!pkt.data.is_empty());
-                if pkt.flags & FLAG_KEYFRAME != 0 {
-                    keyframes.push(pkt.sequence_id);
-                }
-                if pkt.flags & FLAG_FLUSH_DECODER != 0 {
-                    saw_flush = true;
-                }
-                seen.insert(pkt.sequence_id);
-            }
-            Event::Frame(_) => panic!("WebCodecs Own viewer should not receive JPEG frames"),
-            _ => {}
-        }
-    }
-    assert_eq!(seen.len(), 90);
-    assert!(saw_flush, "EOF packet must carry FLAG_FLUSH_DECODER");
-    assert!(
-        keyframes.contains(&0) && keyframes.contains(&10),
-        "expected GOP keyframes, got {keyframes:?}"
+    viewer.want(8, 31, 8, Direction::Forward).await;
+    let first = packets_to_flush(&mut viewer, &opened.times, false).await;
+    assert_eq!(first.len(), 40);
+    // Expanding back from 38 to 39 resets queued output, including the still wanted playhead at 8.
+    viewer.want(8, 30, 8, Direction::Forward).await;
+    viewer.want(8, 31, 8, Direction::Forward).await;
+    assert_eq!(
+        packets_to_flush(&mut viewer, &opened.times, true).await,
+        first
     );
 
-    // Seek backward to frame 25 (inside GOP 20..=29) and verify FLAG_RESET_DECODER on keyframe 20.
-    viewer.want(25, 4, 2, Direction::Forward).await;
-    let mut saw_reset_kf = false;
-    let mut saw_target = false;
-    while !saw_target {
-        if let Event::EncodedPacket(pkt) = viewer.next().await {
-            if pkt.sequence_id == 20 && (pkt.flags & FLAG_RESET_DECODER) != 0 {
-                assert_ne!(pkt.flags & FLAG_KEYFRAME, 0, "reset must start on keyframe");
-                saw_reset_kf = true;
-            }
-            if pkt.sequence_id == 25 {
-                saw_target = true;
-            }
-        }
-    }
-    assert!(
-        saw_reset_kf,
-        "backward seek must emit FLAG_RESET_DECODER on GOP keyframe 20"
+    viewer.want(29, 0, 0, Direction::Forward).await;
+    let seek = packets_to_flush(&mut viewer, &opened.times, true).await;
+    assert_eq!(seek[0], 20);
+    assert!(seek.contains(&29));
+    seat.command(Command::Follow).unwrap();
+    expect_jpeg(&mut viewer, 4).await;
+    seat.view((*seat.state().presenter).clone(), 2).unwrap();
+    assert_eq!(
+        packets_to_flush(&mut viewer, &opened.times, true).await,
+        seek
     );
 
-    drop(viewer);
-    drop(seat);
+    viewer.send(&ClientMessage::FallbackToJpeg).await;
+    expect_jpeg(&mut viewer, 29).await;
+    viewer.want(70, 0, 0, Direction::Forward).await;
+    expect_jpeg(&mut viewer, 70).await;
 }
 
 #[tokio::test]
-async fn webcodecs_falls_back_to_jpeg_when_unsupported_or_following() {
+async fn unsupported_codecs_and_watch_followers_receive_jpeg() {
     let backend = shared_backend().await;
-    let video = backend
-        .add_with_overlays(&fixture("cfr_h264_gop10_bf2.mp4"), &[])
+    let video = backend.add(&fixture("cfr_h264_gop10_bf2.mp4")).await;
+    let mut viewer = backend.viewer().await;
+    viewer
+        .open_webcodecs(&video.ticket(), Some(0), Some(vec!["av1".into()]))
         .await;
+    assert!(viewer.opened().await.encoded.is_none());
+    expect_jpeg(&mut viewer, 0).await;
+
     video
         .owner
         .command(Command::Control(Control::Share {
@@ -128,69 +162,19 @@ async fn webcodecs_falls_back_to_jpeg_when_unsupported_or_following() {
         }))
         .unwrap();
     let link = video.owner.state().sharing.as_ref().unwrap().link.clone();
-
-    // 1) Client advertising only AV1 for an H.264 video falls back to JPEG (Opened.encoded is None).
-    let seat_av1 = backend
+    let seat = backend
         .state
         .sessions
         .join(&link, CursorOptions::default())
-        .expect("guest admitted");
-    let Ok(Reply::Ticket(ticket_av1)) =
-        seat_av1.command(Command::RequestTicket(video.key.clone(), vec![]))
+        .unwrap();
+    let Ok(Reply::Ticket(ticket)) = seat.command(Command::RequestTicket(video.key.clone(), vec![]))
     else {
         panic!("ticket");
     };
-    let mut viewer_av1 = backend.viewer().await;
-    viewer_av1
-        .open_webcodecs(&ticket_av1.to_string(), Some(0), Some(vec!["av1".into()]))
+    let mut watcher = backend.viewer().await;
+    watcher
+        .open_webcodecs(&ticket.to_string(), Some(0), Some(vec!["h264".into()]))
         .await;
-    let opened_av1 = viewer_av1.opened().await;
-    assert!(
-        opened_av1.encoded.is_none(),
-        "unsupported codec must fall back to JPEG"
-    );
-    viewer_av1.want(0, 4, 0, Direction::Forward).await;
-    loop {
-        match viewer_av1.next().await {
-            Event::Frame(f) if f.sequence_id == 0 => break,
-            Event::EncodedPacket(_) => panic!("unsupported codec must not receive encoded packets"),
-            _ => {}
-        }
-    }
-
-    // 2) Watch follower (Authority::Follow) advertising H.264 stays strictly frame-gated on JPEG.
-    let seat_watch = backend
-        .state
-        .sessions
-        .join(&link, CursorOptions::default())
-        .expect("guest admitted");
-    let Ok(Reply::Ticket(ticket_watch)) =
-        seat_watch.command(Command::RequestTicket(video.key.clone(), vec![]))
-    else {
-        panic!("ticket");
-    };
-    let mut viewer_watch = backend.viewer().await;
-    viewer_watch
-        .open_webcodecs(
-            &ticket_watch.to_string(),
-            Some(0),
-            Some(vec!["h264".into()]),
-        )
-        .await;
-    let _ = viewer_watch.opened().await;
-    viewer_watch.want(0, 4, 0, Direction::Forward).await;
-    loop {
-        match viewer_watch.next().await {
-            Event::Frame(f) if f.sequence_id == 0 => break,
-            Event::EncodedPacket(_) => {
-                panic!("Authority::Follow Watch guest must stay on frame-gated JPEG")
-            }
-            _ => {}
-        }
-    }
-
-    drop(viewer_av1);
-    drop(viewer_watch);
-    drop(seat_av1);
-    drop(seat_watch);
+    watcher.opened().await;
+    expect_jpeg(&mut watcher, 0).await;
 }

@@ -8,6 +8,7 @@ use api_types::playback::{
     EncodedVideoWire, FLAG_FLUSH_DECODER, FLAG_KEYFRAME, FLAG_LAST_FRAME, FLAG_RESET_DECODER,
     envelope,
 };
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use bytes::Bytes;
 use foundation::{CancelToken, ErrorCode, Interrupt, Keyframes, UserError};
 use media::{EncodedStreamInfo, FrameIndex, PacketReader};
@@ -19,12 +20,12 @@ use std::{
         atomic::{AtomicU64, Ordering},
     },
 };
-use tokio::sync::watch;
+use tokio::sync::{Semaphore, watch};
 
 /// Upper cap on the shared backend-wide compressed-GOP cache (~17 minutes of 1080p@50fps H.264).
 const MAX_GOP_POOL_BUDGET_BYTES: usize = 256 * 1024 * 1024;
-/// Maximum open container packet readers kept warm per video for concurrent GOP misses.
-const MAX_POOLED_READERS: usize = 4;
+/// Limit disk seeks and blocking threads across all videos, even when viewers seek independently.
+const MAX_DEMUXERS: usize = 4;
 
 /// Compressed-GOP cache budget derived from the backend's `playback.video_cache` allowance.
 pub fn gop_budget_for(video_cache_bytes: usize) -> usize {
@@ -72,6 +73,7 @@ struct PoolState {
 /// Backend-wide compressed-GOP cache budget shared across all open videos.
 pub struct GopCachePool {
     next_video_id: AtomicU64,
+    demuxers: Arc<Semaphore>,
     state: Mutex<PoolState>,
 }
 
@@ -80,6 +82,7 @@ impl GopCachePool {
     pub fn new(budget: usize) -> Arc<Self> {
         Arc::new(Self {
             next_video_id: AtomicU64::new(1),
+            demuxers: Arc::new(Semaphore::new(MAX_DEMUXERS)),
             state: Mutex::new(PoolState {
                 budget,
                 total_bytes: 0,
@@ -90,7 +93,6 @@ impl GopCachePool {
     }
 
     /// Current byte budget of the pool.
-    #[cfg(test)]
     pub fn budget(&self) -> usize {
         self.state
             .lock()
@@ -121,7 +123,7 @@ impl GopCachePool {
 
     fn insert(&self, video_id: u64, keyframe: u64, gop: Arc<CachedGop>) {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        if state.budget == 0 || state.gops.contains_key(&(video_id, keyframe)) {
+        if gop.bytes > state.budget || state.gops.contains_key(&(video_id, keyframe)) {
             return;
         }
         state.tick = state.tick.wrapping_add(1);
@@ -163,12 +165,14 @@ pub struct GopCache {
     info: EncodedStreamInfo,
     wire_info: EncodedVideoWire,
     pool: Arc<GopCachePool>,
-    in_flight: Arc<Mutex<InFlightMap>>,
+    in_flight: Mutex<InFlightMap>,
+    cancel: CancelToken,
     readers: Arc<Mutex<Vec<PacketReader>>>,
 }
 
 impl Drop for GopCache {
     fn drop(&mut self) {
+        self.cancel.cancel();
         self.pool.remove_video(self.video_id);
     }
 }
@@ -181,7 +185,10 @@ impl GopCache {
         info: EncodedStreamInfo,
         pool: Arc<GopCachePool>,
     ) -> Self {
-        let description_b64 = info.description.as_deref().map(encode_base64);
+        let description_b64 = info
+            .description
+            .as_deref()
+            .map(|bytes| STANDARD.encode(bytes));
         let wire_info = EncodedVideoWire {
             codec: info.codec.clone(),
             description_b64,
@@ -197,7 +204,8 @@ impl GopCache {
             info,
             wire_info,
             pool,
-            in_flight: Arc::new(Mutex::new(HashMap::new())),
+            in_flight: Mutex::new(HashMap::new()),
+            cancel: CancelToken::new(),
             readers: Arc::new(Mutex::new(Vec::new())),
         }
     }
@@ -227,7 +235,7 @@ impl GopCache {
     ///
     /// Cache misses run in a cache-owned task so cancelling a single viewer's wait (for example when a `Want` or
     /// periodic tick fires) does not abort the shared demux or discard its cache insertion.
-    pub async fn get(&self, keyframe: u64) -> Result<Arc<CachedGop>, UserError> {
+    pub async fn get(self: &Arc<Self>, keyframe: u64) -> LoadResult {
         if let Some(gop) = self.pool.get(self.video_id, keyframe) {
             return Ok(gop);
         }
@@ -244,46 +252,60 @@ impl GopCache {
             } else {
                 let (tx, rx) = watch::channel(None);
                 in_flight.insert(keyframe, rx.clone());
-                let video_id = self.video_id;
-                let path = self.path.clone();
-                let index = Arc::clone(&self.index);
-                let readers = Arc::clone(&self.readers);
-                let pool = Arc::clone(&self.pool);
-                let in_flight_ref = Arc::clone(&self.in_flight);
-                tokio::spawn(async move {
-                    let result = tokio::task::spawn_blocking(move || {
-                        demux_gop(&path, &index, &readers, keyframe)
-                    })
-                    .await
-                    .unwrap_or_else(|_| {
-                        Err(UserError::new(
-                            ErrorCode::Internal,
-                            "Demuxing a video GOP stopped unexpectedly",
-                        ))
-                    })
-                    .map(Arc::new);
-
-                    if let Ok(ref gop) = result {
-                        pool.insert(video_id, keyframe, Arc::clone(gop));
-                    }
-                    in_flight_ref
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .remove(&keyframe);
-                    let _ = tx.send(Some(result));
-                });
+                self.start_load(keyframe, tx);
                 rx
             }
         };
 
-        let _ = rx.wait_for(Option::is_some).await;
-        rx.borrow().clone().unwrap_or_else(|| {
-            Err(UserError::new(
-                ErrorCode::Internal,
-                "Demuxing a video GOP stopped unexpectedly",
-            ))
-        })
+        let result = rx
+            .wait_for(Option::is_some)
+            .await
+            .map_err(|_| demux_failed())?;
+        result.clone().ok_or_else(demux_failed)?
     }
+
+    fn start_load(self: &Arc<Self>, keyframe: u64, tx: watch::Sender<Option<LoadResult>>) {
+        let owner = Arc::downgrade(self);
+        let slots = Arc::clone(&self.pool.demuxers);
+        let path = self.path.clone();
+        let index = Arc::clone(&self.index);
+        let readers = Arc::clone(&self.readers);
+        let cancel = self.cancel.clone();
+        tokio::spawn(async move {
+            // The cache itself holds a receiver, so a viewer leaving cannot cancel another viewer's read.
+            let permit = tokio::select! {
+                _ = tx.closed() => return,
+                Ok(permit) = slots.acquire_owned() => permit,
+            };
+            let result = tokio::task::spawn_blocking(move || {
+                let _permit = permit;
+                demux_gop(&path, &index, &readers, keyframe, &cancel)
+            })
+            .await
+            .unwrap_or_else(|_| Err(demux_failed()))
+            .map(Arc::new);
+
+            // Never keep a closed video alive during I/O or reinsert its packets after eviction.
+            if let Some(cache) = owner.upgrade() {
+                if let Ok(ref gop) = result {
+                    cache.pool.insert(cache.video_id, keyframe, Arc::clone(gop));
+                }
+                cache
+                    .in_flight
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .remove(&keyframe);
+                let _ = tx.send(Some(result));
+            }
+        });
+    }
+}
+
+fn demux_failed() -> UserError {
+    UserError::new(
+        ErrorCode::Internal,
+        "Demuxing a video GOP stopped unexpectedly",
+    )
 }
 
 fn demux_gop(
@@ -291,25 +313,23 @@ fn demux_gop(
     index: &FrameIndex,
     readers: &Mutex<Vec<PacketReader>>,
     keyframe: u64,
+    cancel: &CancelToken,
 ) -> Result<CachedGop, UserError> {
-    let cancel = CancelToken::new();
-    let mut reader = {
-        let mut pool = readers.lock().unwrap_or_else(PoisonError::into_inner);
-        pool.pop()
+    cancel
+        .check()
+        .map_err(|_| interrupt_to_error(Interrupt::Cancelled))?;
+    let warm = readers.lock().unwrap_or_else(PoisonError::into_inner).pop();
+    let mut reader = match warm {
+        Some(reader) => reader,
+        None => PacketReader::open(path, index, cancel).map_err(interrupt_to_error)?,
     };
-    if reader.is_none() {
-        reader = Some(PacketReader::open(path, index, &cancel).map_err(interrupt_to_error)?);
-    }
-    let mut reader = reader.expect("reader initialized above");
     let raw = reader
-        .read_gop(index, keyframe, &cancel)
+        .read_gop(index, keyframe, cancel)
         .map_err(interrupt_to_error)?;
-    {
-        let mut pool = readers.lock().unwrap_or_else(PoisonError::into_inner);
-        if pool.len() < MAX_POOLED_READERS {
-            pool.push(reader);
-        }
-    }
+    readers
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(reader);
     let end_inclusive = index.keyframes().group_end(keyframe);
     let count = raw.len();
     let mut bytes = 0usize;
@@ -389,28 +409,4 @@ fn interrupt_to_error(interrupt: Interrupt<UserError>) -> UserError {
         Interrupt::Failed(error) => error,
         Interrupt::Cancelled => UserError::new(ErrorCode::VideoClosed, "The video was closed"),
     }
-}
-
-fn encode_base64(input: &[u8]) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
-    for chunk in input.chunks(3) {
-        let b0 = u32::from(chunk[0]);
-        let b1 = u32::from(*chunk.get(1).unwrap_or(&0));
-        let b2 = u32::from(*chunk.get(2).unwrap_or(&0));
-        let n = (b0 << 16) | (b1 << 8) | b2;
-        out.push(TABLE[((n >> 18) & 0x3f) as usize] as char);
-        out.push(TABLE[((n >> 12) & 0x3f) as usize] as char);
-        out.push(if chunk.len() > 1 {
-            TABLE[((n >> 6) & 0x3f) as usize] as char
-        } else {
-            '='
-        });
-        out.push(if chunk.len() > 2 {
-            TABLE[(n & 0x3f) as usize] as char
-        } else {
-            '='
-        });
-    }
-    out
 }

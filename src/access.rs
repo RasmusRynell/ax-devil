@@ -362,8 +362,8 @@ pub struct Limits {
 impl Default for Limits {
     fn default() -> Self {
         Self {
-            // A viewer holds a session socket and a playback socket per pane: room for 250+ concurrent viewers with
-            // multi-pane layouts and simultaneous burst joins.
+            // A viewer holds a session socket and a playback socket per pane. Leave room for
+            // 1,000 four-pane viewers plus connections still joining.
             sockets: 8192,
             pending: 2048,
             peer_sockets: 64,

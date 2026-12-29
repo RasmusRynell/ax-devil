@@ -65,8 +65,14 @@ type PacketMeta = {
   timestampUs: number;
   keyframe: boolean;
   last: boolean;
+  bytes: number;
 };
 
+// Allow bursts of compressed pre-roll, but bound both long runs of tiny packets and large keyframes.
+const MAX_PENDING_PACKETS = 1024;
+const MAX_PENDING_PACKET_BYTES = 64 * 1024 * 1024;
+const MAX_PENDING_BITMAPS = 32;
+const MAX_PENDING_BITMAP_BYTES = 256 * 1024 * 1024;
 const MAX_LOOKAHEAD_FRAMES = 16;
 
 /**
@@ -77,8 +83,16 @@ const MAX_LOOKAHEAD_FRAMES = 16;
 export class EncodedDecoder {
   readonly #decoder: VideoDecoder;
   readonly #config: VideoDecoderConfig;
-  readonly #meta = new Map<number, PacketMeta>();
+  // An open GOP can replay its reference keyframe while the previous flush is still draining.
+  readonly #meta = new Map<number, PacketMeta[]>();
   readonly #lookahead = new Map<number, ProtocolVideoFrame>();
+  #generation = 0;
+  #submitted = 0;
+  #received = 0;
+  #pendingPacketBytes = 0;
+  // Bitmap copies cannot be cancelled. They count against both limits across seeks until they settle.
+  #pendingBitmaps = 0;
+  #pendingBitmapBytes = 0;
   #window: Window | undefined;
   #awaitingKey = true;
   #closed = false;
@@ -96,18 +110,17 @@ export class EncodedDecoder {
       ...(info.description_b64 ? { description: decodeBase64(info.description_b64) } : {}),
     };
     this.#decoder = new VideoDecoder({
-      output: (vf) => this.#handleOutput(vf),
-      error: (err) => {
-        if (!this.#closed) this.onError(`WebCodecs decode error: ${err.message}`);
+      output: (vf) => {
+        // createImageBitmap snapshots the pixels before returning its promise.
+        void this.#handleOutput(vf);
+        vf.close();
       },
+      error: (err) => this.#fail(`WebCodecs decode error: ${err.message}`),
     });
     try {
       this.#decoder.configure(this.#config);
     } catch (err) {
-      this.#closed = true;
-      this.onError(
-        `WebCodecs configure error: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      this.#fail(`WebCodecs configure error: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 
@@ -122,27 +135,33 @@ export class EncodedDecoder {
 
   /** Feeds one compressed packet in container decode order into `VideoDecoder`. */
   feed(packet: EncodedPacket): void {
-    if (this.#closed || this.#decoder.state === "closed") return;
+    if (this.#closed) return;
     try {
       if (packet.reset) {
-        this.#meta.clear();
-        this.#clearLookahead();
+        this.#discard();
         this.#decoder.reset();
         this.#decoder.configure(this.#config);
         this.#awaitingKey = true;
       }
       if (this.#awaitingKey && !packet.keyframe) return;
 
-      this.#meta.set(packet.sequenceId, {
+      if (
+        this.#submitted - this.#received >= MAX_PENDING_PACKETS ||
+        this.#pendingPacketBytes + packet.data.byteLength > MAX_PENDING_PACKET_BYTES
+      ) {
+        this.#fail("WebCodecs decoder backlog exceeded its limit");
+        return;
+      }
+      const entries = this.#meta.get(packet.sequenceId) ?? [];
+      entries.push({
         timestampUs: packet.timestampUs,
         keyframe: packet.keyframe,
         last: packet.last,
+        bytes: packet.data.byteLength,
       });
-      // Prevent unbounded growth if the browser drops a corrupt frame without emitting it.
-      if (this.#meta.size > 1024) {
-        const oldest = this.#meta.keys().next().value;
-        if (oldest !== undefined) this.#meta.delete(oldest);
-      }
+      this.#meta.set(packet.sequenceId, entries);
+      this.#submitted++;
+      this.#pendingPacketBytes += packet.data.byteLength;
 
       const chunk = new EncodedVideoChunk({
         type: packet.keyframe ? "key" : "delta",
@@ -155,24 +174,35 @@ export class EncodedDecoder {
       if (packet.flush) {
         // Per W3C WebCodecs spec, the first chunk decoded after flush() must be a keyframe.
         this.#awaitingKey = true;
-        void this.#decoder.flush().catch((err: unknown) => {
-          if (!this.#closed && !(err instanceof DOMException && err.name === "AbortError")) {
-            this.onError(`WebCodecs flush error: ${String(err)}`);
-          }
-        });
+        void this.#flush(this.#generation, this.#submitted);
       }
     } catch (err) {
-      this.#closed = true;
-      this.onError(`WebCodecs decode error: ${err instanceof Error ? err.message : String(err)}`);
+      this.#fail(`WebCodecs decode error: ${err instanceof Error ? err.message : String(err)}`);
     }
+  }
+
+  async #flush(generation: number, submitted: number): Promise<void> {
+    try {
+      await this.#decoder.flush();
+      if (generation === this.#generation && this.#received < submitted) {
+        this.#fail("WebCodecs flush finished with missing frames");
+      }
+    } catch (err) {
+      if (generation === this.#generation) this.#fail(`WebCodecs flush error: ${String(err)}`);
+    }
+  }
+
+  #fail(reason: string): void {
+    if (this.#closed) return;
+    this.close();
+    this.onError(reason);
   }
 
   /** Closes the underlying `VideoDecoder` and releases resources. */
   close(): void {
     if (this.#closed) return;
     this.#closed = true;
-    this.#meta.clear();
-    this.#clearLookahead();
+    this.#discard();
     if (this.#decoder.state !== "closed") {
       try {
         this.#decoder.close();
@@ -192,7 +222,12 @@ export class EncodedDecoder {
     return sequenceId > this.#window.playhead + this.#window.ahead;
   }
 
-  #clearLookahead(): void {
+  #discard(): void {
+    this.#generation++;
+    this.#submitted = 0;
+    this.#received = 0;
+    this.#pendingPacketBytes = 0;
+    this.#meta.clear();
     for (const frame of this.#lookahead.values()) frame.bitmap?.close();
     this.#lookahead.clear();
   }
@@ -222,51 +257,67 @@ export class EncodedDecoder {
     }
   }
 
-  #handleOutput(vf: globalThis.VideoFrame): void {
+  async #handleOutput(vf: globalThis.VideoFrame): Promise<void> {
+    if (this.#closed) return;
     const sequenceId = vf.timestamp;
-    const meta = this.#meta.get(sequenceId);
-    this.#meta.delete(sequenceId);
+    const entries = this.#meta.get(sequenceId);
+    const meta = entries?.shift();
+    if (!meta) {
+      this.#fail("WebCodecs returned a frame without a matching packet");
+      return;
+    }
+    if (!entries?.length) this.#meta.delete(sequenceId);
+    this.#received++;
+    this.#pendingPacketBytes -= meta.bytes;
 
     // Pre-roll frames strictly before the window are never needed; close without GPU readback.
-    if (this.#closed || this.#beforeWindow(sequenceId)) {
-      vf.close();
+    if (this.#beforeWindow(sequenceId)) return;
+    const width = vf.displayWidth || vf.codedWidth;
+    const height = vf.displayHeight || vf.codedHeight;
+    const byteLength = width * height * 4;
+    if (
+      this.#pendingBitmaps >= MAX_PENDING_BITMAPS ||
+      this.#pendingBitmapBytes + byteLength > MAX_PENDING_BITMAP_BYTES
+    ) {
+      this.#fail("WebCodecs bitmap backlog exceeded its limit");
       return;
     }
 
-    const width = vf.displayWidth || vf.codedWidth;
-    const height = vf.displayHeight || vf.codedHeight;
-    void createImageBitmap(vf)
-      .then((bitmap) => {
-        if (this.#closed || this.#beforeWindow(sequenceId)) {
-          bitmap.close();
-          return;
-        }
-        const frame: ProtocolVideoFrame = {
-          sequenceId,
-          timestampUs: meta?.timestampUs ?? 0,
-          keyframe: meta?.keyframe ?? false,
-          last: meta?.last ?? false,
-          width,
-          height,
-          format: "rgba",
-          matrix: "bt709",
-          fullRange: true,
-          strides: [width * 4, 0, 0],
-          planes: [EMPTY, EMPTY, EMPTY],
-          bitmap,
-          byteLength: width * height * 4,
-        };
-        if (this.#afterWindow(sequenceId)) {
-          this.#holdLookahead(frame);
-        } else {
-          this.onFrame(frame);
-        }
-      })
-      .catch((err: unknown) => {
-        if (!this.#closed) this.onError(`WebCodecs bitmap creation failed: ${String(err)}`);
-      })
-      .finally(() => {
-        vf.close();
-      });
+    const generation = this.#generation;
+    this.#pendingBitmaps++;
+    this.#pendingBitmapBytes += byteLength;
+    let bitmap: ImageBitmap | undefined;
+    try {
+      bitmap = await createImageBitmap(vf);
+      if (generation !== this.#generation || this.#beforeWindow(sequenceId)) {
+        bitmap.close();
+        return;
+      }
+      const frame: ProtocolVideoFrame = {
+        sequenceId,
+        timestampUs: meta.timestampUs,
+        keyframe: meta.keyframe,
+        last: meta.last,
+        width,
+        height,
+        format: "rgba",
+        matrix: "bt709",
+        fullRange: true,
+        strides: [width * 4, 0, 0],
+        planes: [EMPTY, EMPTY, EMPTY],
+        bitmap,
+        byteLength,
+      };
+      if (this.#afterWindow(sequenceId)) this.#holdLookahead(frame);
+      else this.onFrame(frame);
+    } catch (err) {
+      bitmap?.close();
+      if (generation === this.#generation) {
+        this.#fail(`WebCodecs bitmap creation failed: ${String(err)}`);
+      }
+    } finally {
+      this.#pendingBitmaps--;
+      this.#pendingBitmapBytes -= byteLength;
+    }
   }
 }

@@ -1,7 +1,5 @@
-//! The form frames travel in, which the listener decides. A viewer on this machine is sent the decoded planes, which
-//! cost nothing to make and are what it draws. A viewer on another machine is sent each frame as a JPEG no larger than
-//! [`EDGE`]: a tenth to a twentieth of the bytes, which a network carries at full rate where the planes would not. The
-//! JPEG is made once per frame, however many viewers are sent it (see [`SharedFrame::compressed`]).
+//! Decoded frames travel as planes locally or as a shared JPEG remotely. Independent viewers that negotiate
+//! WebCodecs instead receive the original packets (see `encoded`).
 
 use crate::access::Policy;
 use api_types::playback::envelope;
@@ -12,7 +10,7 @@ use playback::SharedFrame;
 /// The longest side of a frame sent as a JPEG, in pixels.
 const EDGE: u32 = 1920;
 
-/// How a listener's viewers are sent frames.
+/// How a listener sends frames decoded by the server.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Wire {
     /// The decoded planes as they are.

@@ -69,10 +69,19 @@ impl Setup<'_> {
     pub(super) fn opened_message(
         &self,
         timeline: &Timeline,
-        frame_bytes: u64,
+        raw_frame_bytes: u64,
         lanes: &lanes::Lanes,
         catalogs: &CatalogFeed,
     ) -> ServerMessage {
+        // The same window must fit both native WebCodecs frames and a switch to JPEG during playback.
+        let mut frame_bytes = self.wire.frame_bytes(self.size, raw_frame_bytes);
+        if let Some(cache) = &self.gop_cache {
+            let info = cache.info();
+            let native = u64::from(info.coded_width)
+                .saturating_mul(u64::from(info.coded_height))
+                .saturating_mul(4);
+            frame_bytes = frame_bytes.max(native);
+        }
         ServerMessage::Opened {
             protocol: PLAYBACK_PROTOCOL,
             frame_count: timeline.len(),

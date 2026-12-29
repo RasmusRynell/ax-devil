@@ -139,6 +139,7 @@ version = "0.1.0-beta.1"
 dependencies = [
  "api-types",
  "axum",
+ "base64 0.22.1",
  "bytes",
  "bzip2-rs",
  "camera",

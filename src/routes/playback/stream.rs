@@ -61,7 +61,10 @@ enum Next {
 struct Playing<'a, I> {
     session: &'a mut Session,
     encoded: Option<EncodedFeeder>,
-    encoded_active: bool,
+    /// What the viewer asked for, before the authority limits it.
+    asked: Want,
+    /// The window driving server decoding, absent while the viewer receives encoded packets.
+    decoded: Option<Want>,
     gate: Gate,
     lanes: Lanes,
     catalogs: CatalogFeed,
@@ -95,29 +98,25 @@ pub(super) async fn stream(
     // What the viewer is told comes from the source it joined, which can be older than this open.
     let spec = session.spec();
     let timeline = spec.timeline.clone();
-    let jpeg_frame_bytes = setup.wire.frame_bytes(setup.size, spec.frame_bytes as u64);
-    let frame_bytes = match &setup.gop_cache {
-        Some(cache) => {
-            let info = cache.info();
-            let native = u64::from(info.coded_width)
-                .saturating_mul(u64::from(info.coded_height))
-                .saturating_mul(4);
-            native.max(jpeg_frame_bytes)
-        }
-        None => jpeg_frame_bytes,
-    };
     let last = timeline.last();
     let location = video_location(&setup.entry.video);
     gate.open(timeline.clone());
     let lanes = Lanes::open(&setup, timeline.clone(), location.clone());
     let catalogs = CatalogFeed::new(setup.library, setup.audience, setup.session);
-    let opened = text(&setup.opened_message(&timeline, frame_bytes, &lanes, &catalogs));
+    let opened = text(&setup.opened_message(&timeline, spec.frame_bytes as u64, &lanes, &catalogs));
     let encoded = setup.gop_cache.map(|cache| EncodedFeeder::new(cache, last));
     // The overlays stop with `Playing`, which goes when the session ends, a revoked one included.
     let mut playing = Playing {
         session,
         encoded,
-        encoded_active: false,
+        asked: Want {
+            playhead: setup.start_frame.unwrap_or(0).min(last),
+            ahead: INITIAL_AHEAD,
+            behind: INITIAL_BEHIND,
+            direction: Direction::Forward,
+            priority: Priority::default(),
+        },
+        decoded: None,
         gate: gate.clone(),
         lanes,
         catalogs,
@@ -136,15 +135,8 @@ pub(super) async fn stream(
         failures: 0,
         data: (INITIAL_AHEAD, INITIAL_BEHIND),
     };
-    playing.refresh()?;
     // Decoding starts at the first frame the viewer shows while the messages below are on their way.
-    playing.ask(Want {
-        playhead: setup.start_frame.unwrap_or(0).min(last),
-        ahead: INITIAL_AHEAD,
-        behind: INITIAL_BEHIND,
-        direction: Direction::Forward,
-        priority: Priority::default(),
-    })?;
+    playing.refresh()?;
     playing.send(opened).await?;
     playing
         .send(Message::Binary(envelope::timeline(&timeline)))
@@ -153,51 +145,45 @@ pub(super) async fn stream(
 }
 
 impl<I: Incoming> Playing<'_, I> {
-    fn sync_encoded(&mut self, reset: bool) {
-        if self.encoded_active
-            && let (Some(feeder), Some(applied)) = (&mut self.encoded, self.gate.applied())
-        {
-            if reset {
+    /// Rejudge the latest window even without a new request. Only an independent viewer may see GOP pre-roll.
+    fn set_window(&mut self, asked: Option<Want>) -> Flow<()> {
+        if let Some(want) = asked {
+            self.asked = want;
+        }
+        let (applied, own) = self.gate.demand(self.asked)?;
+        let refused = self.gate.take_refused();
+        if let Some(feeder) = self.encoded.as_mut().filter(|_| own) {
+            // A brief switch to Follow can drop queued packets even if the latest authority is already Own.
+            if self.decoded.take().is_some() || refused {
+                self.session.clear_want();
                 feeder.reset();
             }
             feeder.set_want(applied);
+        } else if asked.is_some() || self.decoded != Some(applied) {
+            self.session.want(applied);
+            self.decoded = Some(applied);
         }
+        self.lanes.follow(applied, self.data);
+        self.file_scopes
+            .authority(self.lanes.overlays(), own, refused);
+        Ok(())
     }
 
-    /// Gives the session `want` as the authority allows it, and the overlays the data window inside it.
-    fn ask(&mut self, want: Want) -> Flow<()> {
-        let active = self.encoded.is_some() && self.gate.is_own();
-        let transitioned = active != self.encoded_active;
-        self.encoded_active = active;
-        if transitioned && active {
-            self.session.clear_want();
+    /// Reuse the lease and its pending window so exports, inspections and the viewer's clock survive decoder failure.
+    fn fallback_to_jpeg(&mut self) -> Flow<()> {
+        if self.encoded.take().is_some() {
+            self.refresh()?;
         }
-        self.gate.ask(self.session, want, !active)?;
-        self.sync_encoded(transitioned);
-        self.lanes.follow(self.gate.applied(), self.data);
         Ok(())
     }
 
     /// Judges the viewer's last want again, after the authority changed or as the presenter's clock moves, then
     /// gives the overlays back the data the writer dropped, which they offer again inside the window now.
     fn refresh(&mut self) -> Flow<()> {
-        let active = self.encoded.is_some() && self.gate.is_own();
-        let transitioned = active != self.encoded_active;
-        self.encoded_active = active;
-        if transitioned && active {
-            self.session.clear_want();
-        }
-        self.gate
-            .refresh(self.session, transitioned && !active, !active)?;
-        self.sync_encoded(transitioned);
-        self.lanes.follow(self.gate.applied(), self.data);
+        self.set_window(None)?;
         for event in self.gate.take_rejected() {
             self.lanes.undelivered(&event);
         }
-        // The held File scope questions are answered again once the viewer owns, or if the writer refused one.
-        let (own, refused) = (self.gate.is_own(), self.gate.take_refused());
-        self.file_scopes
-            .authority(self.lanes.overlays(), own, refused);
         Ok(())
     }
 
@@ -207,8 +193,9 @@ impl<I: Incoming> Playing<'_, I> {
         match message {
             Some(Ok(ClientMessage::Want(wire))) => {
                 self.data = (wire.data_ahead, wire.data_behind);
-                self.ask(want(wire))
+                self.set_window(Some(want(wire)))
             }
+            Some(Ok(ClientMessage::FallbackToJpeg)) => self.fallback_to_jpeg(),
             Some(Ok(ClientMessage::LanePolicy {
                 lane,
                 revision,
@@ -347,11 +334,7 @@ impl<I: Incoming> Playing<'_, I> {
                 }
                 next = next(
                     self.session,
-                    if self.encoded_active {
-                        self.encoded.as_mut()
-                    } else {
-                        None
-                    },
+                    self.encoded.as_mut().filter(|_| self.decoded.is_none()),
                     &mut self.catalogs,
                     &mut self.inspections,
                     &mut self.exports,
@@ -410,17 +393,20 @@ impl<I: Incoming> Playing<'_, I> {
                 .map(Some)
             }
             Next::EncodedPacket(result) => match result {
-                Ok((sequence_id, message)) => Ok(Some(Outgoing::frame(message, sequence_id))),
-                Err(error) => Err(End::Failed(error.at(self.location.clone()))),
+                Ok((sequence_id, message)) => Ok(Some(Outgoing::encoded(message, sequence_id))),
+                Err(error) => {
+                    tracing::warn!(
+                        "Falling back to JPEG after a packet read failed: {}",
+                        error.reason
+                    );
+                    self.fallback_to_jpeg()?;
+                    Ok(None)
+                }
             },
         }
     }
 }
 
-/// The next thing to send: the catalogs', inspections', exports' and file queries' messages and the lanes' notices, then
-/// the cache when it is due, then their data or the next frame, whichever ranks first, the data first on a tie. The
-/// cache comes before the frames so a continuous flow of them cannot starve it. The lanes hold an item back while
-/// a frame ranks before it; the rank is read again on every call.
 async fn next_video(session: &mut Session, encoded: Option<&mut EncodedFeeder>) -> Next {
     if let Some(feeder) = encoded {
         Next::EncodedPacket(feeder.next_packet().await)
@@ -429,7 +415,8 @@ async fn next_video(session: &mut Session, encoded: Option<&mut EncodedFeeder>) 
     }
 }
 
-// All seven stream feeds are polled inside one `tokio::select!`; bundling them into a struct would borrow `self` as a whole.
+/// Send notices and cache updates first, then compare the next video and lane ranks. Ties favor lane data.
+// The feeds are polled in one select. Bundling them would borrow all of `self`.
 #[allow(clippy::too_many_arguments)]
 async fn next(
     session: &mut Session,
@@ -441,10 +428,9 @@ async fn next(
     cached: &mut CachedFeed,
     lanes: &mut Lanes,
 ) -> Next {
-    let rank = if encoded.is_some() {
-        None
-    } else {
-        session.next_rank()
+    let rank = match &encoded {
+        Some(feeder) => feeder.next_rank(),
+        None => session.next_rank(),
     };
     tokio::select! {
         biased;

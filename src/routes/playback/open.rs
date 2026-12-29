@@ -154,6 +154,7 @@ pub(super) async fn open_video<T: Send + 'static>(
                 // came early has nothing to apply to yet.
                 Some(Ok(
                     ClientMessage::Want(_)
+                    | ClientMessage::FallbackToJpeg
                     | ClientMessage::LanePolicy { .. }
                     | ClientMessage::Prepare { .. }
                     | ClientMessage::Catalog { .. }

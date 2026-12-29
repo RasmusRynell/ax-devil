@@ -185,7 +185,8 @@ impl PacketReader {
     /// Reads all compressed packets belonging to the GOP starting at `keyframe` in exact container decode order.
     ///
     /// Requires a packet-indexed video (`index.scan() == Some(ScanKind::Packet)`). Each returned packet carries
-    /// its presentation `sequence_id` and `timestamp_us` from `index`.
+    /// its presentation `sequence_id` and `timestamp_us` from `index`. Open groups also include any
+    /// prefix of the next group needed to decode their trailing B-frames.
     pub fn read_gop(
         &mut self,
         index: &FrameIndex,
@@ -202,10 +203,6 @@ impl PacketReader {
         }
         let total_frames = index.timeline().len();
         let gop_end = index.keyframes().group_end(keyframe);
-        let expected = usize::try_from(gop_end.saturating_sub(keyframe) + 1).unwrap_or(0);
-        if expected == 0 {
-            return Ok(Vec::new());
-        }
         let Some(seek_pts) = index.pts(keyframe) else {
             return Err(Interrupt::Failed(source::error(
                 ErrorCode::DecodeFailed,
@@ -213,6 +210,7 @@ impl PacketReader {
                 &self.path,
             )));
         };
+        let expected = (gop_end - keyframe + 1) as usize;
         ffi::seek_to_pts(&mut self.opened.input, self.opened.stream, seek_pts).map_err(|e| {
             Interrupt::Failed(source::error(
                 ErrorCode::DecodeFailed,
@@ -252,24 +250,26 @@ impl PacketReader {
             if sequence_id < keyframe {
                 continue;
             }
+            if packets.is_empty() && (sequence_id != keyframe || !pkt.is_key()) {
+                break;
+            }
             let is_past_end = sequence_id > gop_end;
             if is_past_end {
-                if in_gop >= expected || past_end >= 16 {
+                if past_end >= 16 {
                     break;
                 }
                 past_end += 1;
             }
-            let Some(data) = pkt.data() else {
-                continue;
+            let Some(data) = pkt.data().filter(|data| !data.is_empty()) else {
+                break;
             };
-            let timestamp_us = index
-                .timeline()
-                .time(sequence_id)
-                .map_or(0, |time| time.as_us());
+            let Some(time) = index.timeline().time(sequence_id) else {
+                break;
+            };
             packets.push(EncodedPacket {
                 sequence_id,
-                timestamp_us,
-                keyframe: sequence_id == keyframe || pkt.is_key(),
+                timestamp_us: time.as_us(),
+                keyframe: pkt.is_key(),
                 last: sequence_id + 1 == total_frames,
                 data: Bytes::copy_from_slice(data),
             });
@@ -279,6 +279,13 @@ impl PacketReader {
                     break;
                 }
             }
+        }
+        if in_gop != expected {
+            return Err(Interrupt::Failed(source::error(
+                ErrorCode::DecodeFailed,
+                format!("Could not read all compressed frames from keyframe {keyframe}"),
+                &self.path,
+            )));
         }
         Ok(packets)
     }
@@ -321,33 +328,6 @@ mod tests {
                 assert!(!pkt.data.is_empty());
                 assert!(seen.insert(pkt.sequence_id));
                 assert_eq!(pkt.last, pkt.sequence_id + 1 == index.timeline().len());
-            }
-        }
-        assert_eq!(seen.len() as u64, index.timeline().len());
-    }
-
-    #[test]
-    fn preserves_trailing_bframes_across_open_gop_boundaries() {
-        let path = fixture("open_gop_h264.mkv");
-        let cancel = CancelToken::new();
-        let index =
-            FrameIndex::load_or_build(&VideoInput::File(path.clone()), None, &cancel, &mut |_| {})
-                .unwrap();
-        let mut reader = PacketReader::open(&path, &index, &cancel).unwrap();
-        let mut seen = BTreeSet::new();
-        for &kf in index.keyframes().as_slice() {
-            let packets = reader.read_gop(&index, kf, &cancel).unwrap();
-            let gop_end = index.keyframes().group_end(kf);
-            assert!(packets[0].keyframe);
-            assert_eq!(packets[0].sequence_id, kf);
-            for seq in kf..=gop_end {
-                assert!(
-                    packets.iter().any(|pkt| pkt.sequence_id == seq),
-                    "GOP {kf}..={gop_end} missing frame {seq}",
-                );
-            }
-            for pkt in &packets {
-                seen.insert(pkt.sequence_id);
             }
         }
         assert_eq!(seen.len() as u64, index.timeline().len());

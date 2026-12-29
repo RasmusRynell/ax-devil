@@ -315,28 +315,6 @@ fn run_encode_job(job: EncodeJob) {
     }
 }
 
-/// Attaches an already-opened track and its measured mean item size to `source` without running the load pool.
-pub(crate) fn attach_loaded(
-    shared: &Arc<Shared>,
-    source: usize,
-    opened: Arc<dyn TrackRead>,
-    mean: u32,
-) {
-    // Kept alive inside `state.sources[source].listener` until the viewer closes. Registered before the load is
-    // recorded, so a publication in between is not missed.
-    let listener: Arc<dyn Fn() + Send + Sync> = {
-        let (shared, track) = (Arc::clone(shared), Arc::clone(&opened));
-        Arc::new(move || published(&shared, source, &*track))
-    };
-    opened.on_change(Arc::downgrade(&listener));
-    shared.update(|state| {
-        if !state.closed && source < state.sources.len() {
-            state.sources[source].listener = Some(listener);
-        }
-        state.finish_load(source, Ok((opened.clone(), mean)), &shared.timeline);
-    });
-}
-
 /// Loads one source's track, records how it went, and schedules encoding if the viewer's window needs samples.
 /// A cancelled load records nothing.
 fn run_load(
@@ -354,8 +332,21 @@ fn run_load(
             return;
         }
     };
-    let mean = opened.mean_item_bytes(&shared.cancel);
-    attach_loaded(shared, source, opened, mean);
+    let mean = opened
+        .cached_mean_item_bytes()
+        .unwrap_or_else(|| opened.mean_item_bytes(&shared.cancel));
+    // Register before recording the load so a publication in between is not missed.
+    let listener: Arc<dyn Fn() + Send + Sync> = {
+        let (shared, track) = (Arc::clone(shared), Arc::clone(&opened));
+        Arc::new(move || published(&shared, source, &*track))
+    };
+    opened.on_change(Arc::downgrade(&listener));
+    shared.update(|state| {
+        if !state.closed && source < state.sources.len() {
+            state.sources[source].listener = Some(listener);
+        }
+        state.finish_load(source, Ok((opened, mean)), &shared.timeline);
+    });
     shared.align();
 }
 

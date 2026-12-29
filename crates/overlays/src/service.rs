@@ -105,20 +105,10 @@ impl OverlayService {
             cancel: foundation::CancelToken::new(),
             timeline,
         });
-        let mut cached_any = false;
+        // Even a cache hit has to validate the file on disk.
         for (index, overlay) in overlays.into_iter().enumerate() {
-            if let Some(track) = self.tracks.open_cached(&overlay)
-                && let Some(mean) = track.cached_mean_item_bytes()
-            {
-                crate::worker::attach_loaded(&shared, index, track, mean);
-                cached_any = true;
-                continue;
-            }
             self.pool
                 .spawn_load(&shared, Arc::clone(&self.tracks), index, overlay, admission);
-        }
-        if cached_any {
-            shared.align();
         }
         ViewerOverlays::new(shared, lane_sources)
     }

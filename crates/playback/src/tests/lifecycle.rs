@@ -66,7 +66,11 @@ fn sessions_of_one_key_share_one_source_and_the_last_one_out_returns_the_share()
     let pool = CachePool::new(1000);
     let registry = Registry::new(Arc::clone(&pool));
     let log = Arc::new(Log::default());
-    let open = |key: &SourceKey| registry.open(key, spec(60, 10), factory(&log, 60)).unwrap();
+    let open = |key: &SourceKey| {
+        registry
+            .open(key, spec(60, 10), factory(&log, 60), ())
+            .unwrap()
+    };
 
     let first = open(&key("a"));
     let alias = open(&key("a"));
@@ -102,14 +106,15 @@ fn a_stuck_decoder_blocks_neither_its_own_close_nor_another_source() {
             let _ = release_rx.recv_timeout(FAILSAFE);
         }
     });
-    let stuck = registry
-        .open(&key("a"), spec(60, 10), factory(&stuck_log, 60))
+    let (stuck, _) = registry
+        .open(&key("a"), spec(60, 10), factory(&stuck_log, 60), ())
         .unwrap();
-    let mut healthy = registry
+    let (mut healthy, _) = registry
         .open(
             &key("b"),
             spec(60, 10),
             factory(&Arc::new(Log::default()), 60),
+            (),
         )
         .unwrap();
 
@@ -201,14 +206,14 @@ fn a_file_reopened_right_after_its_last_viewer_left_gets_a_fresh_working_source(
     let registry = Registry::new(CachePool::new(1000));
     let log = Arc::new(Log::default());
     let video = key("a");
-    let first = registry
-        .open(&video, spec(60, 10), factory(&log, 60))
+    let (first, _) = registry
+        .open(&video, spec(60, 10), factory(&log, 60), ())
         .unwrap();
     drop(first);
     assert!(registry.attach(&video).is_none());
 
-    let mut second = registry
-        .open(&video, spec(60, 10), factory(&log, 60))
+    let (mut second, _) = registry
+        .open(&video, spec(60, 10), factory(&log, 60), ())
         .unwrap();
     second.want(want(0, 3, 0, Forward));
     let got = block_on(second.next_delivery(), FAILSAFE).expect("the fresh source delivers");
@@ -218,39 +223,40 @@ fn a_file_reopened_right_after_its_last_viewer_left_gets_a_fresh_working_source(
 }
 
 #[test]
-fn a_session_reports_the_spec_of_the_source_it_joined_never_a_stale_one() {
+fn viewers_and_exports_get_the_spec_and_details_of_the_current_opening() {
     let registry = Registry::new(CachePool::new(1000));
     let log = Arc::new(Log::default());
     let video = key("a");
 
-    let first = registry
-        .open(&video, spec(60, 10), factory(&log, 60))
+    let (first, retained) = registry
+        .open(&video, spec(60, 10), factory(&log, 60), "original")
         .unwrap();
     // Two openers racing for one file end up on one source: the second's spec is not the source's.
-    let second = registry
-        .open(&video, spec(30, 5), factory(&log, 30))
+    let (second, joined) = registry
+        .open(&video, spec(30, 5), factory(&log, 30), "replacement")
         .unwrap();
     assert_eq!(second.spec().timeline.len(), 60);
-    let retained = first.spec().clone();
+    assert_eq!(*joined, "original");
+    let old_spec = first.spec().clone();
     drop(first);
     drop(second);
+    assert!(registry.details(&video).is_none());
 
-    let reopened = registry
-        .open(&video, spec(30, 5), factory(&log, 30))
+    let (reopened, current) = registry
+        .open(&video, spec(30, 5), factory(&log, 30), "replacement")
         .unwrap();
+    assert_eq!((old_spec.timeline.len(), *retained), (60, "original"));
     assert_eq!(
-        retained.timeline.len(),
-        60,
-        "the old spec describes the old recording"
-    );
-    assert_eq!(
-        reopened.spec().timeline.len(),
-        30,
-        "the new session has the new recording"
+        (reopened.spec().timeline.len(), *current),
+        (30, "replacement")
     );
     assert_eq!(reopened.spec().keyframes.as_slice().len(), 6);
-    let attached = registry.attach(&video).unwrap();
-    assert_eq!(attached.spec().timeline.len(), 30);
+    let (attached, details) = registry.attach(&video).unwrap();
+    assert_eq!(
+        (attached.spec().timeline.len(), *details),
+        (30, "replacement")
+    );
+    assert_eq!(*registry.details(&video).unwrap(), "replacement");
 }
 
 #[test]

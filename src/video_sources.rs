@@ -11,9 +11,8 @@ use foundation::{
 };
 use media::{Cadence, Decoder, FrameIndex, ImageSequenceInput, PtsTiming, VideoInput};
 use playback::{DecoderFactory, Registry, Session, SourceKey, SourceSpec, SpanDecoder};
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::Arc;
 use workspace::VideoRef;
 
 /// A media decoder as a playback span decoder: the playback crate cannot depend on the media crate.
@@ -37,14 +36,8 @@ impl SpanDecoder for MediaDecoder {
     }
 }
 
-fn decoder_factory(
-    input: VideoInput,
-    index: Arc<FrameIndex>,
-    details: Arc<Details>,
-) -> DecoderFactory {
+fn decoder_factory(input: VideoInput, index: Arc<FrameIndex>) -> DecoderFactory {
     Arc::new(move |cancel: &CancelToken, threads: usize| {
-        // The source keeps this factory while it is open, which keeps its details findable (see `VideoSources`).
-        let _details = &details;
         let decoder = Decoder::open(&input, Arc::clone(&index), threads, cancel.clone()).map_err(
             |interrupt| match interrupt {
                 Interrupt::Failed(error) => error,
@@ -61,12 +54,26 @@ fn decoder_factory(
 
 /// What a viewer is told about a video besides its timeline, which the session carries, and what an export reads it
 /// with.
-struct Details {
+pub struct Details {
     size: FrameSize,
     warnings: Vec<String>,
     input: VideoInput,
     index: Arc<FrameIndex>,
     gop_cache: Option<Arc<GopCache>>,
+}
+
+impl Details {
+    fn viewer(&self, session: Session) -> OpenedVideo {
+        OpenedVideo {
+            session,
+            size: self.size,
+            warnings: self.warnings.clone(),
+            pts: self.index.pts_timing(),
+            cadence: self.index.cadence().cloned(),
+            frame_rate: self.index.info().frame_rate,
+            gop_cache: self.gop_cache.clone(),
+        }
+    }
 }
 
 /// A viewer of an open video.
@@ -144,51 +151,45 @@ pub(crate) fn input_of(video: &VideoRef) -> VideoInput {
 
 /// Opens viewers on videos over one playback registry.
 pub struct VideoSources {
-    registry: Registry,
+    registry: Registry<Details>,
     gop_pool: Arc<GopCachePool>,
     /// The cache folder; `media` keeps the frame indexes in a folder of their own under it.
     cache_dir: PathBuf,
-    /// The details of each open source, held weakly by what the source itself keeps (its decoder factory), so an
-    /// entry is found exactly as long as its source is open and never outlives it.
-    details: Mutex<HashMap<SourceKey, Weak<Details>>>,
 }
 
 impl VideoSources {
     /// Sources in `registry`, with their frame indexes cached under `cache_dir`.
-    pub fn new(registry: Registry, cache_dir: &Path) -> Self {
-        Self {
+    pub fn new(registry: Registry<Details>, cache_dir: &Path) -> Self {
+        let videos = Self {
             registry,
-            gop_pool: GopCachePool::new(gop_budget_for(256 * 1024 * 1024)),
+            gop_pool: GopCachePool::new(0),
             cache_dir: cache_dir.to_path_buf(),
-            details: Mutex::new(HashMap::new()),
-        }
+        };
+        videos.set_allowance(videos.registry.allowance());
+        videos
     }
 
     /// The sources, for the cache allowance and the shutdown wait.
-    pub fn registry(&self) -> &Registry {
+    pub fn registry(&self) -> &Registry<Details> {
         &self.registry
     }
 
-    /// Updates both the decoded-frame cache and the shared compressed-GOP pool from `playback.video_cache`.
+    /// Total bytes reserved for decoded frames and compressed GOPs across all open videos.
+    pub fn allowance(&self) -> usize {
+        self.registry.allowance() + self.gop_pool.budget()
+    }
+
+    /// Splits `playback.video_cache` between decoded frames and compressed GOPs.
     pub fn set_allowance(&self, bytes: usize) {
-        self.registry.set_allowance(bytes);
-        self.gop_pool.set_budget(gop_budget_for(bytes));
-    }
-
-    /// The shared compressed-GOP cache pool (for tests).
-    #[cfg(test)]
-    pub fn gop_pool(&self) -> &Arc<GopCachePool> {
-        &self.gop_pool
-    }
-
-    fn live_details(&self, key: &SourceKey) -> Option<Arc<Details>> {
-        lock(&self.details).get(key)?.upgrade()
+        let compressed = gop_budget_for(bytes);
+        self.registry.set_allowance(bytes - compressed);
+        self.gop_pool.set_budget(compressed);
     }
 
     /// The input and frame index of `video` as the viewers of its open source hold them, for an export to read the
     /// frames on a decoder of its own; `None` when nobody has it open.
     pub fn open_input(&self, video: &VideoRef) -> Option<(VideoInput, Arc<FrameIndex>)> {
-        let details = self.live_details(&source_key(video).ok()?)?;
+        let details = self.registry.details(&source_key(video).ok()?)?;
         Some((details.input.clone(), Arc::clone(&details.index)))
     }
 
@@ -241,18 +242,8 @@ impl VideoSources {
         progress: &mut dyn FnMut(f32),
     ) -> Result<OpenedVideo, Interrupt<UserError>> {
         let key = source_key(video).map_err(Interrupt::Failed)?;
-        if let Some(session) = self.registry.attach(&key)
-            && let Some(details) = self.live_details(&key)
-        {
-            return Ok(OpenedVideo {
-                session,
-                size: details.size,
-                warnings: details.warnings.clone(),
-                pts: details.index.pts_timing(),
-                cadence: details.index.cadence().cloned(),
-                frame_rate: details.index.info().frame_rate,
-                gop_cache: details.gop_cache.clone(),
-            });
+        if let Some((session, details)) = self.registry.attach(&key) {
+            return Ok(details.viewer(session));
         }
         let input = input_of(video);
         let index = Arc::new(FrameIndex::load_or_build(
@@ -262,7 +253,6 @@ impl VideoSources {
             progress,
         )?);
         let info = index.info();
-        let frame_rate = info.frame_rate;
         let size = FrameSize {
             width: info.width,
             height: info.height,
@@ -286,49 +276,25 @@ impl VideoSources {
             ))),
             _ => None,
         };
-        let details = Arc::new(Details {
+        let details = Details {
             size,
             warnings,
             input: input.clone(),
             index: Arc::clone(&index),
             gop_cache,
-        });
+        };
         let spec = SourceSpec {
             timeline: index.timeline().clone(),
             keyframes: index.keyframes().clone(),
             frame_bytes: info.frame_bytes(),
         };
-        let factory = decoder_factory(input, index, Arc::clone(&details));
-        let session = self
+        let factory = decoder_factory(input, index);
+        let (session, shared) = self
             .registry
-            .open(&key, spec, factory)
+            .open(&key, spec, factory, details)
             .map_err(Interrupt::Failed)?;
-        let mut open = lock(&self.details);
-        open.retain(|_, weak| weak.strong_count() > 0);
-        let shared = if let Some(existing) = open.get(&key).and_then(Weak::upgrade) {
-            existing
-        } else {
-            open.insert(key, Arc::downgrade(&details));
-            Arc::clone(&details)
-        };
-        drop(open);
-        Ok(OpenedVideo {
-            session,
-            size: shared.size,
-            warnings: shared.warnings.clone(),
-            pts: shared.index.pts_timing(),
-            cadence: shared.index.cadence().cloned(),
-            frame_rate,
-            gop_cache: shared.gop_cache.clone(),
-        })
+        Ok(shared.viewer(session))
     }
-}
-
-/// Locks `mutex`, ignoring poisoning: the maps behind it stay valid when a holder panics.
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 #[cfg(test)]
@@ -393,6 +359,36 @@ mod tests {
         let opened = open(&sources(cache.path()), &fixture_sequence(64, 48));
         assert!(opened.warnings.is_empty(), "{:?}", opened.warnings);
     }
+
+    #[tokio::test]
+    async fn cancelling_the_first_waiter_preserves_one_shared_gop_read() {
+        use std::task::{Context, Waker};
+
+        let dir = tempfile::tempdir().unwrap();
+        let sources = sources(dir.path());
+        sources.set_allowance(0); // A later cache hit cannot disguise a second read.
+        let video = VideoRef::File(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/video/cfr_h264_gop10_bf2.mp4"),
+        );
+        let first = open(&sources, &video);
+        let second = open(&sources, &video);
+        let a = first.gop_cache.as_ref().unwrap();
+        let b = second.gop_cache.as_ref().unwrap();
+        let mut viewers = std::pin::pin!(async { tokio::try_join!(a.get(0), b.get(0)) });
+        {
+            // Subscribe both viewers before cancelling the initiating wait or running the demux task.
+            let mut cx = Context::from_waker(Waker::noop());
+            let mut cancelled = std::pin::pin!(a.get(0));
+            assert!(cancelled.as_mut().poll(&mut cx).is_pending());
+            assert!(viewers.as_mut().poll(&mut cx).is_pending());
+        }
+        let (left, right) = tokio::time::timeout(std::time::Duration::from_secs(5), viewers)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(Arc::ptr_eq(&left, &right));
+    }
+
     #[test]
     fn checking_missing_or_invalid_media_leaves_the_registry_unchanged() {
         let dir = tempfile::tempdir().unwrap();
@@ -403,12 +399,7 @@ mod tests {
         std::fs::write(&path, b"not a video").unwrap();
         let video = VideoRef::File(path.clone());
         assert!(sources.check(&video, &CancelToken::new()).is_err());
-        assert!(
-            sources
-                .registry
-                .attach(&source_key(&video).unwrap())
-                .is_none()
-        );
+        assert!(sources.open_input(&video).is_none());
         assert_eq!(sources.registry.running_workers(), 0);
     }
 
@@ -425,11 +416,8 @@ mod tests {
         let video = VideoRef::File(path.clone());
         sources.check(&video, &CancelToken::new()).unwrap();
         assert!(
-            sources
-                .registry
-                .attach(&source_key(&video).unwrap())
-                .is_none(),
-            "a successful check registers nothing"
+            sources.open_input(&video).is_none(),
+            "a check registers nothing"
         );
         let old = open(&sources, &video);
         let workers = sources.registry.running_workers();
@@ -442,23 +430,14 @@ mod tests {
             "check must open the current bytes even while an old source is open"
         );
         assert_eq!(sources.registry.running_workers(), workers);
-        let attached = sources
-            .registry
-            .attach(&source_key(&video).unwrap())
-            .expect("old source stays open");
-        assert_eq!(attached.spec().timeline, old.session.spec().timeline);
-        drop(attached);
+        let (_, index) = sources.open_input(&video).expect("old source stays open");
+        assert_eq!(index.timeline(), &old.session.spec().timeline);
         drop(old);
+        assert!(sources.open_input(&video).is_none());
         assert!(
             sources
                 .registry
                 .wait_retired(std::time::Duration::from_secs(5))
-        );
-        assert!(
-            sources
-                .registry
-                .attach(&source_key(&video).unwrap())
-                .is_none()
         );
     }
 }

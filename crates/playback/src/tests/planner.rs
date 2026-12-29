@@ -138,14 +138,14 @@ fn decoder_threads_share_the_cores_between_all_decoders_of_all_open_sources() {
     use crate::decoder::decode_threads;
     // (cores, open sources, threads per decoder)
     let cases = [
-        (16, 1, 8),
-        (16, 2, 4),
-        (16, 4, 2),
+        (16, 1, 2),
+        (16, 2, 1),
+        (64, 4, 2),
         (16, 20, 1),
-        (4, 1, 2),
+        (4, 1, 1),
         (4, 3, 1),
         (2, 1, 1),
-        (64, 1, 8),
+        (128, 1, 8),
     ];
     for (cores, sources, expected) in cases {
         assert_eq!(

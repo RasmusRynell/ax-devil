@@ -1,6 +1,5 @@
-//! Manual release scaling benchmarks for remote sharing (`Policy::Shared` JPEG):
-//! - `scale_bench`: 1..1000 synced viewers with 12 simultaneous overlay lanes.
-//! - `independent_real_video_bench`: 1 vs 3 independent viewers on a real recording via `AX_DEVIL_BENCH_VIDEO`.
+//! Manual release benchmarks for shared playback with 12 overlay lanes or independent viewers.
+//! Use `INDEP_BENCH_WEBCODECS=1` for compressed packets on an H.264 recording of at least 2,201 frames.
 
 use crate::common::{Backend, Event, fixture};
 use crate::scale_250::{OVERLAY_LANES, os_thread_count, proc_status_value, twelve_overlays};
@@ -15,7 +14,7 @@ use sessions::{
 use std::{collections::BTreeSet, io::Write, path::PathBuf, sync::Arc, time::Instant};
 
 /// Real-world remote-sharing (`Policy::Shared` JPEG + 12 simultaneous overlays) scaling benchmark across viewer counts.
-/// Run with: `cargo test --release --test it scale_bench -- --ignored --nocapture`
+/// Run with `scripts/isolated scripts/cargo test --locked --release --test it scale_bench::scale_bench -- --ignored --nocapture`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 #[ignore = "manual release scaling benchmark"]
 async fn scale_bench() {
@@ -40,15 +39,9 @@ async fn scale_bench() {
             false,
             ax_devil::plugins::Plugins::fixed(handlers::Handlers::built_in()),
             |state| {
-                state.policy = Arc::new(Policy::Shared {
-                    password: Arc::new(std::sync::RwLock::new(None)),
-                });
-                state.gate = Arc::new(ConnectionGate::new(Limits {
-                    sockets: (n * 4).max(4096),
-                    pending: (n * 2).max(2048),
-                    peer_sockets: (n * 4).max(4096),
-                    peer_pending: (n * 2).max(2048),
-                }));
+                state.policy = Arc::new(Policy::shared(None));
+                // All viewers reach the server through one loopback address.
+                state.gate = Arc::new(ConnectionGate::new(Limits::behind_proxy()));
             },
         )
         .await;
@@ -225,8 +218,8 @@ async fn scale_bench() {
 }
 
 /// Real-world independent-viewer benchmark on a real video passed via `AX_DEVIL_BENCH_VIDEO`.
-/// Simulates 1 and 3 independent viewers at distinct GOPs playing 100 frames each + mid-GOP seeks over `Policy::Shared` JPEG.
-#[tokio::test]
+/// Measures 100 frames each and mid-GOP seeks, using the requested transport throughout.
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 #[ignore = "real-video independent playback benchmark; set AX_DEVIL_BENCH_VIDEO=/path/to/video"]
 async fn independent_real_video_bench() {
     let video_path = std::env::var("AX_DEVIL_BENCH_VIDEO")
@@ -240,8 +233,14 @@ async fn independent_real_video_bench() {
         })
         .filter(|v: &Vec<usize>| !v.is_empty())
         .unwrap_or_else(|| vec![1, 3]);
-    let mut out = String::from(
-        "\n=== Independent viewers real-video benchmark (Policy::Shared JPEG) ===\n\
+    let use_webcodecs = std::env::var("INDEP_BENCH_WEBCODECS").ok().as_deref() == Some("1");
+    let mode = if use_webcodecs {
+        "H.264 packets"
+    } else {
+        "JPEG"
+    };
+    let mut out = format!(
+        "\n=== Independent viewers real-video benchmark (Policy::Shared {mode}) ===\n\
          viewers | open_ms | 100f_ms | eff_fps | max_gap | seek_ms | mb_per_s\n\
          --------+---------+---------+---------+---------+---------+---------\n",
     );
@@ -251,15 +250,9 @@ async fn independent_real_video_bench() {
             false,
             ax_devil::plugins::Plugins::fixed(handlers::Handlers::built_in()),
             |state| {
-                state.policy = Arc::new(Policy::Shared {
-                    password: Arc::new(std::sync::RwLock::new(None)),
-                });
-                state.gate = Arc::new(ConnectionGate::new(Limits {
-                    sockets: (n * 4).max(128),
-                    pending: (n * 2).max(64),
-                    peer_sockets: (n * 4).max(128),
-                    peer_pending: (n * 2).max(64),
-                }));
+                state.policy = Arc::new(Policy::shared(None));
+                // All viewers reach the server through one loopback address.
+                state.gate = Arc::new(ConnectionGate::new(Limits::behind_proxy()));
             },
         )
         .await;
@@ -293,7 +286,6 @@ async fn independent_real_video_bench() {
             seats.push(seat);
         }
 
-        let use_webcodecs = std::env::var("INDEP_BENCH_WEBCODECS").ok().as_deref() == Some("1");
         let starts = [100u64, 800, 1600, 350, 1100, 1850, 600, 1350, 2100];
         let t_open = Instant::now();
         let viewers = futures_util::future::join_all((0..n).map(|_| backend.viewer())).await;
@@ -308,11 +300,21 @@ async fn independent_real_video_bench() {
                 } else {
                     viewer.open(&ticket, Some(start)).await;
                 }
-                let _ = viewer.opened().await;
+                let opened = viewer.opened().await;
+                assert_eq!(
+                    opened.encoded.is_some(),
+                    use_webcodecs,
+                    "unexpected transport"
+                );
+                assert!(
+                    opened.frame_count > 2200,
+                    "use a recording with at least 2,201 frames"
+                );
                 viewer.want(start, 50, 8, Direction::Forward).await;
                 let mut early = BTreeSet::new();
                 loop {
                     match viewer.next().await {
+                        Event::Frame(_) if use_webcodecs => panic!("unexpected JPEG fallback"),
                         Event::Frame(f) => {
                             if f.sequence_id == start {
                                 break;
@@ -355,6 +357,7 @@ async fn independent_real_video_bench() {
                 viewer.want(playhead, 50, 8, Direction::Forward).await;
                 while got.len() < 100 {
                     let received = match viewer.next().await {
+                        Event::Frame(_) if use_webcodecs => panic!("unexpected JPEG fallback"),
                         Event::Frame(f) => Some((f.sequence_id, f.planes.len())),
                         Event::EncodedPacket(p) => Some((p.sequence_id, p.data.len())),
                         _ => None,
@@ -402,6 +405,7 @@ async fn independent_real_video_bench() {
                 viewer.want(target, 50, 8, Direction::Forward).await;
                 loop {
                     match viewer.next().await {
+                        Event::Frame(_) if use_webcodecs => panic!("unexpected JPEG fallback"),
                         Event::Frame(f) if f.sequence_id == target => break,
                         Event::EncodedPacket(p) if p.sequence_id == target => break,
                         _ => {}

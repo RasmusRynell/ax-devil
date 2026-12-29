@@ -8,7 +8,7 @@
 
 import { decodeJpeg } from "./jpeg";
 import type { Window } from "./FrameBuffer";
-import type { ClientMessage } from "./protocol";
+import type { ClientMessage, EncodedVideoWire } from "./protocol";
 import { EncodedDecoder, probeSupportedWebCodecs } from "./webcodecs";
 import { decode, Inbox, transferablesOf, type Incoming, type Received } from "./wire";
 
@@ -40,6 +40,29 @@ function sendJson(message: ClientMessage): void {
   const text = JSON.stringify(message);
   if (!opening && socket?.readyState === WebSocket.OPEN) socket.send(text);
   else held.push(text);
+}
+
+function startDecoder(info: EncodedVideoWire): void {
+  encodedDecoder?.close();
+  // Configuration can fail inside the constructor. Leave queued packets without a decoder in that case too.
+  let failed = false;
+  const fallback = () => {
+    if (failed) return;
+    failed = true;
+    encodedDecoder = undefined;
+    sendJson({ type: "FallbackToJpeg" });
+  };
+  try {
+    const decoder = new EncodedDecoder(
+      info,
+      (frame) => deliver({ type: "envelope", envelope: { kind: "frame", frame } }),
+      fallback,
+    );
+    if (!failed) encodedDecoder = decoder;
+  } catch {
+    fallback();
+  }
+  if (lastWindow) encodedDecoder?.want(lastWindow);
 }
 
 function deliver(incoming: Incoming): void {
@@ -87,25 +110,11 @@ scope.onmessage = ({ data }) => {
         incoming.message.type === "Opened" &&
         incoming.message.encoded
       ) {
-        encodedDecoder?.close();
-        encodedDecoder = new EncodedDecoder(
-          incoming.message.encoded,
-          (frame) => deliver({ type: "envelope", envelope: { kind: "frame", frame } }),
-          (reason) => {
-            encodedDecoder?.close();
-            encodedDecoder = undefined;
-            deliver({ type: "malformed", reason, recoverable: "webcodecs" });
-          },
-        );
-        if (lastWindow) encodedDecoder.want(lastWindow);
+        startDecoder(incoming.message.encoded);
       }
       inbox.push(incoming);
     };
-    opened.onclose = ({ code }) => {
-      encodedDecoder?.close();
-      encodedDecoder = undefined;
-      inbox.push({ type: "closed", code });
-    };
+    opened.onclose = ({ code }) => inbox.push({ type: "closed", code });
   } else if (data.type === "send") {
     if (data.message.type === "Want") {
       lastWindow = data.message;

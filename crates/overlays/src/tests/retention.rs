@@ -4,13 +4,14 @@
 use foundation::{MediaTime, Timeline};
 use scene::MatchBasis;
 use scene::matching::MatchPolicy;
+use scene_store::Admission;
 
 use super::{
-    Env, shown,
+    Env, Sent, next, sample_ids, shown, until_ready,
     viewer_model::{Rig, backward, evicted, exact, samples, sticky},
     want,
 };
-use crate::{OverlayEvent, state::READY_PER_SOURCE, window::FIRST_NON_SAMPLE};
+use crate::{OverlayEvent, window::FIRST_NON_SAMPLE};
 
 #[test]
 fn a_sticky_sample_that_stays_selected_across_a_jump_is_neither_evicted_nor_sent_again() {
@@ -228,36 +229,29 @@ fn the_most_urgent_sample_is_encoded_when_the_ready_items_are_full_of_worse_ones
     assert_eq!(rig.state.sources[0].ready.len(), 3, "the worst makes room");
 }
 
-/// Samples of 1 box, then `blockers` of 20 that do not fit beside the first, then two of 1 that do.
-fn blocked_then_small(blockers: usize) -> Rig {
+#[tokio::test]
+async fn a_viewer_reaches_small_samples_past_a_run_of_oversized_cached_items() {
     let env = Env::new();
-    let counts: Vec<u32> = [1]
-        .into_iter()
-        .chain(std::iter::repeat_n(20, blockers))
-        .chain([1, 1])
-        .collect();
-    let mut rig = Rig::boxes(&env, &counts, 1);
+    // Measuring every item warms the shared cache before the next viewer opens the same file.
+    let rig = Rig::boxes(&env, &[1, 20, 20, 20, 20, 20, 20, 20, 20, 1, 1], 1);
     let small = rig.sizes[0];
     assert!(rig.sizes[1] > 2 * small, "the blockers are large");
-    rig.budget_bytes(3 * small);
-    rig.policy(0, 1, shown().0.expect("policy"), true);
-    rig.want(want(0, 0, counts.len() as u32 - 1));
-    rig.pump();
-    rig
-}
+    let mut viewer = env.service.open_viewer(
+        vec![Some(rig.state.sources[0].overlay.clone())],
+        rig.timeline.clone(),
+        3 * small,
+        Admission::Reuse,
+    );
+    until_ready(&mut viewer, &[0]).await;
+    viewer.set_policy(0, 1, shown().0, true);
+    viewer.want(want(0, 0, 10));
 
-#[test]
-fn a_sample_that_does_not_fit_does_not_hold_back_the_smaller_ones_after_it() {
-    let rig = blocked_then_small(1);
-    assert_eq!(rig.sent(), [0, 2, 3]);
-    rig.check();
-}
-
-#[test]
-fn smaller_samples_are_reached_past_more_blocked_ones_than_the_ready_items_hold() {
-    let rig = blocked_then_small(READY_PER_SOURCE + 1);
-    assert_eq!(rig.sent(), [0, 6, 7]);
-    rig.check();
+    let mut sent = Sent::default();
+    while sent.samples.len() < 3 {
+        sent.record(next(&mut viewer).await);
+    }
+    assert_eq!(sample_ids(&sent), [0, 9, 10]);
+    assert!(sent.evicts.is_empty());
 }
 
 #[test]

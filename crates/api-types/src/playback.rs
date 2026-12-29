@@ -94,6 +94,9 @@ pub enum ClientMessage {
     },
     /// Replaces the viewer's window.
     Want(Want),
+    /// Stops WebCodecs delivery for this stream and resends its current window as JPEG.
+    /// Ignored on streams that did not negotiate encoded video.
+    FallbackToJpeg,
     /// Replaces how one lane selects samples and whether it wants any; a higher revision resends the lane's Frame Maps.
     LanePolicy {
         /// The lane's position in `Opened.lanes`.

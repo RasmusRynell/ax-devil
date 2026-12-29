@@ -84,8 +84,7 @@ impl Shared {
         }
     }
 
-    /// Runs `change` on the state, fills ready items inline from the shared item cache, schedules worker encodes only
-    /// on cache misses, and wakes the consumer.
+    /// Runs `change`, fills ready items from the cache, schedules remaining work and wakes the consumer.
     pub(crate) fn update<T>(self: &Arc<Self>, change: impl FnOnce(&mut State) -> T) -> T {
         let (result, to_schedule) = {
             let mut state = self.lock();
@@ -302,8 +301,8 @@ impl State {
         }
     }
 
-    /// Fills each loaded source's `ready` buffer inline from `scene-store`'s in-memory item cache, returning only
-    /// the sources that hit a cache miss and need the shared encode worker pool.
+    /// Fills each source from the cache for one turn. Even a full turn of hits can leave work for a worker
+    /// when oversized items were parked and the consumer has nothing to send.
     pub(crate) fn fill_ready_cached(&mut self) -> Vec<usize> {
         if self.closed {
             return Vec::new();
@@ -315,8 +314,9 @@ impl State {
             {
                 continue;
             }
+            let mut next = self.next_encode(source);
             for _ in 0..READY_PER_SOURCE {
-                let Some((sample, data_revision)) = self.next_encode(source) else {
+                let Some((sample, data_revision)) = next else {
                     break;
                 };
                 let cached = match &self.sources[source].load {
@@ -325,15 +325,15 @@ impl State {
                         .and_then(|index| track.cached_item_in(held, index)),
                     _ => None,
                 };
-                if let Some(item) = cached {
-                    self.finish_encode(source, data_revision, sample, item, None);
-                } else {
-                    if !self.sources[source].encode_scheduled {
-                        self.sources[source].encode_scheduled = true;
-                        to_schedule.push(source);
-                    }
+                let Some(item) = cached else {
                     break;
-                }
+                };
+                self.finish_encode(source, data_revision, sample, item, None);
+                next = self.next_encode(source);
+            }
+            if next.is_some() && !self.sources[source].encode_scheduled {
+                self.sources[source].encode_scheduled = true;
+                to_schedule.push(source);
             }
         }
         to_schedule

@@ -1,5 +1,4 @@
-//! How much memory the decoded-frame cache may use: the `playback.video_cache` setting, applied at startup and on
-//! every change.
+//! The memory shared by decoded frames and compressed GOPs, applied at startup and on every setting change.
 
 use crate::video_sources::VideoSources;
 use playback::{CachePool, Registry};
@@ -66,7 +65,6 @@ pub fn start(settings: &Settings, cache_dir: &Path) -> Arc<VideoSources> {
     tracing::info!("Video cache: {} MiB", bytes as u64 / MIB);
     let registry = Registry::new(CachePool::new(bytes));
     let videos = Arc::new(VideoSources::new(registry, cache_dir));
-    videos.set_allowance(bytes);
     follow(settings, Arc::clone(&videos), available);
     videos
 }
@@ -79,15 +77,13 @@ pub fn follow(
     available_memory: Option<u64>,
 ) -> JoinHandle<()> {
     let mut changes = settings.subscribe();
-    let mut applied = allowance(VideoCache::of(&settings.state()), available_memory);
     tokio::spawn(async move {
         while changes.changed().await.is_ok() {
             let setting = VideoCache::of(&changes.borrow_and_update());
             let bytes = allowance(setting, available_memory);
-            if bytes == applied {
+            if bytes == videos.allowance() {
                 continue;
             }
-            applied = bytes;
             tracing::info!("Video cache: {} MiB", bytes as u64 / MIB);
             let videos = Arc::clone(&videos);
             // Shrinking frees frames and compressed GOPs, so it stays off the async workers.
@@ -133,16 +129,18 @@ mod tests {
             Registry::new(pool.clone()),
             folder.path(),
         ));
-        let task = follow(&settings, videos, Some(4 * GIB));
+        let task = follow(&settings, Arc::clone(&videos), Some(4 * GIB));
         let save = |cache: serde_json::Value| {
             settings.update(SETTING, |_| Some(cache)).unwrap();
         };
         let resized = async |expected: u64| {
-            while pool.allowance() as u64 != expected {
+            while videos.allowance() as u64 != expected {
                 tokio::task::yield_now().await;
             }
+            assert!((1..expected).contains(&(pool.allowance() as u64)));
         };
 
+        assert_eq!(videos.allowance() as u64, GIB);
         save(json!(512));
         tokio::time::timeout(std::time::Duration::from_secs(10), resized(512 * MIB))
             .await

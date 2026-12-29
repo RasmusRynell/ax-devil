@@ -18,8 +18,8 @@ const MAX_CONCURRENT_DECODES = 4;
 export type Incoming =
   | { type: "message"; message: ServerMessage }
   | { type: "envelope"; envelope: Envelope }
-  /** A message that breaks the protocol; `recoverable: "webcodecs"` reopens with JPEG fallback instead of failing. */
-  | { type: "malformed"; reason: string; recoverable?: "webcodecs" }
+  /** A message that breaks the protocol. */
+  | { type: "malformed"; reason: string }
   /** The socket closed, however it ended; `code` is its close code, 1006 when it dropped without one. */
   | { type: "closed"; code: number };
 
