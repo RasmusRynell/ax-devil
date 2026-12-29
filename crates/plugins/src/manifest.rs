@@ -454,7 +454,8 @@ fn resolve_program(items: &[String], folder: &Path) -> Result<Vec<OsString>, Man
     for item in rest {
         let own = folder.join(item);
         resolved.push(if !item.starts_with('-') && own.exists() {
-            own.into_os_string()
+            // MSYS sh cannot open a script through the verbatim prefix of a Windows canonical path.
+            dunce::simplified(&own).as_os_str().to_owned()
         } else {
             item.into()
         });

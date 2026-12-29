@@ -53,7 +53,7 @@ async fn a_task_streams_its_progress_and_its_error_and_a_lane_is_read_in_part() 
         &entry.overlays[0].slot,
     );
 
-    let run = |out: &str| {
+    let run = |out: &std::path::Path| {
         serde_json::json!({
             "session": session, "item": item, "entry": entry.id.as_str(),
             "lanes": { "lane": slot }, "video": false, "options": { "out": out },
@@ -61,13 +61,17 @@ async fn a_task_streams_its_progress_and_its_error_and_a_lane_is_read_in_part() 
         .to_string()
     };
     let path = "/api/tasks/derived-count/run";
-    let lines = json_lines(&request(&backend, "POST", path, &run("/tmp/out")).await);
+    let out = home.path().join("out");
+    let lines = json_lines(&request(&backend, "POST", path, &run(&out)).await);
     assert_eq!(lines.len(), 3, "{lines:?}");
     assert_eq!(lines[0]["progress"]["total"], 4);
-    assert_eq!(lines[1]["progress"]["text"], "demo|/tmp/out");
+    assert_eq!(
+        lines[1]["progress"]["text"],
+        format!("demo|{}", out.display())
+    );
     assert_eq!(lines[2], serde_json::json!({ "done": {} }));
 
-    let lines = json_lines(&request(&backend, "POST", path, &run("/tmp/fail")).await);
+    let lines = json_lines(&request(&backend, "POST", path, &run(&home.path().join("fail"))).await);
     assert_eq!(lines.len(), 2, "{lines:?}");
     assert_eq!(lines[0]["progress"]["text"], "Counting");
     assert!(lines[1]["error"].is_object(), "{lines:?}");

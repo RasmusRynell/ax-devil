@@ -261,8 +261,11 @@ fn the_shell_records_plugin_answers_each_record_of_a_live_source_with_one_sample
 
 #[test]
 fn the_shell_plugin_reads_a_file_whose_name_has_a_quote_and_a_backslash() {
-    // The request carries the path as a JSON string, so the quote and the backslash arrive escaped.
     let folder = tempfile::tempdir().expect("a temporary folder");
+    // Windows reserves double quotes and supplies the backslashes in the path itself.
+    #[cfg(windows)]
+    let file = folder.path().join("a'b c.times.txt");
+    #[cfg(unix)]
     let file = folder.path().join(r#"a"b\c.times.txt"#);
     std::fs::copy(fixture("shell-times/sample.times.txt"), &file).expect("the copy");
 
@@ -360,10 +363,10 @@ fn a_reported_error_names_the_setting_it_is_about() {
 }
 
 /// A resolver whose program is `script` run by `sh -c`, which prints what it likes.
-fn scripted(folder: &Path, script: &str) -> Arc<PluginResolver> {
+fn scripted(folder: &Path, script: &str, arg: &str) -> Arc<PluginResolver> {
     let manifest = serde_json::json!({
         "manifest": 2, "id": "scripted", "name": "Scripted", "version": "1", "protocol": 3,
-        "program": ["sh", "-c", script], "code": ["ax-devil-plugin.json"],
+        "program": ["sh", "-c", script, "scripted", arg], "code": ["ax-devil-plugin.json"],
         "handlers": [{
             "kind": "playlist_resolver", "id": "scripted", "name": "Scripted", "description": "Prints",
             "settings": [
@@ -393,37 +396,34 @@ fn failure(resolver: &PluginResolver) -> UserError {
 #[test]
 fn a_resolve_that_breaks_the_rules_fails_naming_the_line_and_a_failing_plugin_leaves_no_playlist() {
     let folder = tempfile::tempdir().expect("folder");
-    let entry = |name: &str, video: &str| {
-        format!(r#"{{"entry":{{"name":"{name}","video":{{"file":"{video}"}}}}}}"#)
-    };
-    let print = |lines: &[String], exit: i32| {
-        let script = format!(
-            "cat >/dev/null; printf '%s\\n' '{}'; exit {exit}",
-            lines.join("' '")
-        );
-        scripted(folder.path(), &script)
+    let video = folder.path().join("v/1.mp4");
+    let print = |name: &str, file: &Path, exit: i32| {
+        let line = serde_json::json!({"entry": {"name": name, "video": {"file": file}}});
+        std::fs::write(folder.path().join("reply.jsonl"), format!("{line}\n")).unwrap();
+        let script = format!("cat >/dev/null; cat \"$1\"; exit {exit}");
+        scripted(folder.path(), &script, "reply.jsonl")
     };
 
-    let relative = failure(&print(&[entry("a", "v/1.mp4")], 0));
+    let relative = failure(&print("a", Path::new("v/1.mp4"), 0));
     assert!(
         relative.reason.starts_with("line 1:") && relative.reason.contains("absolute"),
         "{}",
         relative.reason
     );
-    let nameless = failure(&print(&[entry("", "/v/1.mp4")], 0));
+    let nameless = failure(&print("", &video, 0));
     assert!(
         nameless.reason.starts_with("line 1:") && nameless.reason.contains("empty"),
         "{}",
         nameless.reason
     );
-    let halfway = failure(&print(&[entry("a", "/v/1.mp4")], 3));
+    let halfway = failure(&print("a", &video, 3));
     assert!(halfway.reason.contains("exit code 3"), "{}", halfway.reason);
 }
 
 #[test]
 fn cancelling_stops_a_scan_that_is_still_running() {
     let folder = tempfile::tempdir().expect("folder");
-    let resolver = scripted(folder.path(), "sleep 60");
+    let resolver = scripted(folder.path(), "sleep \"$1\"", "60");
     let cancel = CancelToken::new();
     let stopper = cancel.clone();
     let thread = std::thread::spawn(move || {

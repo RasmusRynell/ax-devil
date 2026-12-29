@@ -14,6 +14,7 @@ workspace = true
 
 [dependencies]
 base64 = "0.22"
+dunce.workspace = true
 foundation.workspace = true
 handler-api.workspace = true
 memchr.workspace = true

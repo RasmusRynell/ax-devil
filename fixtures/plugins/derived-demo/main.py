@@ -8,6 +8,7 @@ option exactly as received. See the write-plugin skill for the format.
 """
 
 import json
+import os
 import sys
 
 
@@ -37,7 +38,7 @@ if request["op"] == "derive":
 elif request["op"] == "task":
     count = len(samples(lanes["lane"]))
     emit({"progress": {"done": 0, "total": count, "text": "Counting"}})
-    if request["options"].get("out", "").endswith("/fail"):
+    if os.path.basename(request["options"].get("out", "")) == "fail":
         emit({"error": {"reason": "Nothing can be saved there"}})
         sys.exit(0)
     emit({"progress": {"done": count, "total": count, "text": f"{request['settings']['label']}|{request['options'].get('out', '')}"}})
