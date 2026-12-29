@@ -59,8 +59,8 @@ const block = "display:block";
 const CASES = [
   ["an elided name beside its date", row("24ch", name("flex:1;min-width:0"), date), null],
   [
-    "an elided name without its text as a tooltip",
-    row("24ch", name("flex:1;min-width:0", "something else"), date),
+    "even a name one pixel too wide needs its text as a tooltip",
+    name(`${block};width:calc(10ch - 1px)`, "something else", undefined, false, "0000000000"),
     /elided label without its text/,
   ],
   [
