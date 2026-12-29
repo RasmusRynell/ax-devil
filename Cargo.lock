@@ -145,6 +145,7 @@ dependencies = [
  "camera",
  "catalogs",
  "clap",
+ "dunce",
  "export",
  "foundation",
  "futures-util",
@@ -160,8 +161,10 @@ dependencies = [
  "overlays",
  "playback",
  "plugins",
+ "rcgen",
  "rust-embed",
  "rustix",
+ "rustls",
  "scene",
  "scene-store",
  "serde",
@@ -171,6 +174,7 @@ dependencies = [
  "sha2 0.11.1",
  "tempfile",
  "tokio",
+ "tokio-rustls",
  "tokio-tungstenite",
  "tower",
  "tracing",
@@ -675,6 +679,12 @@ dependencies = [
  "quote",
  "syn 3.0.9",
 ]
+
+[[package]]
+name = "dunce"
+version = "1.0.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 
 [[package]]
 name = "embedded-io"
@@ -1705,6 +1715,7 @@ name = "plugins"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "dunce",
  "foundation",
  "handler-api",
  "memchr",
@@ -2205,6 +2216,7 @@ dependencies = [
  "handlers",
  "memchr",
  "postcard",
+ "same-file",
  "scene",
  "serde",
  "serde_json",

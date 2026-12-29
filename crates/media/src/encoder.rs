@@ -115,9 +115,10 @@ pub enum Picture<'a> {
 /// `destination`. Dropping the encoder before `finish` succeeds removes that file and leaves `destination` as it was.
 pub struct Encoder {
     destination: PathBuf,
-    part: PartFile,
     size: (u32, u32),
+    // Fields drop in declaration order. Windows cannot unlink the part while FFmpeg has it open.
     sink: Sink,
+    part: PartFile,
 }
 
 /// What the pictures go to.
@@ -151,9 +152,9 @@ impl Encoder {
         };
         Ok(Self {
             destination: destination.to_path_buf(),
-            part,
             size: (width, height),
             sink,
+            part,
         })
     }
 

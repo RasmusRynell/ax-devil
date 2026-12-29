@@ -1,7 +1,7 @@
 // The desktop shell's lifecycle: which windows exist and how they move between the local backend and another
 // machine's server. Backend, window, link and remote details live in their own modules.
 const { createShutdown } = require("./shutdown.cjs");
-const { app, BrowserWindow, dialog, screen } = require("electron");
+const { app, BrowserWindow, dialog, screen, session } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -11,7 +11,13 @@ const { createDeviceValues } = require("./device.cjs");
 const { handOff } = require("./hand-off.cjs");
 const { localUrl, onRestart } = require("./local-owner.cjs");
 const { confirmLink, linkTarget, registerLinks, singleInstance } = require("./links.cjs");
-const { askAfterFailure, explainFailure, parseTarget, verifyServer } = require("./remote.cjs");
+const {
+  askAfterFailure,
+  explainFailure,
+  parseTarget,
+  serverSession,
+  verifyServer,
+} = require("./remote.cjs");
 const { installUncaughtHandler } = require("./uncaught.cjs");
 const { installIpc, localWindows, openWindow } = require("./window.cjs");
 const { readWindow, windowBounds, writeWindow } = require("./window-state.cjs");
@@ -172,22 +178,39 @@ function remember(window) {
     window.on(event, update);
 }
 
+function watchDevelopment(base) {
+  const pending = new WeakMap();
+  onRestart(base, () => {
+    // Changing only a fragment would leave the old page and its expired credential in memory.
+    const url = new URL(localUrl(devUrl, base));
+    url.searchParams.set("restart", String(Date.now()));
+    for (const window of localWindows()) {
+      // Another loadURL aborts the first one and fails startup. Finish it, then use the newest key.
+      const waiting = pending.has(window);
+      pending.set(window, url.href);
+      if (waiting) continue;
+      const reload = () => {
+        const target = pending.get(window);
+        pending.delete(window);
+        if (!window.isDestroyed())
+          window
+            .loadURL(target)
+            .catch(() =>
+              fail(new Error("Cannot reload the local desktop after a backend restart.")),
+            );
+      };
+      if (window.webContents.isLoadingMainFrame())
+        window.webContents.once("did-stop-loading", reload);
+      else reload();
+    }
+  });
+}
+
 // Opens a window on the local backend, starting it when it is not running yet. The first one of a run opens where
 // it was last closed; the smoke test always opens at the defaults.
 async function showLocal(replace) {
   const base = await backend.ensure();
-  if (!localOrigin && devUrl) {
-    onRestart(base, () => {
-      // Changing only a fragment would leave the old page and its expired credential in memory.
-      const url = new URL(localUrl(devUrl, base));
-      url.searchParams.set("restart", String(Date.now()));
-      for (const window of localWindows()) {
-        window
-          .loadURL(url.href)
-          .catch(() => fail(new Error("Cannot reload the local desktop after a backend restart.")));
-      }
-    });
-  }
+  if (!localOrigin && devUrl) watchDevelopment(base);
   localOrigin = base;
   const origin = devUrl || localOrigin;
   if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) throw new Error("Invalid local desktop URL");
@@ -225,10 +248,11 @@ async function showRemote(target, password, replace) {
     for (;;) {
       let reason;
       try {
-        await verifyServer(remote.base);
+        const fingerprint = await verifyServer(remote.base, { parent: replace });
         const window = await openWindow(remote.origin, {
           url: remote.url,
           remote: true,
+          session: serverSession(session, remote.origin, fingerprint),
           fatal: fail,
         });
         watchRemote(window, remote);

@@ -1,6 +1,5 @@
 // Fails when a JavaScript package installed for any workspace project (root, frontend, desktop) has a license
 // outside the allow list in deny.toml.
-const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 
 const allowBlock = /^\[licenses\][\s\S]*?^allow = \[([\s\S]*?)\]/m.exec(
@@ -39,9 +38,7 @@ const satisfied = (expression) => {
   return result;
 };
 
-const byLicense = JSON.parse(
-  execFileSync("pnpm", ["licenses", "list", "--json", "--recursive"], { encoding: "utf8" }),
-);
+const byLicense = JSON.parse(fs.readFileSync(0, "utf8"));
 const rejected = Object.entries(byLicense)
   .filter(([license]) => !satisfied(license))
   .flatMap(([license, packages]) =>

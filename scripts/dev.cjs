@@ -1,34 +1,65 @@
+const fs = require("node:fs");
+const { setTimeout: delay } = require("node:timers/promises");
 const { observe, spawnOwned: spawn } = require("./child.cjs");
-const { localUrl, onRestart } = require("../desktop/local-owner.cjs");
+const { BACKEND_STOP_MS } = require("../desktop/child.cjs");
+const { localUrl, onRestart, ownerFile } = require("../desktop/local-owner.cjs");
 const STARTUP_TIMEOUT_MS = 60_000;
 const PROBE_TIMEOUT_MS = 1000;
 const mode = process.argv[2];
+const bash = process.env.DEV_BASH || "bash";
 const port = process.env.PORT || "7332";
 const uiPort = process.env.UI_PORT || "7331";
 const origin = `http://127.0.0.1:${port}`;
 const ui = `http://127.0.0.1:${uiPort}`;
 const children = [];
 let stopping = false;
-function stop(code = 0) {
+async function stopService({ owned, stdin }) {
+  if (process.platform !== "win32") return owned.stop();
+  // Watchexec cannot forward SIGINT on Windows. The backend inherits our private pipe and
+  // removes its key after flushing workspaces and closing live sources. Then stop the watcher.
+  if (stdin && !owned.ended()) {
+    stdin.end();
+    const key = ownerFile(origin);
+    const deadline = Date.now() + BACKEND_STOP_MS;
+    while (!owned.ended() && fs.existsSync(key) && Date.now() < deadline) await delay(25);
+  }
+  owned.signal("SIGKILL");
+  return owned.done;
+}
+async function stop(code = 0) {
   if (stopping) return;
   stopping = true;
-  void Promise.all(children.map((owned) => owned.stop())).then(() => process.exit(code));
+  for (const result of await Promise.allSettled(children.map(stopService))) {
+    if (result.status === "rejected") {
+      console.error(result.reason);
+      code = 1;
+    }
+  }
+  process.exit(code);
 }
 function start(command, args, env = {}) {
   const child = spawn(command, args, {
-    stdio: "inherit",
-    detached: process.platform !== "win32",
+    stdio: env.AX_DEVIL_EXIT_ON_STDIN_CLOSE ? ["pipe", "inherit", "inherit"] : "inherit",
+    // Let the supervisor handle Ctrl+C before stopping its own service trees.
+    detached: true,
+    windowsHide: true,
+    windowsTree: true,
     env: { ...process.env, ...env },
   });
-  children.push(observe(child));
+  child.stdin?.on("error", () => {}); // The backend may already have exited when we close its pipe.
+  children.push({ owned: observe(child), stdin: child.stdin });
   child.on("error", (error) => {
     console.error(error.message);
-    stop(1);
+    void stop(1);
   });
   child.on("exit", (code) => {
-    if (!stopping) stop(code || 0);
+    if (!stopping) void stop(code || 0);
   });
-  return child;
+}
+// npm's Windows pnpm is a shell shim. Let Bash resolve it and pass each argument unchanged.
+function pnpm(args, env) {
+  if (process.platform === "win32") start(bash, ["-c", 'exec pnpm "$@"', "pnpm", ...args], env);
+  else start("pnpm", args, env);
 }
 async function available(url, startup) {
   try {
@@ -82,15 +113,17 @@ async function main() {
         "rust-toolchain.toml",
         "--watch",
         "Makefile",
+        "--shell=none",
         "--",
+        bash,
         "scripts/dev-backend",
       ],
-      { PORT: port },
+      { PORT: port, AX_DEVIL_EXIT_ON_STDIN_CLOSE: process.platform === "win32" ? "1" : undefined },
     );
     await ready(origin);
   } else console.log(`Reusing backend at ${origin}`);
   if (!(await available(ui))) {
-    start("pnpm", ["--dir", "frontend", "dev", "--port", uiPort], { PORT: port });
+    pnpm(["--dir", "frontend", "dev", "--port", uiPort], { PORT: port });
     await ready(ui);
   } else {
     const response = await fetch(`${ui}/@vite/client`);
@@ -109,19 +142,11 @@ async function main() {
     onRestart(origin, showLink);
   }
   if (mode === "desktop") {
-    const env = { ...process.env, PORT: port, DESKTOP_DEV_URL: ui };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn("pnpm", ["--dir", "desktop", "start"], {
-      stdio: "inherit",
-      detached: process.platform !== "win32",
-      env,
+    pnpm(["--dir", "desktop", "start"], {
+      PORT: port,
+      DESKTOP_DEV_URL: ui,
+      ELECTRON_RUN_AS_NODE: undefined,
     });
-    children.push(observe(child));
-    child.on("error", (error) => {
-      console.error(error.message);
-      stop(1);
-    });
-    child.on("exit", (code) => stop(code || 0));
   } else setInterval(() => {}, 60000);
 }
 if (require.main === module) {
@@ -130,7 +155,7 @@ if (require.main === module) {
   if (process.platform !== "win32") process.on("SIGHUP", () => stop());
   void main().catch((error) => {
     console.error(error.message);
-    stop(1);
+    void stop(1);
   });
 }
 module.exports = { STARTUP_TIMEOUT_MS, PROBE_TIMEOUT_MS };

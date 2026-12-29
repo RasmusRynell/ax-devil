@@ -94,7 +94,7 @@ fn catalog_use_makes_a_catalog_of_the_folder_the_default_and_new_copies_a_catalo
         return;
     }
     let home = tempfile::tempdir().unwrap();
-    let folder = home.path().join("ax-devil/catalogs");
+    let folder = home.path().join("ax-devil").join("catalogs");
     fs::create_dir_all(&folder).unwrap();
     let night = folder.join("Night.json");
     fs::write(

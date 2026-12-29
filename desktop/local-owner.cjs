@@ -31,4 +31,4 @@ function onRestart(origin, refresh) {
   });
 }
 
-module.exports = { localPassword, localUrl, onRestart };
+module.exports = { localPassword, localUrl, onRestart, ownerFile };

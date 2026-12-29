@@ -278,8 +278,7 @@ impl Store {
         cancel: CancelToken,
     ) -> Result<Self, String> {
         let cannot = |e: std::io::Error| format!("Cannot write the scene cache: {e}");
-        let output = Output::create(artifact.as_deref()).map_err(cannot)?;
-        let file = output.handle().map_err(cannot)?;
+        let (output, file) = Output::create(artifact.as_deref()).map_err(cannot)?;
         let writer = RecordWriter::new(BufWriter::with_capacity(1 << 20, file)).map_err(cannot)?;
         Ok(Self {
             cancel,
@@ -476,12 +475,8 @@ impl Store {
         let io = |e: std::io::Error| fail(format!("Cannot write the scene cache: {e}"));
         self.writer.flush().map_err(fail)?;
         let reader = self.output.handle().map_err(io)?;
-        let output = Output::create(self.output.target()).map_err(io)?;
-        let mut writer = RecordWriter::new(BufWriter::with_capacity(
-            1 << 20,
-            output.handle().map_err(io)?,
-        ))
-        .map_err(io)?;
+        let (output, file) = Output::create(self.output.target()).map_err(io)?;
+        let mut writer = RecordWriter::new(BufWriter::with_capacity(1 << 20, file)).map_err(io)?;
         let kind = self.clock.unwrap_or(TimeKind::Frame);
         let mut keys = KeyLog::new(kind, self.by_position);
         let fragments = Fragments {

@@ -54,7 +54,7 @@ pub(crate) async fn serve_with(folder: &Path, launch: Option<Launch>) -> String 
     )
     .with_launch(Arc::new(LaunchQueue::new(launch)))
     .with_hosting(Hosting::Server {
-        base: LinkBase::for_listener(None, address),
+        base: LinkBase::for_listener(None, address, false),
         password,
         controller: None,
     });

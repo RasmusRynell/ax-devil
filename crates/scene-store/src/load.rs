@@ -17,7 +17,7 @@ use crate::{
     format::{Identity, Index, Sections, Tail, write_tail},
     ingest::{First, Job, Target, TrackSpec, Tuning, spawn},
     io::user_error,
-    output::temporary_beside,
+    output::{persist, temporary_beside},
     source::{LazySource, SourceWatch, read_through},
     stat::Stat,
     summary::Summary,
@@ -218,7 +218,7 @@ pub(crate) fn republish(
         )?;
         io::Write::flush(&mut out)?;
     }
-    temp.persist(path).map_err(|e| e.error)
+    persist(temp, path).map_err(|(_, error)| error)
 }
 
 /// Starts the ingest and waits until the track can be read. Cancelling before that stops the ingest and waits for

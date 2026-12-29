@@ -4,7 +4,7 @@
 use crate::credentials::Environment;
 use crate::item::{
     OverlayRecipe, PlaylistRecipe, Recipe, Source, VideoRecipe, WorkspaceItem, absolute_paths,
-    check_settings, decoder_options, file_name, not_installed,
+    check_settings, decoder_options, not_installed,
 };
 use foundation::{ErrorCode, HostPath, ItemId, UserError};
 use handler_api::Settings;
@@ -54,14 +54,7 @@ pub fn video(
     overlays: &[NewOverlay],
     handlers: &Handlers,
 ) -> Result<WorkspaceItem, UserError> {
-    let invalid =
-        |reason: &str| UserError::new(ErrorCode::InvalidPath, reason).at(HostPath::new(path));
-    let absolute =
-        std::path::absolute(path).map_err(|_| invalid("Enter the path of a video file"))?;
-    let label = file_name(&absolute);
-    if label.is_empty() {
-        return Err(invalid("The path does not name a file"));
-    }
+    let absolute = absolute_file(path)?;
     let mut recipes: Vec<OverlayRecipe> = Vec::with_capacity(overlays.len());
     // Every name the caller chose is reserved first, so a name made from a file stem never takes a later one.
     let mut labels = LaneLabels::default();
@@ -83,6 +76,18 @@ pub fn video(
     })
 }
 
+fn absolute_file(path: &Path) -> Result<PathBuf, UserError> {
+    // On Windows making a path absolute folds a final `..` into a directory with a name.
+    let invalid = || {
+        UserError::new(ErrorCode::InvalidPath, "The path does not name a file")
+            .at(HostPath::new(path))
+    };
+    if path.file_name().is_none() {
+        return Err(invalid());
+    }
+    std::path::absolute(path).map_err(|_| invalid())
+}
+
 fn overlay_recipe(
     overlay: &NewOverlay,
     labels: &mut LaneLabels,
@@ -90,15 +95,7 @@ fn overlay_recipe(
 ) -> Result<OverlayRecipe, UserError> {
     let refuse =
         |code, reason: String| UserError::new(code, reason).at(HostPath::new(&overlay.path));
-    let path = std::path::absolute(&overlay.path)
-        .ok()
-        .filter(|path| !file_name(path).is_empty())
-        .ok_or_else(|| {
-            refuse(
-                ErrorCode::InvalidPath,
-                "The path does not name a file".into(),
-            )
-        })?;
+    let path = absolute_file(&overlay.path)?;
     let handler = match &overlay.handler {
         Some(handler) if handlers.decoder(handler).is_some() => handler.clone(),
         Some(handler) => {

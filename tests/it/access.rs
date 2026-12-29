@@ -323,6 +323,7 @@ fn serve_output(extra: &[&str]) -> (Vec<String>, String, Option<ExitStatus>) {
         .args(["serve", "--port", "0"])
         .args(extra)
         .env("HOME", home.path())
+        .env("XDG_STATE_HOME", home.path().join("state"))
         .env_remove("AX_DEVIL_SERVER_PASSWORD")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -390,11 +391,95 @@ fn serve_prints_a_generated_password_and_warns_about_plain_http_off_loopback() {
         .unwrap();
     assert_eq!(password.len(), 32);
     assert!(password.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    let url = printed[1].strip_prefix("ax-devil: https://").unwrap();
+    assert!(url.ends_with(&format!("/#password={password}")), "{url}");
+    assert!(
+        !log.contains("plain HTTP"),
+        "off-loopback defaults to native HTTPS: {log}"
+    );
+
+    let (printed, log, exit) = serve_output(&["--bind", "0.0.0.0", "--no-tls"]);
+    assert!(exit.is_none(), "{log}");
+    let password = printed[0]
+        .strip_prefix("ax-devil server password: ")
+        .unwrap();
     let url = printed[1].strip_prefix("ax-devil: http://").unwrap();
     assert!(url.ends_with(&format!("/#password={password}")), "{url}");
     assert_eq!(log.matches("WARN").count(), 1, "{log}");
     assert!(log.contains("plain HTTP"), "{log}");
 
+    let (printed, log, exit) = serve_output(&["--bind", "0.0.0.0", "--behind-proxy"]);
+    assert!(exit.is_none(), "{log}");
+    assert!(printed[1].starts_with("ax-devil: http://"));
+    let (printed, log, exit) = serve_output(&["--behind-proxy", "--tls"]);
+    assert!(exit.is_none(), "{log}");
+    assert!(printed[1].starts_with("ax-devil: https://"));
+
     let (_, log, _) = serve_output(&[]);
     assert!(!log.contains("WARN"), "loopback needs no warning: {log}");
+}
+
+#[tokio::test]
+async fn native_https_serves_wss_playback_without_proxy() {
+    use crate::common::{Backend, Event, Viewer};
+    use api_types::playback::FLAG_KEYFRAME;
+    use ax_devil::share::tls::{
+        DEFAULT_MAX_PER_IP_HANDSHAKES, TlsListener, load_or_generate_self_signed,
+    };
+    use rustls::pki_types::{CertificateDer, pem::PemObject};
+    use tokio::net::TcpListener;
+    use tokio_tungstenite::{Connector, connect_async_tls_with_config};
+
+    let backend = Backend::start_with(false, Plugins::fixed(Handlers::built_in()), |state| {
+        state.policy = Arc::new(Policy::shared(None));
+    })
+    .await;
+    let video_id = backend
+        .add(&crate::common::fixture("cfr_h264_gop10_bf2.mp4"))
+        .await;
+    let router = app(backend.state.clone());
+
+    let tls_dir = tempfile::tempdir().unwrap();
+    let server_config = load_or_generate_self_signed(tls_dir.path(), None).expect("tls config");
+    let cert_der = CertificateDer::from_pem_file(tls_dir.path().join("cert.pem")).expect("cert");
+
+    let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = tcp.local_addr().unwrap();
+    let tls_listener =
+        TlsListener::new(tcp, server_config, Some(DEFAULT_MAX_PER_IP_HANDSHAKES)).unwrap();
+    let server = tokio::spawn(tls_listener.serve(router, backend.state.stopping.clone()));
+
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(cert_der).unwrap();
+    let client_config = rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_root_certificates(roots)
+    .with_no_client_auth();
+    let (socket, _) = connect_async_tls_with_config(
+        format!("wss://{addr}/api/playback"),
+        None,
+        false,
+        Some(Connector::Rustls(Arc::new(client_config))),
+    )
+    .await
+    .expect("wss WebSocket handshake");
+    let mut viewer = Viewer {
+        socket,
+        close_code: None,
+        cached: Vec::new(),
+    };
+    viewer
+        .open_webcodecs(&video_id.ticket(), Some(0), Some(vec!["h264".into()]))
+        .await;
+    assert!(viewer.opened().await.encoded.is_some());
+    let Event::EncodedPacket(packet) = viewer.next().await else {
+        panic!("expected a compressed keyframe over WSS");
+    };
+    assert_eq!(packet.sequence_id, 0);
+    assert_ne!(packet.flags & FLAG_KEYFRAME, 0);
+    assert!(!packet.data.is_empty());
+    server.abort();
 }

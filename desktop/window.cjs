@@ -58,6 +58,16 @@ const REMOTE_ARGUMENT = "--ax-devil-remote";
 // Window contents -> { origin, remote }; `remote` is a page served by another machine's backend.
 const trusted = new WeakMap();
 
+// Several viewer windows can share a Chromium session. Opening a server grants no access to this machine's
+// camera, microphone, screen or clipboard contents. The viewer only copies text and goes fullscreen.
+function allowsPermission(contents, permission, details) {
+  return (
+    details.isMainFrame &&
+    trusted.has(contents) &&
+    (permission === "clipboard-sanitized-write" || permission === "fullscreen")
+  );
+}
+
 // The window icon for the taskbar and switcher on Linux and Windows (macOS uses the bundle icon).
 function windowIcon() {
   const file = app.isPackaged
@@ -77,6 +87,7 @@ async function openWindow(
   {
     url = origin,
     remote = false,
+    session,
     restartable = false,
     fatal,
     bounds = windowBounds(undefined, []),
@@ -99,6 +110,7 @@ async function openWindow(
     // The page draws its own title bar and window controls (see preload.cjs).
     frame: false,
     webPreferences: {
+      session,
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true,
@@ -144,12 +156,11 @@ async function openWindow(
     details.preventDefault();
     console.error(`Subframe navigation blocked: ${details.url.slice(0, 200)}`);
   });
-  // Only the page itself may be granted a permission (the default); a frame never is.
-  contents.session.setPermissionRequestHandler((_contents, _permission, allow, details) =>
-    allow(details.isMainFrame),
+  contents.session.setPermissionRequestHandler((requester, permission, allow, details) =>
+    allow(allowsPermission(requester, permission, details)),
   );
-  contents.session.setPermissionCheckHandler((_contents, _permission, _origin, details) =>
-    Boolean(details.isMainFrame),
+  contents.session.setPermissionCheckHandler((requester, permission, _origin, details) =>
+    allowsPermission(requester, permission, details),
   );
   contents.on("will-navigate", stayOnOrigin);
   contents.on("will-redirect", stayOnOrigin);

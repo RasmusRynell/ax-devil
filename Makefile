@@ -63,19 +63,28 @@ desktop/node_modules/.electron-ready: node_modules/.installed
 
 # cargo-deny at the pinned version, and watchexec 2.x, are used from PATH when installed; otherwise they are built into .tools/.
 CARGO_DENY_VERSION := 0.20.2
+EXE := $(if $(filter Windows_NT win,$(OS)),.exe)
 ifeq ($(shell cargo-deny --version 2>/dev/null),cargo-deny $(CARGO_DENY_VERSION))
 CARGO_DENY :=
 else
-CARGO_DENY := .tools/bin/cargo-deny
+CARGO_DENY := .tools/bin/cargo-deny$(EXE)
 endif
+# Native Make exports C:/... as PWD, whose drive colon would split Git Bash's PATH.
+DENY := $(if $(CARGO_DENY),PATH="$$(pwd -P)/.tools/bin:$$PATH" )$(CARGO) deny --locked check
 # No parentheses in the check (a ")" would end $(shell ...) early), and no early-exiting reader such as head or grep -q:
 # with pipefail from .SHELLFLAGS, watchexec would get SIGPIPE on its later lines and the check would fail at random.
-export WATCHEXEC := $(or $(shell watchexec --version 2>/dev/null | sed -n 1p | grep -q '^watchexec 2[.]' && command -v watchexec),.tools/bin/watchexec)
+# Leave PATH lookup to the process launcher. Git Bash's /c/.../watchexec is not a native Make file name.
+LOCAL_WATCHEXEC := .tools/bin/watchexec$(EXE)
+export WATCHEXEC := $(or $(shell watchexec --version 2>/dev/null | sed -n 1p | grep -q '^watchexec 2[.]' && echo watchexec),$(LOCAL_WATCHEXEC))
+ifeq ($(OS),Windows_NT)
+# Native children can find the WSL launcher in System32 before the Git Bash running Make.
+export DEV_BASH := $(shell cygpath -am /bin/bash.exe)
+endif
 
-.tools/bin/watchexec:
+$(LOCAL_WATCHEXEC):
 	$(CARGO) install watchexec-cli --version 2.8.0 --locked --root .tools
 
-.tools/bin/cargo-deny:
+.tools/bin/cargo-deny$(EXE):
 	$(CARGO) install cargo-deny --version $(CARGO_DENY_VERSION) --locked --root .tools
 
 # API types do not depend on the server or the embedded frontend.
@@ -120,7 +129,7 @@ web: _dev
 desktop: _dev desktop/node_modules/.electron-ready
 	PORT=$(PORT) UI_PORT=$(UI_PORT) node scripts/dev.cjs desktop
 
-_dev: node_modules/.installed $(WATCHEXEC) _types
+_dev: node_modules/.installed $(filter $(LOCAL_WATCHEXEC),$(WATCHEXEC)) _types
 
 _dev-rust: _types
 	$(CARGO) build --locked --no-default-features --bin ax-devil
@@ -222,13 +231,13 @@ _clippy-no-default:
 	$(CARGO) clippy $(NO_DEFAULT_PACKAGES) --all-targets --no-default-features --locked -- -D warnings
 
 _licenses: node_modules/.installed $(CARGO_DENY)
-	$(if $(CARGO_DENY),PATH="$(CURDIR)/.tools/bin:$$PATH" )$(CARGO) deny --locked check licenses
-	node scripts/check-js-licenses.cjs
+	$(DENY) licenses
+	pnpm licenses list --json --recursive | node scripts/check-js-licenses.cjs
 
 # Known vulnerabilities in the locked dependencies. Advisories change without a code change and need the network,
 # so this is not part of check; .github/workflows/audit.yml runs it weekly.
 audit: $(CARGO_DENY)
-	$(if $(CARGO_DENY),PATH="$(CURDIR)/.tools/bin:$$PATH" )$(CARGO) deny --locked check advisories
+	$(DENY) advisories
 	pnpm audit
 
 check-fast: CHANGED := --changed
