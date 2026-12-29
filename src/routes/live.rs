@@ -220,9 +220,10 @@ mod tests {
     #[tokio::test]
     async fn a_question_names_what_to_fix_and_reports_a_camera_that_does_not_answer() {
         let test = TestApp::new();
-        let closed = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = closed.local_addr().unwrap().port();
-        drop(closed);
+        // Reserve the port without listening so no parallel test can accept these requests.
+        let socket = tokio::net::TcpSocket::new_v4().unwrap();
+        socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let port = socket.local_addr().unwrap().port();
         let ask = |connection: Value| {
             post(
                 "/api/live/resolutions",

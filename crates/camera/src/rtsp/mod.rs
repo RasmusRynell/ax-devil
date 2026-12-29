@@ -204,18 +204,16 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::target::{Host, Login, Secret};
+    use crate::target::Host;
 
-    /// A camera that never answers in time is retried; the waits between attempts double up to the cap. (A zero
-    /// timeout fails each attempt without I/O, which paused time cannot wait for.)
+    /// A camera that never answers is retried with doubling waits up to the cap.
     #[tokio::test(start_paused = true)]
     async fn a_failed_attempt_is_retried_with_doubling_waits() {
-        let mut camera = Camera::new(Host::parse("192.0.2.7").unwrap());
-        camera.login = Some(Login {
-            user: "root".into(),
-            password: Secret::new("hunter2-secret"),
-        });
-        camera.timeout = Duration::ZERO;
+        // A listening socket that never replies lets the virtual clock expire each RTSP request.
+        // Even a zero timeout polls the connect future, which can fail immediately on an unroutable host.
+        let peer = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut camera = Camera::new(Host::parse("127.0.0.1").unwrap());
+        camera.rtsp_port = peer.local_addr().unwrap().port();
         let request = StreamRequest {
             head: Head::FIRST,
             video: Some(None),
