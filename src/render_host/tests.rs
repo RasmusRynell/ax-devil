@@ -8,7 +8,7 @@ use export::{LaneStyle, RenderLane};
 use foundation::{
     CancelToken, ColorDesc, FrameId, FrameLayout, Matrix, MediaTime, PixelFormat, Plane,
 };
-use page::{Handshake, Page, own_group};
+use page::{Handshake, Page};
 use std::{
     io::{Read, Write},
     net::{Ipv4Addr, TcpStream},
@@ -426,7 +426,7 @@ fn a_hung_page_is_killed_with_everything_it_started_and_its_folder_removed() {
     let scratch = tempfile::tempdir().expect("a folder");
     let path = scratch.path().to_owned();
     let mut command = Command::new("sh");
-    let mut child = own_group(&mut command)
+    let mut child = page::own_group(&mut command)
         .args(["-c", "sleep 60 & wait"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

@@ -20,14 +20,13 @@ pub fn folder() -> Result<PathBuf, std::io::Error> {
 /// packaged app is the app itself), else the one the desktop folder installed. Or why there is none.
 pub fn electron(desktop: &Path) -> Result<PathBuf, PathBuf> {
     let binary = if cfg!(windows) {
-        "electron.cmd"
+        // The render host owns the process and keeps a pipe to its stdin. Launch it without the cmd shim.
+        "electron/dist/electron.exe"
     } else {
-        "electron"
+        ".bin/electron"
     };
-    let electron = std::env::var_os("AX_DEVIL_ELECTRON").map_or_else(
-        || desktop.join("node_modules/.bin").join(binary),
-        PathBuf::from,
-    );
+    let electron = std::env::var_os("AX_DEVIL_ELECTRON")
+        .map_or_else(|| desktop.join("node_modules").join(binary), PathBuf::from);
     if electron.is_file() {
         Ok(electron)
     } else {
