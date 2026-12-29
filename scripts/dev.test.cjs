@@ -4,6 +4,7 @@ const { spawn } = require("node:child_process");
 const events = require("node:events");
 const fs = require("node:fs");
 const net = require("node:net");
+const { localPassword } = require("../desktop/local-owner.cjs");
 const { STARTUP_TIMEOUT_MS, PROBE_TIMEOUT_MS } = require("./dev.cjs");
 // Allow for the initial port probe, startup and the last polling interval of each service.
 const START_LIMIT_MS = 2 * (STARTUP_TIMEOUT_MS + 2 * PROBE_TIMEOUT_MS);
@@ -60,12 +61,7 @@ for (const mode of modes) {
       const command = [process.execPath, "scripts/dev.cjs", mode];
       if (windows) command.unshift("python3", "scripts/windows-ctrl-c.py");
       const child = spawn(command[0], command.slice(1), {
-        env: {
-          ...process.env,
-          PORT: String(port),
-          UI_PORT: String(uiPort),
-          ...(mode === "desktop" && { DEBUG: "vite:proxy" }),
-        },
+        env: { ...process.env, PORT: String(port), UI_PORT: String(uiPort) },
         stdio: [windows ? "pipe" : "ignore", "pipe", "pipe"],
       });
       const interrupt = () => (windows ? child.stdin.end() : child.kill("SIGINT"));
@@ -82,14 +78,23 @@ for (const mode of modes) {
       // Observe spawn failure immediately even while the startup condition is still being checked.
       void exited.catch(() => undefined);
       try {
+        const origin = `http://127.0.0.1:${port}`;
         const ready = () =>
-          waitFor(() => {
+          waitFor(async () => {
             assert.ok(
               child.exitCode === null && child.signalCode === null,
               `Supervisor exited before readiness:\n${diagnostics(output)}`,
             );
-            // A proxied session socket means the desktop page itself loaded and connected.
-            return output.includes(mode === "web" ? "Website:" : "/api/session ");
+            if (mode === "web") return output.includes("Website:");
+            // Vite can try to reconnect during the rebuild. Wait for the new backend's Owner.
+            if (!output.includes(`ax-devil: ${origin}`)) return false;
+            const response = await fetch(`${origin}/api/sessions`, {
+              headers: { Authorization: `Bearer ${localPassword(origin)}` },
+              redirect: "error",
+              signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+            });
+            assert.equal(response.status, 200);
+            return (await response.json()).some((session) => session.ownerPresent);
           }, START_LIMIT_MS);
         await ready();
         assert.doesNotMatch(
