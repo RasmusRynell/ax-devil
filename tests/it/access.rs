@@ -422,7 +422,7 @@ fn serve_prints_a_generated_password_and_warns_about_plain_http_off_loopback() {
 #[tokio::test]
 async fn native_https_serves_wss_playback_without_proxy() {
     use crate::common::{Backend, Event, Viewer};
-    use api_types::playback::FLAG_KEYFRAME;
+    use api_types::playback::{Direction, FLAG_KEYFRAME, LAYOUT_JPEG};
     use ax_devil::share::tls::{
         DEFAULT_MAX_PER_IP_HANDSHAKES, TlsListener, load_or_generate_self_signed,
     };
@@ -481,5 +481,20 @@ async fn native_https_serves_wss_playback_without_proxy() {
     assert_eq!(packet.sequence_id, 0);
     assert_ne!(packet.flags & FLAG_KEYFRAME, 0);
     assert!(!packet.data.is_empty());
+
+    // A group that cannot fit must fall back over the same secure connection, including the pending seek.
+    backend.videos.set_allowance(0);
+    viewer.want(70, 0, 0, Direction::Forward).await;
+    loop {
+        match viewer.next().await {
+            Event::EncodedPacket(_) => continue, // Already sent for the initial window.
+            Event::Frame(frame) => {
+                assert_eq!((frame.sequence_id, frame.layout), (70, LAYOUT_JPEG));
+                assert!(frame.planes.starts_with(&[0xff, 0xd8]));
+                break;
+            }
+            _ => panic!("expected JPEG fallback on the existing socket"),
+        }
+    }
     server.abort();
 }

@@ -5,8 +5,8 @@
 //! via single-flight notification.
 
 use api_types::playback::{
-    EncodedVideoWire, FLAG_FLUSH_DECODER, FLAG_KEYFRAME, FLAG_LAST_FRAME, FLAG_RESET_DECODER,
-    envelope,
+    ENVELOPE_HEAD_BYTES, EncodedVideoWire, FLAG_FLUSH_DECODER, FLAG_KEYFRAME, FLAG_LAST_FRAME,
+    FLAG_RESET_DECODER, envelope,
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use bytes::Bytes;
@@ -24,6 +24,8 @@ use tokio::sync::{Semaphore, watch};
 
 /// Upper cap on the shared backend-wide compressed-GOP cache (~17 minutes of 1080p@50fps H.264).
 const MAX_GOP_POOL_BUDGET_BYTES: usize = 256 * 1024 * 1024;
+/// Bound the memory one active group can hold even when the shared pool is much larger.
+const MAX_GOP_BYTES: usize = 16 * 1024 * 1024;
 /// Limit disk seeks and blocking threads across all videos, even when viewers seek independently.
 const MAX_DEMUXERS: usize = 4;
 
@@ -121,22 +123,25 @@ impl GopCachePool {
         Some(gop)
     }
 
-    fn insert(&self, video_id: u64, keyframe: u64, gop: Arc<CachedGop>) {
+    fn insert(&self, video_id: u64, gop: CachedGop) -> LoadResult {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        if gop.bytes > state.budget || state.gops.contains_key(&(video_id, keyframe)) {
-            return;
+        // A setting change may have shrunk the pool during I/O. Never hand out uncached copies.
+        if gop.bytes > state.budget {
+            return Err(gop_too_large());
         }
+        let gop = Arc::new(gop);
         state.tick = state.tick.wrapping_add(1);
         let tick = state.tick;
         state.total_bytes = state.total_bytes.saturating_add(gop.bytes);
         state.gops.insert(
-            (video_id, keyframe),
+            (video_id, gop.keyframe),
             PoolEntry {
-                gop,
+                gop: Arc::clone(&gop),
                 last_used: tick,
             },
         );
         evict_lru(&mut state);
+        Ok(gop)
     }
 
     fn remove_video(&self, video_id: u64) {
@@ -155,7 +160,7 @@ impl GopCachePool {
 }
 
 type LoadResult = Result<Arc<CachedGop>, UserError>;
-type InFlightMap = HashMap<u64, watch::Receiver<Option<LoadResult>>>;
+type InFlightMap = HashMap<u64, watch::Sender<Option<LoadResult>>>;
 
 /// Shared compressed-GOP cache for one open container video, backed by a backend-wide [`GopCachePool`].
 pub struct GopCache {
@@ -233,8 +238,8 @@ impl GopCache {
 
     /// Returns the cached compressed GOP starting at `keyframe`, demuxing it once on miss.
     ///
-    /// Cache misses run in a cache-owned task so cancelling a single viewer's wait (for example when a `Want` or
-    /// periodic tick fires) does not abort the shared demux or discard its cache insertion.
+    /// A queued read needs at least one waiting viewer. Once running it populates the cache even if a new
+    /// window report or periodic tick interrupts a viewer's wait.
     pub async fn get(self: &Arc<Self>, keyframe: u64) -> LoadResult {
         if let Some(gop) = self.pool.get(self.video_id, keyframe) {
             return Ok(gop);
@@ -248,10 +253,10 @@ impl GopCache {
                 return Ok(gop);
             }
             if let Some(existing) = in_flight.get(&keyframe) {
-                existing.clone()
+                existing.subscribe()
             } else {
                 let (tx, rx) = watch::channel(None);
-                in_flight.insert(keyframe, rx.clone());
+                in_flight.insert(keyframe, tx.clone());
                 self.start_load(keyframe, tx);
                 rx
             }
@@ -267,29 +272,41 @@ impl GopCache {
     fn start_load(self: &Arc<Self>, keyframe: u64, tx: watch::Sender<Option<LoadResult>>) {
         let owner = Arc::downgrade(self);
         let slots = Arc::clone(&self.pool.demuxers);
-        let path = self.path.clone();
-        let index = Arc::clone(&self.index);
-        let readers = Arc::clone(&self.readers);
-        let cancel = self.cancel.clone();
         tokio::spawn(async move {
-            // The cache itself holds a receiver, so a viewer leaving cannot cancel another viewer's read.
-            let permit = tokio::select! {
-                _ = tx.closed() => return,
-                Ok(permit) = slots.acquire_owned() => permit,
+            let acquire = slots.acquire_owned();
+            tokio::pin!(acquire);
+            let permit = loop {
+                tokio::select! {
+                    biased;
+                    _ = tx.closed() => {
+                        let Some(cache) = owner.upgrade() else { return };
+                        let mut pending = cache.in_flight.lock().unwrap_or_else(PoisonError::into_inner);
+                        // A viewer may have resubscribed since the wake. Keep its place in line.
+                        if tx.is_closed() {
+                            pending.remove(&keyframe);
+                            return;
+                        }
+                    }
+                    Ok(permit) = &mut acquire => break permit,
+                }
             };
+            let Some(cache) = owner.upgrade() else { return };
+            let path = cache.path.clone();
+            let index = Arc::clone(&cache.index);
+            let readers = Arc::clone(&cache.readers);
+            let cancel = cache.cancel.clone();
+            let budget = cache.pool.budget().min(MAX_GOP_BYTES);
+            drop(cache);
             let result = tokio::task::spawn_blocking(move || {
                 let _permit = permit;
-                demux_gop(&path, &index, &readers, keyframe, &cancel)
+                demux_gop(&path, &index, &readers, keyframe, budget, &cancel)
             })
             .await
-            .unwrap_or_else(|_| Err(demux_failed()))
-            .map(Arc::new);
+            .unwrap_or_else(|_| Err(demux_failed()));
 
             // Never keep a closed video alive during I/O or reinsert its packets after eviction.
             if let Some(cache) = owner.upgrade() {
-                if let Ok(ref gop) = result {
-                    cache.pool.insert(cache.video_id, keyframe, Arc::clone(gop));
-                }
+                let result = result.and_then(|gop| cache.pool.insert(cache.video_id, gop));
                 cache
                     .in_flight
                     .lock()
@@ -308,13 +325,24 @@ fn demux_failed() -> UserError {
     )
 }
 
+fn gop_too_large() -> UserError {
+    UserError::new(
+        ErrorCode::UnsupportedFormat,
+        "The compressed video group exceeds the cache allowance",
+    )
+}
+
 fn demux_gop(
     path: &std::path::Path,
     index: &FrameIndex,
     readers: &Mutex<Vec<PacketReader>>,
     keyframe: u64,
+    budget: usize,
     cancel: &CancelToken,
 ) -> Result<CachedGop, UserError> {
+    if budget == 0 {
+        return Err(gop_too_large());
+    }
     cancel
         .check()
         .map_err(|_| interrupt_to_error(Interrupt::Cancelled))?;
@@ -324,7 +352,7 @@ fn demux_gop(
         None => PacketReader::open(path, index, cancel).map_err(interrupt_to_error)?,
     };
     let raw = reader
-        .read_gop(index, keyframe, cancel)
+        .read_gop(index, keyframe, budget, cancel)
         .map_err(interrupt_to_error)?;
     readers
         .lock()
@@ -332,56 +360,36 @@ fn demux_gop(
         .push(reader);
     let end_inclusive = index.keyframes().group_end(keyframe);
     let count = raw.len();
-    let mut bytes = 0usize;
+    let mut bytes = size_of::<CachedGop>() + count * size_of::<CachedPacket>();
+    if bytes > budget {
+        return Err(gop_too_large());
+    }
     let mut packets = Vec::with_capacity(count);
     for (idx, pkt) in raw.into_iter().enumerate() {
         let base_flags = if pkt.keyframe { FLAG_KEYFRAME } else { 0 }
             | if pkt.last { FLAG_LAST_FRAME } else { 0 };
-        let wire =
-            envelope::encoded_packet(pkt.sequence_id, pkt.timestamp_us, base_flags, &pkt.data);
-        bytes = bytes.saturating_add(wire.len());
-        let wire_reset = if idx == 0 {
-            let buf = envelope::encoded_packet(
+        let mut encode = |flags| -> Result<Bytes, UserError> {
+            bytes += usize::from(ENVELOPE_HEAD_BYTES) + pkt.data.len();
+            if bytes > budget {
+                return Err(gop_too_large());
+            }
+            Ok(envelope::encoded_packet(
                 pkt.sequence_id,
                 pkt.timestamp_us,
-                base_flags | FLAG_RESET_DECODER,
+                base_flags | flags,
                 &pkt.data,
-            );
-            bytes = bytes.saturating_add(buf.len());
-            Some(buf)
-        } else {
-            None
-        };
-        let wire_flush = if idx + 1 == count {
-            let buf = envelope::encoded_packet(
-                pkt.sequence_id,
-                pkt.timestamp_us,
-                base_flags | FLAG_FLUSH_DECODER,
-                &pkt.data,
-            );
-            bytes = bytes.saturating_add(buf.len());
-            Some(buf)
-        } else {
-            None
-        };
-        let wire_reset_flush = if idx == 0 && count == 1 {
-            let buf = envelope::encoded_packet(
-                pkt.sequence_id,
-                pkt.timestamp_us,
-                base_flags | FLAG_RESET_DECODER | FLAG_FLUSH_DECODER,
-                &pkt.data,
-            );
-            bytes = bytes.saturating_add(buf.len());
-            Some(buf)
-        } else {
-            None
+            ))
         };
         packets.push(CachedPacket {
             sequence_id: pkt.sequence_id,
-            wire,
-            wire_reset,
-            wire_flush,
-            wire_reset_flush,
+            wire: encode(0)?,
+            wire_reset: (idx == 0).then(|| encode(FLAG_RESET_DECODER)).transpose()?,
+            wire_flush: (idx + 1 == count)
+                .then(|| encode(FLAG_FLUSH_DECODER))
+                .transpose()?,
+            wire_reset_flush: (count == 1)
+                .then(|| encode(FLAG_RESET_DECODER | FLAG_FLUSH_DECODER))
+                .transpose()?,
         });
     }
     Ok(CachedGop {
@@ -408,5 +416,84 @@ fn interrupt_to_error(interrupt: Interrupt<UserError>) -> UserError {
     match interrupt {
         Interrupt::Failed(error) => error,
         Interrupt::Cancelled => UserError::new(ErrorCode::VideoClosed, "The video was closed"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::task::{Context, Waker};
+    use std::time::Duration;
+
+    fn cache() -> Arc<GopCache> {
+        let path =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/video/cfr_h264_gop10_bf2.mp4");
+        let input = media::VideoInput::File(path.clone());
+        let index =
+            FrameIndex::load_or_build(&input, None, &CancelToken::new(), &mut |_| {}).unwrap();
+        let info = index.info().encoded.clone().unwrap();
+        Arc::new(GopCache::new(
+            path,
+            Arc::new(index),
+            info,
+            GopCachePool::new(1 << 20),
+        ))
+    }
+
+    #[tokio::test]
+    async fn leaving_a_window_discards_its_queued_read_while_the_video_stays_open() {
+        let cache = cache();
+        let slots = &cache.pool.demuxers;
+        let _busy = slots
+            .acquire_many(slots.available_permits() as u32)
+            .await
+            .unwrap();
+        {
+            let mut request = std::pin::pin!(cache.get(0));
+            assert!(
+                request
+                    .as_mut()
+                    .poll(&mut Context::from_waker(Waker::noop()))
+                    .is_pending()
+            );
+        }
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !cache.in_flight.lock().unwrap().is_empty() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("an abandoned read must leave the queue without a free demuxer");
+    }
+
+    #[tokio::test]
+    async fn a_group_must_fit_with_its_decoder_control_packets() {
+        let cache = cache();
+        let gop = cache.get(0).await.unwrap();
+        let serialized = gop.packets.iter().map(|pkt| pkt.wire.len()).sum::<usize>()
+            + gop
+                .packets
+                .first()
+                .unwrap()
+                .wire_reset
+                .as_ref()
+                .unwrap()
+                .len()
+            + gop
+                .packets
+                .last()
+                .unwrap()
+                .wire_flush
+                .as_ref()
+                .unwrap()
+                .len();
+        assert!(gop.bytes >= serialized);
+        cache.pool.set_budget(serialized - 1);
+        assert!(
+            cache.get(0).await.is_err(),
+            "use JPEG if the group cannot be shared"
+        );
+        cache.pool.set_budget(gop.bytes);
+        assert!(cache.get(0).await.is_ok());
     }
 }

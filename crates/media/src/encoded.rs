@@ -14,6 +14,9 @@ use ffmpeg_next::{Error, Packet};
 use foundation::{CancelToken, ErrorCode, Interrupt, UserError};
 use std::path::{Path, PathBuf};
 
+// A damaged or keyframe-sparse recording can describe one group spanning the whole video.
+const MAX_GOP_PACKETS: usize = 4096;
+
 /// Video codec families eligible for WebCodecs client-side decoding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CodecFamily {
@@ -186,11 +189,13 @@ impl PacketReader {
     ///
     /// Requires a packet-indexed video (`index.scan() == Some(ScanKind::Packet)`). Each returned packet carries
     /// its presentation `sequence_id` and `timestamp_us` from `index`. Open groups also include any
-    /// prefix of the next group needed to decode their trailing B-frames.
+    /// prefix of the next group needed to decode their trailing B-frames. The packet count is bounded
+    /// independently of `max_payload_bytes` so even an index full of tiny packets cannot force a huge allocation.
     pub fn read_gop(
         &mut self,
         index: &FrameIndex,
         keyframe: u64,
+        mut max_payload_bytes: usize,
         cancel: &CancelToken,
     ) -> Result<Vec<EncodedPacket>, Interrupt<UserError>> {
         cancel.check()?;
@@ -210,7 +215,17 @@ impl PacketReader {
                 &self.path,
             )));
         };
-        let expected = (gop_end - keyframe + 1) as usize;
+        let too_large = || {
+            Interrupt::Failed(source::error(
+                ErrorCode::UnsupportedFormat,
+                "The compressed video group is too large to stream",
+                &self.path,
+            ))
+        };
+        let expected = usize::try_from(gop_end - keyframe + 1).map_err(|_| too_large())?;
+        if expected > MAX_GOP_PACKETS || expected > max_payload_bytes {
+            return Err(too_large());
+        }
         ffi::seek_to_pts(&mut self.opened.input, self.opened.stream, seek_pts).map_err(|e| {
             Interrupt::Failed(source::error(
                 ErrorCode::DecodeFailed,
@@ -266,6 +281,12 @@ impl PacketReader {
             let Some(time) = index.timeline().time(sequence_id) else {
                 break;
             };
+            if packets.len() >= MAX_GOP_PACKETS {
+                return Err(too_large());
+            }
+            max_payload_bytes = max_payload_bytes
+                .checked_sub(data.len())
+                .ok_or_else(too_large)?;
             packets.push(EncodedPacket {
                 sequence_id,
                 timestamp_us: time.as_us(),
@@ -319,11 +340,19 @@ mod tests {
         let mut reader = PacketReader::open(&path, &index, &cancel).unwrap();
         let mut seen = BTreeSet::new();
         for &kf in index.keyframes().as_slice() {
-            let packets = reader.read_gop(&index, kf, &cancel).unwrap();
+            let packets = reader.read_gop(&index, kf, 1 << 20, &cancel).unwrap();
             let gop_end = index.keyframes().group_end(kf);
             assert_eq!(packets.len() as u64, gop_end - kf + 1);
             assert!(packets[0].keyframe);
             assert_eq!(packets[0].sequence_id, kf);
+            if kf == 0 {
+                let bytes = packets.iter().map(|pkt| pkt.data.len()).sum::<usize>();
+                assert!(reader.read_gop(&index, kf, bytes - 1, &cancel).is_err());
+                assert_eq!(
+                    reader.read_gop(&index, kf, bytes, &cancel).unwrap(),
+                    packets
+                );
+            }
             for pkt in &packets {
                 assert!(!pkt.data.is_empty());
                 assert!(seen.insert(pkt.sequence_id));

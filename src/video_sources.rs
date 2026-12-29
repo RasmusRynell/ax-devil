@@ -366,7 +366,6 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let sources = sources(dir.path());
-        sources.set_allowance(0); // A later cache hit cannot disguise a second read.
         let video = VideoRef::File(
             Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/video/cfr_h264_gop10_bf2.mp4"),
         );
