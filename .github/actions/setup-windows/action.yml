@@ -1,0 +1,42 @@
+name: Set up Windows
+description: Git Bash build tools, Python plugin interpreter and the pinned FFmpeg for Windows.
+
+runs:
+  using: composite
+  steps:
+    - name: Install make and find libclang
+      shell: bash
+      run: |
+        choco install make --version="$MAKE_VERSION" -y --no-progress
+        llvm='C:\Program Files\LLVM\bin'
+        test -f "$llvm/libclang.dll" || choco install llvm --version="$LLVM_VERSION" -y --no-progress
+        echo "LIBCLANG_PATH=$llvm" >> "$GITHUB_ENV"
+        echo "FFMPEG_DIR=$RUNNER_TEMP/ffmpeg" >> "$GITHUB_ENV"
+
+    # Plugins start python3 directly. A shell alias or the Windows Store launcher cannot run them.
+    - name: Provide python3.exe
+      shell: bash
+      run: |
+        python -m venv --without-pip "$RUNNER_TEMP/python"
+        scripts="$RUNNER_TEMP/python/Scripts"
+        cp "$scripts/python.exe" "$scripts/python3.exe"
+        "$scripts/python3.exe" --version
+        cygpath -w "$scripts" >> "$GITHUB_PATH"
+
+    - name: Restore FFmpeg
+      id: ffmpeg
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: ${{ env.FFMPEG_DIR }}
+        key: ffmpeg-windows-2022--${{ hashFiles('scripts/ffmpeg-build.sh', 'scripts/openh264.c') }}
+
+    - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+      if: steps.ffmpeg.outputs.cache-hit != 'true'
+      with:
+        msystem: MINGW64
+        install: make nasm pkgconf mingw-w64-x86_64-gcc
+
+    - name: Build Windows FFmpeg
+      if: steps.ffmpeg.outputs.cache-hit != 'true'
+      shell: msys2 {0}
+      run: scripts/ffmpeg-build.sh win "$(cygpath -u "$FFMPEG_DIR")"
