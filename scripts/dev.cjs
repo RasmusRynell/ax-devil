@@ -30,10 +30,10 @@ function start(command, args, env = {}) {
   });
   return child;
 }
-async function available(url) {
+async function available(url, startup) {
   try {
     const response = await fetch(`${url}/api/info`, {
-      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+      signal: startup ?? AbortSignal.timeout(PROBE_TIMEOUT_MS),
     });
     const data = await response.json();
     if (!data.development)
@@ -47,14 +47,15 @@ async function available(url) {
       throw new Error(`Incompatible app at ${url}`);
     return true;
   } catch (error) {
-    if (error.cause?.code === "ECONNREFUSED") return false;
+    if (error.cause?.code === "ECONNREFUSED" || startup?.aborted) return false;
     throw error;
   }
 }
 async function ready(url) {
-  const deadline = Date.now() + STARTUP_TIMEOUT_MS;
-  while (Date.now() < deadline) {
-    if (await available(url)) return;
+  // Vite can bind before it can answer. A service we launched has the whole startup budget.
+  const startup = AbortSignal.timeout(STARTUP_TIMEOUT_MS);
+  while (!startup.aborted) {
+    if (await available(url, startup)) return;
     await new Promise((r) => setTimeout(r, 100));
   }
   throw new Error(`Startup timed out: ${url}`);
