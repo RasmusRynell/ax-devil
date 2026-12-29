@@ -137,6 +137,11 @@ for (const mode of modes) {
         interrupt();
         assert.deepEqual(await exited, [0, null], diagnostics(output));
         await waitFor(async () => !(await listening(port)) && !(await listening(uiPort)));
+        assert.throws(
+          () => localPassword(origin),
+          { code: "ENOENT" },
+          "the backend released its key",
+        );
       } finally {
         if (child.exitCode === null && child.signalCode === null) {
           interrupt();
