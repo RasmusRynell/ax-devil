@@ -372,11 +372,27 @@ fn an_artifact_claiming_a_huge_section_is_discarded_without_allocating_it() {
 
     let mut fixture = Fixture::new(SHAPE);
     drop(fixture.open());
-    // A sparse file whose footer puts every section offset at the start, leaving a terabyte as the identity.
+    // Every section starts at byte 8, leaving a terabyte of claimed history. NTFS needs an explicit
+    // sparse flag before extending the file, otherwise it reserves the entire terabyte.
     let len = 1_u64 << 40;
+    let artifact = &fixture.artifacts()[0];
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        assert!(
+            std::process::Command::new("fsutil")
+                .creation_flags(CREATE_NO_WINDOW)
+                .args(["sparse", "setflag"])
+                .arg(artifact)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
     let mut file = fs::OpenOptions::new()
         .write(true)
-        .open(&fixture.artifacts()[0])
+        .open(artifact)
         .expect("artifact");
     file.set_len(len).expect("sparse");
     file.seek(SeekFrom::Start(len - 40)).expect("seek");

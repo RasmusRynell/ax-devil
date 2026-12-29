@@ -105,9 +105,8 @@ caches; nothing is shared between tests through the filesystem.
 
 ## CI
 
-`make check` is the gate. CI runs it on Linux split across jobs; the per-OS jobs only build and smoke-test the packaged
-app. `.github/workflows/ci.yml` runs on pull requests to and pushes on `main` and `rewrite`, and on `v*` tags, with
-every job starting at once:
+`.github/workflows/ci.yml` splits `make check` across Linux jobs on pull requests, pushes to `main` and `rewrite`,
+and `v*` tags.
 
 - `check` (Ubuntu 24.04) runs `make check SKIP_DESKTOP=1`: every check and suite except the desktop one. It builds
   and tests against the Linux package's FFmpeg recipe (`FFMPEG_DIR`, separate caches per Ubuntu version) and installs clang
@@ -115,12 +114,14 @@ every job starting at once:
   pull requests restore it (a copy per pull request ref would pass the repository's 10 GB cache cap).
 - `Desktop (<group>)`, one per group in `desktop/smoke-groups.cjs`, runs `make test-desktop SMOKE=<group>` and uploads
   `screenshots-<group>`.
+- `Windows source` runs `make check SKIP_DESKTOP=1` on a disposable runner. The backend tests still launch Electron,
+  so they need a separate Windows desktop even with the isolated profile.
 - `package` (Linux, Windows, macOS) runs `make package` and `make smoke-packaged` (once per group) against a pinned shared FFmpeg
   built from source by [ffmpeg-build.sh](../../scripts/ffmpeg-build.sh). Windows builds the libraries in MSYS2
   MINGW64 with make, nasm, pkgconf and mingw-w64-x86_64-gcc, then packages from Git Bash with `FFMPEG_DIR` set.
   Linux packaging needs NASM and zlib development headers. Packaged export tests install Cisco's module
   on the runner, outside caches and release assets. Tests against the optional build use `AX_DEVIL_TEST_OPENH264`
-  pointing to the verified Linux module, copied into each isolated data home.
+  pointing to the verified module for that platform, copied into each isolated data home.
 - Tag a commit on `main` with `v` and the root Cargo package version. `make verify-release-version TAG=v1.2.3`
   previews the matching changelog entry. Tag CI uses it to draft the release with all five packages and checksums
   after the other jobs pass. A version with a prerelease suffix produces a GitHub prerelease.

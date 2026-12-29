@@ -8,11 +8,11 @@ use export::{LaneStyle, RenderLane};
 use foundation::{
     CancelToken, ColorDesc, FrameId, FrameLayout, Matrix, MediaTime, PixelFormat, Plane,
 };
-use page::{Handshake, Page, own_group};
+use page::{Handshake, Page};
 use std::{
     io::{Read, Write},
     net::{Ipv4Addr, TcpStream},
-    process::{Command, Stdio},
+    process::{Child, ChildStdout, Command, Stdio},
     sync::{Arc, Mutex, mpsc},
     thread,
     time::Duration,
@@ -46,15 +46,24 @@ fn hello(socket: &mut Socket, protocol: u32, secret: &str) {
     );
 }
 
-/// A process that does nothing for a minute, standing for Electron, and the script that plays the page on a thread.
+/// One process must own the write end of stdout. Git Bash can leave a separate sleep process
+/// holding it after the shell exits on Windows, even with `exec`.
+fn idle_page() -> Child {
+    Command::new("node")
+        .args([
+            "-e",
+            "process.stdout.write('!'); setTimeout(() => {}, 60000)",
+        ])
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("starts the fake page")
+}
+
+/// The script plays the page on a thread while the process stands in for Electron.
 fn spawner(script: Script, started: Arc<Mutex<Vec<Graphics>>>) -> Spawn {
     Box::new(move |graphics, handshake: &Handshake| {
         started.lock().unwrap().push(graphics);
-        let child = Command::new("sh")
-            .args(["-c", "exec sleep 60"])
-            .stdout(Stdio::piped())
-            .spawn()
-            .expect("starts sleep");
+        let child = idle_page();
         let (script, port, secret) = (
             Arc::clone(&script),
             handshake.port,
@@ -343,15 +352,23 @@ fn a_page_that_cannot_render_on_software_either_fails_the_setup_with_its_reason(
     assert!(host.submit(&draw(1, &picture(), &[])).is_err());
 }
 
+/// EOF proves every process holding the write end is gone.
+fn assert_page_exited(mut stdout: ChildStdout) {
+    let (ended_tx, ended) = mpsc::channel();
+    thread::spawn(move || {
+        ended_tx.send(stdout.read(&mut [0; 1])).ok();
+    });
+    assert!(
+        matches!(ended.recv_timeout(Duration::from_secs(10)), Ok(Ok(0))),
+        "the page or a process it started still holds stdout"
+    );
+}
+
 #[test]
 fn dropping_the_host_kills_the_page_process() {
     let (stdout_tx, stdout_rx) = mpsc::channel();
     let spawn: Spawn = Box::new(move |_, handshake| {
-        let mut child = Command::new("sh")
-            .args(["-c", "exec sleep 60"])
-            .stdout(Stdio::piped())
-            .spawn()
-            .expect("starts sleep");
+        let mut child = idle_page();
         stdout_tx.send(child.stdout.take().expect("piped")).ok();
         let (port, secret) = (handshake.port, handshake.secret.clone());
         thread::spawn(move || {
@@ -363,19 +380,13 @@ fn dropping_the_host_kills_the_page_process() {
     });
     let host = RenderHost::with_spawner(spawn, Graphics::Gpu, &CancelToken::new()).expect("starts");
     let mut stdout = stdout_rx.recv().unwrap();
+    let mut ready = [0];
+    stdout.read_exact(&mut ready).expect("the page started");
+    assert_eq!(ready, *b"!");
 
     drop(host);
 
-    // The process holds the only write end of its stdout, so the read ends when it does.
-    let (ended_tx, ended) = mpsc::channel();
-    thread::spawn(move || {
-        let _ = stdout.read(&mut [0; 1]);
-        ended_tx.send(()).ok();
-    });
-    assert!(
-        ended.recv_timeout(Duration::from_secs(10)).is_ok(),
-        "the page process is still running"
-    );
+    assert_page_exited(stdout);
 }
 
 #[test]
@@ -426,27 +437,19 @@ fn a_hung_page_is_killed_with_everything_it_started_and_its_folder_removed() {
     let scratch = tempfile::tempdir().expect("a folder");
     let path = scratch.path().to_owned();
     let mut command = Command::new("sh");
-    let mut child = own_group(&mut command)
+    let mut child = page::own_group(&mut command)
         .args(["-c", "sleep 60 & wait"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
         .expect("starts the fake electron");
-    let mut stdout = child.stdout.take().expect("piped");
+    let stdout = child.stdout.take().expect("piped");
     let page = Page::new(child, Some(scratch));
 
     drop(page);
 
     // Both processes hold a write end of stdout, so the read ends only when both are gone.
-    let (ended_tx, ended) = mpsc::channel();
-    thread::spawn(move || {
-        let _ = stdout.read(&mut [0; 1]);
-        ended_tx.send(()).ok();
-    });
-    assert!(
-        ended.recv_timeout(Duration::from_secs(10)).is_ok(),
-        "a process the page started is still running"
-    );
+    assert_page_exited(stdout);
     assert!(!path.exists(), "the page's folder is still there");
 }
 

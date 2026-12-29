@@ -66,7 +66,8 @@ pub const MIB: usize = 1024 * 1024;
 
 pub fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("fixtures/video")
+        .join("fixtures")
+        .join("video")
         .join(name)
 }
 

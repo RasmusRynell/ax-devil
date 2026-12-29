@@ -122,7 +122,8 @@ mod tests {
     }
 
     fn mot_folder() -> tempfile::TempDir {
-        let folder = tempfile::tempdir().unwrap();
+        // The relative scan needs a folder on the working directory's drive.
+        let folder = tempfile::tempdir_in(std::env::current_dir().unwrap()).unwrap();
         for name in ["SEQ-02", "SEQ-01"] {
             let dir = folder.path().join(name);
             std::fs::create_dir_all(&dir).unwrap();
@@ -163,9 +164,7 @@ mod tests {
         );
 
         // A folder typed relative to the backend's working folder is the same folder to the plugin.
-        let cwd = std::env::current_dir().unwrap();
-        let up = std::path::PathBuf::from_iter(cwd.components().skip(1).map(|_| ".."));
-        let relative = up.join(folder.path().strip_prefix("/").unwrap());
+        let relative = Path::new(folder.path().file_name().unwrap());
         let (status, again) = test
             .send(scan(
                 "mot_challenge",

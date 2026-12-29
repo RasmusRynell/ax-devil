@@ -18,7 +18,18 @@ async fn ctrl_c_ends_open_viewers_and_the_backend_exits() {
     let video = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/video/long_gop_h264.mp4");
     let config = folder.path().join("default.json");
     quiet_config(&config);
-    let mut backend = Command::new(env!("CARGO_BIN_EXE_ax-devil"))
+    #[cfg(unix)]
+    let mut command = Command::new(env!("CARGO_BIN_EXE_ax-devil"));
+    #[cfg(windows)]
+    let mut command = {
+        let mut command = Command::new("python3");
+        command
+            .arg("scripts/windows-ctrl-c.py")
+            .arg(env!("CARGO_BIN_EXE_ax-devil"))
+            .stdin(Stdio::piped());
+        command
+    };
+    let mut backend = command
         .arg("--config")
         .arg(&config)
         .arg("--cache-dir")
@@ -65,11 +76,16 @@ async fn ctrl_c_ends_open_viewers_and_the_backend_exits() {
     viewer.until_binary(|bytes| bytes[5] == 1).await;
 
     // Stopping ends the viewer's session: its socket is closed from the backend's side, not left open.
-    let sent = Command::new("kill")
-        .args(["-INT", &backend.id().to_string()])
-        .status()
-        .unwrap();
-    assert!(sent.success());
+    #[cfg(unix)]
+    assert!(
+        Command::new("kill")
+            .args(["-INT", &backend.id().to_string()])
+            .status()
+            .unwrap()
+            .success()
+    );
+    #[cfg(windows)]
+    drop(backend.stdin.take().unwrap());
     viewer.closed().await;
     let exited = tokio::task::spawn_blocking(move || {
         let deadline = Instant::now() + Duration::from_secs(10);
