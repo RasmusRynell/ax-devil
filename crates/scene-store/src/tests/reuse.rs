@@ -285,7 +285,13 @@ fn a_file_replaced_at_its_path_is_not_shared_with_a_new_open_but_the_holders_kee
     let track = fixture.open();
 
     let replacement = fixture.dir.path().join("replacement.txt");
-    fs::write(&replacement, b"rows rows rows rows\n").expect("replacement");
+    let modified = fs::metadata(&fixture.source).unwrap().modified().unwrap();
+    fs::write(&replacement, b"rows rows ROWS\n").expect("same size as the original");
+    File::options()
+        .write(true)
+        .open(&replacement)
+        .and_then(|file| file.set_modified(modified))
+        .expect("preserve the timestamp");
     fs::rename(&replacement, &fixture.source).expect("replaced");
 
     assert!(track.scene(1).is_ok(), "the held file is unchanged");
