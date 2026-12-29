@@ -121,40 +121,22 @@ impl Scaler {
     ) -> Result<(), Error> {
         self.context.run(input, output)
     }
+}
 
-    /// Converts source plane pointers directly into a pre-allocated `output` frame, skipping an intermediate copy.
-    ///
-    /// # Safety
-    ///
-    /// Every non-null entry in `src_data` must point to readable memory covering the plane's rows at `src_stride`
-    /// for the format and `src_height` this scaler was created with, and `output` must already be allocated for
-    /// the scaler's target format and dimensions.
-    pub(crate) unsafe fn run_planes(
-        &mut self,
-        src_data: [*const u8; 4],
-        src_stride: [i32; 4],
-        src_height: i32,
-        output: &mut frame::Video,
-    ) -> Result<(), Error> {
-        // SAFETY: Caller upholds the source plane pointer and pre-allocated output invariants; `self.context` is
-        // uniquely borrowed via `&mut self`.
-        let rows = unsafe {
-            let out = output.as_mut_ptr();
-            ffi::sws_scale(
-                self.context.as_mut_ptr(),
-                src_data.as_ptr(),
-                src_stride.as_ptr(),
-                0,
-                src_height,
-                (*out).data.as_ptr(),
-                (*out).linesize.as_ptr(),
-            )
-        };
-        if rows <= 0 {
-            return Err(Error::Unknown);
-        }
-        Ok(())
+/// Detaches a reusable picture if the codec still holds a reference to its previous contents.
+pub(crate) fn make_writable(picture: &mut frame::Video) -> Result<(), Error> {
+    // SAFETY: `picture` owns the initialized AVFrame and this exclusive borrow outlives the call.
+    let code = unsafe { ffi::av_frame_make_writable(picture.as_mut_ptr()) };
+    if code < 0 {
+        return Err(Error::from(code));
     }
+    Ok(())
+}
+
+/// MJPEG with QSCALE takes the quality from each input frame.
+pub(crate) fn set_quality(picture: &mut frame::Video, quality: i32) {
+    // SAFETY: `picture` owns the initialized AVFrame and is exclusively borrowed for this write.
+    unsafe { (*picture.as_mut_ptr()).quality = quality };
 }
 
 /// Whether swscale treats `format` as RGB, which has no YUV range.
