@@ -40,10 +40,17 @@ pub(crate) fn names_file(path: &Path, open: &File) -> bool {
     }
 }
 
-/// Without file identities nothing is claimed, so a caller never removes a file it cannot prove is its own.
-#[cfg(not(unix))]
-pub(crate) fn names_file(_path: &Path, _open: &File) -> bool {
-    false
+/// Compare volume and file IDs with both handles held, so a damaged generation cannot evict its replacement.
+#[cfg(windows)]
+pub(crate) fn names_file(path: &Path, open: &File) -> bool {
+    use same_file::Handle;
+    match (
+        Handle::from_path(path),
+        open.try_clone().and_then(Handle::from_file),
+    ) {
+        (Ok(named), Ok(held)) => named == held,
+        _ => false,
+    }
 }
 
 /// Creates `path` and its parents, readable by the user only where the platform has modes.

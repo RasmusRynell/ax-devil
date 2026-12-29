@@ -139,12 +139,12 @@ impl Registry {
     /// or the id its manifest declares. `None` when it names no plugin; an error when an id is declared by more
     /// than one (a plugin that fails to load takes no id, so two can end up declaring the same one).
     pub fn find(&self, target: &str) -> Result<Option<usize>, RegistryError> {
+        // Compare both spellings of a Windows drive path even after the plugin has been deleted.
+        let path = dunce::simplified(Path::new(target));
         let by_path = self.entries.iter().position(|entry| {
             let manifest = entry_manifest(entry);
-            manifest == Path::new(target)
-                || manifest
-                    .parent()
-                    .is_some_and(|folder| folder == Path::new(target))
+            let manifest = dunce::simplified(&manifest);
+            manifest == path || manifest.parent() == Some(path)
         });
         if by_path.is_some() {
             return Ok(by_path);

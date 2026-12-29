@@ -1,12 +1,13 @@
 // The smoke test's repeated-overlay scenario: one overlay file given twice for a video becomes two lanes, named after
 // the file and numbered, and both draw. Only the command line can give a video an overlay, so this runs a second
 // backend of its own, started like `ax-devil local --video V --overlay F --overlay F`, in a window of its own.
-const { BrowserWindow, app } = require("electron");
+const { app } = require("electron");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { backendExecutable, startProcess } = require("./backend.cjs");
 const { localUrl } = require("./local-owner.cjs");
+const { openWindow } = require("./window.cjs");
 const {
   SHOWN,
   SMOKE_ROOT,
@@ -39,22 +40,16 @@ async function inBackendWindow(
     { PORT: "0", ...env },
     () => {},
   );
-  const window = new BrowserWindow({
-    width: 1100,
-    height: 720,
-    frame: false,
-    // The same smoke options as the shell's windows (window.cjs).
-    enableLargerThanScreen: true,
-    webPreferences: {
-      backgroundThrottling: false,
-      contextIsolation: true,
-      sandbox: true,
-      preload: path.resolve(__dirname, "preload.cjs"),
-    },
-  });
+  let window;
   try {
+    window = await openWindow(served.origin, {
+      bounds: { width: 1100, height: 720 },
+      url: localUrl(served.origin),
+      fatal: (error) => {
+        throw error;
+      },
+    });
     const { js, wait } = page(window);
-    await window.loadURL(localUrl(served.origin));
     // The first run's Quick Setup comes first when this backend's page has not seen it.
     await wait("document.querySelector('h1')?.textContent === 'ax-devil'");
     if (dismissSetup)
@@ -63,7 +58,7 @@ async function inBackendWindow(
       );
     await scenario(window, served.origin);
   } finally {
-    window.destroy();
+    window?.destroy();
     await served.lifecycle.stop();
   }
 }

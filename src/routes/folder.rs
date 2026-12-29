@@ -64,9 +64,7 @@ fn listing(path: Option<&str>) -> Result<FolderListing, Failure> {
             &UserError::new(ErrorCode::InvalidPath, "Not an absolute path"),
         ));
     }
-    let folder = fs::canonicalize(path)
-        .map(plain)
-        .map_err(|error| problem(&error))?;
+    let folder = dunce::canonicalize(path).map_err(|error| problem(&error))?;
     let read = fs::read_dir(&folder).map_err(|error| problem(&error))?;
     let mut entries: Vec<FolderEntry> = read
         .filter_map(Result::ok)
@@ -112,14 +110,6 @@ fn problem(error: &io::Error) -> Failure {
 
 fn text(path: &Path) -> String {
     path.to_string_lossy().into_owned()
-}
-
-/// The path without the `\\?\` prefix Windows canonical paths carry.
-fn plain(path: PathBuf) -> PathBuf {
-    match path.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
-        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
-        _ => path,
-    }
 }
 
 #[cfg(windows)]
@@ -218,10 +208,13 @@ mod tests {
             ])
         );
         let canonical = std::fs::canonicalize(folder.path()).unwrap();
-        assert_eq!(answer["path"], canonical.to_string_lossy().as_ref());
+        let expected = canonical.to_str().unwrap();
+        #[cfg(windows)]
+        let expected = expected.strip_prefix(r"\\?\").unwrap();
+        assert_eq!(answer["path"], expected);
         assert_eq!(
             answer["parent"],
-            canonical.parent().unwrap().to_string_lossy().as_ref()
+            json!(Path::new(expected).parent().unwrap())
         );
         // Drives are probed only when the places are asked for.
         assert_eq!(answer["places"], json!([]));

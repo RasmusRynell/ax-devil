@@ -207,7 +207,7 @@ mod tests {
     fn a_line_names_its_source_file_and_line() {
         let out = logged(Level::Info, || tracing::info!("opened"));
         assert!(out.contains("opened"), "{out}");
-        assert!(out.contains("crates/logging/src/lib.rs:"), "{out}");
+        assert!(out.contains(concat!(file!(), ":")), "{out}");
     }
 
     #[test]

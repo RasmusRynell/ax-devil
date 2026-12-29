@@ -43,6 +43,7 @@ publish = false
 [workspace.dependencies]
 bytes = "1"
 crc32fast = "1"
+dunce = "1"
 memchr = "2"
 postcard = { version = "1", default-features = false, features = ["use-std"] }
 quick-xml = "0.42"
@@ -115,6 +116,7 @@ axum = { version = "0.8", features = ["ws"] }
 bytes.workspace = true
 catalogs.workspace = true
 clap = { version = "4", features = ["derive", "string"] }
+dunce.workspace = true
 export.workspace = true
 foundation.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }

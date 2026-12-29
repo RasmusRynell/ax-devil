@@ -231,7 +231,11 @@ mod tests {
         ]);
         assert_eq!(details(&apart, true), ["a", "x", "y"]);
         let deep = videos(vec![file("/s/a/day1/clip.mp4"), file("/s/b/day1/clip.mp4")]);
-        assert_eq!(details(&deep, true), ["a/day1", "b/day1"]);
+        let separator = std::path::MAIN_SEPARATOR;
+        assert_eq!(
+            details(&deep, true),
+            ["a", "b"].map(|name| format!("{name}{separator}day1"))
+        );
         let together = vec![
             row(RowKind::Item, "Camera", file("/clips/front.mp4")),
             row(RowKind::Item, "Camera", file("/clips/rear.mp4")),

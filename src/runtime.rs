@@ -17,16 +17,13 @@ pub fn run<F: Future>(future: F, grace: Duration) -> io::Result<F::Output> {
     Ok(output)
 }
 
-/// The open files the backend asks for: every socket [`crate::access::Limits`] admits, with room for the files and
-/// decoders beside them. Some systems start a process with 256 (macOS), fewer than the sockets alone.
-const OPEN_FILES: u64 = 4096;
-
-/// Raises the soft limit on open files to [`OPEN_FILES`], within the hard limit; a limit that stays below it is
-/// logged and kept.
+/// On Unix, asks for room for every socket [`crate::access::Limits`] admits, plus files and decoders.
+/// Some systems start with fewer than the sockets alone (256 on macOS). Logs and keeps a lower hard limit.
 pub fn raise_open_files() {
     #[cfg(unix)]
     {
         use rustix::process::{Resource, getrlimit, setrlimit};
+        const OPEN_FILES: u64 = 4096;
         let mut limit = getrlimit(Resource::Nofile);
         let want = limit.maximum.map_or(OPEN_FILES, |max| max.min(OPEN_FILES));
         if limit.current.is_some_and(|current| current < want) {
