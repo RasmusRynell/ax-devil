@@ -5,7 +5,7 @@ const events = require("node:events");
 const fs = require("node:fs");
 const net = require("node:net");
 const { STARTUP_TIMEOUT_MS, PROBE_TIMEOUT_MS } = require("./dev.cjs");
-// Each service has an initial port probe and may finish its last readiness probe after its deadline.
+// Allow for the initial port probe, startup and the last polling interval of each service.
 const START_LIMIT_MS = 2 * (STARTUP_TIMEOUT_MS + 2 * PROBE_TIMEOUT_MS);
 
 async function freePorts() {

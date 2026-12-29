@@ -2,9 +2,9 @@ import { createRequire } from "node:module";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { useState } from "react";
 import { afterEach, expect, it, vi } from "vite-plus/test";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import type { SettingsPatch } from "../generated/api";
 import { AccessContext } from "./access";
 import { browserBacking, createDeviceStore, deviceStore, shellBacking } from "./deviceSettings";
 import { DEFAULT_SETTINGS } from "./fakeSettings";
@@ -30,34 +30,8 @@ const { createDeviceValues } = createRequire(import.meta.url)("../../../desktop/
   };
 };
 
-function Save({ both = true }: { both?: boolean }) {
-  const { apply, values } = useSettings();
-  const [reason, setReason] = useState("");
-  return (
-    <>
-      <button
-        onClick={() =>
-          void apply({
-            set: {
-              "ui.theme": "dark",
-              ...(both && { "ui.text_size": "large" }),
-              "ui.quick_setup_done": true,
-              "playback.video_cache": 512,
-            },
-          }).then((error) => setReason(error ? reasonOf(error) : "saved"))
-        }
-      >
-        Save
-      </button>
-      <output aria-label="Choices">
-        {JSON.stringify([values["ui.theme"], values["ui.text_size"]])}
-      </output>
-      {reason && <p role="alert">{reason}</p>}
-    </>
-  );
-}
-
-async function openSave(both = true) {
+/** Hold the server response so the test can inspect the device before and after the save. */
+async function openSave(set: SettingsPatch["set"]) {
   let release!: (response: Response) => void;
   const reply = new Promise<Response>((resolve) => {
     release = resolve;
@@ -73,17 +47,18 @@ async function openSave(both = true) {
     }
     return Promise.resolve(new Response(JSON.stringify(DEFAULT_SETTINGS)));
   });
-  render(
-    <AccessContext.Provider value={{ owner: true }}>
-      <SettingsProvider>
-        <Save both={both} />
-      </SettingsProvider>
-    </AccessContext.Provider>,
-  );
-  fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+  const { result } = renderHook(useSettings, {
+    wrapper: ({ children }) => (
+      <AccessContext.Provider value={{ owner: true }}>
+        <SettingsProvider>{children}</SettingsProvider>
+      </AccessContext.Provider>
+    ),
+  });
+  await waitFor(() => expect(result.current).toBeTruthy());
+  const saving = result.current.apply({ set });
   await sent;
-  return async (accepted: boolean) => {
-    await act(async () =>
+  return (accepted: boolean) =>
+    act(async () => {
       release(
         accepted
           ? new Response(
@@ -93,10 +68,10 @@ async function openSave(both = true) {
               JSON.stringify({ code: "InvalidRequest", params: {}, reason: "Server refused" }),
               { status: 400 },
             ),
-      ),
-    );
-    return screen.findByRole("alert");
-  };
+      );
+      const error = await saving;
+      return error && reasonOf(error);
+    });
 }
 
 it.each(["refused", "device fails", "saved", "pending"])(
@@ -123,7 +98,12 @@ it.each(["refused", "device fails", "saved", "pending"])(
     vi.spyOn(deviceStore, "prepare").mockImplementation(mine.prepare);
     const rename = vi.spyOn(fs.promises, "rename");
     try {
-      const answer = await openSave();
+      const answer = await openSave({
+        "ui.theme": "dark",
+        "ui.text_size": "large",
+        "ui.quick_setup_done": true,
+        "playback.video_cache": 512,
+      });
       expect(rename).not.toHaveBeenCalled();
       expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual(raw);
       if (outcome === "pending") {
@@ -136,8 +116,7 @@ it.each(["refused", "device fails", "saved", "pending"])(
         rename.mockImplementation(() => {
           throw new Error("Device refused");
         });
-      const alert = await answer(outcome !== "refused");
-      expect(screen.getAllByRole("alert")).toHaveLength(1);
+      const reason = await answer(outcome !== "refused");
       if (outcome === "saved") {
         expect(rename).toHaveBeenCalledTimes(1);
         expect(writer.read().values).toEqual({
@@ -145,18 +124,16 @@ it.each(["refused", "device fails", "saved", "pending"])(
           "ui.theme": "dark",
           "ui.text_size": "large",
         });
-        expect(alert.textContent).toBe("saved");
+        expect(reason).toBeNull();
       } else {
         expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual(raw);
         expect(writer.read().values).toEqual(raw);
         if (outcome === "refused") {
-          expect(alert.textContent).toBe("Server refused");
+          expect(reason).toBe("Server refused");
           expect(rename).not.toHaveBeenCalled();
         } else {
-          expect(alert.textContent).toContain("Server settings were saved.");
-          expect(alert.textContent).toContain(
-            "Device settings were not saved: ui.theme, ui.text_size",
-          );
+          expect(reason).toContain("Server settings were saved.");
+          expect(reason).toContain("Device settings were not saved: ui.theme, ui.text_size");
         }
       }
     } finally {
@@ -213,8 +190,8 @@ it.each([null, "light"])(
       else void tabB.set("ui.theme", choice);
     };
     vi.spyOn(deviceStore, "prepare").mockImplementation(tabA.prepare);
-    const answer = await openBatch(false);
-    await answer(true);
+    const answer = await openSave({ "camera.protocol": "http", "ui.text_size": "large" });
+    expect(await answer(true)).toBeNull();
     b.events.dispatchEvent(new StorageEvent("storage", { key: "ax-devil.device.ui.text_size" }));
     const expected = { ...(choice !== null && { "ui.theme": choice }), "ui.text_size": "large" };
     expect(tabA.readSaved()).toEqual(expected);
@@ -222,69 +199,3 @@ it.each([null, "light"])(
     expect(a.backing.read()).toEqual({ ...expected, future: { raw: true } });
   },
 );
-
-function Batch({ both = true }: { both?: boolean }) {
-  const { apply, values } = useSettings();
-  const [notice, setNotice] = useState("");
-  return (
-    <>
-      <button
-        onClick={() =>
-          void apply({
-            set: {
-              "camera.protocol": "http",
-              "ui.text_size": "large",
-              ...(both && { "ui.theme": "dark" }),
-            },
-          }).then((error) => setNotice(error ? reasonOf(error) : "saved"))
-        }
-      >
-        Batch
-      </button>
-      <p>{`${values["ui.theme"] as string}/${values["ui.text_size"] as string}`}</p>
-      {notice && <p role="alert">{notice}</p>}
-    </>
-  );
-}
-
-async function openBatch(both = true) {
-  let release!: (reply: Response) => void;
-  const reply = new Promise<Response>((resolve) => {
-    release = resolve;
-  });
-  let asked!: () => void;
-  const requested = new Promise<void>((resolve) => {
-    asked = resolve;
-  });
-  vi.stubGlobal("fetch", (_url: unknown, init?: RequestInit) => {
-    if (init?.method === "PATCH") {
-      asked();
-      return reply;
-    }
-    return Promise.resolve(new Response(JSON.stringify(DEFAULT_SETTINGS)));
-  });
-  render(
-    <AccessContext.Provider value={{ owner: true }}>
-      <SettingsProvider>
-        <Batch both={both} />
-      </SettingsProvider>
-    </AccessContext.Provider>,
-  );
-  fireEvent.click(await screen.findByRole("button", { name: "Batch" }));
-  await requested;
-  return async (accepted: boolean) => {
-    await act(async () =>
-      release(
-        accepted
-          ? new Response(
-              JSON.stringify({ ...DEFAULT_SETTINGS, revision: DEFAULT_SETTINGS.revision + 1 }),
-            )
-          : new Response(
-              JSON.stringify({ code: "InvalidRequest", params: {}, reason: "Server refused" }),
-              { status: 400 },
-            ),
-      ),
-    );
-    return screen.findByRole("alert");
-  };
-}

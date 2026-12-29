@@ -30,11 +30,11 @@ runs:
         key: cargo-${{ runner.os }}-${{ hashFiles('scripts/ffmpeg-build.sh', 'scripts/openh264.c') }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'Makefile') }}
         restore-keys: cargo-${{ runner.os }}-${{ hashFiles('scripts/ffmpeg-build.sh', 'scripts/openh264.c') }}-
 
-    # The media crate generates its FFmpeg bindings with clang.
+    # bindgen loads the libclang runtime that Ubuntu's clang already depends on.
     - name: Install the private display and clang
       shell: bash
       # The script installs from whichever Ubuntu mirror answers, with apt retries and timeouts.
-      run: scripts/apt-install.sh xauth xvfb openbox libxtst6 clang libclang-dev nasm zlib1g-dev
+      run: scripts/apt-install.sh xauth xvfb openbox libxtst6 clang nasm zlib1g-dev
 
     # The pinned FFmpeg the Linux package ships; the loader path is for the test binaries and the app.
     - name: Choose the FFmpeg folder

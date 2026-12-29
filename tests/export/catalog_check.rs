@@ -104,9 +104,7 @@ fn catalog_use_makes_a_catalog_of_the_folder_the_default_and_new_copies_a_catalo
     .unwrap();
     let settings = home.path().join("settings.json");
     fs::write(&settings, r#"{"version": 1}"#).unwrap();
-    let unused = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = unused.local_addr().unwrap().port();
-    drop(unused);
+    let (_socket, port) = crate::common::refused_port();
     let run = |args: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_ax-devil"))
             .args(["catalog"])

@@ -88,7 +88,8 @@ function page(only) {
         !["nowrap", "pre"].includes(style.whiteSpace)
       )
         continue;
-      const hides = element.scrollWidth > element.clientWidth + 1;
+      // These widths round separately. Even a one-pixel difference can hide more than a pixel of text.
+      const hides = element.scrollWidth > element.clientWidth;
       // Where the text shows: the label's own content box, then every box around it.
       const own = element.getBoundingClientRect();
       const inset = element.clientLeft + parseFloat(style.paddingLeft);
