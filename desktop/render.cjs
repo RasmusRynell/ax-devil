@@ -5,6 +5,7 @@
 // JSON, `{ "port": N, "secret": "..." }`, to stdin, and the page gets both in the fragment of its URL, which is never
 // sent or logged (see src/render_host.rs). The process exits when stdin closes, so it does not outlive the backend.
 const { app, BrowserWindow, session } = require("electron");
+const fs = require("node:fs");
 const path = require("node:path");
 const readline = require("node:readline");
 
@@ -20,7 +21,13 @@ function fail(message, code = 1) {
 /** Resolves with the backend's `{ port, secret }` line; keeps watching stdin and exits when it closes. */
 function readHandshake() {
   return new Promise((resolve) => {
-    const lines = readline.createInterface({ input: process.stdin });
+    // Electron substitutes an already-ended process.stdin on Windows. The backend's pipe is still fd 0.
+    const input =
+      process.platform === "win32"
+        ? fs.createReadStream(null, { fd: 0, autoClose: false })
+        : process.stdin;
+    const lines = readline.createInterface({ input });
+    lines.once("error", (error) => fail(`Cannot read the render page pipe: ${error.code}`, 2));
     lines.once("line", (line) => {
       try {
         const { port, secret } = JSON.parse(line);
@@ -28,8 +35,9 @@ function readHandshake() {
           throw new Error("port or secret missing");
         }
         resolve({ port, secret });
-      } catch (error) {
-        fail(`The backend sent a handshake the render page cannot read: ${error.message}`, 2);
+      } catch {
+        // A JSON parse error can quote the secret.
+        fail("The backend sent a handshake the render page cannot read.", 2);
       }
     });
     lines.once("close", () => app.exit(0));
