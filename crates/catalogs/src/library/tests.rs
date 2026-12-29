@@ -177,9 +177,10 @@ fn a_changed_file_is_served_only_after_it_stayed_the_same_for_a_poll_and_revisio
     assert!(!changes.has_changed().unwrap());
 
     // A save that is still going on: each poll sees another size, and the old document stays served.
-    fs::write(&file, document("Dusk", 1)).unwrap();
+    // The name occurs twice, so two spaces would give Dusk the size of Night on the same clock tick.
+    fs::write(&file, document("Dusk", 3)).unwrap();
     assert!(!library.rescan());
-    fs::write(&file, document("Dusk", 2)).unwrap();
+    fs::write(&file, document("Dusk", 4)).unwrap();
     assert!(!library.rescan());
     assert_eq!(library.documents()[6].name, "Night");
     assert!(matches!(served(&library, "night.json"),

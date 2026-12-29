@@ -34,30 +34,33 @@ fn mot_arguments_become_settings_with_the_root_absolute_and_all_sequences_when_l
             .clone()
     );
 
-    let (_, settings) = playlist(&[
-        "mot_challenge",
-        "/data/mot",
-        "--sequences",
-        "MOT17-02,MOT17-04",
-    ]);
+    let root = absolute("data/mot");
+    let (_, settings) = playlist(&["mot_challenge", &root, "--sequences", "MOT17-02,MOT17-04"]);
     assert_eq!(
         Value::Object(settings),
-        json!({ "root": "/data/mot", "sequences": ["MOT17-02", "MOT17-04"] })
+        json!({ "root": root, "sequences": ["MOT17-02", "MOT17-04"] })
     );
 }
 
 #[test]
 fn folder_pair_arguments_are_positional_folders_then_a_registered_handler() {
-    let (_, settings) = playlist(&["folder_pair", "/v", "/o", "--handler-type", "MOT_FILE"]);
+    let (videos, overlays) = (absolute("v"), absolute("o"));
+    let (_, settings) = playlist(&[
+        "folder_pair",
+        &videos,
+        &overlays,
+        "--handler-type",
+        "MOT_FILE",
+    ]);
     assert_eq!(
         Value::Object(settings),
-        json!({ "videos_dir": "/v", "overlays_dir": "/o", "handler_type": "MOT_FILE" })
+        json!({ "videos_dir": videos, "overlays_dir": overlays, "handler_type": "MOT_FILE" })
     );
 
     let (_, settings) = playlist(&[
         "folder_pair",
-        "/v",
-        "/o",
+        &videos,
+        &overlays,
         "--handler-type",
         "MOT_FILE",
         "--option",
@@ -79,13 +82,14 @@ fn an_installed_resolver_is_a_playlist_subcommand_with_its_settings_as_arguments
             .iter()
             .map(|resolver| Arc::clone(resolver) as Arc<dyn handler_api::PlaylistResolver>),
     );
+    let root = absolute("data/runs");
     let cli = args::try_parse_from(
         &handlers,
         [
             "ax-devil",
             "playlist",
             "python-runs",
-            "/data/runs",
+            &root,
             "--runs",
             "a,b",
         ],
@@ -98,7 +102,7 @@ fn an_installed_resolver_is_a_playlist_subcommand_with_its_settings_as_arguments
     assert_eq!(resolver, "python-runs");
     assert_eq!(
         Value::Object(settings),
-        json!({ "root": "/data/runs", "runs": ["a", "b"] })
+        json!({ "root": root, "runs": ["a", "b"] })
     );
 
     // A required decoder-options setting needs no flag: a decoder without options has none to give.
@@ -128,7 +132,7 @@ fn an_installed_resolver_is_a_playlist_subcommand_with_its_settings_as_arguments
             "ax-devil",
             "playlist",
             "python-runs",
-            "/r",
+            &root,
             "--decoder",
             "MOT_FILE",
         ],
@@ -158,7 +162,7 @@ fn an_installed_resolver_is_a_playlist_subcommand_with_its_settings_as_arguments
 
 #[test]
 fn a_playlist_command_line_becomes_the_item_the_dialog_would_add() {
-    let items = items(&["playlist", "mot_challenge", "/data/mot"]);
+    let items = items(&["playlist", "mot_challenge", &absolute("data/mot")]);
     let Source::Playlist(recipe) = &items[0].recipe.source else {
         panic!("playlist opens a playlist");
     };

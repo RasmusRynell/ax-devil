@@ -95,6 +95,12 @@ impl Drop for FakeVapix {
 }
 
 impl FakeVapix {
+    /// Waits for the listener to close. Aborting alone lets a connection race the task's cancellation.
+    pub async fn stop(mut self) {
+        self.task.abort();
+        assert!((&mut self.task).await.unwrap_err().is_cancelled());
+    }
+
     pub async fn start() -> Self {
         Self::with(Behaviour::default()).await
     }

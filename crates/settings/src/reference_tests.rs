@@ -44,6 +44,7 @@ const NET: &[Setting] = &[
 ];
 
 fn lookup(name: &str) -> Option<String> {
+    let path = |name: &str| Some(std::env::temp_dir().join(name).display().to_string());
     match name {
         "ADDRESS" => Some("10.0.0.2".to_owned()),
         "MODE" => Some("secret-mode".to_owned()),
@@ -51,9 +52,9 @@ fn lookup(name: &str) -> Option<String> {
         "LOW" => Some("0".to_owned()),
         "PORT2" => Some("9000".to_owned()),
         "WORD" => Some("rtsp".to_owned()),
-        "DIR" => Some("/data/cache".to_owned()),
+        "DIR" => path("data/cache"),
         "REL" => Some("cache".to_owned()),
-        "HOME" => Some("/home/me".to_owned()),
+        "HOME" => path("home/me"),
         _ => None,
     }
 }
@@ -180,7 +181,8 @@ fn a_number_may_be_a_reference_that_resolves_to_a_whole_number_in_range() {
 fn a_folder_is_a_reference_or_a_home_relative_or_absolute_path_that_need_not_exist() {
     let (_folder, _path, settings) = open();
     let dir = |value: Value| edit(&[("net.dir", value)]);
-    let standard = PathBuf::from("/standard");
+    let root = std::env::temp_dir();
+    let standard = root.join("standard");
     let resolved = |settings: &Settings| settings.folder("net.dir", &standard).unwrap();
 
     assert_eq!(
@@ -199,14 +201,17 @@ fn a_folder_is_a_reference_or_a_home_relative_or_absolute_path_that_need_not_exi
         assert_eq!(error.location, "net.dir");
     }
     for (stored, used) in [
-        (json!("/unplugged/drive"), "/unplugged/drive"),
-        (json!("$DIR"), "/data/cache"),
-        (json!("~"), "/home/me"),
-        (json!("~/cache"), "/home/me/cache"),
+        (
+            json!(root.join("unplugged/drive")),
+            root.join("unplugged/drive"),
+        ),
+        (json!("$DIR"), root.join("data/cache")),
+        (json!("~"), root.join("home/me")),
+        (json!("~/cache"), root.join("home/me/cache")),
     ] {
         let state = settings.patch(&dir(stored.clone())).unwrap();
         assert_eq!(state.values()["net.dir"], stored);
-        assert_eq!(resolved(&settings), PathBuf::from(used));
+        assert_eq!(resolved(&settings), used);
     }
     settings.patch(&dir(json!(""))).unwrap();
     assert_eq!(resolved(&settings), standard);

@@ -235,9 +235,9 @@ async fn resolutions_and_analytics_sources_parse() {
 async fn unreachable_and_slow_devices_are_retryable() {
     let fake = FakeVapix::start().await;
     let camera = fake.camera();
-    drop(fake);
+    fake.stop().await;
     let error = device(&camera).identify().await.expect_err("closed port");
-    assert_eq!(error.kind, ErrorKind::Unreachable);
+    assert_eq!(error.kind, ErrorKind::Unreachable, "{error:?}");
     assert!(error.kind.retryable());
 
     let slow = FakeVapix::with(Behaviour {
@@ -249,6 +249,7 @@ async fn unreachable_and_slow_devices_are_retryable() {
     camera.timeout = Duration::from_millis(200);
     let error = device(&camera).identify().await.expect_err("timeout");
     assert_eq!(error.kind, ErrorKind::TimedOut);
+    assert!(error.kind.retryable());
 }
 
 #[tokio::test]
