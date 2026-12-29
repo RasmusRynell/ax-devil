@@ -37,6 +37,9 @@ fn a_failed_first_write_removes_the_reservation_but_a_failed_update_keeps_recove
             previously_written,
             "only a written copy may be published in Recents"
         );
+        // A forked child can still have this descriptor open when the next window claims the copy.
+        #[cfg(unix)]
+        let _inherited = copy.lock.try_clone().unwrap();
         drop(copy);
         if previously_written {
             let recovered = folder.claim(&path).unwrap();

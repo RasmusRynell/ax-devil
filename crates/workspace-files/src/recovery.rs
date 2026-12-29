@@ -33,7 +33,7 @@ pub enum Claim {
 pub struct RecoveryCopy {
     path: PathBuf,
     /// Held for as long as the copy is.
-    _lock: File,
+    lock: File,
     written: AtomicBool,
     removed: AtomicBool,
 }
@@ -78,7 +78,7 @@ impl RecoveryFolder {
                 Ok(lock) => {
                     return Ok(RecoveryCopy {
                         path,
-                        _lock: lock,
+                        lock,
                         written: AtomicBool::new(false),
                         removed: AtomicBool::new(false),
                     });
@@ -112,7 +112,7 @@ impl RecoveryFolder {
             }
             Ok(lock) => Ok(RecoveryCopy {
                 path,
-                _lock: lock,
+                lock,
                 written: AtomicBool::new(true),
                 removed: AtomicBool::new(false),
             }),
@@ -195,6 +195,9 @@ impl Drop for RecoveryCopy {
         if !self.is_written() && !self.removed.load(Ordering::Acquire) {
             let _ = self.delete();
         }
+        // A concurrently starting child can still hold the descriptor between fork and exec.
+        // Release the lock now so the next window can claim the copy immediately.
+        let _ = self.lock.unlock();
     }
 }
 
