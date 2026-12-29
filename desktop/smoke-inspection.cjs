@@ -82,9 +82,9 @@ async function openObject(window) {
 
 // Chromium grants text-only clipboard writes for a user gesture. A scripted click can only
 // borrow a previous gesture, which may have expired while measuring panels or taking screenshots.
-async function copyField(window, label) {
+async function pressCopy(window, selector) {
   const { js, wait } = page(window);
-  const control = `document.querySelector('${INSPECTOR} [aria-label="Copy ${label}"]')`;
+  const control = `document.querySelector('${INSPECTOR} ${selector}')`;
   await js(`${control}.focus()`);
   await wait(`document.hasFocus() && document.activeElement === ${control}`);
   pressShortcut(window, "Return", { character: true });
@@ -152,7 +152,7 @@ module.exports.run = async () => {
           `document.querySelector('${INSPECTOR} [aria-label=Pinned]')?.innerText.includes('4999')`,
         );
         await setView(window, [1500, 720], 1);
-        await copyField(window, "debug.cvat.shape.extra.field4999");
+        await pressCopy(window, '[aria-label="Copy debug.cvat.shape.extra.field4999"]');
         await wait(
           `document.querySelector('${INSPECTOR} [aria-label="Copied debug.cvat.shape.extra.field4999"]')`,
         );
@@ -174,7 +174,7 @@ module.exports.run = async () => {
         await wait(
           `document.querySelector('${INSPECTOR} [aria-label="Copy cvat.shape.extra.value"]')`,
         );
-        await copyField(window, "cvat.shape.extra.value");
+        await pressCopy(window, '[aria-label="Copy cvat.shape.extra.value"]');
         await wait(`document.querySelector('${INSPECTOR} [data-cursor-id="inspection:cancel"]')`);
         assert.deepEqual(
           await js(`(${fit.panel.toString()})(${JSON.stringify(INSPECTOR)}, true)`),
@@ -223,14 +223,22 @@ module.exports.run = async () => {
         await js(
           `document.querySelector('${INSPECTOR} [aria-label="Copy Raw"]').scrollIntoView({block: "center"})`,
         );
-        await copyField(window, "Raw");
+        await pressCopy(window, '[aria-label="Copy Raw"]');
         await wait(`document.querySelector('${INSPECTOR} [data-cursor-id="inspection:cancel"]')`);
         assert.deepEqual(
           await js(`(${fit.panel.toString()})(${JSON.stringify(INSPECTOR)}, true)`),
           [],
         );
         await shot(window, "inspection-raw-copy-200-dark.webp");
-        await wait(`document.querySelector('${INSPECTOR}').innerText.includes('Copied')`);
+        // When the transfer outlasts Chromium's user activation, the inspector offers the
+        // completed value for a fresh gesture. Exercise that action once if it appears.
+        const retry = '[data-cursor-id="inspection:copy"]';
+        const copied = `document.querySelector('${INSPECTOR}').innerText.includes('Copied')`;
+        await wait(`${copied} || document.querySelector('${INSPECTOR} ${retry}')`);
+        if (!(await js(copied))) {
+          await pressCopy(window, retry);
+          await wait(copied);
+        }
         const expected = JSON.stringify(
           { end_reason: reason, timestamp: "1970-01-01T00:00:00+00:00" },
           null,
