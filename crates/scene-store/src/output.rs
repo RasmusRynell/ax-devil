@@ -21,25 +21,43 @@ pub(crate) enum Output {
 }
 
 impl Output {
-    /// A named temporary file beside `target`, or an unnamed one when there is no target or no way to write there.
-    pub(crate) fn create(target: Option<&Path>) -> io::Result<Self> {
+    /// The artifact and its writer. Windows seek_read moves the cursor shared by clones, so the writer
+    /// needs an independent handle before any reader can see the first records.
+    pub(crate) fn create(target: Option<&Path>) -> io::Result<(Self, File)> {
         if let Some(target) = target {
             match temporary_beside(target) {
                 Ok(temp) => {
-                    return Ok(Self::Named {
-                        temp,
-                        target: target.to_path_buf(),
-                    });
+                    #[cfg(windows)]
+                    let writer = temp.reopen()?;
+                    #[cfg(unix)]
+                    let writer = temp.as_file().try_clone()?;
+                    return Ok((
+                        Self::Named {
+                            temp,
+                            target: target.to_path_buf(),
+                        },
+                        writer,
+                    ));
                 }
                 Err(error) => {
                     tracing::warn!(cache = %target.display(), %error, "scene cache folder is not writable; keeping the artifact in a temporary file");
                 }
             }
         }
-        tempfile::tempfile().map(Self::Anonymous)
+        #[cfg(windows)]
+        {
+            let temp = NamedTempFile::new()?;
+            let writer = temp.reopen()?;
+            Ok((Self::Anonymous(temp.into_file()), writer))
+        }
+        #[cfg(unix)]
+        {
+            let writer = tempfile::tempfile()?;
+            Ok((Self::Anonymous(writer.try_clone()?), writer))
+        }
     }
 
-    /// Another handle of the file, to write or read through.
+    /// Another handle for positioned reads.
     pub(crate) fn handle(&self) -> io::Result<File> {
         match self {
             Self::Named { temp, .. } => temp.as_file().try_clone(),
@@ -67,15 +85,26 @@ impl Output {
     pub(crate) fn publish(self) -> File {
         match self {
             Self::Anonymous(file) => file,
-            Self::Named { temp, target } => match temp.persist(&target) {
+            Self::Named { temp, target } => match persist(temp, &target) {
                 Ok(file) => file,
-                Err(error) => {
-                    tracing::warn!(artifact = %target.display(), error = %error.error, "could not store the scene artifact; keeping it for this session only");
-                    error.file.into_file()
+                Err((file, error)) => {
+                    tracing::warn!(artifact = %target.display(), %error, "could not store the scene artifact; keeping it for this session only");
+                    file
                 }
             },
         }
     }
+}
+
+/// Replace the artifact while readers still hold the previous generation. On Windows std::fs::rename
+/// supports replacing an open file, where NamedTempFile::persist uses only MoveFileExW.
+pub(crate) fn persist(temp: NamedTempFile, target: &Path) -> Result<File, (File, io::Error)> {
+    let (file, path) = temp.keep().map_err(|e| (e.file.into_file(), e.error))?;
+    if let Err(error) = std::fs::rename(&path, target) {
+        let _ = std::fs::remove_file(path);
+        return Err((file, error));
+    }
+    Ok(file)
 }
 
 /// A temporary file in the folder of `target`, private to the user.

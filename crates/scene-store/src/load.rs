@@ -17,7 +17,7 @@ use crate::{
     format::{Identity, Index, Sections, Tail, write_tail},
     ingest::{First, Job, Target, TrackSpec, Tuning, spawn},
     io::user_error,
-    output::temporary_beside,
+    output::{persist, temporary_beside},
     source::{LazySource, SourceWatch, read_through},
     stat::Stat,
     summary::Summary,
@@ -133,10 +133,13 @@ fn reuse(
     if !stored.same_decode(wanted) {
         return Ok(None);
     }
-    if !wanted.stat.proves_unchanged(&stored.stat) {
-        if read_through(source, &request.key.path, None, cancel)? != digest {
-            return Ok(None);
-        }
+    if !wanted.stat.proves_unchanged(&stored.stat, &file)
+        && read_through(source, &request.key.path, None, cancel)? != digest
+    {
+        return Ok(None);
+    }
+    // Without a change time every open checks the digest. Only a changed stat needs a new artifact.
+    if wanted.stat != stored.stat {
         let identity = Identity {
             stat: wanted.stat,
             ..stored
@@ -215,7 +218,7 @@ pub(crate) fn republish(
         )?;
         io::Write::flush(&mut out)?;
     }
-    temp.persist(path).map_err(|e| e.error)
+    persist(temp, path).map_err(|(_, error)| error)
 }
 
 /// Starts the ingest and waits until the track can be read. Cancelling before that stops the ingest and waits for

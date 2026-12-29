@@ -2204,6 +2204,7 @@ dependencies = [
  "handlers",
  "memchr",
  "postcard",
+ "same-file",
  "scene",
  "serde",
  "serde_json",
