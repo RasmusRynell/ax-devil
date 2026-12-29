@@ -18,7 +18,14 @@ let opened;
 let answer;
 
 class FakeWebContents extends EventEmitter {
-  session = { setPermissionRequestHandler() {}, setPermissionCheckHandler() {} };
+  session = {
+    setPermissionRequestHandler(handler) {
+      this.request = handler;
+    },
+    setPermissionCheckHandler(handler) {
+      this.check = handler;
+    },
+  };
   setWindowOpenHandler() {}
   setZoomLevel() {}
   getZoomLevel() {
@@ -304,6 +311,23 @@ void test("a window on another machine's server is refused this machine's channe
   await assert.rejects(async () => ask(local, "window:disconnect"), /Not allowed/);
   ask(remote, "app:restart");
   assert.deepEqual([restarts, calls.opens, calls.saves, calls.folders], [0, [], [], []]);
+});
+
+void test("a shared page can copy and go fullscreen without gaining access to local devices", async () => {
+  const page = await pageContents({ remote: true });
+  const permits = (permission, isMainFrame, expected) => {
+    const details = { isMainFrame };
+    assert.equal(page.session.check(page, permission, origin, details), expected, permission);
+    let granted;
+    page.session.request(page, permission, (value) => (granted = value), details);
+    assert.equal(granted, expected, permission);
+  };
+  permits("media", true, false);
+  permits("display-capture", true, false);
+  permits("clipboard-read", true, false);
+  permits("clipboard-sanitized-write", true, true);
+  permits("fullscreen", true, true);
+  permits("fullscreen", false, false);
 });
 
 void test("CSV suggestions use the workspace folder or home for an unsaved workspace", async () => {

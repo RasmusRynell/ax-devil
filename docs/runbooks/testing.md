@@ -84,10 +84,10 @@ Automated checks cannot cut a real network or open a real LAN listener, so run t
 
 1. On host A, start sharing in the Sessions view of the app. Alternatively run `ax-devil serve --bind 0.0.0.0` on
    A, open its printed link in a browser on B and start sharing there.
-2. On B, open the join link in a browser, then open it again in the app: `ax-devil app --server <link>`, or pass the
-   `ax-devil://open?url=<encoded link>` link as an argument. The app asks before it opens.
-3. Check that the plain HTTP warning was logged on A, that both cursors show on each side, and that follow, explore
-   and Follow presenter behave as in the smoke scenario.
+2. On B, open the HTTPS join link in a browser and then with `ax-devil app --server <link>` or
+   `ax-devil://open?url=<encoded link>`. Verify any self-signed certificate with A before accepting it.
+3. Check that both cursors show on each side and that follow, explore and Follow presenter behave as in the smoke
+   scenario.
 4. Cut a Guest's network for 10 s: it resumes with the same Guest N. Cut it for 60 s (the server notices after 25 s
    and holds the seat 30 s more): the owner's list drops the seat.
 5. With the owner in a browser on B and the server on A, cut B's network for 10 s: the session continues, with the

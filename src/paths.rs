@@ -79,6 +79,16 @@ pub fn owner_file(port: u16) -> Result<PathBuf, String> {
     .join(format!("{port}.key")))
 }
 
+/// Persistent self-signed TLS material for direct HTTPS sharing without an external proxy.
+pub fn tls_dir() -> Result<PathBuf, String> {
+    Ok(folder(
+        &|name| std::env::var_os(name),
+        "XDG_STATE_HOME",
+        ".local/state",
+    )?
+    .join("tls"))
+}
+
 /// The registry of installed plugins, `plugins.json` in the data folder. It has no command-line override, so the
 /// handlers can be built before the command line is read.
 pub fn plugins_file(env: Env) -> Result<PathBuf, String> {

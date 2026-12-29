@@ -1,7 +1,7 @@
 // The desktop shell's lifecycle: which windows exist and how they move between the local backend and another
 // machine's server. Backend, window, link and remote details live in their own modules.
 const { createShutdown } = require("./shutdown.cjs");
-const { app, BrowserWindow, dialog, screen } = require("electron");
+const { app, BrowserWindow, dialog, screen, session } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -11,7 +11,13 @@ const { createDeviceValues } = require("./device.cjs");
 const { handOff } = require("./hand-off.cjs");
 const { localUrl, onRestart } = require("./local-owner.cjs");
 const { confirmLink, linkTarget, registerLinks, singleInstance } = require("./links.cjs");
-const { askAfterFailure, explainFailure, parseTarget, verifyServer } = require("./remote.cjs");
+const {
+  askAfterFailure,
+  explainFailure,
+  parseTarget,
+  serverSession,
+  verifyServer,
+} = require("./remote.cjs");
 const { installUncaughtHandler } = require("./uncaught.cjs");
 const { installIpc, localWindows, openWindow } = require("./window.cjs");
 const { readWindow, windowBounds, writeWindow } = require("./window-state.cjs");
@@ -242,10 +248,11 @@ async function showRemote(target, password, replace) {
     for (;;) {
       let reason;
       try {
-        await verifyServer(remote.base);
+        const fingerprint = await verifyServer(remote.base, { parent: replace });
         const window = await openWindow(remote.origin, {
           url: remote.url,
           remote: true,
+          session: serverSession(session, remote.origin, fingerprint),
           fatal: fail,
         });
         watchRemote(window, remote);
