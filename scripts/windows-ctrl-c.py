@@ -6,9 +6,10 @@ import subprocess
 import sys
 import threading
 
+kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+
 
 def interrupt(pid):
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.FreeConsole()
     # CTRL_C_EVENT cannot target a process group. Only broadcast after attaching to the
     # console we created, ignoring the event in this helper but not in the child.
@@ -21,6 +22,10 @@ def interrupt(pid):
 startup = subprocess.STARTUPINFO()
 startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
 startup.wShowWindow = subprocess.SW_HIDE
+# A runner can pass down the flag that ignores Ctrl+C. A new console isolates the
+# broadcast, but the child still inherits this flag from us at process creation.
+if not kernel.SetConsoleCtrlHandler(None, False):
+    raise ctypes.WinError(ctypes.get_last_error())
 with subprocess.Popen(
     sys.argv[1:],
     startupinfo=startup,
