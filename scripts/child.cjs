@@ -10,12 +10,13 @@ const { observe } = require("../desktop/child.cjs");
 function spawnOwned(command, args, { windowsTree = false, ...options }) {
   if (process.platform === "win32") {
     const child = spawn(command, args, options);
-    // The fixture build already used taskkill /T on Windows; development retains its direct-child behavior.
+    // The fixture build and the development services launch grandchildren through shell shims.
     if (windowsTree)
       child.kill = () => {
         if (!child.pid || child.exitCode != null || child.signalCode != null) return false;
         const killed = spawnSync("taskkill", ["/F", "/T", "/PID", String(child.pid)], {
           encoding: "utf8",
+          windowsHide: true,
         });
         if (killed.error) throw killed.error;
         if (killed.status !== 0 && !/not found/i.test(killed.stderr))

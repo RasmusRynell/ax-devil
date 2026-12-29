@@ -17,7 +17,10 @@ function stop(code = 0) {
 function start(command, args, env = {}) {
   const child = spawn(command, args, {
     stdio: "inherit",
-    detached: process.platform !== "win32",
+    // Let the supervisor handle Ctrl+C before stopping its own service trees.
+    detached: true,
+    windowsHide: true,
+    windowsTree: true,
     env: { ...process.env, ...env },
   });
   children.push(observe(child));
@@ -28,7 +31,11 @@ function start(command, args, env = {}) {
   child.on("exit", (code) => {
     if (!stopping) stop(code || 0);
   });
-  return child;
+}
+// npm's Windows pnpm is a shell shim. Let Bash resolve it and pass each argument unchanged.
+function pnpm(args, env) {
+  if (process.platform === "win32") start("bash", ["-c", 'exec pnpm "$@"', "pnpm", ...args], env);
+  else start("pnpm", args, env);
 }
 async function available(url) {
   try {
@@ -81,7 +88,9 @@ async function main() {
         "rust-toolchain.toml",
         "--watch",
         "Makefile",
+        "--shell=none",
         "--",
+        "bash",
         "scripts/dev-backend",
       ],
       { PORT: port },
@@ -89,7 +98,7 @@ async function main() {
     await ready(origin);
   } else console.log(`Reusing backend at ${origin}`);
   if (!(await available(ui))) {
-    start("pnpm", ["--dir", "frontend", "dev", "--port", uiPort], { PORT: port });
+    pnpm(["--dir", "frontend", "dev", "--port", uiPort], { PORT: port });
     await ready(ui);
   } else {
     const response = await fetch(`${ui}/@vite/client`);
@@ -108,19 +117,11 @@ async function main() {
     onRestart(origin, showLink);
   }
   if (mode === "desktop") {
-    const env = { ...process.env, PORT: port, DESKTOP_DEV_URL: ui };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn("pnpm", ["--dir", "desktop", "start"], {
-      stdio: "inherit",
-      detached: process.platform !== "win32",
-      env,
+    pnpm(["--dir", "desktop", "start"], {
+      PORT: port,
+      DESKTOP_DEV_URL: ui,
+      ELECTRON_RUN_AS_NODE: undefined,
     });
-    children.push(observe(child));
-    child.on("error", (error) => {
-      console.error(error.message);
-      stop(1);
-    });
-    child.on("exit", (code) => stop(code || 0));
   } else setInterval(() => {}, 60000);
 }
 if (require.main === module) {
