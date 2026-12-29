@@ -233,22 +233,26 @@ async fn resolutions_and_analytics_sources_parse() {
 
 #[tokio::test]
 async fn unreachable_and_slow_devices_are_retryable() {
-    let fake = FakeVapix::start().await;
-    let camera = fake.camera();
-    drop(fake);
-    let error = device(&camera).identify().await.expect_err("closed port");
-    assert_eq!(error.kind, ErrorKind::Unreachable);
-    assert!(error.kind.retryable());
-
     let slow = FakeVapix::with(Behaviour {
         delay: Duration::from_secs(2),
         ..Behaviour::default()
     })
     .await;
+
+    // Keep the port bound without a listener so a parallel test cannot take it.
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let mut closed = slow.camera();
+    closed.web.port = socket.local_addr().unwrap().port();
+    let error = device(&closed).identify().await.expect_err("closed port");
+    assert_eq!(error.kind, ErrorKind::Unreachable, "{error:?}");
+    assert!(error.kind.retryable());
+
     let mut camera = slow.camera();
     camera.timeout = Duration::from_millis(200);
     let error = device(&camera).identify().await.expect_err("timeout");
     assert_eq!(error.kind, ErrorKind::TimedOut);
+    assert!(error.kind.retryable());
 }
 
 #[tokio::test]
