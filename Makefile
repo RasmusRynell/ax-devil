@@ -76,6 +76,10 @@ DENY := $(if $(CARGO_DENY),PATH="$$(pwd -P)/.tools/bin:$$PATH" )$(CARGO) deny --
 # Leave PATH lookup to the process launcher. Git Bash's /c/.../watchexec is not a native Make file name.
 LOCAL_WATCHEXEC := .tools/bin/watchexec$(EXE)
 export WATCHEXEC := $(or $(shell watchexec --version 2>/dev/null | sed -n 1p | grep -q '^watchexec 2[.]' && echo watchexec),$(LOCAL_WATCHEXEC))
+ifeq ($(OS),Windows_NT)
+# Native children can find the WSL launcher in System32 before the Git Bash running Make.
+export DEV_BASH := $(shell cygpath -am /bin/bash.exe)
+endif
 
 $(LOCAL_WATCHEXEC):
 	$(CARGO) install watchexec-cli --version 2.8.0 --locked --root .tools

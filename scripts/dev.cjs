@@ -3,6 +3,7 @@ const { localUrl, onRestart } = require("../desktop/local-owner.cjs");
 const STARTUP_TIMEOUT_MS = 60_000;
 const PROBE_TIMEOUT_MS = 1000;
 const mode = process.argv[2];
+const bash = process.env.DEV_BASH || "bash";
 const port = process.env.PORT || "7332";
 const uiPort = process.env.UI_PORT || "7331";
 const origin = `http://127.0.0.1:${port}`;
@@ -34,7 +35,7 @@ function start(command, args, env = {}) {
 }
 // npm's Windows pnpm is a shell shim. Let Bash resolve it and pass each argument unchanged.
 function pnpm(args, env) {
-  if (process.platform === "win32") start("bash", ["-c", 'exec pnpm "$@"', "pnpm", ...args], env);
+  if (process.platform === "win32") start(bash, ["-c", 'exec pnpm "$@"', "pnpm", ...args], env);
   else start("pnpm", args, env);
 }
 async function available(url, startup) {
@@ -91,7 +92,7 @@ async function main() {
         "Makefile",
         "--shell=none",
         "--",
-        "bash",
+        bash,
         "scripts/dev-backend",
       ],
       { PORT: port },
