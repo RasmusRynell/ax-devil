@@ -10,7 +10,7 @@ use ax_devil::{
     video_cache,
     video_sources::VideoSources,
 };
-use axum::Router;
+use axum::{Router, serve::ListenerExt};
 use catalogs::Library;
 use live::{
     LiveSources,
@@ -261,7 +261,7 @@ impl Services {
     ) -> Result<(), Box<dyn Error>> {
         let mut graceful = self.stop.subscribe();
         let server = axum::serve(
-            listener,
+            listener.tap_io(ax_devil::runtime::tune_tcp),
             router.into_make_service_with_connect_info::<SocketAddr>(),
         )
         .with_graceful_shutdown(async move {

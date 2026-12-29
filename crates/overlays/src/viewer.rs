@@ -1,6 +1,6 @@
 //! A viewer's handle on its overlays.
 
-use std::{sync::Arc, thread};
+use std::sync::Arc;
 
 use foundation::{ErrorCode, Timeline, UserError};
 use playback::{Rank, Want};
@@ -41,26 +41,17 @@ pub enum FileScopeBlocked {
     Failed(UserError),
 }
 
-/// One viewer's overlays: loads sources and encodes their samples on threads of their own.
+/// One viewer's overlays: loads sources and encodes their samples on the service's shared worker pools.
 ///
 /// Dropping it closes it, like [`ViewerOverlays::close`].
 pub struct ViewerOverlays {
     shared: Arc<Shared>,
-    threads: Vec<thread::JoinHandle<()>>,
     sources: Vec<Option<u16>>,
 }
 
 impl ViewerOverlays {
-    pub(crate) fn new(
-        shared: Arc<Shared>,
-        threads: Vec<thread::JoinHandle<()>>,
-        sources: Vec<Option<u16>>,
-    ) -> Self {
-        Self {
-            shared,
-            threads,
-            sources,
-        }
+    pub(crate) fn new(shared: Arc<Shared>, sources: Vec<Option<u16>>) -> Self {
+        Self { shared, sources }
     }
 
     /// The source of each lane, `None` for a plain lane. Lanes on the same file share a source.
@@ -111,16 +102,25 @@ impl ViewerOverlays {
     pub async fn next_event(&mut self, frame_rank: Option<Rank>) -> Option<OverlayEvent> {
         loop {
             let notified = self.shared.wake.notified();
-            let (event, closed) = {
+            tokio::pin!(notified);
+            // Register in the waitlist before inspecting state so `notify_waiters()` cannot be missed.
+            notified.as_mut().enable();
+            let (event, closed, to_schedule) = {
                 let mut state = self.shared.lock();
-                (state.pull(frame_rank, &self.shared.timeline), state.closed)
+                let event = state.pull(frame_rank, &self.shared.timeline);
+                let to_schedule = if matches!(
+                    event,
+                    Some(OverlayEvent::Sample(_) | OverlayEvent::Evict { .. })
+                ) {
+                    state.fill_ready_cached()
+                } else {
+                    Vec::new()
+                };
+                (event, state.closed, to_schedule)
             };
+            self.shared.spawn_encodes(to_schedule);
             match event {
-                Some(event) => {
-                    // A slot in a source's ready items may be free.
-                    self.shared.work.notify_all();
-                    return Some(event);
-                }
+                Some(event) => return Some(event),
                 None if closed => return None,
                 None => notified.await,
             }
@@ -206,27 +206,13 @@ impl ViewerOverlays {
             .collect()
     }
 
-    /// Cancels loads in progress and joins the threads on a thread of their own, so the caller never waits for a
-    /// decode to notice.
+    /// Marks the viewer closed and cancels any loads still in progress.
     pub fn close(self) {}
 }
 
 impl Drop for ViewerOverlays {
     fn drop(&mut self) {
         self.shared.close();
-        let threads = std::mem::take(&mut self.threads);
-        let joiner = thread::Builder::new()
-            .name("overlays-join".into())
-            .spawn(move || {
-                for handle in threads {
-                    // A panicked thread already closed the viewer.
-                    let _ = handle.join();
-                }
-            });
-        if let Err(error) = joiner {
-            // The threads end by themselves after the cancel; they are left to.
-            tracing::warn!("cannot join the overlay threads: {error}");
-        }
     }
 }
 

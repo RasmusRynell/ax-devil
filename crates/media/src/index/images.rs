@@ -47,7 +47,8 @@ impl FrameIndex {
             )
         })?;
         let opened = source::open_input(&VideoInput::ImageSequence(sequence.clone()), cancel)?;
-        let info = source::probe(&opened, location).map_err(Interrupt::Failed)?;
+        let mut info = source::probe(&opened, location).map_err(Interrupt::Failed)?;
+        info.encoded = None;
 
         let times = (0..sequence.frame_count)
             .map(|index| sequence.frame_rate.time_of(index))

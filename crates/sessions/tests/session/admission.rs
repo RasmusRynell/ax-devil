@@ -77,7 +77,7 @@ async fn a_ticket_opens_one_stream_once_and_only_for_the_seat_and_key_it_was_iss
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_seat_holds_eight_streams_and_a_session_sixty_four() {
+async fn a_seat_holds_eight_streams_and_a_session_fills_its_cap() {
     let rig = Rig::new();
     let owner = rig
         .service
@@ -89,7 +89,8 @@ async fn a_seat_holds_eight_streams_and_a_session_sixty_four() {
         }))
         .unwrap();
     let (_, key) = rig.open_video(&owner, "a.mp4");
-    let seats: Vec<_> = (0..8)
+    // 1024 seats × 8 streams = 8192 (MAX_STREAMS_PER_SESSION), leaving the owner's 1025th seat under MAX_SEATS.
+    let seats: Vec<_> = (0..1024)
         .map(|_| {
             rig.service
                 .attach(owner.session(), CursorOptions::default())

@@ -7,6 +7,7 @@ use crate::{FrameSet, SharedFrame, SourceSpec, Want};
 use foundation::{FrameFailure, UserError};
 use std::ops::RangeInclusive;
 use std::sync::Arc;
+use tokio::sync::Notify;
 
 /// One thing for a viewer to show.
 #[derive(Clone, Debug)]
@@ -24,6 +25,7 @@ pub enum Delivery {
 pub struct Session {
     source: Arc<Source>,
     id: u64,
+    wake: Arc<Notify>,
 }
 
 pub(crate) enum Pull {
@@ -34,10 +36,11 @@ pub(crate) enum Pull {
 
 impl Session {
     pub(crate) fn join(source: &Arc<Source>) -> Option<Session> {
-        let id = source.add_session()?;
+        let (id, wake) = source.add_session()?;
         Some(Session {
             source: Arc::clone(source),
             id,
+            wake,
         })
     }
 
@@ -54,12 +57,20 @@ impl Session {
         self.source.want(self.id, want);
     }
 
+    /// Clears this viewer's active want so it no longer pins cache budget or drives decoding (for example when
+    /// switching to `Wire::Encoded` packet delivery).
+    pub fn clear_want(&self) {
+        self.source.clear_want(self.id);
+    }
+
     /// The next frame or failure to send, or `None` after the session or its source closed, or after it delivered [`Delivery::Failed`]. Frames in the send
     /// window are sent once per residency: the playhead first, then nearest first in the direction of travel,
     /// then the other side. Waits while nothing is ready, so a slow consumer holds back nothing else.
     pub async fn next_delivery(&mut self) -> Option<Delivery> {
         loop {
-            let notified = self.source.wake.notified();
+            let notified = self.wake.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
             match self.source.pull(self.id) {
                 Pull::Item(delivery) => return Some(delivery),
                 Pull::Closed => return None,

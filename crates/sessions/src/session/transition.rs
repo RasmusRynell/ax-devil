@@ -190,15 +190,43 @@ pub struct Effects {
     pub outcome: Outcome,
 }
 
+/// True if `input` can affect other tickets or grants.
+fn needs_stream_sweep(input: &Input) -> bool {
+    !matches!(
+        input,
+        Input::Join { .. }
+            | Input::Attach
+            | Input::Disconnect { .. }
+            | Input::Redeem { .. }
+            | Input::Release { .. }
+            | Input::ReleaseStreams { .. }
+            | Input::Command {
+                command: Command::RequestTicket(..),
+                ..
+            }
+    )
+}
+
+/// Applies a stream-only `input` directly to a uniquely owned `state`.
+pub(super) fn apply_stream_in_place(
+    state: &mut SessionState,
+    input: Input,
+) -> Result<Effects, Refusal> {
+    let mut fx = Effects::default();
+    apply(state, &mut fx, input)?;
+    Ok(fx)
+}
+
 /// Applies `input` to `state`. A refusal changes nothing: the state is borrowed, and the caller keeps it.
 pub fn transition(state: &SessionState, input: Input) -> Result<(SessionState, Effects), Refusal> {
     if state.ended.is_some() {
         return Err(Refusal::SeatGone);
     }
+    let sweep_streams = needs_stream_sweep(&input);
     let mut next = state.clone();
     let mut fx = Effects::default();
     apply(&mut next, &mut fx, input)?;
-    settle(&mut next, &mut fx, state.doc_rev);
+    settle(&mut next, &mut fx, state.doc_rev, sweep_streams);
     if next.visibly_differs(state) {
         next.revision += 1;
     }
@@ -234,7 +262,9 @@ fn apply(next: &mut SessionState, fx: &mut Effects, input: Input) -> Result<(), 
         Input::Join { secret } => join(next, fx, secret.as_ref()),
         Input::Attach => attach(next, fx),
         Input::Resume { seat } => {
-            let seat = next.seats.get_mut(&seat).ok_or(Refusal::SeatGone)?;
+            let seat = Arc::make_mut(&mut next.seats)
+                .get_mut(&seat)
+                .ok_or(Refusal::SeatGone)?;
             seat.lease = Lease(seat.lease.0 + 1);
             seat.present = true;
             Ok(())
@@ -253,7 +283,9 @@ fn apply(next: &mut SessionState, fx: &mut Effects, input: Input) -> Result<(), 
         }
         Input::Redeem { ticket, now } => streams::redeem(next, fx, &ticket, now),
         Input::Release { grant } => {
-            next.grants.remove(&grant);
+            if next.grants.contains(grant) {
+                Arc::make_mut(&mut next.grants).remove(grant);
+            }
             Ok(())
         }
         Input::SourceChanged { item, paths } => {
@@ -270,9 +302,15 @@ fn apply(next: &mut SessionState, fx: &mut Effects, input: Input) -> Result<(), 
 
 /// The seat, if `lease` is its current one.
 fn current(next: &mut SessionState, seat: SeatId, lease: Lease) -> Result<&mut Seat, Refusal> {
-    next.seats
+    if !next
+        .seats
+        .get(&seat)
+        .is_some_and(|seat| seat.lease == lease)
+    {
+        return Err(Refusal::SeatGone);
+    }
+    Arc::make_mut(&mut next.seats)
         .get_mut(&seat)
-        .filter(|seat| seat.lease == lease)
         .ok_or(Refusal::SeatGone)
 }
 
@@ -291,7 +329,7 @@ fn leave(
     if kind == SeatKind::Owner && !another {
         next.ended = Some(owner_reason);
     } else {
-        next.seats.remove(&seat);
+        Arc::make_mut(&mut next.seats).remove(&seat);
     }
     Ok(())
 }
@@ -358,7 +396,9 @@ fn set_view(
             Err(Refusal::Invalid)
         }
     });
-    let current = next.seats.get_mut(&seat).ok_or(Refusal::SeatGone)?;
+    let current = Arc::make_mut(&mut next.seats)
+        .get_mut(&seat)
+        .ok_or(Refusal::SeatGone)?;
     if seq <= current.views_done {
         // Overwritten by a later view already finished.
         return Ok(());
@@ -394,7 +434,7 @@ fn set_view(
                 &keep_overlays(keep_viewports(view, kept), kept),
                 &next.doc,
             ));
-            if let Some(seat) = next.seats.get_mut(&seat) {
+            if let Some(seat) = Arc::make_mut(&mut next.seats).get_mut(&seat) {
                 seat.view = Some(own);
             }
         }
@@ -518,7 +558,7 @@ fn restricted_presenter(published: &View, doc: &super::state::Doc) -> (View, BTr
 
 /// Brings everything derived back in line with the new state: views inside the Doc, jobs that are still wanted, and
 /// tickets and grants that still pass.
-fn settle(next: &mut SessionState, fx: &mut Effects, old_doc_rev: u64) {
+fn settle(next: &mut SessionState, fx: &mut Effects, old_doc_rev: u64, sweep_streams: bool) {
     if next.doc_rev != old_doc_rev {
         // Losing the last presenter pane closes its item in the same publication.
         let (presenter, orphaned) = restricted_presenter(&next.presenter, &next.doc);
@@ -531,15 +571,22 @@ fn settle(next: &mut SessionState, fx: &mut Effects, old_doc_rev: u64) {
             next.presenter_by = None;
         }
         let doc = Arc::clone(&next.doc);
-        for seat in next.seats.values_mut() {
-            if let Some(view) = &seat.view {
-                let restricted = restrict(view, &doc);
-                if restricted != **view {
-                    seat.view = Some(Arc::new(restricted));
+        let any_exploring = next.seats.values().any(|seat| seat.view.is_some());
+        if any_exploring {
+            for seat in Arc::make_mut(&mut next.seats).values_mut() {
+                if let Some(view) = &seat.view {
+                    let restricted = restrict(view, &doc);
+                    if restricted != **view {
+                        seat.view = Some(Arc::new(restricted));
+                    }
                 }
             }
         }
     }
-    jobs::sweep(next, fx);
-    streams::sweep(next, fx);
+    if !next.jobs.is_empty() && (next.doc_rev != old_doc_rev || next.ended.is_some()) {
+        jobs::sweep(next, fx);
+    }
+    if sweep_streams {
+        streams::sweep(next, fx);
+    }
 }

@@ -6,7 +6,7 @@ use super::{End, Flow};
 use axum::extract::ws::{CloseFrame, Message};
 use foundation::Timeline;
 use overlays::OverlayEvent;
-use playback::{Authority, Direction, Priority, Session, Want, clamp_demand};
+use playback::{Authority, Direction, Priority, Want, clamp_demand};
 use std::{
     ops::RangeInclusive,
     sync::{
@@ -39,7 +39,7 @@ pub(super) fn revoked_close() -> Message {
 }
 
 /// What the writer withheld because the authority no longer reached it, until the stream gives it back: data to the
-/// overlays, and whether a whole file was refused to the File scope questions.
+/// overlays, and whether an encoded packet or a File scope answer needed whole-file access.
 #[derive(Default)]
 struct Rejected {
     data: Mutex<Vec<OverlayEvent>>,
@@ -48,9 +48,7 @@ struct Rejected {
 }
 
 /// The authority over one open video: what its viewer may ask for, judged against the server clock the presenter's
-/// clock intents are stamped in. It remembers what the viewer asked, so a change of authority or of the presenter's
-/// clock narrows or widens what is applied without waiting for the viewer to ask again. A clone shares the video's
-/// timeline and judges frames, as the writer does; it asks for nothing.
+/// clock intents are stamped in. Clones judge queued frames against the same timeline and authority.
 #[derive(Clone)]
 pub(super) struct Gate {
     authority: watch::Receiver<Authority>,
@@ -58,10 +56,6 @@ pub(super) struct Gate {
     now_us: Arc<dyn Fn() -> i64 + Send + Sync>,
     timeline: Arc<OnceLock<Timeline>>,
     rejected: Arc<Rejected>,
-    /// The viewer's last want, as it asked.
-    asked: Option<Want>,
-    /// The last want given to the session.
-    applied: Option<Want>,
 }
 
 impl Gate {
@@ -76,8 +70,6 @@ impl Gate {
             now_us: Arc::new(now_us),
             timeline: Arc::default(),
             rejected: Arc::default(),
-            asked: None,
-            applied: None,
         }
     }
 
@@ -113,9 +105,27 @@ impl Gate {
             || matches!(*self.authority.borrow(), Authority::Revoked)
     }
 
+    /// Whether this viewer's allowed window advances with wall-clock time (only true for a playing follower).
+    pub(super) fn needs_clock_tick(&self) -> bool {
+        matches!(
+            *self.authority.borrow(),
+            Authority::Follow { intent } if intent.playing
+        )
+    }
+
     /// Whether the viewer chooses its own frames, which alone reaches the whole of a file.
     pub(super) fn is_own(&self) -> bool {
         matches!(*self.authority.borrow(), Authority::Own { .. })
+    }
+
+    /// File answers and encoded packets require the whole file. A packet must also name an existing frame.
+    pub(super) fn admits_file(&self, frames: Option<&RangeInclusive<u64>>) -> bool {
+        self.is_own()
+            && frames.is_none_or(|frames| {
+                self.timeline.get().is_some_and(|timeline| {
+                    *frames.start() <= timeline.last() && *frames.end() <= timeline.last()
+                })
+            })
     }
 
     /// Whether the viewer may be sent every one of `frames` now. What a viewer may have is one run of frames, so
@@ -150,14 +160,13 @@ impl Gate {
         self.rejected.wake.notify_one();
     }
 
-    /// Records that the writer refused a whole file for want of the authority over it, and wakes
-    /// [`changed`](Self::changed) so the stream answers again if the viewer owns by then.
+    /// Wake the stream to replay a refused file answer or interrupted GOP if the viewer owns again by then.
     pub(super) fn refuse_whole_file(&self) {
         self.rejected.whole_file.store(true, Ordering::Release);
         self.rejected.wake.notify_one();
     }
 
-    /// Whether the writer refused a whole file since this was last called.
+    /// Whether the writer refused whole-file access since this was last called.
     pub(super) fn take_refused(&self) -> bool {
         self.rejected.whole_file.swap(false, Ordering::AcqRel)
     }
@@ -173,22 +182,16 @@ impl Gate {
         )
     }
 
-    /// Gives the session `want` as the authority allows it now; [`End::Revoked`] once it is revoked.
-    pub(super) fn ask(&mut self, session: &Session, want: Want) -> Flow<()> {
-        self.asked = Some(want);
-        self.apply(session, true)
-    }
-
-    /// Gives the session the viewer's last want as the authority allows it now, if that differs from what it has.
-    /// Called when the authority changes and as a presenter's clock advances.
-    pub(super) fn refresh(&mut self, session: &Session) -> Flow<()> {
-        self.apply(session, false)
-    }
-
-    /// The want the session was last given: the viewer's, as the authority allowed it. What else the viewer is sent
-    /// for its frames, such as their overlays, follows this window and not what the viewer asked.
-    pub(super) fn applied(&self) -> Option<Want> {
-        self.applied
+    /// Judges both the frame window and access to whole GOPs against one reading of the authority.
+    pub(super) fn demand(&mut self, asked: Want) -> Flow<(Want, bool)> {
+        if self.authority.has_changed().is_err() {
+            return Err(End::Revoked);
+        }
+        let authority = *self.authority.borrow_and_update();
+        let timeline = self.timeline.get().ok_or(End::Closed)?;
+        let want =
+            clamp_demand(&authority, timeline, (self.now_us)(), asked).ok_or(End::Revoked)?;
+        Ok((want, matches!(authority, Authority::Own { .. })))
     }
 
     /// Whether the authority changed since the session was last given a want.
@@ -210,22 +213,5 @@ impl Gate {
             .authority
             .wait_for(|authority| matches!(authority, Authority::Revoked))
             .await;
-    }
-
-    fn apply(&mut self, session: &Session, always: bool) -> Flow<()> {
-        if self.is_revoked() {
-            return Err(End::Revoked);
-        }
-        let authority = *self.authority.borrow_and_update();
-        let (Some(asked), Some(timeline)) = (self.asked, self.timeline.get()) else {
-            return Ok(());
-        };
-        let want =
-            clamp_demand(&authority, timeline, (self.now_us)(), asked).ok_or(End::Revoked)?;
-        if always || self.applied != Some(want) {
-            self.applied = Some(want);
-            session.want(want);
-        }
-        Ok(())
     }
 }

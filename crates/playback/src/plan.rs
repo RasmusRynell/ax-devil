@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 
 /// Which way the viewer is travelling; decides what is nearest and what is fetched first.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Direction {
     /// Towards later frames.
     Forward,
@@ -17,7 +17,7 @@ pub enum Direction {
 
 /// How urgent a viewer's frames are against the other viewers of the same source when the decode workers are busy.
 /// Declared most urgent first, so the derived order is the planner's: lower is more urgent.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Priority {
     /// Served before everyone else.
     High,
@@ -29,7 +29,7 @@ pub enum Priority {
 }
 
 /// What one viewer needs around its playhead.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Want {
     /// The frame the viewer is on.
     pub playhead: u64,

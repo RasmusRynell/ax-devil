@@ -25,14 +25,16 @@ export function windowRange(
 export class FrameBuffer<F extends { readonly byteLength: number }> {
   #budgetBytes: number;
   readonly #frameCount: number;
+  readonly #onEvict?: (frame: F) => void;
   readonly #frames = new Map<number, F>();
   #low = 0;
   #high = -1;
   #used = 0;
 
-  constructor(budgetBytes: number, frameCount: number) {
+  constructor(budgetBytes: number, frameCount: number, onEvict?: (frame: F) => void) {
     this.#budgetBytes = budgetBytes;
     this.#frameCount = frameCount;
+    this.#onEvict = onEvict;
   }
 
   /**
@@ -54,7 +56,15 @@ export class FrameBuffer<F extends { readonly byteLength: number }> {
       if (sequenceId >= this.#low && sequenceId <= this.#high) continue;
       this.#used -= frame.byteLength;
       this.#frames.delete(sequenceId);
+      this.#onEvict?.(frame);
     }
+  }
+
+  /** Drops every held frame and invokes the eviction hook on each. */
+  clear(): void {
+    for (const frame of this.#frames.values()) this.#onEvict?.(frame);
+    this.#frames.clear();
+    this.#used = 0;
   }
 
   /**
@@ -62,11 +72,19 @@ export class FrameBuffer<F extends { readonly byteLength: number }> {
    * than one frame still shows the frame; reports whether it was kept.
    */
   add(sequenceId: number, frame: F): boolean {
-    if (!this.#inWindow(sequenceId)) return false;
-    const used = this.#used - (this.#frames.get(sequenceId)?.byteLength ?? 0) + frame.byteLength;
-    if (used > this.#budgetBytes && used > frame.byteLength) return false;
+    if (!this.#inWindow(sequenceId)) {
+      this.#onEvict?.(frame);
+      return false;
+    }
+    const previous = this.#frames.get(sequenceId);
+    const used = this.#used - (previous?.byteLength ?? 0) + frame.byteLength;
+    if (used > this.#budgetBytes && used > frame.byteLength) {
+      this.#onEvict?.(frame);
+      return false;
+    }
     this.#used = used;
     this.#frames.set(sequenceId, frame);
+    if (previous && previous !== frame) this.#onEvict?.(previous);
     return true;
   }
 

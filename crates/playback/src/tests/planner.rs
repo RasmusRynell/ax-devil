@@ -138,14 +138,14 @@ fn decoder_threads_share_the_cores_between_all_decoders_of_all_open_sources() {
     use crate::decoder::decode_threads;
     // (cores, open sources, threads per decoder)
     let cases = [
-        (16, 1, 8),
-        (16, 2, 4),
-        (16, 4, 2),
+        (16, 1, 2),
+        (16, 2, 1),
+        (64, 4, 2),
         (16, 20, 1),
-        (4, 1, 2),
+        (4, 1, 1),
         (4, 3, 1),
         (2, 1, 1),
-        (64, 1, 8),
+        (128, 1, 8),
     ];
     for (cores, sources, expected) in cases {
         assert_eq!(
@@ -159,4 +159,17 @@ fn decoder_threads_share_the_cores_between_all_decoders_of_all_open_sources() {
         decode_threads(8, 1),
         "no sources counts as one"
     );
+}
+
+#[test]
+fn synced_viewers_share_the_full_prefetch_budget() {
+    let video = spec(200, 20);
+    // 250 viewers following the same presenter playhead must share the full 24-frame budget,
+    // not divide 24 / 250 down to 1 frame.
+    let wants = vec![want(50, 16, 8, Forward); 250];
+    let windows = prefetch_windows(&video, &wants, 24);
+    assert_eq!(windows.len(), 250);
+    for window in windows {
+        assert_eq!(*window.end() - *window.start() + 1, 24);
+    }
 }

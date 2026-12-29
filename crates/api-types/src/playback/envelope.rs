@@ -2,10 +2,11 @@
 //! [`crate::playback`], and `frontend/src/stream/protocol.ts` parses them.
 
 use super::{
-    ENVELOPE_MAGIC, ENVELOPE_VERSION, FLAG_KEYFRAME, FLAG_LAST_FRAME, FLAG_SAMPLE_TIME,
-    FRAME_MAP_HEADER_BYTES, KIND_FRAME_MAP, KIND_SAMPLE, KIND_TIMELINE, KIND_VIDEO_FRAME,
-    LAYOUT_I420, LAYOUT_JPEG, LAYOUT_NV12, LAYOUT_RGBA, MATRIX_BT601, MATRIX_BT709,
-    SAMPLE_HEADER_BYTES, SAMPLE_NO_FRAME, TIMELINE_HEADER_BYTES, VIDEO_FRAME_HEADER_BYTES,
+    ENVELOPE_HEAD_BYTES, ENVELOPE_MAGIC, ENVELOPE_VERSION, FLAG_KEYFRAME, FLAG_LAST_FRAME,
+    FLAG_SAMPLE_TIME, FRAME_MAP_HEADER_BYTES, KIND_ENCODED_PACKET, KIND_FRAME_MAP, KIND_SAMPLE,
+    KIND_TIMELINE, KIND_VIDEO_FRAME, LAYOUT_I420, LAYOUT_JPEG, LAYOUT_NV12, LAYOUT_RGBA,
+    MATRIX_BT601, MATRIX_BT709, SAMPLE_HEADER_BYTES, SAMPLE_NO_FRAME, TIMELINE_HEADER_BYTES,
+    VIDEO_FRAME_HEADER_BYTES,
 };
 use bytes::{BufMut, Bytes, BytesMut};
 use foundation::{FrameId, Matrix, MediaTime, PixelFormat, Plane, Timeline, VideoFrame};
@@ -121,6 +122,25 @@ fn video_envelope(frame: &VideoFrame, last: bool, header: &VideoHeader, payload:
     for plane in &header.planes {
         out.put_u32_le(plane.len);
     }
+    out.extend_from_slice(payload);
+    out.freeze()
+}
+
+/// One compressed video packet envelope (`KIND_ENCODED_PACKET`): the fixed 28-byte head carrying the frame's
+/// presentation `sequence_id`, `timestamp_us`, and `flags`, followed immediately by the raw container packet bytes.
+pub fn encoded_packet(sequence_id: u64, timestamp_us: i64, flags: u32, payload: &[u8]) -> Bytes {
+    let mut out = BytesMut::with_capacity(usize::from(ENVELOPE_HEAD_BYTES) + payload.len());
+    let id = FrameId {
+        sequence_id,
+        timestamp: MediaTime::from_us(timestamp_us),
+    };
+    head(
+        &mut out,
+        KIND_ENCODED_PACKET,
+        ENVELOPE_HEAD_BYTES,
+        id,
+        flags,
+    );
     out.extend_from_slice(payload);
     out.freeze()
 }

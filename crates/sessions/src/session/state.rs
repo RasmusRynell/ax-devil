@@ -1,9 +1,9 @@
 //! The state of one session. Immutable between transitions: [`transition`](super::transition) returns the next one.
 
 use super::{
-    Access, GrantId, JobId, Lease, SeatId, SharingGen,
+    Access, JobId, Lease, SeatId, SharingGen,
     jobs::JobEntry,
-    streams::{Grant, PendingTicket},
+    streams::{GrantStore, TicketStore},
     views::View,
 };
 use crate::{EndReason, JoinLink, SeatMode, SessionId};
@@ -99,8 +99,8 @@ pub struct SessionState {
     /// The Owner seat whose command made the current presenter view; `None` when the server did, such as when an item
     /// the view shows is removed. Stamped where the view changes, never taken from a client.
     pub presenter_by: Option<SeatId>,
-    /// Every seat, away ones included.
-    pub seats: BTreeMap<SeatId, Seat>,
+    /// Every seat, away ones included. Shared via `Arc` so stream-only transitions do not clone the map.
+    pub seats: Arc<BTreeMap<SeatId, Seat>>,
     /// `Some` while an Owner shares the session.
     pub sharing: Option<Sharing>,
     /// Why the session is over, once it is.
@@ -110,8 +110,8 @@ pub struct SessionState {
     pub(super) next_grant: u64,
     pub(super) next_job: u64,
     /// The record of what is authorized. A grant removed is never given back.
-    pub(super) grants: BTreeMap<GrantId, Grant>,
-    pub(super) tickets: Vec<PendingTicket>,
+    pub(super) grants: Arc<GrantStore>,
+    pub(super) tickets: Arc<TicketStore>,
     pub(super) jobs: BTreeMap<JobId, JobEntry>,
 }
 
@@ -126,15 +126,15 @@ impl SessionState {
             presenter: Arc::default(),
             presenter_rev: 0,
             presenter_by: None,
-            seats: BTreeMap::new(),
+            seats: Arc::default(),
             sharing: None,
             ended: None,
             next_seat: 1,
             next_sharing: 0,
             next_grant: 0,
             next_job: 0,
-            grants: BTreeMap::new(),
-            tickets: Vec::new(),
+            grants: Arc::default(),
+            tickets: Arc::default(),
             jobs: BTreeMap::new(),
         }
     }
@@ -152,7 +152,7 @@ impl SessionState {
     fn seat(&mut self, kind: SeatKind) -> SeatId {
         let id = SeatId(self.next_seat);
         self.next_seat += 1;
-        self.seats.insert(
+        Arc::make_mut(&mut self.seats).insert(
             id,
             Seat {
                 lease: Lease(0),
@@ -176,13 +176,8 @@ impl SessionState {
     pub(super) fn visibly_differs(&self, other: &Self) -> bool {
         self.doc_rev != other.doc_rev
             || self.presenter_rev != other.presenter_rev
-            || self.seats != other.seats
+            || (!Arc::ptr_eq(&self.seats, &other.seats) && self.seats != other.seats)
             || self.sharing != other.sharing
             || self.ended != other.ended
-    }
-
-    /// The grant `id`, if it was not removed.
-    pub(super) fn has_grant(&self, id: GrantId) -> bool {
-        self.grants.contains_key(&id)
     }
 }

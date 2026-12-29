@@ -160,7 +160,7 @@ impl Backend {
             socket.set_send_buffer_size(SQUEEZED_BUFFER).unwrap();
         }
         socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
-        let listener = socket.listen(16).unwrap();
+        let listener = socket.listen(1024).unwrap();
         let address = listener.local_addr().unwrap();
         tokio::spawn(async move {
             axum::serve(
@@ -325,6 +325,7 @@ pub struct Described {
     pub duration_us: i64,
     pub times: Vec<f64>,
     pub lanes: Vec<LaneInfo>,
+    pub encoded: Option<api_types::playback::EncodedVideoWire>,
 }
 
 pub struct Viewer {
@@ -377,10 +378,20 @@ impl Viewer {
     }
 
     pub async fn open(&mut self, ticket: &str, start_frame: Option<u64>) {
+        self.open_webcodecs(ticket, start_frame, None).await;
+    }
+
+    pub async fn open_webcodecs(
+        &mut self,
+        ticket: &str,
+        start_frame: Option<u64>,
+        webcodecs: Option<Vec<String>>,
+    ) {
         self.send(&ClientMessage::Open {
             ticket: ticket.to_owned(),
             start_frame,
             data_bytes: SAMPLE_BUDGET,
+            webcodecs,
         })
         .await;
     }
@@ -459,7 +470,7 @@ impl Viewer {
     /// Reads `Indexing` progress, then `Opened`, then the Timeline envelope, which must come right after it.
     pub async fn opened(&mut self) -> Described {
         let mut progress = Vec::new();
-        let (frame_count, frame_bytes, duration_us, lanes) = loop {
+        let (frame_count, frame_bytes, duration_us, lanes, encoded) = loop {
             match self.next().await {
                 Event::Message(ServerMessage::Indexing { progress: value }) => progress.push(value),
                 Event::Message(ServerMessage::Opened {
@@ -468,12 +479,21 @@ impl Viewer {
                     duration_us,
                     frame_bytes,
                     lanes,
+                    encoded,
                     ..
                 }) => {
                     assert_eq!(protocol, PLAYBACK_PROTOCOL);
-                    break (frame_count, frame_bytes, duration_us, lanes);
+                    break (
+                        frame_count,
+                        frame_bytes,
+                        duration_us,
+                        lanes,
+                        encoded.map(|e| *e),
+                    );
                 }
-                _ => panic!("expected Indexing or Opened"),
+                Event::Message(msg) => panic!("expected Indexing or Opened, got Message({msg:?})"),
+                Event::Closed => panic!("expected Indexing or Opened, got Closed"),
+                _ => panic!("expected Indexing or Opened, got binary envelope"),
             }
         };
         assert!(
@@ -490,6 +510,7 @@ impl Viewer {
             duration_us,
             times,
             lanes,
+            encoded,
         }
     }
 

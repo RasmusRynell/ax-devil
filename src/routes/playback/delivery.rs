@@ -34,6 +34,15 @@ pub(super) async fn encode(
             return Err(End::Failed(error));
         }
     };
+    Ok(encode_failure(failure, audience, failures))
+}
+
+/// Formats and logs a single-frame decode or compression failure.
+pub(super) fn encode_failure(
+    failure: FrameFailure,
+    audience: Audience,
+    failures: &mut u32,
+) -> Outgoing {
     // A video with many bad frames would flood the log: the first is a warning, the rest are for diagnosis.
     *failures += 1;
     let error = &failure.error;
@@ -52,13 +61,13 @@ pub(super) async fn encode(
             error.reason
         );
     }
-    Ok(Outgoing::frame(
+    Outgoing::frame(
         text(&ServerMessage::FrameError {
             sequence_id: failure.sequence_id,
             error: project(&failure.error, audience),
         }),
         failure.sequence_id,
-    ))
+    )
 }
 
 #[cfg(test)]

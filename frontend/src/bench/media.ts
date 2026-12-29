@@ -2,6 +2,7 @@
 import { VideoRenderer } from "../playback/renderer";
 import { Readback } from "../render/readback";
 import { decodeJpeg } from "../stream/jpeg";
+import { releaseFrame } from "../stream/protocol";
 import { summarize } from "./stats";
 import { SIZES, videoFrame } from "./synthetic";
 
@@ -72,6 +73,7 @@ async function measure(width: number, height: number) {
         const frame = await decodeJpeg(input);
         if (i >= 4) decode.push(performance.now() - start);
         renderer.present(frame);
+        releaseFrame(frame);
       }
     }
     return {

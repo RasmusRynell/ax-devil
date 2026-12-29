@@ -431,6 +431,14 @@ impl TrackRead for Track {
     }
 
     /// Recent items are kept in a bounded cache; an item larger than the whole cache is encoded again on each call.
+    fn cached_item_in(&self, snapshot: &TrackSnapshot, index: usize) -> Option<Arc<[u8]>> {
+        snapshot
+            .numbering
+            .artifact()
+            .ok()
+            .and_then(|generation| generation.items.get_cached(index))
+    }
+
     fn item_in(&self, snapshot: &TrackSnapshot, index: usize) -> Result<Arc<[u8]>, UserError> {
         let generation = snapshot.numbering.artifact()?;
         generation.items.get_or_load(index, || {

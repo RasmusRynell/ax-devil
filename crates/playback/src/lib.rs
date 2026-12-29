@@ -1,7 +1,7 @@
 //! Playback policy: which frames to decode and keep around each viewer's playhead, and their delivery.
 //!
 //! A [`Registry`] holds one source per video. A source has its equal share of the [`CachePool`] allowance,
-//! [`DECODE_WORKERS`] decode threads that each own a [`SpanDecoder`], and a job board: every [`Want`] of every
+//! initially [`DECODE_WORKERS`] threads that each own a [`SpanDecoder`], and a job board: every [`Want`] of every
 //! [`Session`] replans the spans to decode, and workers abandon spans the new plan no longer wants at the next frame.
 //! [`clamp_demand`] bounds a [`Want`] by the viewer's [`Authority`]. Frames reach a viewer by pull:
 //! [`Session::next_delivery`], as a [`SharedFrame`] every viewer of the frame holds. Nothing here reads a clock.

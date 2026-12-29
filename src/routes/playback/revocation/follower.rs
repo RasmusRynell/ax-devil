@@ -116,6 +116,7 @@ impl Rig {
                 height: 48,
             },
             wire: super::wire::Wire::Raw,
+            gop_cache: None,
             warnings: Vec::new(),
             pts: None,
             cadence: None,

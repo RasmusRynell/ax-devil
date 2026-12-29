@@ -4,6 +4,7 @@ use crate::source::{DECODE_WORKERS, Source};
 use crate::{CachePool, DecoderFactory, Session, SourceSpec, lock};
 use foundation::{ErrorCode, HostPath, UserError};
 use std::collections::HashMap;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::Duration;
 
@@ -30,17 +31,29 @@ impl Drop for Running {
     }
 }
 
-struct Shared {
+struct Entry<D> {
+    source: Weak<Source>,
+    details: Arc<D>,
+}
+
+impl<D> Entry<D> {
+    fn attach(&self) -> Option<(Session, Arc<D>)> {
+        let session = Session::join(&self.source.upgrade()?)?;
+        Some((session, Arc::clone(&self.details)))
+    }
+}
+
+struct Shared<D> {
     pool: Arc<CachePool>,
-    sources: Mutex<HashMap<SourceKey, Weak<Source>>>,
+    sources: Mutex<HashMap<SourceKey, Entry<D>>>,
     retired: Arc<Retired>,
 }
 
-impl Shared {
+impl<D> Shared<D> {
     fn live(&self) -> Vec<Arc<Source>> {
         lock(&self.sources)
             .values()
-            .filter_map(Weak::upgrade)
+            .filter_map(|entry| entry.source.upgrade())
             .collect()
     }
 
@@ -61,12 +74,13 @@ pub struct SourceKey {
     pub location: HostPath,
 }
 
-/// Open sources keyed by [`SourceKey`]. Viewers of one video share its decoders, its cache share and its frames.
-pub struct Registry {
-    shared: Arc<Shared>,
+/// Open sources keyed by [`SourceKey`]. Each entry owns the caller's details for that opening of the video,
+/// so retired workers cannot keep them registered after the last viewer leaves.
+pub struct Registry<D> {
+    shared: Arc<Shared<D>>,
 }
 
-impl Registry {
+impl<D: Send + Sync + 'static> Registry<D> {
     /// A registry whose sources share `pool`.
     pub fn new(pool: Arc<CachePool>) -> Self {
         Self {
@@ -78,29 +92,32 @@ impl Registry {
         }
     }
 
-    /// A new viewer of the video `key` when it is already open.
-    pub fn attach(&self, key: &SourceKey) -> Option<Session> {
-        let source = lock(&self.shared.sources).get(key)?.upgrade()?;
-        Session::join(&source)
+    /// A new viewer and the details of the source it joined, when `key` is already open.
+    pub fn attach(&self, key: &SourceKey) -> Option<(Session, Arc<D>)> {
+        lock(&self.shared.sources).get(key)?.attach()
+    }
+
+    /// The open source's details without adding a viewer.
+    pub fn details(&self, key: &SourceKey) -> Option<Arc<D>> {
+        let sources = lock(&self.shared.sources);
+        let entry = sources.get(key)?;
+        let source = entry.source.upgrade()?;
+        (!source.closed.load(Ordering::Acquire)).then(|| Arc::clone(&entry.details))
     }
 
     /// A viewer of the video `key`. Opens the source, starting its decode workers, unless it is already open, in
-    /// which case `spec` and `factory` are ignored and the viewer joins the open one: of two openers racing for the
-    /// same video, both end up on one source. The session's [`Session::spec`] says which spec the source has.
+    /// which case the viewer joins the open one. Racing openers get the same source's [`Session::spec`] and details.
     pub fn open(
         &self,
         key: &SourceKey,
         spec: SourceSpec,
         factory: DecoderFactory,
-    ) -> Result<Session, UserError> {
-        let (source, session) = {
+        details: D,
+    ) -> Result<(Session, Arc<D>), UserError> {
+        let (source, session, details) = {
             let mut sources = lock(&self.shared.sources);
-            if let Some(session) = sources
-                .get(key)
-                .and_then(Weak::upgrade)
-                .and_then(|source| Session::join(&source))
-            {
-                return Ok(session);
+            if let Some(viewer) = sources.get(key).and_then(Entry::attach) {
+                return Ok(viewer);
             }
             let source = Source::new(
                 spec,
@@ -117,23 +134,51 @@ impl Registry {
                 };
                 {
                     let mut sources = lock(&shared.sources);
-                    if sources.get(&own_key).is_some_and(|weak| weak.ptr_eq(&me)) {
+                    if sources
+                        .get(&own_key)
+                        .is_some_and(|entry| entry.source.ptr_eq(&me))
+                    {
                         sources.remove(&own_key);
                     }
                 }
                 shared.poke_all();
             }));
-            sources.insert(key.clone(), Arc::downgrade(&source));
+            let extra_source = Arc::downgrade(&source);
+            let extra_registry = Arc::downgrade(&self.shared);
+            source.set_spawn_extra(Box::new(move |index| {
+                let (Some(worker_source), Some(shared)) =
+                    (extra_source.upgrade(), extra_registry.upgrade())
+                else {
+                    return false;
+                };
+                let running = shared.retired.enter();
+                std::thread::Builder::new()
+                    .name(format!("playback-decode-{index}"))
+                    .spawn(move || {
+                        let _running = running;
+                        worker_source.run_worker(index);
+                    })
+                    .is_ok()
+            }));
+            let details = Arc::new(details);
+            sources.insert(
+                key.clone(),
+                Entry {
+                    source: Arc::downgrade(&source),
+                    details: Arc::clone(&details),
+                },
+            );
             let session = Session::join(&source);
-            (source, session)
+            (source, session, details)
         };
         // Outside the registry lock: a failed start closes the source, which takes that lock.
         self.spawn_workers(&source)?;
         self.shared.poke_all();
-        session.ok_or_else(|| {
+        let session = session.ok_or_else(|| {
             UserError::new(ErrorCode::VideoClosed, "The video was closed while opening")
                 .at(key.location.clone())
-        })
+        })?;
+        Ok((session, details))
     }
 
     fn spawn_workers(&self, source: &Arc<Source>) -> Result<(), UserError> {
@@ -156,6 +201,11 @@ impl Registry {
             }
         }
         Ok(())
+    }
+
+    /// The bytes shared by the decoded frames of all sources.
+    pub fn allowance(&self) -> usize {
+        self.shared.pool.allowance()
     }
 
     /// Applies a new cache allowance to every open source at once.

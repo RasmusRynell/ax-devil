@@ -85,6 +85,64 @@ fn a_decoded_frame_is_a_jpeg_fitted_to_the_edge_and_never_enlarged() {
 }
 
 #[test]
+fn streaming_jpegs_reuse_the_encoder_across_frames_without_corrupting_later_frames() {
+    use bytes::Bytes;
+    use foundation::{ColorDesc, FrameId, FrameLayout, Matrix, MediaTime, PixelFormat, Plane};
+
+    let make = |seq, y, full_range| {
+        let layout = FrameLayout {
+            width: 64,
+            height: 48,
+            format: PixelFormat::I420,
+            color: ColorDesc {
+                matrix: Matrix::Bt601,
+                full_range,
+            },
+            planes: [
+                Plane {
+                    stride: 64,
+                    len: 64 * 48,
+                },
+                Plane {
+                    stride: 32,
+                    len: 32 * 24,
+                },
+                Plane {
+                    stride: 32,
+                    len: 32 * 24,
+                },
+            ],
+        };
+        let mut data = vec![y; 64 * 48];
+        data.extend(std::iter::repeat_n(128u8, 2 * 32 * 24));
+        VideoFrame::new(
+            FrameId {
+                sequence_id: seq,
+                timestamp: MediaTime::ZERO,
+            },
+            true,
+            layout,
+            Bytes::from(data),
+        )
+        .expect("valid frame")
+    };
+
+    for full_range in [false, true] {
+        let dark = media::frame_jpeg_stream(&make(0, 40, full_range), 1920).expect("dark JPEG");
+        let bright =
+            media::frame_jpeg_stream(&make(1, 210, full_range), 1920).expect("bright JPEG");
+        assert_eq!(decoded_size(&dark), (64, 48));
+        assert_eq!(decoded_size(&bright), (64, 48));
+        let dark_y = decoded(&dark).plane(0)[0];
+        let bright_y = decoded(&bright).plane(0)[0];
+        assert!(
+            bright_y > dark_y + 100,
+            "full_range={full_range}: expected bright ({bright_y}) >> dark ({dark_y})"
+        );
+    }
+}
+
+#[test]
 fn a_bt709_video_keeps_its_colour_in_the_jpeg() {
     // Flat sRGB 0x4080C0 tagged BT.709. A JPEG is read as full-range BT.601, where that colour is Y 116, Cb 171,
     // Cr 91 (BT.709 would give Y 119), so the picture must be converted to that matrix: as a thumbnail, and as a

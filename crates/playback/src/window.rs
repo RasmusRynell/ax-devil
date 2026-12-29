@@ -1,10 +1,42 @@
 //! Frame windows around a playhead. The send window is the viewer's own; the prefetch window is the backend's.
 
 use crate::{Direction, SourceSpec, Want};
+use std::collections::{BTreeMap, HashSet};
 use std::ops::RangeInclusive;
 
 fn to_u64(n: usize) -> u64 {
     u64::try_from(n).unwrap_or(u64::MAX)
+}
+
+type WantShape = (u64, u32, u32, u8);
+
+fn want_shape(want: &Want) -> WantShape {
+    let dir = match want.direction {
+        Direction::Forward => 0,
+        Direction::Backward => 1,
+    };
+    (want.playhead, want.ahead, want.behind, dir)
+}
+
+/// Deduplicates wants that ask for the exact same window shape `(playhead, ahead, behind, direction)`, keeping the
+/// most urgent [`crate::Priority`] for each shape. When 250 viewers follow one presenter, they share one cached
+/// prefetch window instead of dividing the frame budget 250 ways.
+pub(crate) fn coalesce_wants(wants: &[Want]) -> Vec<Want> {
+    if wants.len() <= 1 {
+        return wants.to_vec();
+    }
+    let mut unique: BTreeMap<WantShape, Want> = BTreeMap::new();
+    for &want in wants {
+        unique
+            .entry(want_shape(&want))
+            .and_modify(|existing| {
+                if want.priority < existing.priority {
+                    existing.priority = want.priority;
+                }
+            })
+            .or_insert(want);
+    }
+    unique.into_values().collect()
 }
 
 /// The frames a viewer keeps: exactly `behind` before and `ahead` after the playhead, clamped to the video.
@@ -15,13 +47,20 @@ pub(crate) fn send_window(want: &Want, last: u64) -> RangeInclusive<u64> {
 }
 
 /// The frames to decode and hold for each want. The send window is scaled to the cache budget, keeping its
-/// ahead/behind split; the budget is shared equally by the wants, so the windows together always fit.
+/// ahead/behind split; the budget is shared equally by distinct window shapes (identical wants share the same cached
+/// frames), so synced viewers do not collapse each other's prefetch window.
 pub(crate) fn prefetch_windows(
     spec: &SourceSpec,
     wants: &[Want],
     budget_frames: usize,
 ) -> Vec<RangeInclusive<u64>> {
-    let each = to_u64((budget_frames / wants.len().max(1)).max(1));
+    let distinct = if wants.len() <= 1 {
+        1
+    } else {
+        let shapes: HashSet<WantShape> = wants.iter().map(want_shape).collect();
+        shapes.len().max(1)
+    };
+    let each = to_u64((budget_frames / distinct).max(1));
     wants
         .iter()
         .map(|want| prefetch_window(spec, want, each))

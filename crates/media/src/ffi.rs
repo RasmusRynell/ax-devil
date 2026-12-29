@@ -123,7 +123,64 @@ impl Scaler {
     }
 }
 
+/// Detaches a reusable picture if the codec still holds a reference to its previous contents.
+pub(crate) fn make_writable(picture: &mut frame::Video) -> Result<(), Error> {
+    // SAFETY: `picture` owns the initialized AVFrame and this exclusive borrow outlives the call.
+    let code = unsafe { ffi::av_frame_make_writable(picture.as_mut_ptr()) };
+    if code < 0 {
+        return Err(Error::from(code));
+    }
+    Ok(())
+}
+
+/// MJPEG with QSCALE takes the quality from each input frame.
+pub(crate) fn set_quality(picture: &mut frame::Video, quality: i32) {
+    // SAFETY: `picture` owns the initialized AVFrame and is exclusively borrowed for this write.
+    unsafe { (*picture.as_mut_ptr()).quality = quality };
+}
+
 /// Whether swscale treats `format` as RGB, which has no YUV range.
 fn is_rgb(format: Pixel) -> bool {
     format == Pixel::RGBA
+}
+
+/// Raw codec metadata read from a video stream's `AVCodecParameters`.
+pub(crate) struct StreamCodecParams {
+    pub(crate) codec_id: ffmpeg_next::codec::Id,
+    pub(crate) extradata: Vec<u8>,
+    pub(crate) video_delay: u8,
+    /// True when the container reports an 8-bit 4:2:0 pixel format (or leaves format unspecified).
+    pub(crate) is_8bit_420_or_unknown: bool,
+}
+
+/// Reads the codec id, extradata bytes, pixel-format compatibility, and reorder delay of `stream` in `input`.
+pub(crate) fn stream_codec_params(input: &Input, stream: usize) -> Option<StreamCodecParams> {
+    let stream = input.stream(stream)?;
+    let params = stream.parameters();
+    let codec_id = params.id();
+    // SAFETY: `params.as_ptr()` points to the valid `AVCodecParameters` owned by `params` for the duration of this
+    // call. When `extradata` is non-null and `extradata_size > 0`, FFmpeg guarantees `extradata_size` readable bytes.
+    let (extradata, video_delay, format) = unsafe {
+        let raw = params.as_ptr();
+        let data = if !(*raw).extradata.is_null() && (*raw).extradata_size > 0 {
+            std::slice::from_raw_parts((*raw).extradata, (*raw).extradata_size as usize).to_vec()
+        } else {
+            Vec::new()
+        };
+        let delay = u8::try_from((*raw).video_delay.clamp(0, 16)).unwrap_or(0);
+        (data, delay, (*raw).format)
+    };
+    let is_8bit_420_or_unknown = matches!(
+        format,
+        f if f == ffi::AVPixelFormat::AV_PIX_FMT_NONE as i32
+            || f == ffi::AVPixelFormat::AV_PIX_FMT_YUV420P as i32
+            || f == ffi::AVPixelFormat::AV_PIX_FMT_YUVJ420P as i32
+            || f == ffi::AVPixelFormat::AV_PIX_FMT_NV12 as i32
+    );
+    Some(StreamCodecParams {
+        codec_id,
+        extradata,
+        video_delay,
+        is_8bit_420_or_unknown,
+    })
 }

@@ -252,6 +252,7 @@ impl<I: Incoming> Live<'_, I> {
             Some(Ok(ClientMessage::Open { .. })) => Err(violation("The video is already open")),
             Some(Ok(
                 ClientMessage::Want(_)
+                | ClientMessage::FallbackToJpeg
                 | ClientMessage::Prepare { .. }
                 | ClientMessage::Export(_)
                 | ClientMessage::CancelExport { .. }

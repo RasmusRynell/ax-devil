@@ -277,6 +277,14 @@ impl TrackRead for LiveTrack {
         snapshot.numbering.memory()?.scene(index)
     }
 
+    fn cached_item_in(&self, snapshot: &TrackSnapshot, index: usize) -> Option<Arc<[u8]>> {
+        snapshot
+            .numbering
+            .memory()
+            .ok()
+            .and_then(|samples| samples.items().get(index))
+    }
+
     fn item_in(&self, snapshot: &TrackSnapshot, index: usize) -> Result<Arc<[u8]>, UserError> {
         let samples = snapshot.numbering.memory()?;
         if let Some(item) = samples.items().get(index) {

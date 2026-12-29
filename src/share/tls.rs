@@ -369,9 +369,7 @@ impl TlsListener {
         mut stopping: tokio::sync::watch::Receiver<bool>,
     ) -> io::Result<()> {
         // Axum's TapIo forwards the listener's address to ConnectInfo, including on TLS streams.
-        let listener = self.tap_io(|tls| {
-            let _ = tls.get_ref().0.set_nodelay(true);
-        });
+        let listener = self.tap_io(|tls| crate::runtime::tune_tcp(tls.get_mut().0));
         axum::serve(
             listener,
             router.into_make_service_with_connect_info::<SocketAddr>(),

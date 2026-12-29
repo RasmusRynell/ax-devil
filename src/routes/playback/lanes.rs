@@ -100,10 +100,7 @@ impl Lanes {
     /// Gives the overlays the data window inside `applied`, the window the viewer's authority allowed its video, when
     /// it is new: the viewer's data frames, bounded by what the video window allows and by the largest data window.
     /// The overlays never select or send anything for a frame the viewer may not have.
-    pub(super) fn follow(&mut self, applied: Option<Want>, data: (u32, u32)) {
-        let Some(applied) = applied else {
-            return;
-        };
+    pub(super) fn follow(&mut self, applied: Want, data: (u32, u32)) {
         let window = data_window(applied, data);
         if self.window != Some(window) {
             self.window = Some(window);

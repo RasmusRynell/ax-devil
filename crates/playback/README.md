@@ -3,8 +3,8 @@
 What to decode and keep around each viewer's playhead, and its delivery. The crate doc in `src/lib.rs` says how the
 parts fit; this file keeps the decisions the code leaves unexplained.
 
-- Two decode workers per source: the second takes the next keyframe group while the first reads on, and in
-  backward mode decodes the previous group before the playhead reaches it.
+- Each source starts with two workers so one can prefetch the next or previous group. Independent playheads can
+  add workers to avoid repeatedly abandoning each other's decodes.
 - A decoder reads on rather than seeks where it can (`reads_on`), because a seek flushes FFmpeg's frame-thread
   pipeline.
 - Eviction is farthest from the playhead, not least recently used: after a jump, the frames around the old position are

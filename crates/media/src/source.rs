@@ -174,12 +174,14 @@ pub(crate) fn probe(opened: &Opened, path: &Path) -> Result<VideoInfo, UserError
                 )
             })
     });
+    let encoded = crate::encoded::probe_encoded(opened, width, height);
     Ok(VideoInfo {
         width,
         height,
         frame_rate,
         format: delivered_format(source),
         color: color_desc(decoder.color_space(), decoder.color_range(), source, height),
+        encoded,
     })
 }
 
