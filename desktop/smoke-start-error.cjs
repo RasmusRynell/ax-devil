@@ -8,6 +8,12 @@ const { observe } = require("./child.cjs");
 const { saveScreenshot, until } = require("./smoke-kit.cjs");
 const { input, pressShortcut } = require("./smoke-x11.cjs");
 
+const focusDialog = () =>
+  until(
+    async () => (await input("focus-error-dialog")).trim() === "ready",
+    "native startup error dialog to own X11 focus",
+  );
+
 module.exports.run = async ({ window }) => {
   window.hide();
   const folder = await fs.mkdtemp(path.join(os.tmpdir(), "ax-start-error-"));
@@ -59,10 +65,8 @@ module.exports.run = async ({ window }) => {
             return false;
           }
         }, "the child shell to receive the backend startup reason");
-        await until(
-          async () => (await input("error-dialog")).trim() === "ready",
-          "native startup error dialog without a main window",
-        );
+        // A title alone can appear before the window manager has shown the dialog.
+        await focusDialog();
         const sources = await desktopCapturer.getSources({
           types: ["screen"],
           thumbnailSize: screen.getPrimaryDisplay().size,
@@ -76,10 +80,7 @@ module.exports.run = async ({ window }) => {
           !errors.includes("MUST-NOT-REACH-DIALOG"),
           "startup diagnostics do not expose credentials",
         );
-        await until(
-          async () => (await input("focus-error-dialog")).trim() === "ready",
-          "startup error dialog to own X11 focus before Enter",
-        );
+        await focusDialog();
         await pressShortcut("Enter");
         let timer;
         const exited = await Promise.race([

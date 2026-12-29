@@ -105,19 +105,23 @@ caches; nothing is shared between tests through the filesystem.
 
 ## CI
 
-`.github/workflows/ci.yml` splits `make check` across Linux jobs on pull requests, pushes to `main` and `rewrite`,
-and `v*` tags.
+[CI](../../.github/workflows/ci.yml) runs on pull requests, pushes to `main` and `rewrite`, and `v*` tags.
+Only superseded PR runs are cancelled. For `rewrite` into `main`, [the plan](../../scripts/ci-plan.cjs) reuses the
+exact push run when its tree matches the proposed merge. If the trees differ or no run is found, the PR runs everything.
+Require `Ready for main` on `main` to gate merges on both the suite (including any reused result) and the Mac package.
 
 - `check` (Ubuntu 24.04) runs `make check SKIP_DESKTOP=1`: every check and suite except the desktop one. It builds
   and tests against the Linux package's FFmpeg recipe (`FFMPEG_DIR`, separate caches per Ubuntu version) and installs clang
   for the `media` crate's bindings. The make target fails when its checks leave generated files changed. Only pushes save the Cargo cache;
   pull requests restore it (a copy per pull request ref would pass the repository's 10 GB cache cap).
-- `Desktop (<group>)`, one per group in `desktop/smoke-groups.cjs`, runs `make test-desktop SMOKE=<group>` and uploads
-  `screenshots-<group>`.
+- Two `Desktop` jobs split the groups by their time budgets. Each runs `make test-desktop` once with a comma-separated
+  `SMOKE` selection. Each group still gets a fresh launch, private home, display and verdict.
 - `Windows source` runs `make check SKIP_DESKTOP=1` on a disposable runner. The backend tests still launch Electron,
   so they need a separate Windows desktop even with the isolated profile.
-- `package` (Linux, Windows, macOS) runs `make package` and `make smoke-packaged` (once per group) against a pinned shared FFmpeg
-  built from source by [ffmpeg-build.sh](../../scripts/ffmpeg-build.sh). Windows builds the libraries in MSYS2
+- `package` runs `make package` and `make smoke-packaged` against a pinned shared FFmpeg built from source by
+  [ffmpeg-build.sh](../../scripts/ffmpeg-build.sh). Linux and Windows run on every tree. Apple Silicon runs on PRs into
+  `main`, pushes to `main` and release tags. If GitHub cannot assign a Mac, rerun the failed jobs. Logs and screenshots
+  are best-effort uploads. Package uploads are required. Windows builds the libraries in MSYS2
   MINGW64 with make, nasm, pkgconf and mingw-w64-x86_64-gcc, then packages from Git Bash with `FFMPEG_DIR` set.
   Linux packaging needs NASM and zlib development headers. Packaged export tests install Cisco's module
   on the runner, outside caches and release assets. Tests against the optional build use `AX_DEVIL_TEST_OPENH264`
@@ -126,5 +130,4 @@ and `v*` tags.
   previews the matching changelog entry. Tag CI uses it to draft the release with all five packages and checksums
   after the other jobs pass. A version with a prerelease suffix produces a GitHub prerelease.
 
-A newer push to a pull request cancels its superseded run. Versions are pinned once each: Node in `.node-version`,
-pnpm in `packageManager`, Rust in `rust-toolchain.toml`, actions by commit SHA in the workflow.
+Node is pinned in `.node-version`, pnpm in `packageManager`, Rust in `rust-toolchain.toml` and actions by commit SHA.

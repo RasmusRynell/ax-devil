@@ -134,6 +134,10 @@ async function remote(local, shell) {
     // The restored layout is settled before the keyboard goes to the field, and the field has it before the text.
     await setView(window, bounds, 1);
     await fillInput(window, videoPath, FIXTURE);
+    // The overlay row arrives with the decoder list, which can still be loading when the video path is ready.
+    const overlay =
+      "[...document.querySelectorAll('dialog[open] label')].find((l) => l.textContent === 'Overlay path')?.control";
+    await wait(overlay);
     for (const theme of ["light", "dark"]) {
       await setTheme(window, theme);
       await saveScreenshot(window, `remote-add-video-${theme}.webp`);
@@ -142,8 +146,6 @@ async function remote(local, shell) {
     // An overlay path that selects MOT Annotations brings in that decoder's options: the dialog fits the smallest
     // window at 150% zoom in both themes. The overlay is cleared again for the Add below.
     const size = window.getSize();
-    const overlay =
-      "[...document.querySelectorAll('dialog[open] label')].find((l) => l.textContent === 'Overlay path').control";
     await fillInput(window, overlay, OVERLAY);
     await wait(`/Image height/.test(document.querySelector('dialog[open]').innerText)`);
     for (const [theme, zoom] of [

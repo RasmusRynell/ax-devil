@@ -1,7 +1,7 @@
 name: CI
 
-# make check is the gate, split across parallel Linux jobs: `check` runs everything but the desktop suite, and one
-# `desktop` job per smoke group runs that group. Windows also checks the source on its own disposable runner.
+# Linux splits make check across the source checks and two desktop jobs.
+# Windows also checks the source on its own disposable runner.
 # A pushed version tag then turns a green run into a draft release.
 on:
   push:
@@ -12,9 +12,9 @@ on:
 permissions:
   contents: read
 
-# Superseded PR runs are disposable; every main and rewrite commit and every release keeps its verdict.
+# Only PRs share a concurrency group. A burst of pushes must not evict pending runs.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -23,7 +23,40 @@ env:
   LLVM_VERSION: "20.1.8"
 
 jobs:
+  plan:
+    name: Plan CI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      push: ${{ steps.plan.outputs.push }}
+      packages: ${{ steps.plan.outputs.packages }}
+      desktop-jobs: ${{ steps.budget.outputs.desktopJobs }}
+      smoke-minutes: ${{ steps.budget.outputs.smokeMinutes }}
+      package-minutes: ${{ steps.budget.outputs.jobMinutes }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # Include both parents of a PR merge for the tree comparison.
+          fetch-depth: 2
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .node-version
+
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci-plan.cjs >> "$GITHUB_OUTPUT"
+
+      - id: budget
+        run: node scripts/smoke-budget.cjs --github >> "$GITHUB_OUTPUT"
+
   check:
+    needs: plan
+    if: ${{ !needs.plan.outputs.push }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -51,6 +84,8 @@ jobs:
 
   windows-source:
     name: Windows source
+    needs: plan
+    if: ${{ !needs.plan.outputs.push }}
     runs-on: windows-2022
     timeout-minutes: 60
     defaults:
@@ -86,59 +121,40 @@ jobs:
           make -n web desktop
           make check SKIP_DESKTOP=1
 
-  # The groups come from the file the launcher reads, so a group cannot be missing here.
-  desktop-groups:
-    name: Desktop groups
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      groups: ${{ steps.groups.outputs.groups }}
-      smoke-minutes: ${{ steps.budget.outputs.smokeMinutes }}
-      package-minutes: ${{ steps.budget.outputs.jobMinutes }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version-file: .node-version
-
-      - id: groups
-        run: echo "groups=$(node -p 'JSON.stringify(Object.keys(require("./desktop/smoke-groups.cjs")))')" >> "$GITHUB_OUTPUT"
-
-      - id: budget
-        run: node scripts/smoke-budget.cjs --github >> "$GITHUB_OUTPUT"
-
   desktop:
-    name: Desktop (${{ matrix.group }})
-    needs: desktop-groups
+    name: Desktop (${{ matrix.groups }})
+    needs: plan
+    if: ${{ !needs.plan.outputs.push }}
     runs-on: ubuntu-24.04
-    # The largest deadline (media, 15.5 min) plus setup and a cold debug build on a cache miss.
-    timeout-minutes: 35
+    timeout-minutes: ${{ matrix.minutes }}
     strategy:
       fail-fast: false
       matrix:
-        group: ${{ fromJSON(needs.desktop-groups.outputs.groups) }}
+        include: ${{ fromJSON(needs.plan.outputs.desktop-jobs) }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - uses: ./.github/actions/setup-linux
 
       - name: Desktop suite
-        run: make test-desktop SMOKE=${{ matrix.group }}
+        env:
+          SMOKE: ${{ matrix.groups }}
+        run: make test-desktop
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
+        continue-on-error: true
         with:
-          name: screenshots-${{ matrix.group }}
+          name: screenshots-${{ matrix.groups }}
           path: artifacts/screenshots/
           if-no-files-found: ignore
 
   package:
     name: Package (${{ matrix.name }})
     runs-on: ${{ matrix.runner }}
-    needs: desktop-groups
+    needs: plan
     # Derived smoke cap plus 30 minutes for tool installs, release build and uploads.
-    timeout-minutes: ${{ fromJSON(needs.desktop-groups.outputs.package-minutes) }}
+    timeout-minutes: ${{ fromJSON(needs.plan.outputs.package-minutes) }}
     defaults:
       run:
         shell: bash
@@ -147,21 +163,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: linux
-            runner: ubuntu-22.04
-            artifact: |
-              desktop/dist/*.AppImage
-              desktop/dist/*.deb
-          - name: win
-            runner: windows-2022
-            artifact: |
-              desktop/dist/*.exe
-              desktop/dist/*.zip
-          - name: mac
-            runner: macos-15
-            artifact: desktop/dist/*.dmg
-            deployment_target: "13.0"
+        include: ${{ fromJSON(needs.plan.outputs.packages) }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -222,11 +224,12 @@ jobs:
       # scripts/smoke-budget.cjs sums fixture build, setup, each startup/scenario/failure/teardown
       # budget and a final minute. Adding a group updates both caps, without hand-edited arithmetic.
       - name: Smoke-test the package
-        timeout-minutes: ${{ fromJSON(needs.desktop-groups.outputs.smoke-minutes) }}
+        timeout-minutes: ${{ fromJSON(needs.plan.outputs.smoke-minutes) }}
         run: make smoke-packaged OS=${{ matrix.name }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
+        continue-on-error: true
         with:
           name: smoke-logs-${{ matrix.name }}
           path: artifacts/smoke-logs/
@@ -234,6 +237,7 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
+        continue-on-error: true
         with:
           name: screenshots-${{ matrix.name }}
           path: artifacts/screenshots/
@@ -244,6 +248,44 @@ jobs:
           name: ax-devil-${{ matrix.name }}
           path: ${{ matrix.artifact }}
           if-no-files-found: error
+
+  # GitHub counts a skipped job as successful. Reserve the required check name for main PRs
+  # so a skipped job on the very same push cannot satisfy branch protection.
+  main:
+    name: ${{ github.base_ref == 'main' && 'Ready for main' || 'Main PR only' }}
+    if: always() && github.base_ref == 'main'
+    needs: [plan, check, windows-source, desktop, package]
+    runs-on: ubuntu-24.04
+    # A reused push can still be building a package. A failed plan has no budget output.
+    timeout-minutes: ${{ fromJSON(needs.plan.outputs.package-minutes || '5') }}
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+    steps:
+      - name: Require the matching rewrite push
+        id: push
+        if: ${{ !cancelled() && needs.package.result == 'success' && needs.plan.outputs.push }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUSH: ${{ needs.plan.outputs.push }}
+        run: |
+          echo "Using $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$PUSH for the identical tree."
+          gh run watch "$PUSH" --repo "$GITHUB_REPOSITORY" --exit-status --compact --interval 30
+
+      # Require positive results even if a Mac was never assigned.
+      - name: Require the merge checks
+        if: always()
+        env:
+          MERGE_OK: ${{ needs.plan.result == 'success' && needs.package.result == 'success' }}
+          SUITE_OK: >-
+            ${{ steps.push.outcome == 'success' ||
+                (needs.check.result == 'success' && needs.windows-source.result == 'success' && needs.desktop.result == 'success') }}
+        run: |
+          if [[ $MERGE_OK != true || $SUITE_OK != true ]]; then
+            echo "::error::The merge needs successful packages and a passing test suite."
+            exit 1
+          fi
 
   # A tag that does not name the version of the code fails the run.
   version:
