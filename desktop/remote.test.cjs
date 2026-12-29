@@ -3,12 +3,7 @@ const crypto = require("node:crypto");
 const https = require("node:https");
 const { test } = require("node:test");
 const { shellApi } = require("./generated/api.json");
-const {
-  explainFailure,
-  isTrustedCertificate,
-  isTrustedHostCertificate,
-  verifyServer,
-} = require("./remote.cjs");
+const { explainFailure, serverSession, verifyServer } = require("./remote.cjs");
 
 function derLen(n) {
   if (n < 0x80) return Buffer.from([n]);
@@ -42,7 +37,7 @@ function makeSelfSignedCert() {
   ]);
   const tbs = derWrap(0x30, [
     derWrap(0xa0, derInt(Buffer.from([2]))), // v3
-    derInt(crypto.randomBytes(8)),
+    derInt(Buffer.from([1])),
     sigAlg,
     cn,
     validity,
@@ -102,10 +97,9 @@ void test("self-signed HTTPS server requires approval and pins exact certificate
       () => verifyServer(base, { askTrust: async () => false }),
       /HTTPS certificate was not trusted/,
     );
-    assert.equal(isTrustedCertificate(base, creds.cert), false);
 
     let prompted = 0;
-    await verifyServer(base, {
+    const pin = await verifyServer(base, {
       askTrust: async (_parent, origin, fingerprint) => {
         prompted += 1;
         assert.equal(origin, base);
@@ -124,17 +118,26 @@ void test("self-signed HTTPS server requires approval and pins exact certificate
     });
     assert.equal(prompted, 1);
 
-    // Exact cert + origin/host are trusted (including wss://); different cert or host are rejected.
-    assert.equal(isTrustedCertificate(`${base}/#join=abc`, creds.cert), true);
-    assert.equal(
-      isTrustedCertificate(base.replace("https://", "wss://") + "/api/session/ws", creds.cert),
-      true,
-    );
-    assert.equal(isTrustedCertificate(base, other.cert), false);
-    assert.equal(isTrustedCertificate("https://127.0.0.1:1", creds.cert), false);
-    assert.equal(isTrustedHostCertificate("127.0.0.1", creds.cert), true);
-    assert.equal(isTrustedHostCertificate("127.0.0.1", other.cert), false);
-    assert.equal(isTrustedHostCertificate("127.0.0.2", creds.cert), false);
+    let check;
+    let before;
+    const isolated = {
+      setCertificateVerifyProc: (fn) => (check = fn),
+      webRequest: { onBeforeRequest: (_filter, fn) => (before = fn) },
+    };
+    const sessions = { fromPartition: () => isolated };
+    assert.equal(serverSession(sessions, base, undefined), undefined);
+    assert.equal(serverSession(sessions, base, pin), isolated);
+    const verify = (hostname, data) =>
+      new Promise((resolve) => check({ hostname, certificate: { data } }, resolve));
+    const blocked = async (url) =>
+      (await new Promise((resolve) => before({ url }, resolve))).cancel;
+    assert.equal(await verify("127.0.0.1", creds.cert), 0);
+    assert.equal(await verify("127.0.0.1", other.cert), -2);
+    assert.equal(await verify("127.0.0.2", creds.cert), -2);
+    assert.equal(await blocked(`${base}/#join=abc`), false);
+    assert.equal(await blocked(`${base.replace("https:", "wss:")}/api/session`), false);
+    assert.equal(await blocked("wss://127.0.0.1:1/api/session"), true);
+    assert.equal(await blocked("https://127.0.0.1:1"), true);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

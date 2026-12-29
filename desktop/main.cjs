@@ -14,9 +14,8 @@ const { confirmLink, linkTarget, registerLinks, singleInstance } = require("./li
 const {
   askAfterFailure,
   explainFailure,
-  isTrustedCertificate,
-  isTrustedHostCertificate,
   parseTarget,
+  serverSession,
   verifyServer,
 } = require("./remote.cjs");
 const { installUncaughtHandler } = require("./uncaught.cjs");
@@ -232,10 +231,11 @@ async function showRemote(target, password, replace) {
     for (;;) {
       let reason;
       try {
-        await verifyServer(remote.base, { parent: replace });
+        const fingerprint = await verifyServer(remote.base, { parent: replace });
         const window = await openWindow(remote.origin, {
           url: remote.url,
           remote: true,
+          session: serverSession(session, remote.origin, fingerprint),
           fatal: fail,
         });
         watchRemote(window, remote);
@@ -345,14 +345,6 @@ app.on("before-quit", (event) => {
 app.on("window-all-closed", () => {
   if (recovering === 0) app.quit();
 });
-app.on("certificate-error", (event, _webContents, url, _error, certificate, callback) => {
-  if (isTrustedCertificate(url, certificate?.data)) {
-    event.preventDefault();
-    callback(true);
-    return;
-  }
-  callback(false);
-});
 process.on("SIGINT", () => app.quit());
 process.on("SIGTERM", () => app.quit());
 
@@ -362,15 +354,6 @@ else
   app
     .whenReady()
     .then(async () => {
-      // Chromium's `certificate-error` event covers HTTP(S) page loads but not `wss://` WebSockets;
-      // `setCertificateVerifyProc` covers both and delegates non-pinned certs to Chromium (`-3`).
-      session.defaultSession.setCertificateVerifyProc((request, callback) => {
-        if (isTrustedHostCertificate(request.hostname, request.certificate?.data)) {
-          callback(0);
-          return;
-        }
-        callback(-3);
-      });
       if (smoke) {
         const window = await showLocal();
         const smokeTest = require("./smoke.cjs");

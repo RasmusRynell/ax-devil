@@ -148,10 +148,7 @@ async function askTrustCertificate(parent, origin, fingerprint256) {
     type: "warning",
     title: "ax-devil",
     message: "Untrusted HTTPS certificate",
-    detail:
-      `${origin} presented a self-signed or untrusted certificate.\n\n` +
-      `SHA-256 fingerprint:\n${fingerprint256}\n\n` +
-      "Trust this certificate for this session?",
+    detail: `${origin} presented a self-signed or untrusted certificate.\n\nSHA-256 fingerprint:\n${fingerprint256}\n\nTrust this certificate for this session?`,
     buttons: ["Trust for this session", "Cancel"],
     defaultId: 1,
     cancelId: 1,
@@ -163,53 +160,34 @@ async function askTrustCertificate(parent, origin, fingerprint256) {
 }
 
 /**
- * Reports whether `certificateData` (PEM) matches the SHA-256 fingerprint previously approved by the user for the
- * exact origin of `url` in this session.
+ * A certificate exception applies only to the approved HTTPS origin, including its port. Chromium's
+ * verifier only receives a hostname, so confine it to a private session whose network requests
+ * cannot leave that origin. The normal session keeps Chromium's verification for all other windows.
  */
-function isTrustedCertificate(url, certificateData) {
-  if (typeof certificateData !== "string" || !certificateData) return false;
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return false;
-  }
-  const scheme = parsed.protocol === "wss:" ? "https:" : parsed.protocol;
-  const origin = `${scheme}//${parsed.host}`;
-  const expected = trustedCertificates.get(origin);
-  if (!expected) return false;
-  try {
-    return pemFingerprint256(certificateData) === expected;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Reports whether `certificateData` (PEM) matches a SHA-256 fingerprint previously approved by the user for
- * `hostname` in this session. Used by Electron's `setCertificateVerifyProc`, which covers `wss://` connections and
- * provides `hostname` without a port.
- */
-function isTrustedHostCertificate(hostname, certificateData) {
-  if (typeof hostname !== "string" || !hostname) return false;
-  if (typeof certificateData !== "string" || !certificateData) return false;
-  let fingerprint;
-  try {
-    fingerprint = pemFingerprint256(certificateData);
-  } catch {
-    return false;
-  }
-  const normalized = hostname.replace(/^\[|\]$/g, "").toLowerCase();
-  for (const [origin, expected] of trustedCertificates) {
-    if (expected !== fingerprint) continue;
+function serverSession(sessions, origin, fingerprint) {
+  if (!fingerprint) return undefined;
+  const partition = sessions.fromPartition(`ax-devil:${origin}:${fingerprint}`);
+  const hostname = new URL(origin).hostname.replace(/^\[|\]$/g, "");
+  partition.webRequest.onBeforeRequest(
+    { urls: ["http://*/*", "https://*/*", "ws://*/*", "wss://*/*"] },
+    ({ url }, respond) => {
+      const target = new URL(url);
+      if (target.protocol === "wss:") target.protocol = "https:";
+      respond({ cancel: target.origin !== origin });
+    },
+  );
+  partition.setCertificateVerifyProc((request, respond) => {
+    let matches = false;
     try {
-      const originHost = new URL(origin).hostname.replace(/^\[|\]$/g, "").toLowerCase();
-      if (originHost === normalized) return true;
+      matches =
+        request.hostname.replace(/^\[|\]$/g, "").toLowerCase() === hostname &&
+        pemFingerprint256(request.certificate.data) === fingerprint;
     } catch {
-      continue;
+      // A missing or unreadable certificate cannot match the pin.
     }
-  }
-  return false;
+    respond(matches ? 0 : -2);
+  });
+  return partition;
 }
 
 /**
@@ -261,11 +239,12 @@ function explainFailure(failure) {
 /** Rejects, saying why, unless `base` is an ax-devil server whose frontend needs the shell interface this app has. */
 async function verifyServer(base, { parent, askTrust = askTrustCertificate } = {}) {
   let info;
+  let fingerprint;
   try {
     info = await fetchInfo(base, 5000);
   } catch (error) {
     if (base.startsWith("https://") && isUntrustedCertError(error)) {
-      info = await verifyWithPinnedCertificate(base, parent, askTrust);
+      ({ info, fingerprint } = await verifyWithPinnedCertificate(base, parent, askTrust));
     } else {
       throw new Error(`Cannot reach ${base}: ${explainFailure(error)}`);
     }
@@ -276,6 +255,7 @@ async function verifyServer(base, { parent, askTrust = askTrustCertificate } = {
       `The server at ${base} (ax-devil ${info.version ?? "unknown"}) needs desktop shell version ` +
         `${info.shell ?? "unknown"}; this app is version ${shellApi}.`,
     );
+  return fingerprint;
 }
 
 async function verifyWithPinnedCertificate(base, parent, askTrust) {
@@ -286,10 +266,11 @@ async function verifyWithPinnedCertificate(base, parent, askTrust) {
     if (!trusted) {
       throw new Error(`Cannot reach ${base}: HTTPS certificate was not trusted`);
     }
-    trustedCertificates.set(url.origin, fingerprint256);
   }
   try {
-    return await fetchInfoPinned(base, fingerprint256, 5000);
+    const info = await fetchInfoPinned(base, fingerprint256, 5000);
+    trustedCertificates.set(url.origin, fingerprint256);
+    return { info, fingerprint: fingerprint256 };
   } catch (error) {
     throw new Error(`Cannot reach ${base}: ${explainFailure(error)}`);
   }
@@ -316,8 +297,7 @@ async function askAfterFailure(parent, reason) {
 module.exports = {
   askAfterFailure,
   explainFailure,
-  isTrustedCertificate,
-  isTrustedHostCertificate,
   parseTarget,
+  serverSession,
   verifyServer,
 };

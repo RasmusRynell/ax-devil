@@ -369,15 +369,9 @@ impl ShareListener {
             password: Arc::clone(&self.password),
             controller: Some(Arc::downgrade(self)),
         });
-        let make_service = super::tls::make_service(app(shared_state));
-        let mut stopping = self.state.stopping.clone();
+        let stopping = self.state.stopping.clone();
         let serving = tokio::spawn(async move {
-            // Its sockets end when the backend stops (see `session::socket`), so this does not wait them out.
-            let served =
-                axum::serve(tls_listener, make_service).with_graceful_shutdown(async move {
-                    let _ = stopping.wait_for(|stopping| *stopping).await;
-                });
-            if let Err(error) = served.await {
+            if let Err(error) = tls_listener.serve(app(shared_state), stopping).await {
                 tracing::error!("The sharing listener stopped: {error}");
             }
         });

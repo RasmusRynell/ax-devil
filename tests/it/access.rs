@@ -408,22 +408,32 @@ fn serve_prints_a_generated_password_and_warns_about_plain_http_off_loopback() {
     assert_eq!(log.matches("WARN").count(), 1, "{log}");
     assert!(log.contains("plain HTTP"), "{log}");
 
+    let (printed, log, exit) = serve_output(&["--bind", "0.0.0.0", "--behind-proxy"]);
+    assert!(exit.is_none(), "{log}");
+    assert!(printed[1].starts_with("ax-devil: http://"));
+    let (printed, log, exit) = serve_output(&["--behind-proxy", "--tls"]);
+    assert!(exit.is_none(), "{log}");
+    assert!(printed[1].starts_with("ax-devil: https://"));
+
     let (_, log, _) = serve_output(&[]);
     assert!(!log.contains("WARN"), "loopback needs no warning: {log}");
 }
 
 #[tokio::test]
 async fn native_https_serves_wss_playback_without_proxy() {
-    use api_types::playback::{ClientMessage, ServerMessage};
+    use crate::common::{Backend, Event, Viewer};
+    use api_types::playback::LAYOUT_JPEG;
     use ax_devil::share::tls::{
-        DEFAULT_MAX_PER_IP_HANDSHAKES, TlsListener, load_or_generate_self_signed, make_service,
+        DEFAULT_MAX_PER_IP_HANDSHAKES, TlsListener, load_or_generate_self_signed,
     };
-    use futures_util::{SinkExt, StreamExt};
-    use rustls_pki_types::{CertificateDer, pem::PemObject};
+    use rustls::pki_types::{CertificateDer, pem::PemObject};
     use tokio::net::TcpListener;
-    use tokio_tungstenite::tungstenite::Message;
+    use tokio_tungstenite::{Connector, connect_async_tls_with_config};
 
-    let backend = crate::common::Backend::start().await;
+    let backend = Backend::start_with(false, Plugins::fixed(Handlers::built_in()), |state| {
+        state.policy = Arc::new(Policy::shared(None));
+    })
+    .await;
     let video_id = backend
         .add(&crate::common::fixture("cfr_h264_gop10_bf2.mp4"))
         .await;
@@ -437,9 +447,7 @@ async fn native_https_serves_wss_playback_without_proxy() {
     let addr = tcp.local_addr().unwrap();
     let tls_listener =
         TlsListener::new(tcp, server_config, Some(DEFAULT_MAX_PER_IP_HANDSHAKES)).unwrap();
-    let server = tokio::spawn(async move {
-        let _ = axum::serve(tls_listener, make_service(router)).await;
-    });
+    let server = tokio::spawn(tls_listener.serve(router, backend.state.stopping.clone()));
 
     let mut roots = rustls::RootCertStore::empty();
     roots.add(cert_der).unwrap();
@@ -450,50 +458,25 @@ async fn native_https_serves_wss_playback_without_proxy() {
     .unwrap()
     .with_root_certificates(roots)
     .with_no_client_auth();
-    let connector = tokio_rustls::TlsConnector::from(Arc::new(client_config));
-
-    let tcp_stream = tokio::net::TcpStream::connect(addr).await.unwrap();
-    let tls_stream = connector
-        .connect("localhost".try_into().unwrap(), tcp_stream)
-        .await
-        .expect("TLS handshake");
-    let url = format!("wss://localhost:{}/api/playback", addr.port());
-    let (mut ws, _) = tokio_tungstenite::client_async(url, tls_stream)
-        .await
-        .expect("wss WebSocket handshake");
-
-    let open = serde_json::to_string(&ClientMessage::Open {
-        ticket: video_id.ticket(),
-        start_frame: None,
-        data_bytes: 0,
-    })
-    .unwrap();
-    ws.send(Message::Text(open.into())).await.unwrap();
-
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let mut got_opened = false;
-    let mut got_frame = false;
-    while !got_frame {
-        let msg = tokio::time::timeout_at(deadline.into(), ws.next())
-            .await
-            .expect("wss playback timeout")
-            .unwrap()
-            .unwrap();
-        match msg {
-            Message::Text(text) => {
-                let parsed: ServerMessage = serde_json::from_str(&text).unwrap();
-                if matches!(parsed, ServerMessage::Opened { .. }) {
-                    got_opened = true;
-                }
-            }
-            Message::Binary(bytes) if bytes.len() > 6 => {
-                got_frame = true;
-            }
-            _ => {}
-        }
-    }
-    assert!(got_opened, "expected ServerMessage::Opened over wss://");
-    assert!(got_frame, "expected binary playback frame over wss://");
-
+    let (socket, _) = connect_async_tls_with_config(
+        format!("wss://{addr}/api/playback"),
+        None,
+        false,
+        Some(Connector::Rustls(Arc::new(client_config))),
+    )
+    .await
+    .expect("wss WebSocket handshake");
+    let mut viewer = Viewer {
+        socket,
+        close_code: None,
+        cached: Vec::new(),
+    };
+    viewer.open(&video_id.ticket(), Some(0)).await;
+    viewer.opened().await;
+    let Event::Frame(frame) = viewer.next().await else {
+        panic!("expected the first video frame after the timeline");
+    };
+    assert_eq!((frame.sequence_id, frame.layout), (0, LAYOUT_JPEG));
+    assert!(frame.planes.starts_with(&[0xff, 0xd8]));
     server.abort();
 }

@@ -276,12 +276,8 @@ impl Services {
         listener: ax_devil::share::tls::TlsListener,
         router: Router,
     ) -> Result<(), Box<dyn Error>> {
-        let mut graceful = self.stop.subscribe();
-        let server = axum::serve(listener, ax_devil::share::tls::make_service(router))
-            .with_graceful_shutdown(async move {
-                let _ = graceful.wait_for(|stop| *stop).await;
-            });
-        self.run_server(server.into_future()).await
+        let stopping = self.stop.subscribe();
+        self.run_server(listener.serve(router, stopping)).await
     }
 
     async fn run_server<F>(self, server: F) -> Result<(), Box<dyn Error>>

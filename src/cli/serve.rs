@@ -43,7 +43,7 @@ pub(super) struct ServeArgs {
     #[arg(long)]
     behind_proxy: bool,
     /// Serve HTTPS directly without an external proxy (uses --tls-cert/--tls-key if given, else a persistent
-    /// self-signed certificate). Enabled automatically when binding a non-loopback address without --public-url.
+    /// self-signed certificate). Automatic off loopback unless --public-url or --behind-proxy is set.
     #[arg(long, conflicts_with = "no_tls")]
     tls: bool,
     /// Serve plain HTTP even when binding a non-loopback address (for use behind an external TLS reverse proxy).
@@ -85,7 +85,10 @@ pub(super) async fn run(
     let bound = listener.local_addr()?;
     let use_tls = args.tls
         || args.tls_cert.is_some()
-        || (!args.no_tls && args.public_url.is_none() && !bound.ip().is_loopback());
+        || (!args.no_tls
+            && !args.behind_proxy
+            && args.public_url.is_none()
+            && !bound.ip().is_loopback());
     let tls_config = if use_tls {
         let config = match (&args.tls_cert, &args.tls_key) {
             (Some(cert), Some(key)) => {

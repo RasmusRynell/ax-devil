@@ -54,7 +54,7 @@ instead of literal passwords. To show someone the review without handing over th
 - Owners in the same session control one Presenter View. Guests alone cannot keep the session alive.
 - Remote connections require an installed package or release build (`make build`); development builds do not serve an
   embedded frontend to other machines.
-- Plain HTTP exposes traffic and credentials on the network; use a trusted LAN or place a TLS reverse proxy in front.
+- Direct LAN sharing uses HTTPS. Verify self-signed certificates with the host. Plain HTTP exposes credentials.
 - A remote Owner password configured in settings is write-only, persists across restarts, and is never included in
   copied remote-access links. Without one, ad-hoc remote access generates an in-memory password that rotates on restart
   or toggle and disconnects existing remote Owners.

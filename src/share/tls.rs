@@ -14,6 +14,8 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+use axum::serve::ListenerExt;
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use rcgen::{
     CertificateParams, DnType, ExtendedKeyUsagePurpose, KeyPair, KeyUsagePurpose, SanType,
 };
@@ -268,30 +270,10 @@ fn write_atomic(dir: &Path, path: &Path, bytes: &[u8], private: bool) -> Result<
 }
 
 fn encode_pem(label: &str, der: &[u8]) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut b64 = String::with_capacity(der.len().div_ceil(3) * 4);
-    for chunk in der.chunks(3) {
-        let b0 = u32::from(chunk[0]);
-        let b1 = u32::from(*chunk.get(1).unwrap_or(&0));
-        let b2 = u32::from(*chunk.get(2).unwrap_or(&0));
-        let n = (b0 << 16) | (b1 << 8) | b2;
-        b64.push(TABLE[((n >> 18) & 0x3f) as usize] as char);
-        b64.push(TABLE[((n >> 12) & 0x3f) as usize] as char);
-        b64.push(if chunk.len() > 1 {
-            TABLE[((n >> 6) & 0x3f) as usize] as char
-        } else {
-            '='
-        });
-        b64.push(if chunk.len() > 2 {
-            TABLE[(n & 0x3f) as usize] as char
-        } else {
-            '='
-        });
-    }
     let mut pem = format!("-----BEGIN {label}-----\n");
-    for line in b64.as_bytes().chunks(64) {
-        let text = std::str::from_utf8(line).unwrap_or("");
-        pem.push_str(text);
+    // Each 48-byte block fills one 64-character PEM line without intermediate padding.
+    for block in der.chunks(48) {
+        STANDARD.encode_string(block, &mut pem);
         pem.push('\n');
     }
     pem.push_str(&format!("-----END {label}-----\n"));
@@ -380,8 +362,27 @@ impl TlsListener {
         })
     }
 
+    /// Serves the router with the same peer address and shutdown semantics as a plain TCP listener.
+    pub async fn serve(
+        self,
+        router: axum::Router,
+        mut stopping: tokio::sync::watch::Receiver<bool>,
+    ) -> io::Result<()> {
+        // Axum's TapIo forwards the listener's address to ConnectInfo, including on TLS streams.
+        let listener = self.tap_io(|tls| {
+            let _ = tls.get_ref().0.set_nodelay(true);
+        });
+        axum::serve(
+            listener,
+            router.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .with_graceful_shutdown(async move {
+            let _ = stopping.wait_for(|stop| *stop).await;
+        })
+        .await
+    }
+
     fn spawn_handshake(&self, stream: TcpStream, peer: SocketAddr) {
-        let _ = stream.set_nodelay(true);
         let peer_guard = if self.per_ip.limit.is_some() {
             match self.per_ip.try_acquire(peer.ip()) {
                 Some(guard) => Some(guard),
@@ -448,38 +449,6 @@ impl axum::serve::Listener for TlsListener {
 
     fn local_addr(&self) -> io::Result<Self::Addr> {
         Ok(self.local_addr)
-    }
-}
-
-/// Adapts an [`axum::Router`] for [`axum::serve`] with [`TlsListener`], injecting [`axum::extract::ConnectInfo<SocketAddr>`]
-/// for every accepted TLS peer.
-#[derive(Clone)]
-pub struct TlsMakeService(axum::Router);
-
-/// Wraps `router` so handlers can extract `ConnectInfo<SocketAddr>` over [`TlsListener`].
-pub fn make_service(router: axum::Router) -> TlsMakeService {
-    TlsMakeService(router)
-}
-
-impl<'a> tower_service::Service<axum::serve::IncomingStream<'a, TlsListener>> for TlsMakeService {
-    type Response = axum::Router;
-    type Error = std::convert::Infallible;
-    type Future = std::future::Ready<Result<Self::Response, Self::Error>>;
-
-    fn poll_ready(
-        &mut self,
-        _cx: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<Result<(), Self::Error>> {
-        std::task::Poll::Ready(Ok(()))
-    }
-
-    fn call(&mut self, incoming: axum::serve::IncomingStream<'a, TlsListener>) -> Self::Future {
-        let peer = *incoming.remote_addr();
-        let router = self
-            .0
-            .clone()
-            .layer(axum::Extension(axum::extract::ConnectInfo(peer)));
-        std::future::ready(Ok(router))
     }
 }
 
