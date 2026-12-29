@@ -2,7 +2,9 @@
 //! Use `INDEP_BENCH_WEBCODECS=1` for compressed packets on an H.264 recording of at least 2,201 frames.
 
 use crate::common::{Backend, Event, fixture};
-use crate::scale_250::{OVERLAY_LANES, os_thread_count, proc_status_value, twelve_overlays};
+use crate::scale_250::{
+    OVERLAY_LANES, next_event, os_thread_count, proc_status_value, twelve_overlays, warm_overlays,
+};
 use api_types::playback::{
     ClientMessage, Direction, LanePolicyWire, LaneStatusWire, ServerMessage, StickyWire,
 };
@@ -51,23 +53,7 @@ async fn scale_bench() {
             .await;
 
         let mut owner = backend.viewer().await;
-        owner.open(&video.ticket(), Some(0)).await;
-        let _ = owner.opened().await;
-        owner.want(0, 4, 0, Direction::Forward).await;
-        let mut ready = BTreeSet::new();
-        let mut got0 = false;
-        while ready.len() < OVERLAY_LANES || !got0 {
-            match owner.next().await {
-                Event::Message(ServerMessage::LaneStatus {
-                    lane,
-                    status: LaneStatusWire::Ready { .. },
-                }) => {
-                    ready.insert(lane);
-                }
-                Event::Frame(f) if f.sequence_id == 0 => got0 = true,
-                _ => {}
-            }
-        }
+        warm_overlays(&mut owner, &video.ticket()).await;
 
         video
             .owner
@@ -131,7 +117,7 @@ async fn scale_bench() {
                     || mapped.len() < OVERLAY_LANES
                     || samples.len() < OVERLAY_LANES
                 {
-                    match viewer.next().await {
+                    match next_event(&mut viewer).await {
                         Event::Message(ServerMessage::LaneStatus {
                             lane,
                             status: LaneStatusWire::Ready { .. },
@@ -145,7 +131,6 @@ async fn scale_bench() {
                         Event::Sample(s) if s.sample == 0 => {
                             samples.insert(s.source);
                         }
-                        Event::Closed => panic!("closed early"),
                         _ => {}
                     }
                 }
@@ -183,7 +168,7 @@ async fn scale_bench() {
                 viewer.want(10, 9, 0, Direction::Forward).await;
                 let mut got_frames = BTreeSet::new();
                 while got_frames.len() < 10 {
-                    if let Event::Frame(f) = viewer.next().await
+                    if let Event::Frame(f) = next_event(&mut viewer).await
                         && (10..20).contains(&f.sequence_id)
                     {
                         got_frames.insert(f.sequence_id);
@@ -313,7 +298,7 @@ async fn independent_real_video_bench() {
                 viewer.want(start, 50, 8, Direction::Forward).await;
                 let mut early = BTreeSet::new();
                 loop {
-                    match viewer.next().await {
+                    match next_event(&mut viewer).await {
                         Event::Frame(_) if use_webcodecs => panic!("unexpected JPEG fallback"),
                         Event::Frame(f) => {
                             if f.sequence_id == start {
@@ -356,7 +341,7 @@ async fn independent_real_video_bench() {
                 }
                 viewer.want(playhead, 50, 8, Direction::Forward).await;
                 while got.len() < 100 {
-                    let received = match viewer.next().await {
+                    let received = match next_event(&mut viewer).await {
                         Event::Frame(_) if use_webcodecs => panic!("unexpected JPEG fallback"),
                         Event::Frame(f) => Some((f.sequence_id, f.planes.len())),
                         Event::EncodedPacket(p) => Some((p.sequence_id, p.data.len())),
@@ -404,7 +389,7 @@ async fn independent_real_video_bench() {
             seek_tasks.spawn(async move {
                 viewer.want(target, 50, 8, Direction::Forward).await;
                 loop {
-                    match viewer.next().await {
+                    match next_event(&mut viewer).await {
                         Event::Frame(_) if use_webcodecs => panic!("unexpected JPEG fallback"),
                         Event::Frame(f) if f.sequence_id == target => break,
                         Event::EncodedPacket(p) if p.sequence_id == target => break,

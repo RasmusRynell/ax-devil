@@ -7,7 +7,7 @@ use crate::common;
 use api_types::playback::{
     ClientMessage, Direction, LanePolicyWire, LaneStatusWire, ServerMessage, StickyWire,
 };
-use common::{Backend, Event, fixture, luma};
+use common::{Backend, Event, Viewer, fixture, luma};
 use playback::DECODE_WORKERS;
 use sessions::{
     CursorOptions,
@@ -54,6 +54,46 @@ pub(super) fn twelve_overlays(dir: &std::path::Path) -> Vec<PathBuf> {
         .collect()
 }
 
+pub(super) async fn next_event(viewer: &mut Viewer) -> Event {
+    match viewer.next().await {
+        Event::Closed => panic!("playback socket closed during the scaling run"),
+        Event::Message(ServerMessage::Error(err)) => panic!("playback failed: {err:?}"),
+        event => event,
+    }
+}
+
+/// Both the scaling test and the manual benchmark start with the owner's first frame and all lanes ready.
+pub(super) async fn warm_overlays(owner: &mut Viewer, ticket: &str) {
+    tokio::time::timeout(common::WAIT, async {
+        owner.open(ticket, Some(0)).await;
+        let opened = owner.opened().await;
+        assert_eq!(opened.frame_count, 90);
+        assert_eq!(opened.lanes.len(), OVERLAY_LANES);
+        owner.want(0, 4, 0, Direction::Forward).await;
+        let mut ready = BTreeSet::new();
+        let mut first = false;
+        while ready.len() < OVERLAY_LANES || !first {
+            match next_event(owner).await {
+                Event::Message(ServerMessage::LaneStatus {
+                    lane,
+                    status: LaneStatusWire::Ready { .. },
+                }) => {
+                    ready.insert(lane);
+                }
+                Event::Frame(frame) => {
+                    if frame.layout != api_types::playback::LAYOUT_JPEG {
+                        assert_eq!(frame.flat_luma(), luma(frame.sequence_id));
+                    }
+                    first |= frame.sequence_id == 0;
+                }
+                _ => {}
+            }
+        }
+    })
+    .await
+    .expect("owner frame and overlays did not arrive");
+}
+
 #[tokio::test]
 async fn two_hundred_fifty_viewers_with_twelve_overlays_stay_frame_exact_and_bounded() {
     let backend = Backend::start().await;
@@ -64,31 +104,7 @@ async fn two_hundred_fifty_viewers_with_twelve_overlays_stay_frame_exact_and_bou
 
     // Owner opens the video and warms all 12 overlay lanes (matching real sharing where the owner has the video open).
     let mut owner = backend.viewer().await;
-    owner.open(&video.ticket(), Some(0)).await;
-    let opened = owner.opened().await;
-    assert_eq!(opened.frame_count, 90);
-    assert_eq!(opened.lanes.len(), OVERLAY_LANES);
-    owner.want(0, 4, 0, Direction::Forward).await;
-
-    let mut owner_ready = BTreeSet::new();
-    let mut owner_frame0 = false;
-    while owner_ready.len() < OVERLAY_LANES || !owner_frame0 {
-        match owner.next().await {
-            Event::Message(ServerMessage::LaneStatus {
-                lane,
-                status: LaneStatusWire::Ready { .. },
-            }) => {
-                owner_ready.insert(lane);
-            }
-            Event::Frame(frame) => {
-                assert_eq!(frame.flat_luma(), luma(frame.sequence_id));
-                if frame.sequence_id == 0 {
-                    owner_frame0 = true;
-                }
-            }
-            _ => {}
-        }
-    }
+    warm_overlays(&mut owner, &video.ticket()).await;
 
     // Start sharing in Watch mode and join 250 Guest seats.
     video
@@ -159,7 +175,7 @@ async fn two_hundred_fifty_viewers_with_twelve_overlays_stay_frame_exact_and_bou
                     || mapped_lanes.len() < OVERLAY_LANES
                     || sample0_sources.len() < OVERLAY_LANES
                 {
-                    match viewer.next().await {
+                    match next_event(&mut viewer).await {
                         Event::Message(ServerMessage::LaneStatus {
                             lane,
                             status: LaneStatusWire::Ready { .. },
@@ -184,20 +200,8 @@ async fn two_hundred_fifty_viewers_with_twelve_overlays_stay_frame_exact_and_bou
                                 mapped_lanes.insert(map.lane, sample);
                             }
                         }
-                        Event::Sample(sample) => {
-                            if sample.sample == 0 {
-                                sample0_sources.insert(sample.source);
-                            }
-                        }
-                        Event::Closed => panic!(
-                            "guest stream closed early: ready_lanes={}, frame0_exact={}, mapped={}, samples={}",
-                            ready_lanes.len(),
-                            frame0_exact,
-                            mapped_lanes.len(),
-                            sample0_sources.len()
-                        ),
-                        Event::Message(ServerMessage::Error(err)) => {
-                            panic!("guest got Error: {err:?}")
+                        Event::Sample(sample) if sample.sample == 0 => {
+                            sample0_sources.insert(sample.source);
                         }
                         _ => {}
                     }
