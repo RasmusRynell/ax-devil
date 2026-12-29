@@ -41,6 +41,14 @@ pub const MOT_SIZE: (u32, u32) = (1920, 1080);
 /// Local credential for the in-process test servers.
 pub const LOCAL_KEY: &str = "0123456789abcdef0123456789abcdef";
 
+/// Keep the socket bound but not listening while the CLI checks for a running backend.
+pub fn refused_port() -> (tokio::net::TcpSocket, u16) {
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let port = socket.local_addr().unwrap().port();
+    (socket, port)
+}
+
 /// The options of a MOT file measured in `width` by `height` pixels.
 pub fn mot_options((width, height): (u32, u32)) -> Settings {
     Settings::from_iter([

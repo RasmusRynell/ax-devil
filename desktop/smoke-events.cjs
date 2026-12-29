@@ -14,6 +14,7 @@ const {
   page,
   saveScreenshot,
   setTheme,
+  settled,
   setView,
 } = require("./smoke-kit.cjs");
 const { VIDEO, inBackendWindow } = require("./smoke-twice.cjs");
@@ -45,9 +46,10 @@ module.exports.run = () =>
           await saveScreenshot(window, `${name}-${theme}.webp`);
         }
       };
+      // The grid resizes first. Its cells shorten the related IDs on the following ResizeObserver update.
       const fits = async (what) =>
         assert.deepEqual(
-          await js(`(${fit.panel.toString()})(${JSON.stringify(PANEL)}, true)`),
+          await settled(window, `(${fit.panel.toString()})(${JSON.stringify(PANEL)}, true)`),
           [],
           what,
         );
@@ -149,7 +151,7 @@ module.exports.run = () =>
         "Back marks the row of the page it left",
       );
 
-      // The smallest window at 200%: the list and an event's page fit.
+      // The list and an event's page fit the smallest window at 150%.
       await js("document.querySelector('[aria-label=Workspace]').click()");
       await setView(window, [960, 600], 1.5);
       await fits("The Events list must fit the 960x600 window at 150% zoom");

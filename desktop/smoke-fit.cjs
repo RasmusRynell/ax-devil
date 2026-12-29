@@ -1,5 +1,5 @@
 // The fit check's own test, run in the page: each fixture below that is wrong must make `fit.page` report it, and the
-// one valid elided label must not be reported. The widths are in `ch`, so no case depends on one platform's font. The
+// valid elided labels must not be reported. Widths follow the text or the font on the current platform. The
 // fixtures are built with the DOM, since the page's Content Security Policy refuses style attributes in markup.
 const assert = require("node:assert/strict");
 const fit = require("./fit.cjs");
@@ -59,8 +59,8 @@ const block = "display:block";
 const CASES = [
   ["an elided name beside its date", row("24ch", name("flex:1;min-width:0"), date), null],
   [
-    "an elided name without its text as a tooltip",
-    row("24ch", name("flex:1;min-width:0", "something else"), date),
+    "even a name one pixel too wide needs its text as a tooltip",
+    name(`${block};width:calc-size(max-content, size - 1px)`, "something else"),
     /elided label without its text/,
   ],
   [

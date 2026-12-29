@@ -8,7 +8,7 @@
 
 use api_types::SessionServerMessage;
 use axum::extract::ws::{CloseFrame, Message};
-use futures_util::{Sink, SinkExt};
+use futures_util::{Sink, SinkExt, Stream, StreamExt};
 use sessions::EndReason;
 use std::time::Duration;
 use tokio::time::timeout;
@@ -66,7 +66,12 @@ pub(super) async fn send_frame<S: Sink<Message> + Unpin>(
 }
 
 /// Tells the peer why the socket closes, as far as it will listen.
-pub(super) async fn finish<S: Sink<Message> + Unpin>(sink: &mut S, exit: Exit) {
+pub(super) async fn finish(
+    sink: &mut (impl Sink<Message> + Unpin),
+    stream: &mut (impl Stream<Item = Result<Message, axum::Error>> + Unpin),
+    exit: Exit,
+) {
+    let ended = matches!(exit, Exit::Ended(_));
     let (code, mut reason) = match exit {
         Exit::Gone => return,
         Exit::Left => (1000, String::new()),
@@ -94,14 +99,41 @@ pub(super) async fn finish<S: Sink<Message> + Unpin>(sink: &mut S, exit: Exit) {
         code,
         reason: reason.into(),
     }));
-    // The peer may already be gone.
-    let _ = send_frame(sink, frame).await;
+    if send_frame(sink, frame).await.is_ok() && ended {
+        // Dropping TCP with unread input can reset it before the guest receives Ended.
+        // Discard in-flight messages until the peer acknowledges the close.
+        let _ = timeout(SEND_DEADLINE, async {
+            while let Some(Ok(frame)) = stream.next().await {
+                if matches!(frame, Message::Close(_)) {
+                    break;
+                }
+            }
+        })
+        .await;
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::convert::Infallible;
+
+    #[tokio::test(start_paused = true)]
+    async fn stopping_waits_for_the_close_reply_even_with_input_in_flight() {
+        let (guest, mut incoming) = tokio::sync::mpsc::channel(1);
+        let mut stream = futures_util::stream::poll_fn(|cx| incoming.poll_recv(cx));
+        let mut sink = futures_util::sink::drain();
+        let closing = finish(&mut sink, &mut stream, Exit::Ended(EndReason::Stopped));
+        tokio::pin!(closing);
+
+        guest
+            .try_send(Ok(Message::Ping(Vec::new().into())))
+            .unwrap();
+        let tick = Duration::from_millis(1);
+        assert!(timeout(tick, &mut closing).await.is_err());
+        guest.try_send(Ok(Message::Close(None))).unwrap();
+        timeout(tick, closing).await.unwrap();
+    }
 
     #[tokio::test(start_paused = true)]
     async fn a_send_that_never_finishes_counts_as_a_disconnect() {

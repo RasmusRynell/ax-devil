@@ -65,7 +65,7 @@ async fn run(state: &AppState, mut slot: Slot, socket: WebSocket) {
             if let Exit::Close(code, ref reason) = exit {
                 tracing::warn!(code, reason, "Session socket closed before seating");
             }
-            return finish(&mut sink, exit).await;
+            return finish(&mut sink, &mut stream, exit).await;
         }
     };
     let (replies, outgoing) = mpsc::channel(REPLIES);
@@ -85,7 +85,7 @@ async fn run(state: &AppState, mut slot: Slot, socket: WebSocket) {
     } else if matches!(exit, Exit::Left) {
         handle.leave();
     }
-    finish(&mut sink, exit).await;
+    finish(&mut sink, &mut stream, exit).await;
 }
 
 /// The overlays a new Session's Presenter View starts with: the Owner's settings, each on while the row has no boolean.

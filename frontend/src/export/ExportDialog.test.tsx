@@ -52,6 +52,7 @@ const VIEW: PlaybackView = {
   status: "ready",
   frameCount: 100,
   playhead: 40,
+  shown: { sequenceId: 40, timestampUs: 1_600_000, periodUs: 40_000 },
   lanes: [
     lane("DPM", { source: 0, status: READY, policyRevision: 2 }),
     lane("Hidden", { settings: { ...LANE_SETTINGS, visible: false } }),
@@ -59,11 +60,11 @@ const VIEW: PlaybackView = {
   ],
 };
 
-function open() {
+function open(view = VIEW) {
   const sent: ClientMessage[] = [];
   const jobs = new ExportJobs((message) => sent.push(message));
   const onClose = vi.fn();
-  render(<ExportDialog jobs={jobs} view={VIEW} name="clip.mp4" onClose={onClose} />);
+  render(<ExportDialog jobs={jobs} view={view} name="clip.mp4" onClose={onClose} />);
   const exported = () => sent.filter((message) => message.type === "Export");
   return { sent, jobs, onClose, exported };
 }
@@ -251,12 +252,20 @@ describe("export dialog", () => {
     expect(onClose).toHaveBeenCalledTimes(2);
   });
 
-  it("exports the frame on screen as a PNG", async () => {
-    const { exported } = open();
+  it("exports the frame on screen as a PNG when the playhead is elsewhere", async () => {
+    const { exported } = open({ ...VIEW, playhead: 65 });
     pickOption(screen.getByLabelText("Format"), "This frame PNG");
     chosen = "/out/frame.png";
     await exportNow();
     expect(exported()[0]).toMatchObject({ first: 40, last: 40, format: { format: "Png" } });
+  });
+
+  it("disables PNG export before a frame is shown", () => {
+    const { exported } = open({ ...VIEW, shown: undefined });
+    pickOption(screen.getByLabelText("Format"), "This frame PNG");
+    expect(disabled("Export")).toBe(true);
+    press("Export");
+    expect(exported()).toHaveLength(0);
   });
 
   it("appends the format's extension to a path that lacks it, and keeps one that has it", async () => {

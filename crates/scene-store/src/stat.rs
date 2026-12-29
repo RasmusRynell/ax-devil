@@ -24,9 +24,13 @@ impl Stat {
         Ok(Self::from_metadata(&metadata))
     }
 
-    /// Whether a matching stat is enough to know the content is unchanged.
-    pub(crate) fn proves_unchanged(&self, stored: &Stat) -> bool {
-        self.ctime_ns.is_some() && self == stored
+    /// An edit can restore the mtime without advancing the change time in the same filesystem tick.
+    /// Trust a matching stat only when the artifact was written on a later tick.
+    pub(crate) fn proves_unchanged(&self, stored: &Stat, artifact: &File) -> bool {
+        self == stored
+            && self.ctime_ns.is_some_and(|changed| {
+                Self::of(artifact).is_ok_and(|cache| changed < cache.mtime_ns)
+            })
     }
 
     #[cfg(unix)]

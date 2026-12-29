@@ -52,6 +52,7 @@ fn a_snapshot_tells_which_watched_paths_were_written_added_or_removed() {
     );
     write_at(&file, "one", 1_000);
     fs::create_dir(&sub).unwrap();
+    age(&sub);
     let paths = SourcePaths {
         files: BTreeSet::from([file.clone(), absent.clone()]),
         folders: BTreeSet::from([folder.path().to_owned()]),

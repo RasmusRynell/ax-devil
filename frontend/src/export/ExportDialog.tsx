@@ -206,8 +206,9 @@ export function ExportDialog({
         ? aloneStatus.reason
         : undefined) ??
       "Render catalog failed to load.");
-  const first = kind === "png" ? view.playhead : wholeNumber(from);
-  const last = kind === "png" ? view.playhead : wholeNumber(to);
+  const shownFrame = view.shown?.sequenceId ?? null;
+  const first = kind === "png" ? shownFrame : wholeNumber(from);
+  const last = kind === "png" ? shownFrame : wholeNumber(to);
   const framesOk = first !== null && last !== null && first <= last && last < view.frameCount;
   const ready = picked.length > 0 && framesOk && pick !== undefined;
   // Why a typed frame cannot be exported; nothing for the text a PNG ignores.
