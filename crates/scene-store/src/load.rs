@@ -133,10 +133,13 @@ fn reuse(
     if !stored.same_decode(wanted) {
         return Ok(None);
     }
-    if !wanted.stat.proves_unchanged(&stored.stat) {
-        if read_through(source, &request.key.path, None, cancel)? != digest {
-            return Ok(None);
-        }
+    if !wanted.stat.proves_unchanged(&stored.stat, &file)
+        && read_through(source, &request.key.path, None, cancel)? != digest
+    {
+        return Ok(None);
+    }
+    // Without a change time every open checks the digest. Only a changed stat needs a new artifact.
+    if wanted.stat != stored.stat {
         let identity = Identity {
             stat: wanted.stat,
             ..stored

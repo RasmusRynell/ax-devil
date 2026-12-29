@@ -30,8 +30,8 @@ keep it, the registry stops sharing the track), so the next open rebuilds it. An
 makes the artifact unusable and rebuilt, as does a section larger than any artifact writes (index 256 MiB, summary
 64 MiB, identity 1 MiB, history 257 MiB, record 256 MiB), so a damaged file cannot ask for a large allocation.
 
-Reuse (invariants, Data Pipeline): every identity component must match. A matching stat on a platform with a change
-time proves the source unchanged and skips hashing; otherwise the source is hashed, and a matching digest with a
+Reuse (invariants, Data Pipeline): every identity component must match. A matching stat skips hashing only when
+the source change time predates the artifact write. Otherwise the source is hashed, and a matching digest with a
 different stat republishes the artifact with the new stat (atomic copy) instead of decoding. The stat is taken from
 the open source handle before it is read, and the Scenes are read through the handle that wrote or validated the
 artifact.
