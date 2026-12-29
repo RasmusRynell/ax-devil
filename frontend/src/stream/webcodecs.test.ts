@@ -55,7 +55,7 @@ describe("KIND_ENCODED_PACKET protocol parsing", () => {
   });
 });
 
-function playback() {
+function playback(hasBFrames = 2) {
   let onOutput: VideoDecoderInit["output"];
   const codec = {
     configure: vi.fn(),
@@ -93,11 +93,12 @@ function playback() {
       description_b64: "AQ==",
       coded_width: 640,
       coded_height: 360,
-      has_b_frames: 2,
+      has_b_frames: hasBFrames,
     },
     (frame) => frames.push(frame),
     fallback,
   );
+  const want = (playhead: number) => decoder.want({ playhead, ahead: 0, behind: 0 });
   function feed(sequenceId: number, flags: Partial<EncodedPacket> = {}) {
     decoder.feed({
       sequenceId,
@@ -111,25 +112,37 @@ function playback() {
     });
   }
   const releaseFrame = vi.fn();
-  function output(timestamp: number) {
+  function output(timestamp: number, displayWidth = 640) {
     onOutput({
       timestamp,
-      displayWidth: 640,
+      displayWidth,
       displayHeight: 360,
       close: releaseFrame,
     } as unknown as globalThis.VideoFrame);
   }
-  return { decoder, codec, feed, output, frames, fallback, copy, releaseFrame, releaseBitmap };
+  return {
+    decoder,
+    codec,
+    want,
+    feed,
+    output,
+    frames,
+    fallback,
+    copy,
+    releaseFrame,
+    releaseBitmap,
+  };
 }
 
 describe("EncodedDecoder", () => {
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
   it("skips pre-roll copies and delivers B-frame references when the window reaches them", async () => {
-    const { decoder, codec, feed, output, frames, fallback, copy, releaseFrame } = playback();
-    decoder.want({ playhead: 10, ahead: 0, behind: 0 });
+    const { decoder, codec, want, feed, output, frames, fallback, copy, releaseFrame } = playback();
+    want(10);
     feed(0);
     feed(11);
     feed(10, { last: true, flush: true });
@@ -145,7 +158,7 @@ describe("EncodedDecoder", () => {
     await Promise.resolve();
     expect(frames.map((frame) => frame.sequenceId)).toEqual([10]);
 
-    decoder.want({ playhead: 11, ahead: 0, behind: 0 });
+    want(11);
     expect(frames.map((frame) => [frame.sequenceId, frame.timestampUs, frame.last])).toEqual([
       [10, 200_000, true],
       [11, 220_000, false],
@@ -155,14 +168,14 @@ describe("EncodedDecoder", () => {
   });
 
   it("preserves metadata when an open GOP replays its reference while a flush drains", async () => {
-    const { decoder, feed, output, frames, fallback, releaseBitmap } = playback();
-    decoder.want({ playhead: 11, ahead: 0, behind: 0 });
+    const { decoder, want, feed, output, frames, fallback, releaseBitmap } = playback();
+    want(11);
     feed(12, { keyframe: true, flush: true });
     feed(12, { keyframe: true });
     output(12);
     output(12);
     await Promise.resolve();
-    decoder.want({ playhead: 12, ahead: 0, behind: 0 });
+    want(12);
     expect(frames).toMatchObject([{ sequenceId: 12, timestampUs: 240_000, keyframe: true }]);
     expect(releaseBitmap).toHaveBeenCalledOnce();
     expect(fallback).not.toHaveBeenCalled();
@@ -170,16 +183,53 @@ describe("EncodedDecoder", () => {
   });
 
   it("discards a late bitmap and a cancelled flush after a seek to the same frame", async () => {
-    const { decoder, codec, feed, output, frames, fallback, releaseBitmap } = playback();
+    vi.useFakeTimers();
+    const { decoder, codec, want, feed, output, frames, fallback, releaseBitmap } = playback();
+    want(0);
     codec.flush.mockRejectedValueOnce(new DOMException("Reset", "AbortError"));
     feed(0, { flush: true });
     output(0);
     feed(0, { reset: true });
     output(0);
     await Promise.resolve();
+    vi.runAllTimers();
     expect(codec.reset).toHaveBeenCalledOnce();
     expect(frames).toHaveLength(1);
     expect(releaseBitmap).toHaveBeenCalledOnce();
+    expect(fallback).not.toHaveBeenCalled();
+    decoder.close();
+  });
+
+  it.each(["decoder", "bitmap"])("recovers a paused playhead stalled in the %s", async (stage) => {
+    vi.useFakeTimers();
+    const { want, feed, output, copy, frames, fallback, releaseBitmap } = playback(0);
+    want(0);
+    vi.advanceTimersByTime(30_000);
+    expect(fallback).not.toHaveBeenCalled();
+    feed(0);
+    if (stage === "bitmap") output(0);
+    // Keep reporting the same window while the decoder or its bitmap promise makes no progress.
+    for (let i = 0; i < 60; i++) {
+      vi.advanceTimersByTime(100);
+      want(0);
+    }
+    await Promise.resolve();
+    expect(fallback).toHaveBeenCalledOnce();
+    expect(frames).toEqual([]);
+    expect(releaseBitmap).toHaveBeenCalledTimes(copy.mock.calls.length);
+  });
+
+  it("allows a slow decode and bitmap copy, then leaves a paused viewer idle", async () => {
+    vi.useFakeTimers();
+    const { decoder, want, feed, output, frames, fallback } = playback(0);
+    feed(0);
+    want(0);
+    vi.advanceTimersByTime(2_000);
+    output(0);
+    vi.advanceTimersByTime(2_000);
+    await Promise.resolve();
+    vi.runAllTimers();
+    expect(frames).toHaveLength(1);
     expect(fallback).not.toHaveBeenCalled();
     decoder.close();
   });
@@ -221,8 +271,8 @@ describe("EncodedDecoder", () => {
   });
 
   it("releases held references when a later decode throws synchronously", async () => {
-    const { decoder, codec, feed, output, fallback, releaseBitmap } = playback();
-    decoder.want({ playhead: 0, ahead: 0, behind: 0 });
+    const { want, codec, feed, output, fallback, releaseBitmap } = playback();
+    want(0);
     feed(0);
     feed(3);
     output(3);
@@ -236,13 +286,15 @@ describe("EncodedDecoder", () => {
     expect(fallback).toHaveBeenCalledOnce();
   });
 
-  it("falls back instead of attaching an invented timestamp to an unmatched output", async () => {
-    const { feed, output, frames, fallback, releaseFrame } = playback();
+  it.each([
+    { issue: "a frame with no timestamp metadata", id: 7, width: 640 },
+    { issue: "an anamorphic frame larger than its coded budget", id: 0, width: 854 },
+  ])("falls back before copying $issue", ({ id, width }) => {
+    const { feed, output, copy, fallback, releaseFrame } = playback();
     feed(0);
-    output(7);
-    await Promise.resolve();
+    output(id, width);
     expect(releaseFrame).toHaveBeenCalledOnce();
-    expect(frames).toEqual([]);
+    expect(copy).not.toHaveBeenCalled();
     expect(fallback).toHaveBeenCalledOnce();
   });
 

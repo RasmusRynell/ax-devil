@@ -74,6 +74,7 @@ const MAX_PENDING_PACKET_BYTES = 64 * 1024 * 1024;
 const MAX_PENDING_BITMAPS = 32;
 const MAX_PENDING_BITMAP_BYTES = 256 * 1024 * 1024;
 const MAX_LOOKAHEAD_FRAMES = 16;
+const PLAYHEAD_STALL_MS = 3_000;
 
 /**
  * Stateful WebCodecs `VideoDecoder` wrapper owned by the playback worker.
@@ -83,9 +84,12 @@ const MAX_LOOKAHEAD_FRAMES = 16;
 export class EncodedDecoder {
   readonly #decoder: VideoDecoder;
   readonly #config: VideoDecoderConfig;
+  readonly #frameBytes: number;
   // An open GOP can replay its reference keyframe while the previous flush is still draining.
   readonly #meta = new Map<number, PacketMeta[]>();
+  readonly #copying = new Set<number>();
   readonly #lookahead = new Map<number, ProtocolVideoFrame>();
+  #stallTimer: ReturnType<typeof setTimeout> | undefined;
   #generation = 0;
   #submitted = 0;
   #received = 0;
@@ -102,6 +106,7 @@ export class EncodedDecoder {
     private readonly onFrame: (frame: ProtocolVideoFrame) => void,
     private readonly onError: (reason: string) => void,
   ) {
+    this.#frameBytes = info.coded_width * info.coded_height * 4;
     this.#config = {
       codec: info.codec,
       codedWidth: info.coded_width,
@@ -131,6 +136,25 @@ export class EncodedDecoder {
   want(window: Window): void {
     this.#window = window;
     this.#flushLookahead();
+    this.#watchPlayhead();
+  }
+
+  // A paused window may end before the browser releases a buffered picture. Only watch a submitted
+  // playhead, and give actual decoder or bitmap progress (never a repeated Want) a fresh interval.
+  #watchPlayhead(progress = false): void {
+    const id = this.#window?.playhead;
+    const pending = id !== undefined && (this.#meta.has(id) || this.#copying.has(id));
+    if (this.#stallTimer !== undefined) {
+      if (pending && !progress) return;
+      clearTimeout(this.#stallTimer);
+      this.#stallTimer = undefined;
+    }
+    if (pending) {
+      this.#stallTimer = setTimeout(
+        () => this.#fail("WebCodecs stopped producing the requested frame"),
+        PLAYHEAD_STALL_MS,
+      );
+    }
   }
 
   /** Feeds one compressed packet in container decode order into `VideoDecoder`. */
@@ -170,6 +194,7 @@ export class EncodedDecoder {
       });
       this.#decoder.decode(chunk);
       this.#awaitingKey = false;
+      if (packet.sequenceId === this.#window?.playhead) this.#watchPlayhead();
 
       if (packet.flush) {
         // Per W3C WebCodecs spec, the first chunk decoded after flush() must be a keyframe.
@@ -228,6 +253,8 @@ export class EncodedDecoder {
     this.#received = 0;
     this.#pendingPacketBytes = 0;
     this.#meta.clear();
+    this.#copying.clear();
+    this.#watchPlayhead();
     for (const frame of this.#lookahead.values()) frame.bitmap?.close();
     this.#lookahead.clear();
   }
@@ -271,10 +298,18 @@ export class EncodedDecoder {
     this.#pendingPacketBytes -= meta.bytes;
 
     // Pre-roll frames strictly before the window are never needed; close without GPU readback.
-    if (this.#beforeWindow(sequenceId)) return;
+    if (this.#beforeWindow(sequenceId)) {
+      this.#watchPlayhead(true);
+      return;
+    }
     const width = vf.displayWidth || vf.codedWidth;
     const height = vf.displayHeight || vf.codedHeight;
     const byteLength = width * height * 4;
+    // An anamorphic display size can exceed the coded dimensions used to budget the entire window.
+    if (byteLength > this.#frameBytes) {
+      this.#fail("WebCodecs display size exceeds the negotiated frame budget");
+      return;
+    }
     if (
       this.#pendingBitmaps >= MAX_PENDING_BITMAPS ||
       this.#pendingBitmapBytes + byteLength > MAX_PENDING_BITMAP_BYTES
@@ -284,6 +319,8 @@ export class EncodedDecoder {
     }
 
     const generation = this.#generation;
+    this.#copying.add(sequenceId);
+    this.#watchPlayhead(true);
     this.#pendingBitmaps++;
     this.#pendingBitmapBytes += byteLength;
     let bitmap: ImageBitmap | undefined;
@@ -318,6 +355,10 @@ export class EncodedDecoder {
     } finally {
       this.#pendingBitmaps--;
       this.#pendingBitmapBytes -= byteLength;
+      if (generation === this.#generation) {
+        this.#copying.delete(sequenceId);
+        this.#watchPlayhead(true);
+      }
     }
   }
 }
