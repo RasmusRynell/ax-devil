@@ -80,6 +80,16 @@ async function openObject(window) {
   });
 }
 
+// Chromium grants text-only clipboard writes for a user gesture. A scripted click can only
+// borrow a previous gesture, which may have expired while measuring panels or taking screenshots.
+async function copyField(window, label) {
+  const { js, wait } = page(window);
+  const control = `document.querySelector('${INSPECTOR} [aria-label="Copy ${label}"]')`;
+  await js(`${control}.focus()`);
+  await wait(`document.hasFocus() && document.activeElement === ${control}`);
+  pressShortcut(window, "Return", { character: true });
+}
+
 async function shot(window, name) {
   await settled(
     window,
@@ -142,9 +152,7 @@ module.exports.run = async () => {
           `document.querySelector('${INSPECTOR} [aria-label=Pinned]')?.innerText.includes('4999')`,
         );
         await setView(window, [1500, 720], 1);
-        await js(
-          `document.querySelector('${INSPECTOR} [aria-label="Copy debug.cvat.shape.extra.field4999"]').click()`,
-        );
+        await copyField(window, "debug.cvat.shape.extra.field4999");
         await wait(
           `document.querySelector('${INSPECTOR} [aria-label="Copied debug.cvat.shape.extra.field4999"]')`,
         );
@@ -166,9 +174,7 @@ module.exports.run = async () => {
         await wait(
           `document.querySelector('${INSPECTOR} [aria-label="Copy cvat.shape.extra.value"]')`,
         );
-        await js(
-          `document.querySelector('${INSPECTOR} [aria-label="Copy cvat.shape.extra.value"]').click()`,
-        );
+        await copyField(window, "cvat.shape.extra.value");
         await wait(`document.querySelector('${INSPECTOR} [data-cursor-id="inspection:cancel"]')`);
         assert.deepEqual(
           await js(`(${fit.panel.toString()})(${JSON.stringify(INSPECTOR)}, true)`),
@@ -217,7 +223,7 @@ module.exports.run = async () => {
         await js(
           `document.querySelector('${INSPECTOR} [aria-label="Copy Raw"]').scrollIntoView({block: "center"})`,
         );
-        await js(`document.querySelector('${INSPECTOR} [aria-label="Copy Raw"]').click()`);
+        await copyField(window, "Raw");
         await wait(`document.querySelector('${INSPECTOR} [data-cursor-id="inspection:cancel"]')`);
         assert.deepEqual(
           await js(`(${fit.panel.toString()})(${JSON.stringify(INSPECTOR)}, true)`),
