@@ -58,7 +58,7 @@ function makeSelfSignedCert() {
 async function startHttpsInfoServer(creds) {
   const server = https.createServer(creds, (req, res) => {
     if (req.url === "/api/info") {
-      res.writeHead(200, { "content-type": "application/json" });
+      res.writeHead(200, { "content-type": "application/json", connection: "close" });
       res.end(JSON.stringify({ app: "ax-devil", version: "test", shell: shellApi }));
       return;
     }
@@ -109,7 +109,7 @@ void test("self-signed HTTPS server requires approval and pins exact certificate
     });
     assert.equal(prompted, 1);
 
-    // Second verify for the same pinned cert does not re-prompt.
+    // Reopening after the server closed its socket must verify the same pin without another prompt.
     await verifyServer(base, {
       askTrust: async () => {
         prompted += 1;

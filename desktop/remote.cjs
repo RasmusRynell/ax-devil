@@ -89,6 +89,8 @@ function fetchInfoPinned(base, expectedFingerprint, timeoutMs) {
         port: Number(url.port || 443),
         path: `${url.pathname}${url.search}`,
         method: "GET",
+        // A resumed TLS session can omit the peer certificate. Require a fresh handshake for each pin check.
+        agent: false,
         servername: net.isIP(host) ? undefined : host,
         rejectUnauthorized: false,
       },
