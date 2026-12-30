@@ -49,8 +49,14 @@ impl SourcePaths {
                 let Some(resolver) = handlers.resolver(&playlist.resolver) else {
                     return Ok(paths);
                 };
-                for field in &resolver.spec().form.fields {
-                    let Some(Value::String(path)) = playlist.settings.get(&field.key) else {
+                let form = &resolver.spec().form;
+                let settings = check_settings(form, &playlist.settings, handlers);
+                for field in &form.fields {
+                    // A loaded recipe may predate a default. Keep watching explicit paths even if validation fails.
+                    let Some(path) = settings.as_ref().map_or_else(
+                        |_| playlist.settings.get(&field.key).and_then(Value::as_str),
+                        |values| values.text(&field.key),
+                    ) else {
                         continue;
                     };
                     if path.is_empty() {
@@ -62,9 +68,7 @@ impl SourcePaths {
                         _ => false,
                     };
                 }
-                if let Ok(values) =
-                    check_settings(&resolver.spec().form, &playlist.settings, handlers)
-                {
+                if let Ok(values) = settings {
                     match resolver.watched(&values, cancel) {
                         Ok(files) => paths.files.extend(files),
                         Err(Interrupt::Cancelled) => return Err(Cancelled),

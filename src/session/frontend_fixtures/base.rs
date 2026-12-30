@@ -21,8 +21,9 @@ fn empty() -> Recording {
     recording.chain("initial", scene.session(), names);
     scene.restore();
     recording.state("recovered", scene.session());
+    let epoch = scene.session().doc.workspace.epoch;
     for (kind, to) in [("keep", "kept"), ("discard", "discarded")] {
-        let command = json!({ "type": "workspace", "command": { "type": kind } });
+        let command = json!({ "type": "workspace", "command": { "type": kind, "epoch": epoch } });
         recording.step("recovered", &mut scene.session().clone(), command, to);
     }
     recording

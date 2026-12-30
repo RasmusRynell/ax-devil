@@ -30,9 +30,9 @@ fn found(last: u8, sign_in: SignIn) -> Found {
     }
 }
 
-fn add(address: &str) -> api_types::SessionCommand {
+fn add(address: &str, url: Option<&str>) -> api_types::SessionCommand {
     serde_json::from_value(json!({"type": "content", "command": {
-        "type": "addItems", "open": true, "items": [{"type": "Live", "found": address}]}}))
+        "type": "addItems", "open": true, "items": [{"type": "Live", "found": address, "url": url}]}}))
     .unwrap()
 }
 
@@ -76,7 +76,7 @@ async fn adding_a_found_camera_uses_the_scan_login_and_never_shows_it() {
         &cache,
     )
     .with_network(Arc::clone(&network));
-    network.rescan(ScanRequest {
+    let scan = network.rescan(ScanRequest {
         targets: Targets::parse("10.9.9.0/30").unwrap(),
         logins: vec![Login {
             user: "root".into(),
@@ -85,25 +85,43 @@ async fn adding_a_found_camera_uses_the_scan_login_and_never_shows_it() {
         load: ScanLoad::Normal,
         ports: ScanPorts::preferring(Scheme::Https),
     });
-    let mut rows = network.subscribe();
-    rows.wait_for(|snapshot| snapshot.rows.len() == 2)
-        .await
-        .unwrap();
+    let mut snapshots = network.subscribe();
+    let finished = tokio::time::timeout(
+        Duration::from_secs(5),
+        snapshots.wait_for(|now| now.scan == scan && !now.scanning),
+    )
+    .await
+    .expect("the fake camera scan did not finish")
+    .unwrap()
+    .clone();
+    assert_eq!(finished.failure, None);
+    let addresses: Vec<_> = finished
+        .rows
+        .iter()
+        .map(|row| row.address.as_str())
+        .collect();
+    assert_eq!(addresses, ["10.9.9.2", "10.9.9.3"]);
     let handle = state
         .sessions
         .create(CursorOptions::default(), Default::default())
         .unwrap();
 
-    let refused = answer(&state, &handle, 1, add("10.9.9.3")).await;
-    assert!(matches!(
-        refused,
-        SessionServerMessage::Ack {
-            outcome: AckOutcome::Refused {
-                code: sessions::session::Refusal::Invalid
-            },
-            ..
-        }
-    ));
+    for (seq, request) in [
+        (1, add("10.9.9.3", None)),
+        // A successful scan does not authorize sending its login to a different stream host.
+        (2, add("10.9.9.2", Some("rtsp://other.example:8554/s"))),
+    ] {
+        let refused = answer(&state, &handle, seq, request).await;
+        assert!(matches!(
+            refused,
+            SessionServerMessage::Ack {
+                outcome: AckOutcome::Refused {
+                    code: sessions::session::Refusal::Invalid
+                },
+                ..
+            }
+        ));
+    }
     assert!(
         handle
             .state()
@@ -115,7 +133,7 @@ async fn adding_a_found_camera_uses_the_scan_login_and_never_shows_it() {
             .is_empty()
     );
 
-    let ack = answer(&state, &handle, 2, add("10.9.9.2")).await;
+    let ack = answer(&state, &handle, 3, add("10.9.9.2", None)).await;
     assert!(matches!(
         ack,
         SessionServerMessage::Ack {

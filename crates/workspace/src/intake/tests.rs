@@ -150,12 +150,8 @@ fn an_overlay_gets_the_only_decoder_for_its_extension_or_is_refused_naming_why()
 
     let several = add("boxes.xml", None).unwrap_err();
     assert_eq!(several.location, Some(HostPath::new("boxes.xml").into()));
-    for candidate in handlers.decoders_for(Path::new("boxes.xml")) {
-        assert!(
-            several.reason.contains(&candidate.spec().id),
-            "{}",
-            several.reason
-        );
+    for candidate in ["CVAT", "ONVIF_XML"] {
+        assert!(several.reason.contains(candidate), "{}", several.reason);
     }
     assert_eq!(
         add("notes.mp3", None).unwrap_err().location,
@@ -419,20 +415,6 @@ fn a_playlist_the_schema_or_resolver_refuses_is_refused_naming_the_setting() {
         &handlers,
     )
     .unwrap();
-    assert_eq!(gone.label, "");
-    let gone = with_label(gone, Some(" Mine "), &Environment::literal());
-    assert_eq!(gone.label, " Mine ");
-    assert_eq!(
-        with_label(gone.clone(), Some("  "), &Environment::literal()).label,
-        "  "
-    );
-    for default in ["", "mot_challenge"] {
-        assert_eq!(
-            with_label(gone.clone(), Some(default), &Environment::literal()).label,
-            "",
-            "{default:?} clears the label"
-        );
-    }
     let Source::Playlist(recipe) = &gone.recipe.source else {
         panic!("a playlist item has a playlist recipe");
     };

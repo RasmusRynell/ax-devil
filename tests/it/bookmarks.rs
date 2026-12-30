@@ -32,10 +32,11 @@ async fn a_marked_frame_is_listed_edited_exported_as_csv_and_saved_with_the_work
             json!({"type": "add", "item": item, "entry": entry, "frame": 75, "timeUs": time_us});
         window.say(bookmark(seq, add)).await;
     }
-    let listed = doc(&mut window, |ws| {
+    let (negative, listed) = settle(&mut window, 4, |ws| {
         !ws["bookmarks"].as_array().unwrap().is_empty()
     })
     .await;
+    assert_eq!(negative, json!({"status": "refused", "code": "Invalid"}));
     let [group] = listed["bookmarks"].as_array().unwrap().as_slice() else {
         panic!("expected one group");
     };
@@ -75,11 +76,19 @@ async fn a_marked_frame_is_listed_edited_exported_as_csv_and_saved_with_the_work
     assert_eq!(ack(&mut window, 6).await["status"], "failed");
 
     // Only a CSV file is written, so the export cannot overwrite another kind of file.
-    let other = folder.path().join("authorized_keys");
+    let other = folder.path().join("notes.txt");
+    std::fs::write(&other, "keep me").unwrap();
     window.say(export(&other)).await;
     let refused = ack(&mut window, 6).await;
     assert_eq!(refused["error"]["code"], "InvalidPath");
-    assert!(!other.exists());
+    #[cfg(unix)]
+    {
+        let alias = folder.path().join("notes.csv");
+        std::os::unix::fs::symlink(&other, &alias).unwrap();
+        window.say(export(&alias)).await;
+        assert_eq!(ack(&mut window, 6).await["error"]["code"], "InvalidPath");
+    }
+    assert_eq!(std::fs::read(&other).unwrap(), b"keep me");
 
     // Saved with the workspace, the mark is still there when it opens again.
     let saved = folder.path().join(format!("gate{SUFFIX}"));

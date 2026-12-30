@@ -356,12 +356,15 @@ function ShellBody({ version }: { version: string }) {
                   <Button
                     size="small"
                     disabled={!allowed.content}
-                    onClick={() => void ask({ type: "keep" })}
+                    onClick={() => void ask({ type: "keep", epoch: workspace.epoch })}
                   >
                     Keep
                   </Button>
                   {allowed.host && (
-                    <Button size="small" onClick={() => void ask({ type: "discard" })}>
+                    <Button
+                      size="small"
+                      onClick={() => void ask({ type: "discard", epoch: workspace.epoch })}
+                    >
                       Discard
                     </Button>
                   )}

@@ -1,7 +1,12 @@
 use super::*;
-use crate::intake::{NewOverlay, playlist, video};
-use foundation::{Interrupt, UserError};
-use handler_api::{PlaylistResolver, ResolvedPlaylists, ResolverSpec, Settings, Values};
+use crate::{
+    Environment, PlaylistRecipe,
+    intake::{NewOverlay, playlist, video},
+};
+use foundation::{ErrorCode, Interrupt, ItemId, UserError};
+use handler_api::{
+    Field, FieldKind, PlaylistResolver, ResolvedPlaylists, ResolverSpec, Settings, Values,
+};
 use std::{
     sync::Arc,
     time::{Duration, SystemTime},
@@ -15,67 +20,36 @@ fn write_at(path: &Path, text: &str, seconds: u64) {
 }
 
 #[test]
-fn a_video_item_watches_its_overlay_files_and_not_the_video() {
+fn a_playlist_notices_an_overlay_added_below_its_resolver_folder() {
     let folder = tempfile::tempdir().unwrap();
-    let (video_file, overlay_file) = (folder.path().join("a.mp4"), folder.path().join("gt.txt"));
-    let overlay = NewOverlay {
-        path: overlay_file.clone(),
-        handler: None,
-        label: None,
-        options: Settings::from_iter([("width".into(), 64.into()), ("height".into(), 48.into())]),
-    };
-    let handlers = Handlers::built_in();
-    let item = video(&video_file, &[overlay], &handlers).unwrap();
-    let paths = SourcePaths::of_recipe(&item.recipe, &handlers, &CancelToken::new()).unwrap();
-    assert_eq!(paths.files, BTreeSet::from([overlay_file]));
-    assert!(paths.folders.is_empty());
-}
-
-#[test]
-fn a_playlist_item_watches_the_folders_its_resolver_declares() {
-    let folder = tempfile::tempdir().unwrap();
+    let gt = folder.path().join("SEQ-01/gt");
+    fs::create_dir_all(&gt).unwrap();
+    fs::write(
+        folder.path().join("SEQ-01/seqinfo.ini"),
+        "[Sequence]\nframeRate=25\nseqLength=10\nimWidth=64\nimHeight=48\n",
+    )
+    .unwrap();
+    age(&gt);
     let settings = Settings::from_iter([("root".into(), folder.path().to_str().unwrap().into())]);
     let handlers = Handlers::built_in();
     let item = playlist("mot_challenge", settings, &handlers).unwrap();
-    let paths = SourcePaths::of_recipe(&item.recipe, &handlers, &CancelToken::new()).unwrap();
-    assert_eq!(paths.folders, BTreeSet::from([folder.path().to_owned()]));
-    assert!(paths.files.is_empty());
-}
-
-#[test]
-fn a_snapshot_tells_which_watched_paths_were_written_added_or_removed() {
-    let folder = tempfile::tempdir().unwrap();
-    let (file, absent, sub) = (
-        folder.path().join("gt.txt"),
-        folder.path().join("absent.txt"),
-        folder.path().join("sub"),
-    );
-    write_at(&file, "one", 1_000);
-    fs::create_dir(&sub).unwrap();
-    age(&sub);
-    let paths = SourcePaths {
-        files: BTreeSet::from([file.clone(), absent.clone()]),
-        folders: BTreeSet::from([folder.path().to_owned()]),
-    };
     let token = CancelToken::new();
-    let before = paths.snapshot(&token).unwrap();
-    assert!(before.changes(&paths.snapshot(&token).unwrap()).is_empty());
+    let (resolved, watch) = Watch::read(&item.recipe, &handlers, &token, || {
+        item.resolve(&handlers, &Environment::literal(), &token)
+    });
+    assert!(resolved.unwrap().entries()[0].overlays.is_empty());
+    let watch = watch.unwrap();
+    assert!(watch.changes(&watch.look(&token).unwrap()).is_empty());
 
-    // A file written in place changes itself; a file added in a subfolder changes that folder.
-    write_at(&file, "two!", 2_000);
-    fs::write(sub.join("later.txt"), "x").unwrap();
-    let after = paths.snapshot(&token).unwrap();
-    assert_eq!(before.changes(&after), BTreeSet::from([file, sub]));
-
-    // A watched path that did not exist appears.
-    fs::write(&absent, "x").unwrap();
-    let appeared = paths.snapshot(&token).unwrap();
-    assert!(after.changes(&appeared).contains(&absent));
+    fs::write(gt.join("gt.txt"), "1,1,0,0,1,1,1,-1,-1,-1\n").unwrap();
+    assert_eq!(
+        watch.changes(&watch.look(&token).unwrap()),
+        BTreeSet::from([gt])
+    );
 }
 
 #[test]
-fn a_file_that_appears_while_the_item_is_read_is_a_change_and_a_recipe_with_no_paths_records_a_watch_of_none()
- {
+fn a_video_watches_an_overlay_from_before_the_read_through_rewrites_and_removal() {
     let folder = tempfile::tempdir().unwrap();
     let (video_file, overlay_file) = (folder.path().join("a.mp4"), folder.path().join("gt.txt"));
     let overlay = NewOverlay {
@@ -88,23 +62,38 @@ fn a_file_that_appears_while_the_item_is_read_is_a_change_and_a_recipe_with_no_p
     let item = video(&video_file, &[overlay], &handlers).unwrap();
     let token = CancelToken::new();
 
-    // The overlay is missing when the item is first looked at and written before it finishes resolving.
+    // Both files appear while resolving. Only the missing overlay should trigger another attempt.
     let (result, watch) = Watch::read(&item.recipe, &handlers, &token, || {
-        fs::write(&overlay_file, "x").unwrap();
-        Err::<Content, ()>(())
+        fs::write(&video_file, "video").unwrap();
+        let result = item.resolve(&handlers, &Environment::literal(), &token);
+        write_at(&overlay_file, "one", 1_000);
+        result
     });
     assert!(result.is_err());
-    let watch = watch.unwrap();
-    let now = watch.look(&token).unwrap();
-    assert_eq!(watch.changes(&now), BTreeSet::from([overlay_file]));
+    let mut watch = watch.unwrap();
+    let mut changed = || {
+        let now = watch.look(&token).unwrap();
+        assert_eq!(watch.changes(&now), BTreeSet::from([overlay_file.clone()]));
+        watch.accept(now);
+    };
+    changed();
+    write_at(&overlay_file, "two", 2_000);
+    changed();
+    fs::remove_file(&overlay_file).unwrap();
+    changed();
 
     let bare = video(&video_file, &[], &handlers).unwrap();
-    let (_, nothing) = Watch::read(&bare.recipe, &handlers, &token, || Err::<Content, ()>(()));
-    assert!(nothing.is_some());
+    let (resolved, nothing) = Watch::read(&bare.recipe, &handlers, &token, || {
+        bare.resolve(&handlers, &Environment::literal(), &token)
+    });
+    resolved.unwrap();
+    let nothing = nothing.unwrap();
+    write_at(&overlay_file, "back", 3_000);
+    assert!(nothing.changes(&nothing.look(&token).unwrap()).is_empty());
 }
 
 #[test]
-fn a_file_the_resolver_watches_is_a_change_when_the_read_rewrites_it_and_then_fails() {
+fn a_failed_read_still_watches_resolver_files_and_defaults_added_since_the_recipe_was_saved() {
     struct Watching(PathBuf, ResolverSpec);
     impl PlaylistResolver for Watching {
         fn spec(&self) -> &ResolverSpec {
@@ -119,16 +108,24 @@ fn a_file_the_resolver_watches_is_a_change_when_the_read_rewrites_it_and_then_fa
         }
         fn resolve(
             &self,
-            _: &Values,
+            settings: &Values,
             _: &CancelToken,
         ) -> Result<ResolvedPlaylists, Interrupt<UserError>> {
-            Err(Interrupt::Cancelled)
+            // Both inputs are corrected while the failed read of the original files is still in flight.
+            write_at(&self.0, "fixed!", 2_000);
+            write_at(settings.path("index").unwrap(), "{}", 2_000);
+            Err(Interrupt::Failed(UserError::new(
+                ErrorCode::PlaylistInvalid,
+                "Malformed descriptor",
+            )))
         }
     }
     let (root, folder) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let descriptor = folder.path().join("seqinfo.ini");
+    let index = folder.path().join("index.json");
     write_at(&descriptor, "malformed", 1_000);
-    let spec = ResolverSpec {
+    write_at(&index, "[]", 1_000);
+    let mut spec = ResolverSpec {
         id: "watching".into(),
         ..Handlers::built_in()
             .resolver("mot_challenge")
@@ -136,23 +133,36 @@ fn a_file_the_resolver_watches_is_a_change_when_the_read_rewrites_it_and_then_fa
             .spec()
             .clone()
     };
+    spec.form.fields.push(Field {
+        default: Some(serde_json::json!(index)),
+        ..Field::new("index", "Index", FieldKind::File { extensions: vec![] })
+    });
     let handlers = Handlers::built_in().with_resolvers([
         Arc::new(Watching(descriptor.clone(), spec)) as Arc<dyn PlaylistResolver>,
     ]);
     let settings = Settings::from_iter([("root".into(), root.path().to_str().unwrap().into())]);
-    let item = playlist("watching", settings, &handlers).unwrap();
+    let recipe = Recipe::new(Source::Playlist(PlaylistRecipe {
+        resolver: "watching".into(),
+        settings,
+    }));
     let token = CancelToken::new();
 
-    // The file is rewritten after the resolver named it and before the read ends, and the read fails.
-    let (result, watch) = Watch::read(&item.recipe, &handlers, &token, || {
-        write_at(&descriptor, "fixed!", 2_000);
-        Err::<Content, ()>(())
+    let (result, watch) = Watch::read(&recipe, &handlers, &token, || {
+        recipe.resolve(
+            &ItemId::generate(),
+            "",
+            &handlers,
+            &Environment::literal(),
+            &token,
+        )
     });
-    assert!(result.is_err());
+    assert!(
+        matches!(result, Err(Interrupt::Failed(error)) if error.code == ErrorCode::PlaylistInvalid)
+    );
     let watch = watch.unwrap();
     assert_eq!(
         watch.changes(&watch.look(&token).unwrap()),
-        BTreeSet::from([descriptor])
+        BTreeSet::from([descriptor, index])
     );
 }
 

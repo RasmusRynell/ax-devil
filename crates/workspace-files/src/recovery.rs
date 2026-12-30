@@ -2,7 +2,7 @@
 
 use crate::{
     SUFFIX,
-    disk::{file_name, read_file, write_file},
+    disk::{file_name, read_file, write_atomically, write_json},
     document::{normalize, to_document},
 };
 use foundation::{ErrorCode, HostPath, UserError};
@@ -141,7 +141,8 @@ impl RecoveryCopy {
     /// Replaces the copy with `workspace` atomically. Paths are written absolute; `recovers` is the workspace file
     /// the copy belongs to, `None` for Untitled.
     pub fn write(&self, workspace: &Workspace, recovers: Option<&Path>) -> Result<(), UserError> {
-        self.write_with(workspace, recovers, write_file)
+        let document = to_document(workspace, None, Some(recovers));
+        self.write_with(|file| write_json(file, &document))
     }
 
     /// Whether the copy has contents that may be offered for recovery. A reservation alone is not recoverable.
@@ -151,12 +152,9 @@ impl RecoveryCopy {
 
     fn write_with(
         &self,
-        workspace: &Workspace,
-        recovers: Option<&Path>,
-        writer: impl FnOnce(&Path, &serde_json::Value) -> io::Result<()>,
+        writer: impl FnOnce(&mut File) -> io::Result<()>,
     ) -> Result<(), UserError> {
-        let document = to_document(workspace, None, Some(recovers));
-        writer(&self.path, &document).map_err(|error| {
+        write_atomically(&self.path, writer).map_err(|error| {
             let reason = format!("Could not save {}: {error}", file_name(&self.path));
             UserError::new(ErrorCode::SaveFailed, reason).at(HostPath::new(&self.path))
         })?;

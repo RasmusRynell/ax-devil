@@ -172,17 +172,20 @@ impl Recording {
     }
 }
 
-/// The input the adapter (`files::Files::run`) gives the Session for a workspace command, after the file work it does
-/// first. Only the commands that need no file are supported: Keep, and New or Discard of a workspace without one.
+/// Only records commands that need no file, with the same recovery offer check as the file adapter.
 fn workspace_input(command: WorkspaceCommand, session: &SessionState) -> Command {
-    match &command {
-        WorkspaceCommand::Keep => {}
-        WorkspaceCommand::New | WorkspaceCommand::Discard
-            if session.doc.workspace.file.is_none() => {}
-        other => panic!("a recorded step cannot run {other:?}, which reads or writes a file"),
+    if let WorkspaceCommand::Keep { epoch } | WorkspaceCommand::Discard { epoch } = &command {
+        super::files::offer(session, *epoch).expect("the recovery offer is current");
     }
-    super::files::sent(&command, workspace::Workspace::default(), None)
-        .expect("Keep, New and Discard send a command")
+    Command::Content(match command {
+        WorkspaceCommand::Keep { .. } => workspace::store::DocCommand::Keep,
+        WorkspaceCommand::New | WorkspaceCommand::Discard { .. }
+            if session.doc.workspace.file.is_none() =>
+        {
+            super::files::replacement(workspace::Workspace::default(), None)
+        }
+        other => panic!("a recorded step cannot run {other:?}, which reads or writes a file"),
+    })
 }
 
 /// The command a client sends to open the viewer of `item`.

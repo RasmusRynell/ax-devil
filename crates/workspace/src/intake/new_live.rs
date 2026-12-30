@@ -15,8 +15,7 @@ use ts_rs::TS;
 #[serde(default)]
 #[ts(optional_fields, rename = "NewLiveWire")]
 pub struct NewLive {
-    /// The name; the host when empty. The caller gives it with [`with_label`](super::with_label); the intake leaves
-    /// the item unnamed.
+    /// The name, or the host when empty. The caller names the item with [`super::with_label_as`].
     pub label: Option<String>,
     /// The camera host or a `$NAME` reference.
     pub host: Option<String>,

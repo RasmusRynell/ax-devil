@@ -291,29 +291,17 @@ fn quoted(field: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::{DocCommand, apply as apply_doc, complete};
+    use crate::store::{
+        DocCommand,
+        tests::{add, apply as apply_doc, finish, item},
+    };
     use handlers::Handlers;
 
     fn resolved(path: &std::path::Path) -> (WorkspaceState, ItemId) {
-        let item = crate::intake::video(path, &[], &Handlers::built_in()).unwrap();
+        let item = item(path);
         let id = item.id;
-        let (state, jobs) = apply_doc(
-            &WorkspaceState::default(),
-            DocCommand::AddItems {
-                items: vec![item],
-                open: false,
-            },
-        );
-        let job = &jobs[0];
-        let content = crate::store::resolve(
-            job,
-            &Handlers::built_in(),
-            &crate::Environment::of_process(),
-            &foundation::CancelToken::new(),
-        )
-        .ok()
-        .unwrap();
-        (complete(&state, id, job.attempt, Ok(content)), id)
+        let (state, jobs) = add(&WorkspaceState::default(), vec![item], false);
+        (finish(&state, &jobs[0]), id)
     }
 
     fn mark(state: &WorkspaceState, item: ItemId, frame: u64, micros: i64) -> WorkspaceState {
@@ -412,38 +400,48 @@ mod tests {
     }
 
     #[test]
-    fn the_csv_lists_every_bookmark_with_quoted_text_and_millisecond_times() {
+    fn csv_quotes_text_escapes_spreadsheet_formulas_and_rounds_times_to_milliseconds() {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("gate.mp4");
         std::fs::write(&file, "x").unwrap();
         let (state, item) = resolved(&file);
         // Exactly half a millisecond, which rounds up.
-        let state = mark(&state, item, 41, 1_366_500);
-        let id = state.workspace.bookmarks[0].id;
-        let command = BookmarkCommand::Edit {
-            id,
-            note: Some("a, \"b\"\nc".into()),
-            kind: Some(BookmarkKind::Question),
-        };
-        let state = apply_doc(&state, DocCommand::Bookmarks(command)).0;
-        let reviewed = BookmarkCommand::SetReviewed {
-            target: BookmarkTarget { item, entry: None },
-            reviewed: true,
-        };
-        let state = apply_doc(&state, DocCommand::Bookmarks(reviewed)).0;
+        let mut state = mark(&state, item, 41, 1_366_500);
+        let first = &mut state.workspace.bookmarks[0];
+        first.note = "blur - here, \"b\"\nc".into();
+        first.kind = BookmarkKind::Question;
+        state.workspace.reviewed.insert(first.target.clone());
+
+        // A saved playlist can still be resolving, and its notes may start with whitespace.
+        let settings =
+            serde_json::Map::from_iter([("root".into(), serde_json::json!(folder.path()))]);
+        let mut playlist =
+            crate::intake::playlist("mot_challenge", settings, &Handlers::built_in()).unwrap();
+        playlist.label = "=1+1".into();
+        let item = playlist.id;
+        state.workspace.items.push(playlist);
+        for (entry, note) in [("+run/a", "@SUM(A1)"), ("-run/b", "\tx"), ("run/c", "\rx")] {
+            state.workspace.bookmarks.push(Bookmark {
+                id: BookmarkId::generate(),
+                target: BookmarkTarget {
+                    item,
+                    entry: Some(entry.into()),
+                },
+                frame: 0,
+                time: MediaTime::ZERO,
+                kind: BookmarkKind::Note,
+                note: note.into(),
+            });
+        }
 
         assert_eq!(
             csv(&state),
-            "target,entry,frame,time,kind,note\r\ngate.mp4,,41,1.367,Question,\"a, \"\"b\"\"\nc\"\r\n"
+            "target,entry,frame,time,kind,note\r\n\
+             gate.mp4,,41,1.367,Question,\"blur - here, \"\"b\"\"\nc\"\r\n\
+             '=1+1,'+run/a,0,0.000,Note,'@SUM(A1)\r\n\
+             '=1+1,'-run/b,0,0.000,Note,'\tx\r\n\
+             '=1+1,run/c,0,0.000,Note,\"'\rx\"\r\n"
         );
-    }
-
-    #[test]
-    fn text_a_spreadsheet_would_run_as_a_formula_starts_with_a_quote() {
-        for formula in ["=1+1", "+1", "-1", "@SUM(A1)", "\tx"] {
-            assert_eq!(inert(formula), format!("'{formula}"));
-        }
-        assert_eq!(inert("blur - here"), "blur - here");
     }
 
     #[test]
@@ -463,22 +461,8 @@ mod tests {
         let item =
             crate::intake::playlist("mot_challenge", settings, &Handlers::built_in()).unwrap();
         let id = item.id;
-        let (state, jobs) = apply_doc(
-            &WorkspaceState::default(),
-            DocCommand::AddItems {
-                items: vec![item],
-                open: false,
-            },
-        );
-        let content = crate::store::resolve(
-            &jobs[0],
-            &Handlers::built_in(),
-            &crate::Environment::of_process(),
-            &foundation::CancelToken::new(),
-        )
-        .ok()
-        .unwrap();
-        let state = complete(&state, id, jobs[0].attempt, Ok(content));
+        let (state, jobs) = add(&WorkspaceState::default(), vec![item], false);
+        let state = finish(&state, &jobs[0]);
         let add = |state: &WorkspaceState, entry: &str| {
             let command = BookmarkCommand::Add {
                 id: BookmarkId::generate(),

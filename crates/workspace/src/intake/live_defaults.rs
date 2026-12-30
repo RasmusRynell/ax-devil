@@ -64,21 +64,13 @@ pub struct LiveDefaults {
 }
 
 impl LiveDefaults {
-    /// The defaults without the passwords. A stream someone other than the settings' owner adds takes these, so a
-    /// password the owner configured is never filled into a login for a host that person names.
-    #[must_use]
-    pub fn without_secrets(&self) -> Self {
-        let mut open = self.clone();
-        open.password = Secret::new("");
-        open.mqtt.password = Secret::new("");
-        open
-    }
-
     /// The defaults for editing a stream, which has every value of its own: the numbers stay, and every text is empty,
     /// so a field the person cleared stays cleared instead of taking the configured text.
     #[must_use]
     pub fn for_edit(&self) -> Self {
-        let mut edit = self.without_secrets();
+        let mut edit = self.clone();
+        edit.password = Secret::default();
+        edit.mqtt.password = Secret::default();
         edit.host.clear();
         edit.username.clear();
         edit.resolution.clear();

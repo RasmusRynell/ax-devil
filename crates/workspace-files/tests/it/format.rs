@@ -89,8 +89,7 @@ fn sample(dir: &Path, outside: &Path) -> Workspace {
         label: String::new(),
         recipe: Recipe::new(Source::Unreadable(Unreadable {
             raw: json!({"kind": "live_stream", "id": id.to_string(), "extra": [1, {"z": null}]}),
-            reason: "Unknown item kind: \"live_stream\". A newer version or a missing plugin?"
-                .into(),
+            reason: String::new(),
         })),
     };
     let bookmarks = vec![
@@ -138,7 +137,7 @@ fn a_workspace_round_trips_with_paths_inside_its_folder_relative() {
         "",
         Source::Unreadable(Unreadable {
             raw: json!("not an item"),
-            reason: "This item is not a JSON object.".into(),
+            reason: String::new(),
         }),
     ));
     let mut live = item(
@@ -250,6 +249,13 @@ fn a_workspace_round_trips_with_paths_inside_its_folder_relative() {
     );
 
     let mut loaded = load(&file).unwrap();
+    // The unreadable payloads round-trip, while their diagnostics are generated on load.
+    for item in &mut loaded.items {
+        if let Source::Unreadable(unreadable) = &mut item.recipe.source {
+            assert!(!unreadable.reason.is_empty());
+            unreadable.reason.clear();
+        }
+    }
     // A non-object item has no id of its own in the file, so it gets a fresh one on each load.
     loaded.items[4].id = original.items[4].id;
     assert_eq!(loaded, original);

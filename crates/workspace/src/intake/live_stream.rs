@@ -439,7 +439,7 @@ pub fn live(
     recipe.check(handlers)?;
     Ok(WorkspaceItem {
         id: ItemId::generate(),
-        // Named afterwards by `with_label`, the one rule for what a label is.
+        // Named afterwards by `with_label_as`.
         label: String::new(),
         recipe: Recipe::new(Source::Live(recipe)),
     })

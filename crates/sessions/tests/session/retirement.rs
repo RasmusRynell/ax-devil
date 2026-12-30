@@ -21,8 +21,9 @@ fn a_viewer_keeps_its_entry_or_closes_when_it_disappears() {
             items: vec![playlist],
             open: false,
         },
-    );
-    let (pending, _) = workspace::store::apply(&pending, DocCommand::OpenViewer(item));
+    )
+    .unwrap();
+    let (pending, _) = workspace::store::apply(&pending, DocCommand::OpenViewer(item)).unwrap();
     let content = resolve(&jobs[0]).unwrap();
     let (a, b) = (
         content.entries()[0].id.clone(),
@@ -57,7 +58,7 @@ fn a_viewer_keeps_its_entry_or_closes_when_it_disappears() {
         shown(&resolved, None).viewers[&ViewerId(1)].entry,
         Some(a.clone())
     );
-    let (reloading, jobs) = workspace::store::apply(&resolved, DocCommand::Resolve(item));
+    let (reloading, jobs) = workspace::store::apply(&resolved, DocCommand::Resolve(item)).unwrap();
     assert_eq!(
         shown(&reloading, Some(b.clone())).viewers[&ViewerId(1)].entry,
         Some(b.clone())
@@ -81,7 +82,8 @@ fn a_viewer_keeps_its_entry_or_closes_when_it_disappears() {
             target: HiddenRef::Entry(a.clone()),
             hidden: true,
         },
-    );
+    )
+    .unwrap();
     assert_eq!(
         shown(&hidden, None).viewers[&ViewerId(1)].entry,
         Some(b.clone())
@@ -96,7 +98,8 @@ fn a_viewer_keeps_its_entry_or_closes_when_it_disappears() {
             target: HiddenRef::Entry(b),
             hidden: true,
         },
-    );
+    )
+    .unwrap();
     assert_eq!(shown(&all, None).viewers[&ViewerId(1)].entry, Some(a));
 }
 

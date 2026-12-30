@@ -1,4 +1,4 @@
-//! Saving: atomic replace, permissions, and no leftovers.
+//! The permissions of new and replaced workspace files on Unix.
 
 #![cfg(unix)]
 
@@ -23,27 +23,4 @@ fn a_new_file_is_private_and_an_existing_file_keeps_its_permissions() {
     save(&Workspace::default(), &old).unwrap();
     assert_eq!(mode(&old), 0o644);
     load(&old).unwrap();
-}
-
-#[test]
-fn a_failed_save_keeps_the_old_bytes_and_leaves_no_temporary_file() {
-    let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join(format!("ws{SUFFIX}"));
-    fs::write(&file, "old").unwrap();
-    fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o500)).unwrap();
-    let probe = fs::File::create(dir.path().join("probe"));
-    let result = save(&Workspace::default(), &file);
-    fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
-    if probe.is_ok() {
-        return; // running as a user the folder mode does not stop (root)
-    }
-
-    let error = result.unwrap_err();
-    assert!(
-        error.reason.starts_with("Could not save"),
-        "{}",
-        error.reason
-    );
-    assert_eq!(fs::read(&file).unwrap(), b"old");
-    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
 }

@@ -5,18 +5,6 @@ use super::*;
 #[test]
 fn editing_keeps_a_cleared_user_and_what_the_other_overlay_modes_hold() {
     let saved = LiveRecipe {
-        host: "cam.local".into(),
-        username: "root".into(),
-        password: Secret::new("literal"),
-        protocol: Protocol::Https,
-        port: 0,
-        head: 1,
-        rtsp_port: 554,
-        rtsp_route: RtspRoute::Direct,
-        resolution: None,
-        url: None,
-        overlay: LiveOverlay::None,
-        extra_overlays: Vec::new(),
         kept: crate::KeptTransports {
             mqtt: Some(crate::MqttSettings {
                 broker_host: "b.local".into(),
@@ -27,6 +15,7 @@ fn editing_keeps_a_cleared_user_and_what_the_other_overlay_modes_hold() {
             }),
             datahub: None,
         },
+        ..saved_camera("cam.local")
     };
     let editing = defaults().for_edit();
     let mut new = NewLive {
@@ -218,6 +207,23 @@ fn editing_keeps_a_cleared_user_and_what_the_other_overlay_modes_hold() {
             .map(|mqtt| (mqtt.broker_host.as_str(), mqtt.broker_port)),
         Some(("", 1883))
     );
+    // An active MQTT connection would inherit both configured passwords on an addition.
+    let active = NewLive {
+        overlay: Some(NewLiveOverlay::Mqtt {
+            handler: Some("ADF_V1_FRAME".into()),
+            broker: NewMqtt {
+                broker_host: Some("b.local".into()),
+                source_key: Some("key".into()),
+                ..NewMqtt::default()
+            },
+        }),
+        ..host("cam.local")
+    };
+    let item = live(active, &editing, &Handlers::built_in()).unwrap();
+    let LiveOverlay::Mqtt { broker_pass, .. } = &recipe(&item).overlay else {
+        panic!("an active MQTT overlay");
+    };
+    assert!(recipe(&item).password.is_empty() && broker_pass.is_empty());
 }
 
 #[test]
@@ -252,19 +258,8 @@ fn the_default_broker_password_is_kept_only_by_a_stream_that_uses_the_broker() {
 #[test]
 fn a_stream_url_sent_back_without_its_password_keeps_the_saved_one_but_a_changed_url_does_not() {
     let saved = LiveRecipe {
-        host: "cam.local".into(),
-        username: "root".into(),
-        password: Secret::new("literal"),
-        protocol: Protocol::Https,
-        port: 0,
-        head: 1,
-        rtsp_port: 554,
-        rtsp_route: RtspRoute::Direct,
-        resolution: None,
         url: Some("http://root:s3cret@cam.local/axis-media/media.amp".into()),
-        overlay: LiveOverlay::None,
-        extra_overlays: Vec::new(),
-        kept: Default::default(),
+        ..saved_camera("cam.local")
     };
     let copy = |url: &str| {
         let mut new = NewLive {

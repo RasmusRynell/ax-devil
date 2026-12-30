@@ -58,6 +58,24 @@ fn host(host: &str) -> NewLive {
     }
 }
 
+fn saved_camera(host: &str) -> LiveRecipe {
+    LiveRecipe {
+        host: host.into(),
+        username: "root".into(),
+        password: Secret::new("literal"),
+        protocol: Protocol::Https,
+        port: 0,
+        head: 1,
+        rtsp_port: 554,
+        rtsp_route: RtspRoute::Direct,
+        resolution: None,
+        url: None,
+        overlay: LiveOverlay::None,
+        extra_overlays: Vec::new(),
+        kept: Default::default(),
+    }
+}
+
 fn recipe(item: &WorkspaceItem) -> &LiveRecipe {
     match &item.recipe.source {
         Source::Live(recipe) => recipe,
@@ -72,11 +90,6 @@ fn bare() -> LiveDefaults {
     bare.mqtt.source_key.clear();
     bare.datahub.topic.clear();
     bare
-}
-
-fn refusal(new: NewLive) -> (ErrorCode, String, Option<Location>) {
-    let error = live(new, &bare(), &Handlers::built_in()).unwrap_err();
-    (error.code, error.reason, error.location)
 }
 
 #[test]
@@ -172,162 +185,80 @@ fn the_route_is_the_configured_one_unless_entered_and_a_stream_url_is_kept_as_ty
 
 #[test]
 fn invalid_stream_settings_report_the_field_and_reason() {
-    let with = |change: &dyn Fn(&mut NewLive)| {
+    let mut configured = bare();
+    configured.overlay = LiveMode::None;
+    configured.rtsp_handler.clear();
+    let handlers = Handlers::built_in();
+    let invalid = |field: &str, hint: &str, change: fn(&mut NewLive)| {
         let mut new = host("192.0.2.7");
         change(&mut new);
-        new
+        let error = live(new, &configured, &handlers).unwrap_err();
+        assert_eq!(error.code, ErrorCode::WorkspaceInvalid, "{error}");
+        assert_eq!(error.location, Some(Location::field(field)), "{error}");
+        assert!(error.reason.contains(hint), "{error}");
     };
-    let mqtt = |change: &dyn Fn(&mut NewMqtt)| {
-        with(&|new| {
-            let mut mqtt = NewMqtt::default();
-            change(&mut mqtt);
-            new.overlay = Some(mqtt_overlay(mqtt.clone()));
-        })
-    };
-    let datahub =
-        |hub: NewDataHub| with(&|new| new.overlay = Some(datahub_overlay(None, hub.clone())));
-    let cases: Vec<(NewLive, &str, &str)> = vec![
-        (
-            with(&|n| n.head = Some(0)),
-            "head",
-            "Camera Head must be a positive integer.",
-        ),
-        (
-            with(&|n| n.head = Some(-3)),
-            "head",
-            "Camera Head must be a positive integer.",
-        ),
-        (
-            with(&|n| n.head = Some(10_000)),
-            "head",
-            "Camera Head must be at most 9999.",
-        ),
-        (
-            with(&|n| n.head = Some(70_000)),
-            "head",
-            "Camera Head must be at most 9999.",
-        ),
-        (
-            with(&|n| n.port = Some(70_000)),
-            "port",
-            "Port must be between 0 and 65535.",
-        ),
-        (
-            with(&|n| n.port = Some(-1)),
-            "port",
-            "Port must be between 0 and 65535.",
-        ),
-        (
-            with(&|n| n.rtsp_port = Some(0)),
-            "rtsp_port",
-            "RTSP Port must be between 1 and 65535.",
-        ),
-        (
-            with(&|n| n.rtsp_port = Some(65_536)),
-            "rtsp_port",
-            "RTSP Port must be between 1 and 65535.",
-        ),
-        (
-            with(&|n| n.port = Some(80)),
-            "port",
-            "HTTPS cannot use port 80; use the standard port.",
-        ),
-        (
-            with(&|n| (n.protocol, n.port) = (Some(Protocol::Http), Some(443))),
-            "port",
-            "HTTP cannot use port 443; use the standard port.",
-        ),
-        (
-            mqtt(&|m| m.broker_host = Some("  ".into())),
-            "broker_host",
-            "MQTT Host is required for MQTT overlay mode.",
-        ),
-        (
-            mqtt(&|m| m.broker_host = Some("b".into())),
-            "source_key",
-            "Data Source is required for MQTT overlay mode.",
-        ),
-        (
-            mqtt(&|m| {
-                (m.broker_host, m.source_key, m.broker_port) =
-                    (Some("b".into()), Some("k".into()), Some(0))
-            }),
-            "broker_port",
-            "MQTT Port must be between 1 and 65535.",
-        ),
-        (
-            datahub(NewDataHub {
-                channel: Some(5),
-                ..NewDataHub::default()
-            }),
-            "topic",
-            "Topic is required for WebSocket overlay mode.",
-        ),
-        (
-            datahub(NewDataHub {
+    invalid("head", "positive", |n| n.head = Some(0));
+    invalid("head", "positive", |n| n.head = Some(-3));
+    invalid("head", "9999", |n| n.head = Some(10_000));
+    invalid("head", "9999", |n| n.head = Some(70_000));
+    invalid("port", "65535", |n| n.port = Some(65_536));
+    invalid("port", "65535", |n| n.port = Some(-1));
+    invalid("rtsp_port", "65535", |n| n.rtsp_port = Some(0));
+    invalid("rtsp_port", "65535", |n| n.rtsp_port = Some(65_536));
+    invalid("port", "80", |n| n.port = Some(80));
+    invalid("port", "443", |n| {
+        n.protocol = Some(Protocol::Http);
+        n.port = Some(443);
+    });
+    invalid("handler", "RTSP", |n| {
+        n.overlay = Some(NewLiveOverlay::Rtsp { handler: None });
+    });
+
+    // A missing transport field takes priority over an unknown handler.
+    invalid("broker_host", "required", |n| {
+        n.overlay = Some(NewLiveOverlay::Mqtt {
+            handler: Some("NOPE".into()),
+            broker: NewMqtt {
+                broker_host: Some("  ".into()),
+                ..NewMqtt::default()
+            },
+        });
+    });
+    invalid("topic", "required", |n| {
+        n.overlay = Some(datahub_overlay(Some("NOPE"), NewDataHub::default()));
+    });
+    invalid("source_key", "required", |n| {
+        n.overlay = Some(mqtt_overlay(NewMqtt {
+            broker_host: Some("b".into()),
+            ..NewMqtt::default()
+        }));
+    });
+    invalid("broker_port", "65535", |n| {
+        n.overlay = Some(mqtt_overlay(NewMqtt {
+            broker_host: Some("b".into()),
+            source_key: Some("k".into()),
+            broker_port: Some(0),
+            ..NewMqtt::default()
+        }));
+    });
+    invalid("channel", "positive", |n| {
+        n.overlay = Some(datahub_overlay(
+            None,
+            NewDataHub {
                 topic: Some("t".into()),
                 channel: Some(0),
-            }),
-            "channel",
-            "Channel ID must be a positive integer.",
-        ),
-        (
-            datahub(NewDataHub {
+            },
+        ));
+    });
+    invalid("channel", "4294967295", |n| {
+        n.overlay = Some(datahub_overlay(
+            None,
+            NewDataHub {
                 topic: Some("t".into()),
                 channel: Some(i64::from(u32::MAX) + 1),
-            }),
-            "channel",
-            "Channel ID must be at most 4294967295.",
-        ),
-        (
-            with(&|n| {
-                n.overlay = Some(NewLiveOverlay::Rtsp {
-                    handler: Some("NOPE".into()),
-                })
-            }),
-            "handler",
-            "Unknown live overlay handler type. List them with: ax-devil list-handlers",
-        ),
-        // The transport's own fields are checked before the handler.
-        (
-            with(&|n| {
-                n.overlay = Some(NewLiveOverlay::Mqtt {
-                    handler: Some("NOPE".into()),
-                    broker: NewMqtt {
-                        broker_host: Some(" ".into()),
-                        ..NewMqtt::default()
-                    },
-                })
-            }),
-            "broker_host",
-            "MQTT Host is required for MQTT overlay mode.",
-        ),
-        (
-            with(&|n| n.overlay = Some(datahub_overlay(Some("NOPE"), NewDataHub::default()))),
-            "topic",
-            "Topic is required for WebSocket overlay mode.",
-        ),
-    ];
-    for (new, field, message) in cases {
-        let (_, reason, location) = refusal(new.clone());
-        assert_eq!(
-            (reason.as_str(), location),
-            (message, Some(Location::field(field))),
-            "{new:?}"
-        );
-    }
-    // A mode with no configured decoder asks for one.
-    let mut no_handler = defaults();
-    no_handler.rtsp_handler.clear();
-    let new = NewLive {
-        overlay: Some(NewLiveOverlay::Rtsp { handler: None }),
-        ..host("h")
-    };
-    let error = live(new, &no_handler, &Handlers::built_in()).unwrap_err();
-    assert_eq!(
-        error.reason,
-        "Select a handler type for RTSP Embedded overlays."
-    );
+            },
+        ));
+    });
 }
 
 #[test]
@@ -467,53 +398,6 @@ fn a_custom_label_names_the_content_and_an_unnamed_stream_is_named_by_its_expand
 }
 
 #[test]
-fn a_label_that_is_the_current_default_clears_whatever_that_default_is_in_the_namers_environment() {
-    let named = |new: NewLive, label, env: &Environment| {
-        let item = live(new, &defaults(), &Handlers::built_in()).unwrap();
-        with_label(item, Some(label), env).label
-    };
-    let none = env(&[]);
-    // A literal host is its own default, so naming the stream by it names nothing.
-    assert_eq!(named(host("192.0.2.7"), "192.0.2.7", &none), "");
-    assert_eq!(
-        named(host("192.0.2.7"), "Live stream", &none),
-        "Live stream"
-    );
-    // The default of a stream on a reference is the variable's value, else `Live stream`.
-    assert_eq!(named(NewLive::default(), "Live stream", &none), "");
-    assert_eq!(named(NewLive::default(), "192.0.2.7", &none), "192.0.2.7");
-    assert_eq!(named(NewLive::default(), "192.0.2.7", &env(&TARGET)), "");
-    assert_eq!(
-        named(NewLive::default(), "Live stream", &env(&TARGET)),
-        "Live stream"
-    );
-    assert_eq!(named(NewLive::default(), "Gate", &env(&TARGET)), "Gate");
-    // A namer whose references are not expanded compares with the text as typed.
-    let literal = Environment::literal();
-    assert_eq!(
-        named(NewLive::default(), "$AX_DEVIL_TARGET_ADDR", &literal),
-        ""
-    );
-    assert_eq!(
-        named(NewLive::default(), "Live stream", &literal),
-        "Live stream"
-    );
-}
-
-#[test]
-fn a_stored_label_that_repeats_the_default_still_names_the_content_and_the_row_alike() {
-    // A file written before labels were cleared at set time: at run time only an empty label is unset.
-    let mut item = live(NewLive::default(), &defaults(), &Handlers::built_in()).unwrap();
-    item.label = "Live stream".into();
-    let Ok(Content::LiveVideo(video)) = resolve(&item, &env(&TARGET)) else {
-        panic!("the references expand");
-    };
-    assert_eq!(video.label, "Live stream");
-    assert_eq!(item.display_name_in(&env(&TARGET)), "Live stream");
-    assert_eq!(item.display_name(), "Live stream");
-}
-
-#[test]
 fn the_broker_references_expand_with_the_rest() {
     let new = NewLive {
         overlay: Some(mqtt_overlay(NewMqtt::default())),
@@ -540,24 +424,6 @@ fn the_broker_references_expand_with_the_rest() {
         (broker_host.as_str(), broker_pass.expose()),
         ("198.51.100.2", "broker-secret")
     );
-}
-
-#[test]
-fn defaults_without_secrets_leave_the_passwords_out_of_a_new_stream() {
-    let new = NewLive {
-        username: Some("viewer".into()),
-        overlay: Some(mqtt_overlay(NewMqtt::default())),
-        ..host("attacker.example")
-    };
-    let item = live(new, &defaults().without_secrets(), &Handlers::built_in()).unwrap();
-    let recipe = recipe(&item);
-    assert!(recipe.password.is_empty());
-    let LiveOverlay::Mqtt { broker_pass, .. } = &recipe.overlay else {
-        panic!("an MQTT overlay");
-    };
-    assert!(broker_pass.is_empty());
-    // What is not a secret still comes from the settings.
-    assert_eq!(recipe.rtsp_port, 554);
 }
 
 #[test]

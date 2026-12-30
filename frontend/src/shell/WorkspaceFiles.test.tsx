@@ -134,13 +134,17 @@ describe("workspace files", () => {
 
   it("offers Keep and Discard for restored changes, even with nothing in the workspace", async () => {
     const room = await renderShell();
-    const restore = () => act(async () => room.show(scenario("empty"), "recovered"));
+    const empty = scenario("empty");
+    const { epoch } = empty.doc("recovered").workspace;
     for (const choice of ["Keep", "Discard"]) {
-      await restore();
+      await act(async () => room.show(empty, "recovered"));
       fireEvent.click(screen.getByRole("button", { name: choice }));
       await waitFor(() => expect(screen.queryByText("Restored unsaved changes")).toBeNull());
     }
-    expect(sent()).toEqual([{ type: "keep" }, { type: "discard" }]);
+    expect(sent()).toEqual([
+      { type: "keep", epoch },
+      { type: "discard", epoch },
+    ]);
   });
 });
 

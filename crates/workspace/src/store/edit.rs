@@ -1,12 +1,13 @@
 //! Naming and editing an item in place: its id, place, bookmarks and reviewed marks stay.
 
-use crate::{Content, DerivedLane, ItemId, Source, WorkspaceItem};
+use crate::{Content, DerivedLane, ItemId, Source, WorkspaceItem, derived::append_derived};
+use foundation::UserError;
 
 use crate::store::{ContentGen, Resolution, ResolveJob, WorkspaceState};
 
 impl WorkspaceState {
     /// Names `item` `label` (see [`crate::store::DocCommand::RenameItem`]), which the sender has already normalized with
-    /// `crate::intake::with_label` in its own environment: the store knows none.
+    /// `crate::intake::with_label_as` in its own environment: the store knows none.
     pub(crate) fn rename(&mut self, item: ItemId, label: &str) {
         if let Some(existing) = self.workspace.items.iter_mut().find(|i| i.id == item) {
             existing.label = label.trim().to_owned();
@@ -97,7 +98,7 @@ impl WorkspaceState {
         &mut self,
         mut item: WorkspaceItem,
         content: Option<Box<Content>>,
-    ) -> Option<ResolveJob> {
+    ) -> Result<Option<ResolveJob>, UserError> {
         let same_kind = |existing: &WorkspaceItem| {
             matches!(
                 (&existing.recipe.source, &item.recipe.source),
@@ -106,19 +107,25 @@ impl WorkspaceState {
                     | (Source::Live(_), Source::Live(_))
             )
         };
-        let at = self
+        let Some(at) = self
             .workspace
             .items
             .iter()
-            .position(|existing| existing.id == item.id && same_kind(existing))?;
+            .position(|existing| existing.id == item.id && same_kind(existing))
+        else {
+            return Ok(None);
+        };
         let existing = &self.workspace.items[at];
         item.recipe.lane_matching = existing.recipe.lane_matching.clone();
         item.recipe.derived = existing.recipe.derived.clone();
         let mut job = None;
         if item.recipe != existing.recipe {
             match content {
-                Some(content) => {
+                Some(mut content) => {
+                    // Staging resolves the new source before it knows the target item's derived lanes.
+                    append_derived(&item.id, &mut content, &item.recipe.derived)?;
                     self.next_generation += 1;
+                    self.changed.remove(&item.id);
                     self.reloads.remove(&item.id);
                     self.resolutions.insert(
                         item.id,
@@ -134,7 +141,7 @@ impl WorkspaceState {
             self.forget_hidden(&item.id);
         }
         self.workspace.items[at] = item;
-        job
+        Ok(job)
     }
 
     /// Sets the derived lane at `slot` of `item` to `lane` (its slot becomes `slot`), or removes it for `None` (see
