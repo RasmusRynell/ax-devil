@@ -3,7 +3,7 @@
 use bytes::Bytes;
 use foundation::{UserError, VideoFrame};
 use std::ops::Deref;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use tokio::sync::OnceCell;
 
 /// A decoded frame and, once a viewer asks for it, its compressed form. Clones share both, so however many viewers
@@ -14,7 +14,6 @@ pub struct SharedFrame(Arc<Inner>);
 #[derive(Debug)]
 struct Inner {
     frame: VideoFrame,
-    raw: OnceLock<(bool, Bytes)>,
     compressed: OnceCell<Result<Bytes, UserError>>,
     preview: OnceCell<Option<Bytes>>,
 }
@@ -24,21 +23,9 @@ impl SharedFrame {
     pub fn new(frame: VideoFrame) -> Self {
         Self(Arc::new(Inner {
             frame,
-            raw: OnceLock::new(),
             compressed: OnceCell::new(),
             preview: OnceCell::new(),
         }))
-    }
-
-    /// The frame's raw wire envelope, built once for `last` and shared zero-copy across local viewers and repeat
-    /// sends while the frame stays cached.
-    pub fn raw_envelope(&self, last: bool, make: impl Fn() -> Bytes) -> Bytes {
-        let (cached_last, bytes) = self.0.raw.get_or_init(|| (last, make()));
-        if *cached_last == last {
-            bytes.clone()
-        } else {
-            make()
-        }
     }
 
     /// The frame's small picture for a hover card, made at most once like [`compressed`](Self::compressed): `make`

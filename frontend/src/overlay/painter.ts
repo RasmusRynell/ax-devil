@@ -112,8 +112,8 @@ export class OverlayPainter {
   /** Copies what the glyph atlas rasterized since the last call onto the GPU page. Call it before drawing. */
   sync(atlas: TextAtlas): void {
     const gl = this.#gl;
+    gl.activeTexture(gl.TEXTURE0 + ATLAS_UNIT);
     if (!this.#page) {
-      gl.activeTexture(gl.TEXTURE0 + ATLAS_UNIT);
       this.#page = gl.createTexture();
       this.#pageSize = atlas.size;
       gl.bindTexture(gl.TEXTURE_2D, this.#page);
@@ -122,11 +122,9 @@ export class OverlayPainter {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    } else if (!atlas.hasUploads) {
-      return;
     } else {
-      gl.activeTexture(gl.TEXTURE0 + ATLAS_UNIT);
       gl.bindTexture(gl.TEXTURE_2D, this.#page);
+      if (!atlas.hasUploads) return;
     }
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     // A reset needs no work here: every lane is laid out again on the new page before it is drawn.

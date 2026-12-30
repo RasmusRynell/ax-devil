@@ -46,7 +46,7 @@ impl Wire {
         last: bool,
     ) -> Result<Message, UserError> {
         let bytes = match self {
-            Self::Raw => frame.raw_envelope(last, || envelope::video_frame(frame, last)),
+            Self::Raw => envelope::video_frame(frame, last),
             Self::Jpeg => {
                 let shared = frame.clone();
                 frame

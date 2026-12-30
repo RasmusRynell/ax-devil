@@ -146,7 +146,7 @@ export class Layouter {
     if (plan.len[Len.MinSize].present && !(sizes.boxMin > sizes.of(plan, Len.MinSize))) return;
     const visible = view.visible;
     // A mark outside the window is still checked, so a row's failure does not depend on what is on screen.
-    const culled = !!visible && this.outside(plan, marks, record, l, t, r, b, visible, view.dpr);
+    const culled = !!visible && this.outside(plan, marks, record, cols, view, l, t, r, b, visible);
     const out = culled ? DISCARD : sink;
     let ok: boolean;
     switch (plan.kind) {
@@ -178,30 +178,58 @@ export class Layouter {
   }
 
   /**
-   * Whether nothing of the record can reach `visible`: its reference rect (`l`, `t`, `r`, `b`) grown by everything that
-   * can push the mark outside it, summed without regard to sign so the bound is safe. False when a length is unusable,
-   * so the layout reports it, and for polygons, whose extent is not worth finding out.
+   * Whether nothing of the record can reach `visible`: its reference rect (`l`, `t`, `r`, `b`) — or for polygons, the
+   * outline's own points — grown by everything that can push the mark outside it, summed without regard to sign so the
+   * bound is safe. False when a length or point is unusable, so the layout reports it.
    */
   private outside(
     plan: MarkPlan,
     marks: MarkBuffer,
     record: number,
+    cols: SampleView,
+    view: LayoutView,
     l: number,
     t: number,
     r: number,
     b: number,
     visible: Region,
-    dpr: number,
   ): boolean {
     const sizes = this.sizes;
     let reach: number;
     switch (plan.kind) {
-      case Kind.Polygon:
-        reach = 0;
-        break;
+      case Kind.Polygon: {
+        const base = record * 12;
+        const start = marks.words[base + Rec.A];
+        const count = marks.words[base + Rec.B];
+        const points = cols.polyPoints;
+        const end = (start + count) * 2;
+        if (count === 0 || end > points.length) return false;
+        let minX = Infinity;
+        let maxX = -Infinity;
+        let minY = Infinity;
+        let maxY = -Infinity;
+        const { width, height } = view;
+        for (let i = start * 2; i < end; i += 2) {
+          const x = points[i] * width;
+          const y = points[i + 1] * height;
+          if (!(Number.isFinite(x) && Number.isFinite(y))) return false;
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+        reach = sizes.of(plan, Len.Width) + EDGE_SLACK * 2;
+        if (!(reach >= 0)) return false;
+        return (
+          maxX + reach < visible.left ||
+          minX - reach > visible.right ||
+          maxY + reach < visible.top ||
+          minY - reach > visible.bottom
+        );
+      }
       case Kind.Text:
       case Kind.Label:
-        reach = this.labels.reach(plan, marks, record, dpr);
+        reach = this.labels.reach(plan, marks, record, view.dpr);
         break;
       case Kind.Arrow:
         reach = sizes.of(plan, Len.Max) + sizes.of(plan, Len.Head) + sizes.of(plan, Len.HeadWidth);

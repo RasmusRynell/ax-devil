@@ -53,10 +53,12 @@ export function cornerOffsets(xy: ArrayLike<number>, count: number, out: Float64
     }
   }
   if (!oriented && count > 3) {
-    // Fast O(V) orientation for strictly convex non-degenerate polygons: all turns share one sign and the signed
-    // area has the same orientation, so mid-edge probes are guaranteed to point strictly inside without O(V^2) ray-casting.
+    // Fast O(V) orientation for strictly convex simple polygons: all turns share one sign and the edge directions
+    // complete exactly one revolution (excluding self-crossing star polygons like pentagrams), so mid-edge probes
+    // are guaranteed to point strictly inside without O(V^2) ray-casting.
     let sign = 0;
     let convex = true;
+    let wraps = 0;
     let minCross = Infinity;
     let maxLen = 0;
     for (let i = 0; i < count; i++) {
@@ -85,10 +87,13 @@ export function cornerOffsets(xy: ArrayLike<number>, count: number, out: Float64
         convex = false;
         break;
       }
+      const upper1 = dy1 > 0 || (dy1 === 0 && dx1 > 0);
+      const upper2 = dy2 > 0 || (dy2 === 0 && dx2 > 0);
+      if (!upper1 && upper2) wraps++;
       const absCross = Math.abs(cross);
       if (absCross < minCross) minCross = absCross;
     }
-    if (convex && sign !== 0 && minCross > 4 * PROBE * maxLen) {
+    if (convex && wraps === 1 && sign !== 0 && minCross > 4 * PROBE * maxLen) {
       for (let edge = 0; edge < count; edge++) {
         const next = edge + 1 === count ? 0 : edge + 1;
         const dx = xy[next * 2] - xy[edge * 2];

@@ -435,4 +435,25 @@ describe("culling", () => {
       expect(culled.length).toBeLessThan(all.length / 4);
     },
   );
+
+  it("culls polygons by their actual outline points rather than their reference box", () => {
+    const catalog = compile([{ marks: [{ mark: "polygon", fill: "#ff000080" }] }]);
+    const base = fullSample([
+      // Reference box is on the far left (outside visible), while row 0's outline sits inside visible
+      // and row 1's outline sits outside visible.
+      { id: "visible-outline", box: [0.01, 0.01, 0.05, 0.05] },
+      { id: "offscreen-outline", box: [0.01, 0.01, 0.05, 0.05] },
+    ]);
+    const sample = {
+      ...base,
+      polyIndex: new Uint32Array([0, 3, 3, 3]),
+      polyPoints: new Float32Array([
+        0.5, 0.5, 0.6, 0.5, 0.55, 0.6, 0.01, 0.01, 0.04, 0.01, 0.02, 0.04,
+      ]),
+    };
+    const visible: Region = { left: 400, top: 200, right: 900, bottom: 600 };
+    expect(
+      renderSample(catalog, sample, 0, { ...ORACLE_VIEW, visible }).rows.polygons,
+    ).toHaveLength(1);
+  });
 });
