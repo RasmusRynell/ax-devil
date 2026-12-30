@@ -303,10 +303,7 @@ fn a_history_over_the_cache_cap_still_answers_file_queries() {
         .path();
     let file = std::fs::File::open(artifact).expect("artifact");
     let tail = crate::format::Tail::read(&file).expect("tail");
-    assert!(
-        tail.sections().history.is_empty(),
-        "the artifact budget still applies"
-    );
+    assert_eq!(tail.history_len(), 0, "the artifact budget still applies");
     assert!(
         tail.identity().expect("identity").digest.is_none(),
         "not reusable without history"

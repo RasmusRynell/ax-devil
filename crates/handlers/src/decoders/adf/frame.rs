@@ -1,6 +1,8 @@
 //! The frame formats: v1 `{timestamp, detections, track_events}` and beta `{frames: [{timestamp, observations,
 //! operations}]}`. One record is one Scene.
 
+use std::collections::HashMap;
+
 use foundation::MediaTime;
 use scene::{
     Entity, EntityId, Event, Geometry, Measurements, MotionState, Observation, Operation, Scene,
@@ -17,15 +19,21 @@ use super::{
     },
 };
 
-/// The entity of `entities` with this id, added when it is not there: objects with one id are sightings of one entity.
-pub(super) fn entity_of(entities: &mut Vec<Entity>, id: EntityId) -> &mut Entity {
-    let at = entities
-        .iter()
-        .position(|entity| *entity.id() == id)
-        .unwrap_or_else(|| {
+/// The entity of `entities` with this id, looked up via `index` so crowded frames stay O(E) instead of O(E^2).
+fn indexed_entity<'a>(
+    entities: &'a mut Vec<Entity>,
+    index: &mut HashMap<EntityId, usize>,
+    id: EntityId,
+) -> &'a mut Entity {
+    let at = match index.get(&id) {
+        Some(&at) => at,
+        None => {
+            let at = entities.len();
+            index.insert(id.clone(), at);
             entities.push(Entity::new(id));
-            entities.len() - 1
-        });
+            at
+        }
+    };
     &mut entities[at]
 }
 
@@ -46,8 +54,10 @@ pub(super) fn read_v1(record: &Object, _notes: &mut Notes) -> Result<Vec<Scene>,
     let time = timestamp(frame, "timestamp", "the frame timestamp")?;
     let at = TimeSlice::at(SceneTime::Timestamp(time));
 
-    let mut entities = Vec::new();
-    for detection in list(frame, "detections")? {
+    let detections = list(frame, "detections")?;
+    let mut entities = Vec::with_capacity(detections.len());
+    let mut entity_index = HashMap::with_capacity(detections.len());
+    for detection in detections {
         let detection = object(detection, "a detection")?;
         let id = entity_id(detection.get("object_track_id"), "object_track_id")?;
         let mut observation = Observation::new(
@@ -66,7 +76,7 @@ pub(super) fn read_v1(record: &Object, _notes: &mut Notes) -> Result<Vec<Scene>,
             world: world_position(detection.get("world_position"))?,
             ..Measurements::default()
         });
-        let entity = entity_of(&mut entities, id);
+        let entity = indexed_entity(&mut entities, &mut entity_index, id);
         entity.motion_state = match detection.get("moving") {
             Some(Json::Bool(true)) => Some(MotionState::Moving),
             Some(Json::Bool(false)) => Some(MotionState::Stationary),
@@ -125,13 +135,14 @@ pub(super) fn read_beta(record: &Object, notes: &mut Notes) -> Result<Vec<Scene>
         .map_err(|error| error.to_string())?;
 
     let mut entities = Vec::new();
+    let mut entity_index = HashMap::new();
     let mut events = Vec::new();
     let mut world_velocities = 0;
     for (frame, time) in frames.into_iter().zip(times) {
         for observation in list(frame, "observations")? {
             let observation = object(observation, "an observation")?;
             world_velocities += usize::from(observation.get("world_velocity").is_some_and(truthy));
-            beta_observation(observation, &mut entities)?;
+            beta_observation(observation, &mut entities, &mut entity_index)?;
         }
         let at = TimeSlice::at(SceneTime::Timestamp(time));
         for operation in list(frame, "operations")? {
@@ -163,7 +174,11 @@ pub(super) fn read_beta(record: &Object, notes: &mut Notes) -> Result<Vec<Scene>
 }
 
 /// Adds the observation, and its picture, to its entity. Only the first of `classes` is used.
-fn beta_observation(payload: &Object, entities: &mut Vec<Entity>) -> Result<(), String> {
+fn beta_observation(
+    payload: &Object,
+    entities: &mut Vec<Entity>,
+    entity_index: &mut HashMap<EntityId, usize>,
+) -> Result<(), String> {
     let id = entity_id(payload.get("track_id"), "track_id")?;
     let time = timestamp(payload, "timestamp", "the observation timestamp")?;
     let mut observation = Observation::new(
@@ -193,8 +208,20 @@ fn beta_observation(payload: &Object, entities: &mut Vec<Entity>) -> Result<(), 
         .map(|picture| image(picture, false))
         .transpose()?;
 
-    let entity = entity_of(entities, id);
+    let entity = indexed_entity(entities, entity_index, id);
     entity.push_observation(observation);
     entity.images.extend(picture);
     Ok(())
+}
+
+/// The entity of `entities` with this id, added when it is not there: objects with one id are sightings of one entity.
+pub(super) fn entity_of(entities: &mut Vec<Entity>, id: EntityId) -> &mut Entity {
+    let at = entities
+        .iter()
+        .position(|entity| *entity.id() == id)
+        .unwrap_or_else(|| {
+            entities.push(Entity::new(id));
+            entities.len() - 1
+        });
+    &mut entities[at]
 }

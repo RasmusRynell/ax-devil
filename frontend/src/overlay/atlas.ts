@@ -80,6 +80,8 @@ export class TextAtlas {
   #generation = 0;
   #shelf = { x: 0, y: 0, row: 0 };
   #dirty = { left: Infinity, top: Infinity, right: 0, bottom: 0 };
+  /** Completed shelf-row dirty rects queued before a shelf wrap so wraps never expand to full page width. */
+  #dirtyRows: { left: number; top: number; right: number; bottom: number }[] = [];
   #uploads: AtlasUpload[] = [];
   /** Leave out glyphs that do not fit instead of throwing `AtlasFull`; set while laying out on a fresh page. */
   dropOverflow = false;
@@ -100,6 +102,13 @@ export class TextAtlas {
   /** Counts the pages started; layouts remember the one their glyphs are on. */
   get generation(): number {
     return this.#generation;
+  }
+
+  /** Whether any glyph rasterization or reset awaits GPU upload. */
+  get hasUploads(): boolean {
+    return (
+      this.#uploads.length > 0 || this.#dirtyRows.length > 0 || this.#dirty.right > this.#dirty.left
+    );
   }
 
   /** The font for a family (empty for the default), a size in device pixels and a wire weight code. */
@@ -155,6 +164,7 @@ export class TextAtlas {
       }
     this.#shelf = { x: 0, y: 0, row: 0 };
     this.#dirty = { left: Infinity, top: Infinity, right: 0, bottom: 0 };
+    this.#dirtyRows = [];
     this.#uploads = [{ type: "reset", generation: this.#generation }];
     this.dropped = 0;
   }
@@ -162,14 +172,15 @@ export class TextAtlas {
   /** The page changes since the last call. */
   takeUploads(): AtlasUpload[] {
     const uploads = this.#uploads;
-    const dirty = this.#dirty;
-    if (dirty.right > dirty.left) {
+    if (this.#dirty.right > this.#dirty.left) this.#dirtyRows.push(this.#dirty);
+    for (const dirty of this.#dirtyRows) {
       const width = dirty.right - dirty.left;
       const height = dirty.bottom - dirty.top;
       const alpha = this.#source.read(dirty.left, dirty.top, width, height);
       uploads.push({ type: "region", x: dirty.left, y: dirty.top, width, height, alpha });
     }
     this.#uploads = [];
+    this.#dirtyRows = [];
     this.#dirty = { left: Infinity, top: Infinity, right: 0, bottom: 0 };
     return uploads;
   }
@@ -189,6 +200,10 @@ export class TextAtlas {
     // Shelves fill left to right and top to bottom, with a pixel between bitmaps so sampling never bleeds.
     let { x, y, row } = this.#shelf;
     if (x + width + 1 > this.#size) {
+      if (this.#dirty.right > this.#dirty.left) {
+        this.#dirtyRows.push(this.#dirty);
+        this.#dirty = { left: Infinity, top: Infinity, right: 0, bottom: 0 };
+      }
       x = 0;
       y += row + 1;
       row = 0;

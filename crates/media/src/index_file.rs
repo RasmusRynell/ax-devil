@@ -234,7 +234,8 @@ pub fn write_atomic(
     let result = (|| {
         let mut file = private_file_options().open(&temporary)?;
         write(&mut file)?;
-        file.sync_all()?;
+        // Private rebuildable cache: atomic rename prevents torn reads from concurrent readers,
+        // and crash-truncated files are detected on load and rebuilt without per-file fsync stalls.
         drop(file);
         fs::rename(&temporary, path)
     })();

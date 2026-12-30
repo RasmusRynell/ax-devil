@@ -144,6 +144,9 @@ pub struct History {
     run_pairs: Vec<[u32; 2]>,
     events: Vec<EventRow>,
     event_entities: Vec<u32>,
+    /// Sorted `(entity, sample)` pairs naming the sample that carries the newest stored [`scene::Image`] for each
+    /// entity that has at least one image. Empty for formats without entity images.
+    latest_image_samples: Vec<(u32, u32)>,
 }
 
 impl History {
@@ -159,6 +162,7 @@ impl History {
             + size_of_val(self.run_pairs.as_slice())
             + size_of_val(self.events.as_slice())
             + size_of_val(self.event_entities.as_slice())
+            + size_of_val(self.latest_image_samples.as_slice())
     }
 
     /// How many entities there are.
@@ -202,6 +206,14 @@ impl History {
     pub(crate) fn runs(&self, entity: u32) -> &[[u32; 2]] {
         let [first, count] = self.runs[entity as usize];
         &self.run_pairs[first as usize..(first + count) as usize]
+    }
+
+    /// The sample that holds the newest stored picture for `entity`, or `None` if `entity` has no stored pictures.
+    pub(crate) fn latest_image_sample(&self, entity: u32) -> Option<u32> {
+        self.latest_image_samples
+            .binary_search_by_key(&entity, |&(id, _)| id)
+            .ok()
+            .map(|at| self.latest_image_samples[at].1)
     }
 
     /// Whether the class toggles keep `entity`. `enabled` has bit `i % 32` of word `i / 32` set for each enabled
@@ -306,6 +318,14 @@ impl History {
                     && row.entities[0] as usize + row.entities[1] as usize
                         <= self.event_entities.len()
             })
+            && self
+                .latest_image_samples
+                .windows(2)
+                .all(|pair| pair[0].0 < pair[1].0)
+            && self
+                .latest_image_samples
+                .iter()
+                .all(|&(entity, sample)| (entity as usize) < entities && sample < self.samples)
     }
 }
 

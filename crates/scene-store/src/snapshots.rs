@@ -142,26 +142,22 @@ impl SnapshotCache {
         let Some(id) = history.find(entity) else {
             return Ok(None);
         };
-        let mut best: Option<Image> = None;
-        for &[first, last] in history.runs(id).iter().rev() {
-            for sample in (first..=last).rev() {
-                cancel.check()?;
-                let Some(scene) = read_scene(sample as usize) else {
-                    continue;
-                };
-                if let Some(image) = scene
+        let Some(sample) = history.latest_image_sample(id) else {
+            return Ok(None);
+        };
+        cancel.check()?;
+        let scene = read_scene(sample as usize);
+        cancel.check()?;
+        let best = scene
+            .as_ref()
+            .and_then(|scene| {
+                scene
                     .entities()
                     .iter()
                     .find(|item| item.id().as_str() == entity)
                     .and_then(|item| newest_image(&item.images))
-                    && best
-                        .as_ref()
-                        .is_none_or(|cur| image.timestamp > cur.timestamp)
-                {
-                    best = Some(image.clone());
-                }
-            }
-        }
+            })
+            .cloned();
         if let Some(image) = best {
             self.0
                 .lock()

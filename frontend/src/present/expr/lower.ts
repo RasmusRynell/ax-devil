@@ -99,8 +99,8 @@ export class Lowerer {
   }
 
   /** A string literal's id in the current sample. */
-  literal(text: string): Scalar {
-    const slot = this.ctx.literal(text);
+  literal(text: string, fullScan = true): Scalar {
+    const slot = this.ctx.literal(text, fullScan);
     const ctx = this.ctx;
     return dynamic(() => ctx.lit[slot]);
   }

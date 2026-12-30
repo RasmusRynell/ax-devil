@@ -3,7 +3,7 @@
 
 use foundation::{CancelToken, Cancelled, Timeline};
 use scene::Coverage;
-use scene::matching::{MatchPolicy, SampleKeys, Selection, select};
+use scene::matching::{MatchPolicy, SampleKeys, SelectCursor, Selection};
 
 /// How many frames between two checks of the cancel token.
 const CANCEL_EVERY: u32 = 4096;
@@ -44,6 +44,7 @@ impl Placement {
             shown_samples: Vec::new(),
             blank_frames: Vec::new(),
         };
+        let mut cursor = SelectCursor::new();
         for frame in 0..frames {
             if frame % CANCEL_EVERY == 0 {
                 cancel.check()?;
@@ -51,7 +52,7 @@ impl Placement {
             let Some(id) = timeline.frame(u64::from(frame)) else {
                 break;
             };
-            match select(keys, coverage, id, timeline, policy) {
+            match cursor.select(keys, coverage, id, timeline, policy) {
                 Selection::Sample { index, .. } => {
                     placement.shown_frames.push(frame);
                     placement.shown_samples.push(index as u32);

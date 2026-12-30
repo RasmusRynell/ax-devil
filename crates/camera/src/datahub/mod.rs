@@ -215,7 +215,7 @@ fn message(epoch: u32, sample: Sample) -> Message {
     Message {
         epoch,
         topic: sample.topic,
-        payload: Bytes::from(sample.data.to_string()),
+        payload: Bytes::from(sample.data),
         stamp: Some(sample.stamp),
         received: SystemTime::now(),
     }

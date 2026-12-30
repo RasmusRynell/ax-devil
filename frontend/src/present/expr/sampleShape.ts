@@ -17,6 +17,8 @@ export type AttrKindValue = (typeof AttrKind)[keyof typeof AttrKind];
  */
 export interface StringLookup {
   readonly count: number;
+  /** Boundary below which all non-entity-id vocabulary strings live (defaults to `count` in fixtures). */
+  readonly vocab?: number;
   equals(id: number, utf8: Uint8Array): boolean;
   /** Append the code points of string `id` to `out`. */
   decode(id: number, out: CodePoints): void;

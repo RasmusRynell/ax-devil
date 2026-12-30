@@ -3,6 +3,8 @@
 mod namespaces;
 mod shape;
 
+use std::collections::HashMap;
+
 use foundation::{CancelToken, Interrupt, MediaTime};
 use handler_api::{
     DecodeError, DecodeSummary, Decoder, Form, Header, Input, InputMode, OnEqualKey, SceneSink,
@@ -196,6 +198,8 @@ struct Frame {
     depth: usize,
     time: MediaTime,
     entities: Vec<Entity>,
+    /// Index of each entity in `entities` by id, avoiding O(E^2) scans on crowded frames.
+    entity_index: HashMap<EntityId, usize>,
     /// Objects being read, with where each is in the element stack.
     objects: Vec<(usize, RawObject)>,
     renames: Vec<scene::Event>,
@@ -213,6 +217,7 @@ impl Frame {
             depth,
             time,
             entities: Vec::new(),
+            entity_index: HashMap::new(),
             objects: Vec::new(),
             renames: Vec::new(),
             deletes: Vec::new(),
@@ -290,13 +295,14 @@ impl Frame {
         let Some(observation) = object.into_observation(SceneTime::Timestamp(self.time)) else {
             return;
         };
-        match self.entities.iter_mut().find(|entity| *entity.id() == id) {
-            Some(entity) => entity.push_observation(observation),
-            None => {
-                let mut entity = Entity::new(id);
-                entity.push_observation(observation);
-                self.entities.push(entity);
-            }
+        if let Some(&slot) = self.entity_index.get(&id) {
+            self.entities[slot].push_observation(observation);
+        } else {
+            let slot = self.entities.len();
+            self.entity_index.insert(id.clone(), slot);
+            let mut entity = Entity::new(id);
+            entity.push_observation(observation);
+            self.entities.push(entity);
         }
     }
 

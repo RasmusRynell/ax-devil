@@ -65,7 +65,7 @@ export function Presence({ scopes }: { scopes: Scopes }) {
   const { cursorOptions } = useSession();
   const { participants } = useParticipants();
   const cursors = useCursors();
-  const [, measureAgain] = useReducer((count: number) => count + 1, 0);
+  const [measureTick, measureAgain] = useReducer((count: number) => count + 1, 0);
   const [spots, setSpots] = useState<Spots>(new Map());
   // Alone in the Session there is nobody to show a cursor to or to see one of.
   const inSession = participants.length > 1;
@@ -96,11 +96,22 @@ export function Presence({ scopes }: { scopes: Scopes }) {
         const spot = placeCursor(point, scopes, document);
         if (spot) next.set(id, spot);
       }
-    const same =
-      next.size === spots.size &&
-      [...next].every(([id, spot]) => spots.get(id)?.x === spot.x && spots.get(id)?.y === spot.y);
-    if (!same) setSpots(next);
-  });
+    setSpots((prev) =>
+      next.size === prev.size &&
+      [...next].every(([id, spot]) => prev.get(id)?.x === spot.x && prev.get(id)?.y === spot.y)
+        ? prev
+        : next,
+    );
+  }, [
+    inSession,
+    cursorOptions.show,
+    cursors,
+    scopes.titleBar,
+    scopes.activityBar,
+    scopes.sidebar,
+    scopes.main,
+    measureTick,
+  ]);
 
   const people = new Map(participants.map((participant) => [participant.id, participant]));
   return (

@@ -7,14 +7,9 @@ const MICROS_PER_SECOND: i64 = 1_000_000;
 /// Reads ISO timestamps using the Python plugins’ CPython 3.12 parsing and UTC conversion.
 /// Naive values mean UTC; basic and extended forms and fractional seconds are accepted.
 pub fn parse_timestamp(text: &str) -> Option<MediaTime> {
-    // The plugins replace a terminal Z before calling datetime.fromisoformat.
-    let normalized = text
-        .strip_suffix('Z')
-        .map(|prefix| format!("{prefix}+00:00"));
-    let text = normalized.as_deref().unwrap_or(text);
     let (days, date_len) = parse_date(text.as_bytes())?;
     let rest = text.get(date_len..)?;
-    if rest.is_empty() {
+    if rest.is_empty() || rest == "Z" {
         return Some(MediaTime(days * 86_400 * MICROS_PER_SECOND));
     }
     // Python permits any one Unicode character between date and time.

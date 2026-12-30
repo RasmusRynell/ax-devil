@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use foundation::{CancelToken, Cancelled};
+use foundation::{CancelToken, Cancelled, MediaTime};
 use scene::{FilterOption, FilterPolicy, Scene};
 
 use super::{Built, EventRow, History, Strings, kind_index};
@@ -49,6 +49,8 @@ pub(crate) struct HistoryBuilder {
     events_of: Vec<u8>,
     events: Vec<EventRow>,
     event_entities: Vec<u32>,
+    /// Per entity with at least one image: `(newest_image_timestamp, sample)` (later sample wins on tie).
+    latest_images: HashMap<u32, (MediaTime, u32)>,
 }
 
 impl HistoryBuilder {
@@ -67,6 +69,7 @@ impl HistoryBuilder {
             events_of: Vec::new(),
             events: Vec::new(),
             event_entities: Vec::new(),
+            latest_images: HashMap::new(),
         }
     }
 
@@ -93,6 +96,17 @@ impl HistoryBuilder {
                     self.last_run[e as usize] = self.run_log.len() as u32;
                     self.run_log.push((e, [sample, sample]));
                 }
+            }
+            if let Some(newest_ts) = entity.images.iter().map(|img| img.timestamp).max() {
+                self.latest_images
+                    .entry(e)
+                    .and_modify(|(ts, at)| {
+                        if newest_ts >= *ts {
+                            *ts = newest_ts;
+                            *at = sample;
+                        }
+                    })
+                    .or_insert((newest_ts, sample));
             }
         }
         for event in scene.events() {
@@ -153,6 +167,12 @@ impl HistoryBuilder {
         }
 
         cancel.check()?;
+        let mut latest_image_samples: Vec<(u32, u32)> = self
+            .latest_images
+            .into_iter()
+            .map(|(entity, (_, sample))| (entity, sample))
+            .collect();
+        latest_image_samples.sort_unstable_by_key(|&(entity, _)| entity);
         Ok(Built::Ready(Box::new(History {
             ids: self.ids.strings,
             words: self.words.strings,
@@ -166,6 +186,7 @@ impl HistoryBuilder {
             run_pairs,
             events: self.events,
             event_entities: self.event_entities,
+            latest_image_samples,
         })))
     }
 }

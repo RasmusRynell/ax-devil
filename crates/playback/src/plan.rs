@@ -99,6 +99,49 @@ struct Group {
     urgency: Urgency,
 }
 
+/// Keyframe groups up to this many frames (e.g. all-intra codecs and image sequences) are coalesced into
+/// aligned buckets of [`SHORT_SPAN_BUCKET`] frames so workers decode sequentially instead of seeking and flushing
+/// the decoder on every frame.
+const SHORT_GROUP_LIMIT: u64 = 4;
+const SHORT_SPAN_BUCKET: u64 = 8;
+
+/// The stable `(keyframe, end)` span partition that `frame` belongs to. Normal GOPs (`> SHORT_GROUP_LIMIT` frames)
+/// keep their exact keyframe group; tiny/all-intra groups are coalesced within aligned `SHORT_SPAN_BUCKET` chunks.
+fn span_group(keyframes: &Keyframes, frame: u64, last: u64) -> (u64, u64) {
+    let keyframe = keyframes.at_or_before(frame);
+    let end = keyframes.group_end(keyframe);
+    if end.saturating_sub(keyframe) >= SHORT_GROUP_LIMIT {
+        return (keyframe, end);
+    }
+    let bucket = (frame / SHORT_SPAN_BUCKET) * SHORT_SPAN_BUCKET;
+    let bucket_end = (bucket + SHORT_SPAN_BUCKET - 1).min(last);
+    let mut first_key = keyframe;
+    while first_key > bucket {
+        let prev = keyframes.at_or_before(first_key - 1);
+        let prev_end = keyframes.group_end(prev);
+        if prev >= bucket && prev_end.saturating_sub(prev) < SHORT_GROUP_LIMIT {
+            first_key = prev;
+        } else {
+            break;
+        }
+    }
+    let mut cur_key = keyframe;
+    let mut span_end = end;
+    while span_end < bucket_end {
+        let Some(next) = keyframes.after(cur_key) else {
+            break;
+        };
+        let next_end = keyframes.group_end(next);
+        if next_end <= bucket_end && next_end.saturating_sub(next) < SHORT_GROUP_LIMIT {
+            cur_key = next;
+            span_end = next_end;
+        } else {
+            break;
+        }
+    }
+    (first_key, span_end)
+}
+
 /// The spans that should exist now, most urgent first. For every want, the uncached frames of its prefetch window
 /// (the send window scaled to `budget_frames`, shared equally among the wants) are grouped by keyframe group; each
 /// group with missing frames gives one span from its first to its last missing frame, so a group is never decoded
@@ -122,8 +165,8 @@ pub(crate) fn plan(
         for gap in held.gaps_in(window) {
             let mut start = *gap.start();
             while start <= *gap.end() {
-                let keyframe = spec.keyframes.at_or_before(start);
-                let end = (*gap.end()).min(spec.keyframes.group_end(keyframe));
+                let (keyframe, group_end) = span_group(&spec.keyframes, start, last);
+                let end = (*gap.end()).min(group_end);
                 let urgency = (
                     want.priority,
                     rank(want.direction, playhead, nearest(&(start..=end), playhead)),

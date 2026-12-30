@@ -421,14 +421,14 @@ mod tests {
         };
         let content = |item: &WorkspaceItem, playlists: Vec<(crate::PlaylistSpan, Vec<_>)>| {
             let (playlists, entries): (Vec<_>, Vec<_>) = playlists.into_iter().unzip();
-            Content::Playlist(crate::PlaylistContent {
-                id: ContentId::of_item(&item.id),
-                item_id: item.id,
-                display_name: "Runs".into(),
-                entries: entries.concat(),
+            Content::Playlist(crate::PlaylistContent::from_parts(
+                ContentId::of_item(&item.id),
+                item.id,
+                "Runs".into(),
+                entries.concat(),
                 playlists,
-                warnings: Vec::new(),
-            })
+                Vec::new(),
+            ))
         };
         let named = |label: &str| WorkspaceItem {
             label: label.into(),

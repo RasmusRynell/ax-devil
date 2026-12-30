@@ -56,8 +56,8 @@ function HudBox({ label, sections }: { label: string; sections: readonly HudSect
     }));
     setFit(linesFit(lines, room));
   }, []);
-  // After every render, so a change of rows is measured before it is painted; the observer covers a change of room.
-  useLayoutEffect(measure);
+  // Re-measure when section/line structure changes; the ResizeObserver covers room changes without 60Hz layout reads.
+  useLayoutEffect(measure, [measure, total, sections.length]);
   useLayoutEffect(() => {
     const observer = new ResizeObserver(measure);
     if (box.current) observer.observe(box.current);

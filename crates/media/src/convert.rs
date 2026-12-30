@@ -104,6 +104,8 @@ pub(crate) fn plane_layout(
 #[derive(Default)]
 pub(crate) struct Converter {
     scaler: Option<(ScalerKey, Scaler)>,
+    /// Scratch frame reused across format conversions to avoid per-frame `av_frame_get_buffer` churn.
+    converted: Option<Video>,
 }
 
 /// What a swscale context was made for.
@@ -140,11 +142,22 @@ impl Converter {
         match delivery.via {
             None => pack(frame, &layout, &mut data)?,
             Some(target) => {
-                let mut converted = Video::empty();
+                let mut converted = match self.converted.take() {
+                    Some(existing)
+                        if existing.format() == target
+                            && existing.width() == width
+                            && existing.height() == height =>
+                    {
+                        existing
+                    }
+                    _ => Video::empty(),
+                };
                 self.scaler(source, target, color, (width, height), delivery.format)?
                     .run(frame, &mut converted)
                     .map_err(|error| format!("the frame could not be converted: {error}"))?;
-                pack(&converted, &layout, &mut data)?;
+                let packed = pack(&converted, &layout, &mut data);
+                self.converted = Some(converted);
+                packed?;
             }
         }
         VideoFrame::new(id, keyframe, layout, Bytes::from(data)).map_err(|error| error.reason)

@@ -197,7 +197,8 @@ export class Layouter {
     let reach: number;
     switch (plan.kind) {
       case Kind.Polygon:
-        return false;
+        reach = 0;
+        break;
       case Kind.Text:
       case Kind.Label:
         reach = this.labels.reach(plan, marks, record, dpr);

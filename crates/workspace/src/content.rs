@@ -6,6 +6,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 use std::{
     collections::{HashMap, HashSet},
     fmt,
+    sync::OnceLock,
 };
 
 pub use handler_api::{ImageSequence, LaneSource, OverlayRef, Settings, VideoRef};
@@ -181,6 +182,31 @@ pub fn playlist_label(item: &WorkspaceItem, span: &PlaylistSpan, several: bool) 
     }
 }
 
+/// Lazily built O(1) entry lookup by `ContentId` for large playlists. Treated as a derived cache for equality and
+/// cloning so `PlaylistContent`'s value semantics remain unchanged.
+#[derive(Default)]
+struct EntryIndex(OnceLock<HashMap<ContentId, usize>>);
+
+impl Clone for EntryIndex {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl PartialEq for EntryIndex {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for EntryIndex {}
+
+impl fmt::Debug for EntryIndex {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("EntryIndex(..)")
+    }
+}
+
 /// Several videos in order, each opened as an entry; the playlists of an item split them into runs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlaylistContent {
@@ -196,6 +222,7 @@ pub struct PlaylistContent {
     pub playlists: Vec<PlaylistSpan>,
     /// What the resolver left out of the playlist.
     pub warnings: Vec<Warning>,
+    entry_index: EntryIndex,
 }
 
 impl PlaylistContent {
@@ -211,7 +238,52 @@ impl PlaylistContent {
         for span in &mut self.playlists {
             span.id = span.id.of_other_item(item);
         }
+        self.entry_index = EntryIndex::default();
         self
+    }
+
+    /// O(1) entry lookup by `id`.
+    fn entry(&self, id: &ContentId) -> Option<&Entry> {
+        let index = self.entry_index.0.get_or_init(|| {
+            self.entries
+                .iter()
+                .enumerate()
+                .map(|(i, entry)| (entry.id.clone(), i))
+                .collect()
+        });
+        if index.len() == self.entries.len() {
+            match index.get(id) {
+                Some(&at) => {
+                    if let Some(entry) = self.entries.get(at)
+                        && entry.id == *id
+                    {
+                        return Some(entry);
+                    }
+                }
+                None => return None,
+            }
+        }
+        self.entries.iter().find(|entry| entry.id == *id)
+    }
+
+    /// Builds a [`PlaylistContent`] from its fields.
+    pub fn from_parts(
+        id: ContentId,
+        item_id: ItemId,
+        display_name: String,
+        entries: Vec<Entry>,
+        playlists: Vec<PlaylistSpan>,
+        warnings: Vec<Warning>,
+    ) -> Self {
+        Self {
+            id,
+            item_id,
+            display_name,
+            entries,
+            playlists,
+            warnings,
+            entry_index: EntryIndex::default(),
+        }
     }
 }
 
@@ -272,7 +344,11 @@ impl Content {
 
     /// The entry with this id.
     pub fn entry(&self, id: &ContentId) -> Option<&Entry> {
-        self.entries().iter().find(|entry| entry.id == *id)
+        match self {
+            Content::SeekableVideo(video) => (video.entry.id == *id).then_some(&video.entry),
+            Content::Playlist(playlist) => playlist.entry(id),
+            Content::LiveVideo(_) => None,
+        }
     }
 }
 
@@ -344,6 +420,7 @@ pub(crate) fn playlist_content(
         entries,
         playlists: spans,
         warnings: resolved.warnings,
+        entry_index: EntryIndex::default(),
     })
 }
 

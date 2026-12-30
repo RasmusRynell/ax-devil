@@ -107,6 +107,18 @@ export type ViewParts = {
   cached: PlaybackView["cached"];
 };
 
+type Opened = NonNullable<ViewParts["opened"]>;
+const detailsCache = new WeakMap<Opened, string>();
+
+function cachedVideoDetails(opened: Opened): string {
+  let cached = detailsCache.get(opened);
+  if (cached === undefined) {
+    cached = videoDetails(opened);
+    detailsCache.set(opened, cached);
+  }
+  return cached;
+}
+
 /** The view of the stream's state now. */
 export function buildView(parts: ViewParts): PlaybackView {
   const { clock, opened, inspection } = parts;
@@ -134,7 +146,7 @@ export function buildView(parts: ViewParts): PlaybackView {
     inspection,
     width: opened?.width ?? 0,
     height: opened?.height ?? 0,
-    details: opened ? videoDetails(opened) : "",
+    details: opened ? cachedVideoDetails(opened) : "",
     warnings: opened?.warnings ?? INITIAL_VIEW.warnings,
     cadence: opened?.cadence ?? null,
     cached: parts.cached,

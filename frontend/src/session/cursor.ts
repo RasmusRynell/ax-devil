@@ -64,6 +64,23 @@ export function cursorPointAt(
  * must be the target or inside it. That one rule covers a popup or dialog over it and a scroll container that has
  * clipped it out of view.
  */
+const escapeAttr = (value: string): string => value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+
+function findAnchor(root: Document, id: string): Element | undefined {
+  const slash = id.indexOf("/");
+  if (slash > 0) {
+    const pane = escapeAttr(id.slice(0, slash));
+    const inner = escapeAttr(id.slice(slash + 1));
+    const scoped = root.querySelectorAll(
+      `[data-cursor-pane="${pane}"] [data-cursor-id="${inner}"]`,
+    );
+    for (const candidate of scoped) if (nameOf(candidate as HTMLElement) === id) return candidate;
+  }
+  const direct = root.querySelectorAll(`[data-cursor-id="${escapeAttr(id)}"]`);
+  for (const candidate of direct) if (nameOf(candidate as HTMLElement) === id) return candidate;
+  return undefined;
+}
+
 export function placeCursor(
   point: CursorPoint,
   scopes: Scopes,
@@ -71,10 +88,7 @@ export function placeCursor(
 ): { x: number; y: number } | null {
   const { element } = point;
   let target: Element | undefined;
-  if (element)
-    target = [...root.querySelectorAll("[data-cursor-id]")].find(
-      (candidate) => nameOf(candidate as HTMLElement) === element.id,
-    );
+  if (element) target = findAnchor(root, element.id);
   else if (point.scope === scopeOf(scopes, point.region))
     target = root.querySelector(`[data-cursor-region="${point.region}"]`) ?? undefined;
   const rect = target?.getBoundingClientRect();

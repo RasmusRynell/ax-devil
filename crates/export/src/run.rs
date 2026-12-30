@@ -18,8 +18,12 @@ const MAX_OUTPUT: FrameSize = FrameSize {
     width: 16384,
     height: 16384,
 };
-/// FFmpeg threads of the export's decoder.
-const DECODE_THREADS: usize = 2;
+/// FFmpeg threads of the export's decoder: use available cores up to 8 so 4K/HEVC decoding does not starve.
+fn decode_threads() -> usize {
+    std::thread::available_parallelism()
+        .map_or(2, std::num::NonZero::get)
+        .clamp(2, 8)
+}
 /// How long the only frame of a one-frame video lasts, in microseconds, when the video declares no frame rate.
 const LONE_FRAME_US: i64 = 33_333;
 
@@ -119,7 +123,7 @@ fn encode(
     let mut decoder = Decoder::open(
         &spec.video,
         spec.index.clone(),
-        DECODE_THREADS,
+        decode_threads(),
         cancel.clone(),
     )
     .map_err(|interrupt| match interrupt {

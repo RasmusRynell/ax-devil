@@ -15,12 +15,12 @@ temporary file for the life of the track.
 ```
 header   "AXSC" | STORE_FORMAT_VERSION u32 LE
 records  one postcard Scene each (scene::serial::encode), back to back; record r is sample r
+history  CRC-32 then postcard: the file history (see File history), empty when too large to cache
 index    postcard: sample keys (frame numbers, µs, or both; timestamps ascend, frame numbers are unique), record boundaries, CRC-32 per record
 summary  postcard: coverage, decoder warnings, filter policy, file metadata
 identity postcard: handler, artifact version, Scene version, canonical options (the decoder's declared options with
          defaults filled in; keys it does not declare are no part of it), decoder code hash or none (plugins), source stat (size, mtime, ctime where the platform has one), source SHA-256 or none
-history  CRC-32 then postcard: the file history (see File history), empty when too large to cache
-footer   index, summary, identity and history offsets u64 LE | CRC-32 of index..history u32 LE | "AXSE"
+footer   history, index, summary and identity offsets u64 LE | CRC-32 of index..footer u32 LE | "AXSE"
 ```
 
 The tail follows the records because the digest is only known after the build: a source that changed while it was

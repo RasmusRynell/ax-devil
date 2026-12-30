@@ -1,6 +1,7 @@
 //! The DataHub JSON-RPC messages: what is sent, and what an incoming text frame can be.
 
-use serde_json::{Value, json};
+use serde::Deserialize;
+use serde_json::{Value, json, value::RawValue};
 
 use crate::error::CameraError;
 use crate::live::DataHubStamp;
@@ -23,11 +24,12 @@ pub(super) fn request(id: &str, method: &str, params: &Value) -> String {
     json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }).to_string()
 }
 
-/// One topic sample: its topic, its `data` and the rest of its envelope, once the envelope has been checked.
+/// One topic sample: its topic, its raw JSON object `data` (unparsed, so hot frames avoid DOM parse + clone +
+/// re-serialization), and the rest of its envelope, once the envelope has been checked.
 #[derive(Debug, PartialEq)]
 pub(super) struct Sample {
     pub(super) topic: String,
-    pub(super) data: Value,
+    pub(super) data: String,
     pub(super) stamp: DataHubStamp,
 }
 
@@ -41,52 +43,80 @@ pub(super) enum Incoming {
     Ignored,
 }
 
+#[derive(Deserialize)]
+struct Envelope<'a> {
+    #[serde(borrow)]
+    result: Option<&'a RawValue>,
+    #[serde(borrow)]
+    error: Option<&'a RawValue>,
+    #[serde(borrow)]
+    method: Option<&'a RawValue>,
+    #[serde(borrow)]
+    params: Option<&'a RawValue>,
+}
+
+#[derive(Deserialize)]
+struct SampleParams<'a> {
+    topic: &'a str,
+    instance: SampleInstance,
+    #[serde(borrow)]
+    data: &'a RawValue,
+    timestamp: &'a str,
+    #[serde(rename = "isHistorical")]
+    is_historical: bool,
+}
+
+#[derive(Deserialize)]
+struct SampleInstance {
+    channel_id: i64,
+}
+
 /// Classifies one text frame; anything that is not a JSON object, or a sample with a damaged envelope, is a protocol
 /// failure.
 pub(super) fn parse(text: &str) -> Result<Incoming, CameraError> {
-    let message: Value =
-        serde_json::from_str(text).map_err(|_| protocol("the camera sent invalid JSON"))?;
-    if !message.is_object() {
+    if !text.trim_start().starts_with('{') {
+        // Distinguish invalid JSON from non-object JSON with the same error classification.
+        serde_json::from_str::<&RawValue>(text)
+            .map_err(|_| protocol("the camera sent invalid JSON"))?;
         return Err(protocol(
             "the camera sent a JSON message that is not an object",
         ));
     }
+    let envelope: Envelope<'_> =
+        serde_json::from_str(text).map_err(|_| protocol("the camera sent invalid JSON"))?;
     // A camera's answer echoes the request's `method`, so an answer is told by its `result` or `error`.
-    if message.get("result").is_some() || message.get("error").is_some() {
+    if envelope.result.is_some() || envelope.error.is_some() || envelope.method.is_none() {
+        let message: Value =
+            serde_json::from_str(text).map_err(|_| protocol("the camera sent invalid JSON"))?;
         return Ok(Incoming::Response(message));
     }
-    match message.get("method") {
-        None => Ok(Incoming::Response(message)),
-        Some(method) if method == SAMPLE_METHOD => sample(&message["params"]).map(Incoming::Sample),
-        Some(_) => Ok(Incoming::Ignored),
+    let method = envelope
+        .method
+        .and_then(|raw| serde_json::from_str::<&str>(raw.get()).ok());
+    match method {
+        Some(SAMPLE_METHOD) => sample(envelope.params).map(Incoming::Sample),
+        _ => Ok(Incoming::Ignored),
     }
 }
 
 /// The envelope of a sample: a topic, an integer channel, an object `data`, a timestamp and a historical flag.
-fn sample(params: &Value) -> Result<Sample, CameraError> {
-    let topic = params["topic"].as_str().filter(|topic| !topic.is_empty());
-    let channel = params["instance"]["channel_id"].as_i64();
-    let timestamp = params["timestamp"]
-        .as_str()
-        .filter(|stamp| !stamp.is_empty());
-    match (
-        topic,
-        channel,
-        params["data"].is_object(),
-        timestamp,
-        params["isHistorical"].as_bool(),
-    ) {
-        (Some(topic), Some(channel), true, Some(timestamp), Some(historical)) => Ok(Sample {
-            topic: topic.to_owned(),
-            data: params["data"].clone(),
-            stamp: DataHubStamp {
-                channel,
-                timestamp: timestamp.to_owned(),
-                historical,
-            },
-        }),
-        _ => Err(protocol("a DataHub sample has a damaged envelope")),
+fn sample(params: Option<&RawValue>) -> Result<Sample, CameraError> {
+    let raw = params.ok_or_else(|| protocol("a DataHub sample has a damaged envelope"))?;
+    let parsed: SampleParams<'_> = serde_json::from_str(raw.get())
+        .map_err(|_| protocol("a DataHub sample has a damaged envelope"))?;
+    let data = parsed.data.get().trim_start();
+    if parsed.topic.is_empty() || parsed.timestamp.is_empty() || !data.starts_with('{') {
+        return Err(protocol("a DataHub sample has a damaged envelope"));
     }
+    Ok(Sample {
+        topic: parsed.topic.to_owned(),
+        data: parsed.data.get().to_owned(),
+        stamp: DataHubStamp {
+            channel: parsed.instance.channel_id,
+            timestamp: parsed.timestamp.to_owned(),
+            historical: parsed.is_historical,
+        },
+    })
 }
 
 /// The `result` of a response to the request `id`; an error, or a missing result, is a protocol failure.
