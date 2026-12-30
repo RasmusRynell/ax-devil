@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { scenario } from "../session/fakeScenario";
+import { recordings } from "./recordings";
 import { filteredOut, sectionsOf, tipOf, treeOf, visibleRows, type Order } from "./treeModel";
 
 const KINDS = scenario("tree-kinds");
@@ -41,6 +42,20 @@ describe("sections", () => {
       "videos",
       "playlists",
     ]);
+  });
+
+  it("keeps a pending or failed playlist outside the preceding playlist's count and fold", () => {
+    const reveal = scenario("reveal");
+    const [pending, ...rest] = treeOf(reveal.doc("resolving").workspace);
+    const [failed] = treeOf(scenario("playlist-groups").doc("empty-refused").workspace);
+    const folded = new Set([reveal.ids["other/other"]]);
+    for (const item of [pending, failed]) {
+      const groups = sectionsOf([...rest, item], ["playlists"], "workspace");
+      expect(recordings(groups, new Set(), false, "", folded)).toMatchObject([
+        { kind: "group", count: 1 },
+        { kind: "recording", row: item },
+      ]);
+    }
   });
 });
 

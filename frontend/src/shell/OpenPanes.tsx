@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useKept } from "../kit/keptState";
 import { SourceHeading } from "./SourceHeading";
 import { useCan, useSession, useSetView, useView } from "../session/session";
-import { exportOf, useExportTargets } from "../viewer/exportTargets";
+import { exportForPane, exportOf, useExportTargets } from "../viewer/exportTargets";
 import { leaves } from "../viewer/layout";
 import { focusViewer } from "../viewer/paneFocus";
 import { activated } from "../viewer/placement";
@@ -10,7 +10,6 @@ import { useClosePanes, useHidden, useViewers } from "../viewer/useViewers";
 import { paneRow } from "./rowPicture";
 import { SourcePicture } from "./SourcePicture";
 import { useTreeMenu } from "./tree/useTreeMenu";
-import type { TreeRow } from "./treeModel";
 import type { RowActions } from "./useRowActions";
 
 /** Resolve once for both the Open section and the recordings left in the reel. */
@@ -38,13 +37,24 @@ export function usePictures(actions: RowActions) {
   );
 
   useExportTargets();
-  const exporter = (row: TreeRow) =>
-    exportOf(row.item, row.info.kind === "entry" ? (row.info.entry ?? undefined) : undefined);
-  const menu = useTreeMenu(
-    (key) => tree.find((row) => row.info.key === key),
-    (row) => actions.menuOf(row, exporter(row)),
-    (row, id) => actions.choose(row, id, exporter(row)),
+  const { open, popup } = useTreeMenu(
+    ({ key, viewer }: { key: string; viewer?: number }) => {
+      if (viewer !== undefined) {
+        const pane = opened.find((p) => p.id === viewer && p.row.info.key === key);
+        if (!pane) return;
+        return { row: pane.row, exporter: exportForPane(viewer, pane.row.info.entry) };
+      }
+      const row = tree.find((candidate) => candidate.info.key === key);
+      if (!row) return;
+      const entry = row.info.kind === "entry" ? (row.info.entry ?? undefined) : undefined;
+      return { row, exporter: exportOf(row.item, entry) };
+    },
+    ({ row, exporter }) => actions.menuOf(row, exporter),
+    ({ row, exporter }, id) => actions.choose(row, id, exporter),
   );
+  const menuFor =
+    (viewer?: number) => (key: string, x: number, y: number, from: HTMLElement | null) =>
+      open({ key, viewer }, x, y, from);
   const focus = (id: number) => {
     if (!canView) return;
     setView((now) => activated(now, id));
@@ -54,7 +64,7 @@ export function usePictures(actions: RowActions) {
     session: files && session ? session : null,
     opened,
     active: active?.id,
-    menu,
+    menu: { open: menuFor(), forPane: menuFor, popup },
     focus,
     close: canClose ? (id: number) => closePanes([id]) : undefined,
   };
@@ -88,7 +98,7 @@ export function OpenPanes({ pictures, searching }: { pictures: Pictures; searchi
             row={row}
             session={session}
             onShow={() => focus(id)}
-            onMenu={menu.open}
+            onMenu={menu.forPane(id)}
             pane={{ id, active: id === active, pinned, mixed, onClose: close && (() => close(id)) }}
           />
         ))}

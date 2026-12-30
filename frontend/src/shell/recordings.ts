@@ -26,6 +26,7 @@ export function recordings(
         continue;
       }
       recording = undefined;
+      if (row.parent === null) group = undefined;
       if (info.kind === "playlist") {
         group = { kind: "group", row, count: 0 };
         rows.push(group);

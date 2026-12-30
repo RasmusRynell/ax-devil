@@ -2,7 +2,7 @@ import { Menu } from "../kit/Menu";
 import { Popup } from "../kit/Popup";
 import { useDoc, useView } from "../session/session";
 import { useRowActions, type Say } from "./useRowActions";
-import { shownBy, useExportTargets } from "../viewer/exportTargets";
+import { exportForPane, useExportTargets } from "../viewer/exportTargets";
 import { paneRow } from "./rowPicture";
 import { useHidden } from "../viewer/useViewers";
 
@@ -38,9 +38,7 @@ export function PaneMenu({
   const item = useDoc()?.workspace.items.find(({ id }) => id === at?.item);
   const row = at && item && paneRow(actions.tree, item, hidden, viewers[at.viewer]?.entry);
   const owner = row?.parent ? actions.tree.find(({ info }) => info.key === row.parent) : row;
-  // Export is the pane's own viewer's, once it has one for this row.
-  const shown = at ? shownBy(at.viewer) : undefined;
-  const exporter = shown && shown.entry === row?.info.entry ? shown.run : undefined;
+  const exporter = at && row ? exportForPane(at.viewer, row.info.entry) : undefined;
   return (
     <>
       {actions.dialogs}

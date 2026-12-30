@@ -331,6 +331,28 @@ describe("items", () => {
     leave();
   });
 
+  it("exports the pane chosen in Open when two panes show the same recording", async () => {
+    const room = await renderTree(TREE, "v-open");
+    const item = TREE.ids.v;
+    act(() => room.publish({ sidebar: room.presenter.sidebar, ...viewing(item, item) }));
+    const first = vi.fn();
+    const second = vi.fn();
+    const leave = [registerExport(1, item, item, first)];
+    const command = () =>
+      screen.getByRole("menuitem", { name: "Export video" }) as HTMLButtonElement;
+    try {
+      fireEvent.contextMenu(screen.getAllByRole("button", { name: "Focus v.mp4" })[1]);
+      expect(command().disabled).toBe(true);
+      act(() => {
+        leave.push(registerExport(2, item, item, second));
+      });
+      fireEvent.click(command());
+      expect([first.mock.calls.length, second.mock.calls.length]).toEqual([0, 1]);
+    } finally {
+      leave.forEach((release) => release());
+    }
+  });
+
   it("edits with F2, removes a top-level item with Delete and refuses a nested row", async () => {
     vi.stubGlobal(
       "fetch",

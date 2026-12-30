@@ -9,21 +9,21 @@ const NOTHING_CHECKED: ReadonlySet<string> = new Set();
  * came from, which takes the focus back when the menu goes. The row is looked up by its key on every render, so an
  * open menu follows the row's updates and goes with the row; a row with no entries draws no menu.
  */
-export function useTreeMenu<S>(
-  find: (key: string) => S | undefined,
+export function useTreeMenu<S, Key = string>(
+  find: (key: Key) => S | undefined,
   entriesOf: (row: S) => MenuEntry[],
   choose: (row: S, id: string) => void,
 ): {
-  open: (key: string, x: number, y: number, tree: HTMLElement | null) => void;
+  open: (key: Key, x: number, y: number, tree: HTMLElement | null) => void;
   popup: ReactNode;
 } {
-  const [at, setAt] = useState<{ key: string; x: number; y: number } | null>(null);
+  const [at, setAt] = useState<{ key: Key; x: number; y: number } | null>(null);
   const from = useRef<HTMLElement | null>(null);
   const close = useCallback(() => {
     setAt(null);
     from.current?.focus({ preventScroll: true });
   }, []);
-  const open = useCallback((key: string, x: number, y: number, tree: HTMLElement | null) => {
+  const open = useCallback((key: Key, x: number, y: number, tree: HTMLElement | null) => {
     from.current = tree;
     setAt({ key, x, y });
   }, []);
