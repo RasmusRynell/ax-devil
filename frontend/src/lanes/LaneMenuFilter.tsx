@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import {
   compileFilter,
   MEASURES,
@@ -25,6 +25,7 @@ import {
   type LaneState,
 } from "./lanes";
 import { Group, MakeDefault } from "./LaneMenuFields";
+import { classEnabled } from "./laneStyle";
 
 type Change = (change: Partial<LaneSettings>) => void;
 
@@ -41,7 +42,7 @@ const bounded = (ranges: MeasureRanges, measure: Measure): boolean =>
 export function changedControls(lane: LaneState): number {
   const { filter, ranges, expression } = lane.settings;
   const classes = classOptions(lane).filter(
-    (option) => (filter[option.id] ?? option.default_enabled) !== option.default_enabled,
+    (option) => classEnabled(filter, option) !== option.default_enabled,
   ).length;
   return (
     classes + MEASURES.filter((measure) => bounded(ranges, measure)).length + (expression ? 1 : 0)
@@ -73,7 +74,7 @@ function Classes({
 }) {
   const [query, setQuery] = useState("");
   if (!options.length) return null;
-  const isOn = (option: FilterOptionInfo) => filter[option.id] ?? option.default_enabled;
+  const isOn = (option: FilterOptionInfo) => classEnabled(filter, option);
   const setAll = (on: boolean) =>
     onChange({ filter: options.reduce((next, option) => withClass(next, option, on), filter) });
   const needle = query.trim().toLowerCase();
@@ -151,7 +152,6 @@ const NAMES: Record<Measure, string> = { score: "Score", confidence: "Confidence
 /**
  * The smallest and largest score and confidence to keep; sliding a thumb to either end opens that bound. Each change
  * is applied when the lane's filter still compiles with it; otherwise the previous bound stays and the refusal shows.
- * An expression that does not compile on its own is the expression field's problem: it neither marks nor refuses a bound.
  */
 function Ranges({
   expression,
@@ -162,21 +162,21 @@ function Ranges({
   ranges: MeasureRanges;
   onChange: Change;
 }) {
-  const [refused, setRefused] = useState<Partial<Record<Measure, readonly Diagnostic[]>>>({});
-  const sound = compileFilter(expression).ok;
-  const wrong = (next: MeasureRanges) => (sound ? problems(expression, next) : []);
+  const [refused, setRefused] = useState<Partial<Record<Measure, readonly Diagnostic[]>>>();
+  // A refused bound was checked against the previous expression and ranges.
+  useEffect(() => setRefused(undefined), [expression, ranges]);
 
   const update = (
     measure: Measure,
     bound: { readonly min: number | null; readonly max: number | null },
   ) => {
     const next: MeasureRanges = { ...ranges, [measure]: bound };
-    const found = wrong(next);
+    const found = problems(expression, next);
     if (found.length > 0) {
       setRefused((prev) => ({ ...prev, [measure]: found }));
       return;
     }
-    if (refused[measure]?.length) {
+    if (refused?.[measure]?.length) {
       setRefused((prev) => {
         const copy = { ...prev };
         delete copy[measure];
@@ -188,7 +188,7 @@ function Ranges({
     }
   };
 
-  const alerts = MEASURES.flatMap((measure) => refused[measure] ?? []);
+  const alerts = MEASURES.flatMap((measure) => refused?.[measure] ?? []);
 
   return (
     <Group label="Ranges">
@@ -200,7 +200,7 @@ function Ranges({
             max={1}
             step={0.01}
             value={ranges[measure]}
-            invalid={(refused[measure]?.length ?? 0) > 0}
+            invalid={(refused?.[measure]?.length ?? 0) > 0}
             onChange={(bound) => update(measure, bound)}
           />
         </FormRow>
@@ -277,7 +277,7 @@ function Expression({
           <p id={hintId} className="col-span-full m-0 text-small text-muted">
             Fields: <code className="font-mono">score</code>,{" "}
             <code className="font-mono">confidence</code>, <code className="font-mono">class</code>,{" "}
-            <code className="font-mono">id</code>, <code className="font-mono">box.w</code>,{" "}
+            <code className="font-mono">id</code>,{" "}
             <code className="font-mono">attr.&lt;name&gt;</code> · Ops:{" "}
             <code className="font-mono">== != &gt;= &lt;= &amp;&amp; || !</code>
           </p>
@@ -317,11 +317,11 @@ function activeSummary(lane: LaneState): readonly string[] {
   }
   if (expression) parts.push("Expression");
   const changed = classOptions(lane).filter(
-    (option) => (filter[option.id] ?? option.default_enabled) !== option.default_enabled,
+    (option) => classEnabled(filter, option) !== option.default_enabled,
   );
   if (changed.length === 1) {
     const [only] = changed;
-    const enabled = filter[only.id] ?? only.default_enabled;
+    const enabled = classEnabled(filter, only);
     parts.push(`${only.label} ${enabled ? "shown" : "hidden"}`);
   } else if (changed.length > 1) {
     parts.push(`${changed.length} classes changed`);

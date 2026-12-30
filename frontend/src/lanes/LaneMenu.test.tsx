@@ -64,22 +64,19 @@ describe("lane menu", () => {
       expect(onChange).toHaveBeenLastCalledWith({ theme: "night" });
       show({ look: { themes: [], features: ALL_FEATURES } });
       expect(screen.queryByRole("combobox", { name: "Theme" })).toBeNull();
-      show({
-        settings: { ...LANE_SETTINGS, theme: "night" },
-        look: { themes: ["night"], features: 0 },
-      });
+      show({ look: { themes: ["night"], features: 0 } });
       pickOption(screen.getByRole("combobox", { name: "Theme" }), "Default");
       expect(onChange).toHaveBeenLastCalledWith({ theme: null });
     });
 
     it("switches features on and off by name, and resets them only when one is off", () => {
-      const { onChange, show } = setup();
+      const { onChange } = setup();
       expect(screen.getAllByRole("checkbox")).toHaveLength(9);
       const reset = screen.getByRole("button", { name: "Reset" }) as HTMLButtonElement;
       expect(reset.disabled).toBe(true);
       fireEvent.click(box("Class names"));
       expect(onChange).toHaveBeenLastCalledWith({ hidden: 0b100 });
-      show({ settings: { ...LANE_SETTINGS, hidden: 0b101 } });
+      fireEvent.click(box("Object outlines"));
       expect(box("Object outlines").checked).toBe(false);
       expect(box("Object IDs").checked).toBe(true);
       expect(reset.disabled).toBe(false);
@@ -176,15 +173,6 @@ describe("lane menu", () => {
       });
       expect(labels()).toEqual(["gone.json (missing)", "Standard (default)", "Tracking", "Good"]);
     });
-  });
-
-  it("hides the lane and applies its settings to all lanes from any tab", () => {
-    const { onHide, onApplyAll } = setup();
-    tab("Timing");
-    fireEvent.click(screen.getByRole("button", { name: "Hide lane" }));
-    fireEvent.click(screen.getByRole("button", { name: "Apply to all lanes" }));
-    expect(onHide).toHaveBeenCalledTimes(1);
-    expect(onApplyAll).toHaveBeenCalledTimes(1);
   });
 
   it("applies nothing while the lane's catalog is loading or failed", () => {

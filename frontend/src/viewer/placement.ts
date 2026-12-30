@@ -47,13 +47,6 @@ const viewerOf = (item: string, entry: string | undefined, pinned: boolean): Vie
   ...(entry && { entry }),
 });
 
-/**
- * Places newly added content by the same preview rule as ordinary Open. Without a front pane, split the largest.
- */
-export function autoPlace(view: View, item: string, entry?: string): View | undefined {
-  return open(view, item, entry);
-}
-
 /** Ordinary Open creates a fresh preview, replacing the front preview or splitting beside a pinned pane. */
 export function open(view: View, item: string, entry?: string): View | undefined {
   const front = frontPane(view);

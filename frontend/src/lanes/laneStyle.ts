@@ -44,6 +44,11 @@ function maskOf(style: LaneStyleWire): ClassMask {
   return mask;
 }
 
+/** Only explicit toggles override decoder defaults. Plugin option ids can also name inherited properties. */
+export function classEnabled(filter: LaneSettings["filter"], option: FilterOptionInfo): boolean {
+  return Object.hasOwn(filter, option.id) ? filter[option.id] : option.default_enabled;
+}
+
 /**
  * How the lane looks: the part of its settings that decides the pixels, with the class toggles resolved against the
  * file's filter options (`options`, from the lane's Ready status). The catalog choice is not part of it.
@@ -55,7 +60,7 @@ export function styleOf(
 ): LaneStyleWire {
   const enabled: number[] = [];
   options.forEach((option, index) => {
-    if (settings.filter[option.id] ?? option.default_enabled) enabled.push(index);
+    if (classEnabled(settings.filter, option)) enabled.push(index);
   });
   const filter = withRanges(settings.expression, settings.ranges);
   return {

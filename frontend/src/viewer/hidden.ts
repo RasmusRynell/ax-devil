@@ -15,12 +15,18 @@ export const NOTHING_HIDDEN: Hidden = {
 };
 
 /** The slots visible without a playlist override, including lanes whose display name varies by clip. */
-export function visibleSlots(entry: EntryInfo, hidden: Hidden): string[] {
+export function visibleSlots(
+  entry: Pick<EntryInfo, "id" | "lanes" | "slots">,
+  hidden: Hidden,
+): string[] {
   return (entry.slots ?? entry.lanes).filter((_, i) => !hidden.lane(entry.id, entry.lanes[i]));
 }
 
 /** Keep the full selection across partial matches. No match leaves the clip's own visibility intact. */
-export function keptVisibility(entry: EntryInfo, kept: string[]): Hidden | undefined {
+export function keptVisibility(
+  entry: Pick<EntryInfo, "lanes" | "slots">,
+  kept: string[],
+): Hidden | undefined {
   const slots = entry.slots ?? entry.lanes;
   const selected = new Set(kept);
   const labels = new Set(entry.lanes.filter((_, i) => selected.has(slots[i])));

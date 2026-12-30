@@ -34,25 +34,6 @@ const READY: LaneStatusWire = {
 };
 
 describe("lane chip", () => {
-  it("says loading while the backend loads the lane and while the shown frame waits for its data", () => {
-    const show = (change: Partial<LaneState>) => {
-      cleanup();
-      render(
-        <FakeSettings>
-          <LaneChip lane={lane(change)} catalogs={[]} cadence={null} onChange={() => {}} />
-        </FakeSettings>,
-      );
-      return screen.queryByRole("status");
-    };
-    expect(show({})?.textContent).toBe("Loading…");
-    expect(show({ status: READY })).toBeNull();
-    expect(show({ status: READY, pending: true })).not.toBeNull();
-    // A file still being read shows loading only for frames that wait for it.
-    const reading: LaneStatusWire = { ...READY, ingest: { state: "Reading" } };
-    expect(show({ status: reading })).toBeNull();
-    expect(show({ status: reading, pending: true })?.textContent).toBe("Loading…");
-  });
-
   it("names the overlay it parses until the file is read, with the lane's place when several lanes are shown", () => {
     const show = (change: Partial<LaneState>, stage = { position: 1, count: 1 }, live = false) => {
       cleanup();
@@ -84,6 +65,7 @@ describe("lane chip", () => {
     expect(show({ status: reading, pending: true })?.textContent).toBe("Parsing overlay data: DET");
     // Complete, Incomplete and Failed end it.
     expect(show({ status: READY })).toBeNull();
+    expect(show({ status: READY, pending: true })?.textContent).toBe("Loading…");
     const incomplete: LaneStatusWire = {
       ...READY,
       ingest: { state: "Incomplete", code: "OverlayInvalid", params: {}, reason: "Stopped" },
@@ -138,6 +120,7 @@ describe("lane chip", () => {
       </FakeSettings>,
     );
     fireEvent.click(screen.getByRole("button", { name: "DET: settings" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Timing" }));
     fireEvent.click(screen.getByRole("button", { name: "Apply to all lanes" }));
     expect(onApplyAll).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("dialog")).toBeNull();

@@ -1,13 +1,13 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import type { ComponentProps, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { DEFAULT_SETTINGS, FakeSettings } from "../client/fakeSettings";
 import type { Picked } from "../lanes/contract";
 import { LANE_DEFAULTS } from "../lanes/fakeOpened";
 import { PLAYBACK_PROTOCOL } from "../stream/protocol";
 import type { Geometry } from "../playback/renderer";
-import type { VideoCanvas } from "../playback/VideoCanvas";
-import type { Connect, Incoming } from "../stream/wire";
+import { VideoCanvas } from "../playback/VideoCanvas";
+import type { Connect } from "../stream/wire";
 import { scenario } from "../session/fakeScenario";
 import { FakeSocket } from "../session/fakeSession";
 import { SessionProvider, useDoc } from "../session/session";
@@ -16,16 +16,8 @@ import { pluginRegistry } from "../plugins/registry";
 import { NO_ACTIONS, ViewerActionsContext, type ViewerActions } from "./actions";
 import { useFrontViewer } from "./useViewers";
 
-// What the canvas was last given; the picture needs WebGL, and this suite is about what the live viewer does with it.
-const canvas = vi.hoisted(() => ({
-  props: undefined as ComponentProps<typeof VideoCanvas> | undefined,
-}));
-vi.mock("../playback/VideoCanvas", () => ({
-  VideoCanvas: (props: ComponentProps<typeof VideoCanvas>) => {
-    canvas.props = props;
-    return null;
-  },
-}));
+// The canvas needs WebGL. Drive the viewer through its drawing and selection callbacks.
+vi.mock("../playback/VideoCanvas", () => ({ VideoCanvas: vi.fn(() => null) }));
 
 const SELECTION = { lane: 0, source: 0, entity: "7" };
 const PICKED: Picked = {
@@ -45,11 +37,15 @@ const offer = (next: ViewerActions | ((now: ViewerActions) => ViewerActions)) =>
   registry.current = typeof next === "function" ? next(registry.current) : next;
 };
 
-let tell: (incoming: Incoming) => void = () => {};
-const connect: Connect = (onIncoming) => {
-  tell = onIncoming;
-  return { send: () => {}, close: () => {} };
-};
+const connect = vi.fn<Connect>(() => ({ send: () => {}, close: () => {} }));
+
+function register(...args: Parameters<typeof pluginRegistry.addVideo>) {
+  let remove: () => void;
+  act(() => {
+    remove = pluginRegistry.addVideo(...args);
+  });
+  return () => remove();
+}
 
 function Viewer(): ReactNode {
   useFrontViewer();
@@ -74,19 +70,21 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  connect.mockClear();
+  vi.mocked(VideoCanvas).mockClear();
   vi.unstubAllGlobals();
   FakeSocket.reset();
 });
 
-/** The geometry of what is drawn: it reports the outlines of the picked objects. */
 const geometry = () =>
   ({
-    zoomAt: vi.fn(),
+    pick: () => null,
+    pictures: () => [],
+    zoomAt: (viewport) => viewport,
+    panBy: (viewport) => viewport,
     boxes: vi.fn(() => []),
     reference: () => undefined,
-  }) as unknown as Geometry & {
-    boxes: ReturnType<typeof vi.fn>;
-  };
+  }) satisfies Geometry;
 
 describe("live viewer objects", () => {
   beforeEach(async () => {
@@ -98,8 +96,8 @@ describe("live viewer objects", () => {
       </SessionProvider>,
     );
     await act(async () => {});
-    act(() => FakeSocket.rooms.get("room-1")?.show(scenario("live-video")));
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    await act(async () => FakeSocket.rooms.get("room-1")?.show(scenario("live-video")));
+    const [tell] = connect.mock.calls[0];
     act(() =>
       tell({
         type: "message",
@@ -115,7 +113,7 @@ describe("live viewer objects", () => {
   });
 
   it("shows a default-on overlay registered after opening and respects manual toggles", () => {
-    const remove = pluginRegistry.addVideo("example", {
+    const remove = register("example", {
       id: "auto",
       title: "Automatic",
       live: true,
@@ -125,8 +123,8 @@ describe("live viewer objects", () => {
       },
     });
     try {
-      fireEvent.click(screen.getByLabelText("Objects: settings"));
       expect(screen.getByText("Mounted automatically")).toBeTruthy();
+      fireEvent.click(screen.getByLabelText("Objects: settings"));
       fireEvent.click(screen.getByText("Automatic"));
       expect(screen.queryByText("Mounted automatically")).toBeNull();
       fireEvent.click(screen.getByText("Automatic"));
@@ -138,7 +136,7 @@ describe("live viewer objects", () => {
 
   it("lets a live lane show and remove only overlays that support live video", () => {
     const dispose = vi.fn();
-    const remove = pluginRegistry.addVideo("events", {
+    const remove = register("events", {
       id: "live",
       title: "Scene Events",
       live: true,
@@ -147,7 +145,7 @@ describe("live viewer objects", () => {
         return dispose;
       },
     });
-    const removeOffline = pluginRegistry.addVideo("events", {
+    const removeOffline = register("events", {
       id: "offline",
       title: "Seek to event",
       render: () => {},
@@ -168,7 +166,7 @@ describe("live viewer objects", () => {
   });
 
   it("outlines an object picked on the live video and shows its page in the media tools, and a hovered object gets its chip", () => {
-    const props = () => canvas.props as ComponentProps<typeof VideoCanvas>;
+    const props = () => vi.mocked(VideoCanvas).mock.lastCall![0];
     const shown = geometry();
     act(() => props().onDrawn?.(shown));
 

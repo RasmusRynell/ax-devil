@@ -4,12 +4,6 @@ import { describe, expect, it } from "vite-plus/test";
 import { compareRows, rowDifferences } from "./canonical/compare";
 import { ROOT, builtIn, hiddenBits, render } from "./canonical/render";
 
-// The built-in v4 catalogs against the reference app's canonical Drawing Instructions (fixtures/oracle), the way the
-// Rust oracle test compared v3: every row matched one to one, 2e-5 on numbers.
-
-/** Rows that legitimately differ, by `catalog/file`, with the reason. Every entry is a decision to review. */
-const EXCEPTIONS: readonly { file: string; kind: string; reason: string }[] = [];
-
 interface OracleFile {
   sheet: string;
   hidden: string[];
@@ -27,8 +21,7 @@ function differences(catalog: string, file: string): string[] {
   const { rows, report } = render(builtIn(catalog), expected.sheet, hiddenBits(expected.hidden));
   const found = compareRows(expected.instructions, rows);
   if (report.total() > 0) found.push(`${report.total()} marks skipped`);
-  const allowed = EXCEPTIONS.filter((e) => e.file === `${catalog}/${file}`);
-  return found.filter((message) => !allowed.some((e) => message.startsWith(`${e.kind}:`)));
+  return found;
 }
 
 /** The six built-ins, in the picker's order. */
@@ -59,14 +52,5 @@ describe("the comparison", () => {
     expect(rowDifferences("boxes", [box], [{ ...box, x: 0.1 + 1e-5 }])).toEqual([]);
     expect(rowDifferences("boxes", [box], [{ ...box, x: 0.1001 }])).toHaveLength(2);
     expect(rowDifferences("boxes", [box, box], [box])).toHaveLength(1);
-  });
-});
-
-describe("oracle exceptions", () => {
-  it("names a file that exists", () => {
-    for (const { file } of EXCEPTIONS) {
-      const [catalog, name] = file.split("/");
-      expect(oracleFiles(catalog)).toContain(name);
-    }
   });
 });

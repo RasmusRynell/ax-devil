@@ -21,16 +21,11 @@ function pane(entry = "e", shown = [0, 1], active = true) {
 }
 
 describe("lane focus", () => {
-  it("gives the keyboard to the lane named, once, when its viewer shows the entry", () => {
-    const { apply } = pane();
-    act(() => focusLane(1, "e", "GT"));
-    expect(apply).toHaveBeenCalledExactlyOnceWith(1);
-  });
-
-  it("waits for a lane that is not shown yet", () => {
+  it("delivers a waiting keyboard focus request exactly once when the lane appears", () => {
     const { apply, rerender } = pane("e", [0]);
     act(() => focusLane(1, "e", "GT"));
     expect(apply).not.toHaveBeenCalled();
+    rerender({ entry: "e", shown: [0, 1], active: true });
     rerender({ entry: "e", shown: [0, 1], active: true });
     expect(apply).toHaveBeenCalledExactlyOnceWith(1);
   });

@@ -3,7 +3,6 @@ import type { Layout, View, ViewerView } from "../generated/api";
 import { EMPTY_VIEW } from "../session/views";
 import { allLeaves, leaves } from "./layout";
 import {
-  autoPlace,
   close,
   closePlugin,
   leftWithout,
@@ -60,11 +59,6 @@ describe("ordinary Open", () => {
     expect(itemsOf(open(viewOf(1, ["a", true]), "a")!)).toEqual(["a", "a"]);
   });
 
-  it("automatically places an added item in the active preview, or beside its pin", () => {
-    expect(itemsOf(autoPlace(viewOf(1, ["a"], ["b"]), "c")!)).toEqual(["c", "b"]);
-    expect(itemsOf(autoPlace(viewOf(1, ["a", true], ["b"]), "c")!)).toEqual(["a", "c", "b"]);
-  });
-
   it("opens to the right of a pinned pane in front, and never replaces it", () => {
     const next = open(viewOf(1, ["a", true], ["b"]), "c")!;
     expect(itemsOf(next)).toEqual(["a", "c", "b"]);
@@ -74,20 +68,19 @@ describe("ordinary Open", () => {
 
   it("opens beside the largest pane when none is in front, whatever it holds", () => {
     const view = { ...viewOf(undefined, ["a"], ["b"]), layout: row(pane(1), pane(2), 2000) };
-    expect(itemsOf(autoPlace(view, "c")!)).toEqual(["a", "b", "c"]);
-    expect(itemsOf(open({ ...view, active: 7 }, "c")!)).toEqual(["a", "b", "c"]);
+    expect(itemsOf(open(view, "c")!)).toEqual(["a", "b", "c"]);
   });
 
   it("refuses a ninth pane, but replaces a preview in a full window", () => {
     const eight = viewOf(8, ...Array.from({ length: 8 }, (_, n): [string] => [`v${n}`]));
-    expect(open(eight, "x")).toMatchObject({ viewers: { 9: { item: "x" } } });
+    const replaced = open(eight, "x")!;
+    expect(itemsOf(replaced)).toEqual(["v0", "v1", "v2", "v3", "v4", "v5", "v6", "x"]);
+    expect(replaced.viewers[replaced.active!]?.item).toBe("x");
     const pinned = viewOf(
       8,
       ...Array.from({ length: 8 }, (_, n): [string, boolean] => [`v${n}`, true]),
     );
     expect(open(pinned, "x")).toBeUndefined();
-    expect(itemsOf(autoPlace(eight, "x")!)).toHaveLength(8);
-    expect(autoPlace(pinned, "x")).toBeUndefined();
   });
 });
 
@@ -168,9 +161,12 @@ describe("plugin panes", () => {
     const stacked = moved(withVideo, "scene-3d.map", 1, "bottom");
     expect(stacked.active).toBe(1);
     expect(stacked.layout).toMatchObject({ type: "split", axis: "column" });
+    const adjusted = resized(stacked, [], 3500, () => true);
+    expect(adjusted.layout).toMatchObject({ share: 3500 });
+    expect(allLeaves(adjusted.layout)).toEqual([1, "scene-3d.map"]);
 
     // Closing the video leaves the plugin pane filling the layout; closing the plugin empties it.
-    const onlyPlugin = close(stacked, [1]);
+    const onlyPlugin = close(adjusted, [1]);
     expect(onlyPlugin.layout).toEqual({ type: "plugin", view: "scene-3d.map" });
     expect(closePlugin(onlyPlugin, "scene-3d.map").layout).toBeUndefined();
   });

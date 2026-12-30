@@ -61,9 +61,12 @@ function Host() {
 async function follow() {
   const room = FakeSocket.host("watch");
   room.show(s);
-  const show = (entryId: string) =>
-    room.publish({ sidebar: room.presenter.sidebar, ...viewing([ids.list, { entry: entryId }]) });
-  show(ids["list/A"]);
+  const show = (entry: string, frame?: number) => {
+    const clock =
+      frame === undefined ? undefined : { frame, playing: false, speedCenti: 100, atUs: 0 };
+    room.publish({ sidebar: room.presenter.sidebar, ...viewing([ids.list, { entry, clock }]) });
+  };
+  show(ids["list/A"], 12);
   window.sessionStorage.setItem(
     "ax-devil.credential",
     JSON.stringify({ kind: "join", session: room.id, secret: room.secret }),
@@ -75,7 +78,7 @@ async function follow() {
       </FakeSettings>
     </SessionProvider>,
   );
-  await screen.findByRole("slider", { name: "Timeline" });
+  expect(await screen.findByRole("slider", { name: "Timeline" })).toHaveProperty("value", "12");
   // The screen has subscribed to its session by now; a stream that ends before that is not shown until the next render.
   await act(async () => {});
   return { show };
@@ -108,7 +111,7 @@ describe("a following window on a playlist", () => {
     await act(async () => {});
     await act(async () => sockets[0]({ type: "closed", code: 4403 }));
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(await screen.findByRole("slider", { name: "Timeline" })).toBeTruthy();
+    expect(await screen.findByRole("slider", { name: "Timeline" })).toHaveProperty("value", "0");
     expect(tickets().at(-1)).toMatchObject({ entry: ids["list/B"] });
   });
 });

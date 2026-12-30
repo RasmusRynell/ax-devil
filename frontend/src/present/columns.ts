@@ -30,7 +30,8 @@ export const MOTION_STATES = ["moving", "stationary", "unknown"] as const;
 
 const encoder = new TextEncoder();
 const strict = new TextDecoder("utf-8", { fatal: true });
-const lenient = new TextDecoder();
+// A leading U+FEFF belongs to the string, including when it is part of an entity id.
+const lenient = new TextDecoder("utf-8", { ignoreBOM: true });
 
 const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, n) => {
   let c = n;
