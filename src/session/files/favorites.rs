@@ -12,6 +12,7 @@ use handler_api::{Form, Settings};
 use std::{collections::BTreeMap, io, path::Path, sync::Arc};
 use workspace::intake::{self, LiveDefaults, NewLive, NewLiveOverlay};
 
+mod disk;
 #[cfg(test)]
 mod tests;
 
@@ -185,7 +186,12 @@ impl WorkspaceFiles {
         let Some(storage) = self.storage.clone() else {
             return Ok(Vec::new());
         };
-        tokio::task::spawn_blocking(move || storage.recents.favorites()).await?
+        tokio::task::spawn_blocking(move || {
+            let saved = storage.recents.favorites::<disk::Saved>()?;
+            disk::validate(&saved)?;
+            Ok(saved.into_iter().map(Favorite::from).collect())
+        })
+        .await?
     }
 
     pub(crate) async fn change_favorites(
@@ -202,7 +208,9 @@ impl WorkspaceFiles {
         tokio::task::spawn_blocking(move || {
             let list = storage
                 .recents
-                .update_favorites(|list: &mut Vec<Favorite>| {
+                .update_favorites(|list: &mut Vec<disk::Saved>| {
+                    // Refuse to rewrite a file containing an unsafe or ambiguous launch.
+                    disk::validate(list)?;
                     let index = |id: &str| {
                         list.iter()
                             .position(|item| item.id == id)
@@ -210,17 +218,20 @@ impl WorkspaceFiles {
                     };
                     match change {
                         FavoriteChange::Create { name, launch } => {
-                            list.push(favorite(
-                                ItemId::generate().to_string(),
-                                &name,
-                                launch,
-                                &plugins,
-                                &defaults,
-                            )?);
+                            list.push(
+                                favorite(
+                                    ItemId::generate().to_string(),
+                                    &name,
+                                    launch,
+                                    &plugins,
+                                    &defaults,
+                                )?
+                                .into(),
+                            );
                         }
                         FavoriteChange::Edit { id, name, launch } => {
                             let at = index(&id)?;
-                            list[at] = favorite(id, &name, launch, &plugins, &defaults)?;
+                            list[at] = favorite(id, &name, launch, &plugins, &defaults)?.into();
                         }
                         FavoriteChange::Remove { id } => {
                             list.remove(index(&id)?);
@@ -229,7 +240,7 @@ impl WorkspaceFiles {
                     Ok(())
                 })?;
             revisions.send_modify(|revision| *revision += 1);
-            Ok(list)
+            Ok(list.into_iter().map(Favorite::from).collect())
         })
         .await?
     }

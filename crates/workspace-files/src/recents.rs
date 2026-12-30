@@ -1,7 +1,7 @@
 //! The recent workspaces list: a small lenient JSON file shared by every window and backend of the user.
 
 use crate::{disk::write_file, document::normalize};
-use serde::{Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::{
     fs::{self, OpenOptions},
@@ -10,6 +10,14 @@ use std::{
 };
 
 const MOST: usize = 8;
+const FAVORITES_VERSION: u32 = 1;
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Favorites<T> {
+    version: u32,
+    favorites: Vec<T>,
+}
 
 /// A workspace file opened or saved lately.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -131,7 +139,22 @@ impl Recents {
     /// The owner's favorites, kept beside recent workspaces. Never overwrite a damaged file as empty.
     pub fn favorites<T: DeserializeOwned>(&self) -> io::Result<Vec<T>> {
         match fs::read(self.favorites_file()) {
-            Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+            Ok(bytes) => {
+                // A newer version can change the entire shape of a launch or the list itself.
+                #[derive(Deserialize)]
+                struct Header {
+                    version: u32,
+                }
+                let Header { version } = serde_json::from_slice(&bytes)?;
+                if version != FAVORITES_VERSION {
+                    return Err(io::Error::new(
+                        io::ErrorKind::Unsupported,
+                        format!("Unsupported favorites version {version}"),
+                    ));
+                }
+                let file: Favorites<T> = serde_json::from_slice(&bytes)?;
+                Ok(file.favorites)
+            }
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
             Err(error) => Err(error),
         }
@@ -146,8 +169,12 @@ impl Recents {
         let _lock = lock_file(&path)?;
         let mut favorites = self.favorites()?;
         change(&mut favorites)?;
-        write_file(&path, &serde_json::to_value(&favorites)?)?;
-        Ok(favorites)
+        let file = Favorites {
+            version: FAVORITES_VERSION,
+            favorites,
+        };
+        write_file(&path, &serde_json::to_value(&file)?)?;
+        Ok(file.favorites)
     }
 
     fn favorites_file(&self) -> PathBuf {
