@@ -1,6 +1,45 @@
 use super::*;
 
 #[test]
+fn unreadable_grants_neither_authorize_old_tokens_nor_get_overwritten() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("plugin-grants.json");
+    let data = dir.path().join("image");
+    fs::write(&data, b"picture").unwrap();
+    let store = GrantStore::new(Some(file.clone()));
+    let original =
+        r#"{"version":1,"grants":[{"id":"issued","plugin":"view","kind":"file","path":PATH}]}"#
+            .replace(
+                "PATH",
+                &serde_json::to_string(&data.canonicalize().unwrap()).unwrap(),
+            );
+    for unreadable in [
+        "{",
+        r#"{"version":1,"grants":[{}]}"#,
+        r#"{"version":2,"grants":[],"new_field":true}"#,
+    ] {
+        fs::write(&file, &original).unwrap();
+        assert_eq!(
+            store
+                .read("view", "issued", None, None, None)
+                .unwrap()
+                .bytes,
+            b"picture"
+        );
+        fs::write(&file, unreadable).unwrap();
+        assert!(store.read("view", "issued", None, None, None).is_err());
+        assert!(store.create("view", &data, GrantKind::File).is_err());
+        store.retain_plugins(&[]);
+        assert_eq!(fs::read_to_string(&file).unwrap(), unreadable);
+    }
+    fs::write(&file, original).unwrap();
+    assert_eq!(
+        store.create("view", &data, GrantKind::File).unwrap().grant,
+        "issued"
+    );
+}
+
+#[test]
 fn grants_persist_deduplicate_and_isolate_across_plugins() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("scan");
