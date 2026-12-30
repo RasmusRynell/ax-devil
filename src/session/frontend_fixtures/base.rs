@@ -1,6 +1,7 @@
 //! Scenarios that need no items.
 
 use super::{Build, Recording, Scene, content};
+use api_types::GuestPluginFrontend;
 use serde_json::json;
 
 /// The scenarios of this file.
@@ -12,6 +13,15 @@ pub(super) const SCENARIOS: &[(&str, Build)] = &[("empty", empty)];
 fn empty() -> Recording {
     let mut scene = Scene::new();
     let mut recording = Recording::initial(&scene);
+    // Sharing plugin views and reloading the plugin both change the Guest projection without changing the Doc.
+    for (name, token) in [("plugin-views", "tok1"), ("plugin-reload", "tok2")] {
+        let frontend = GuestPluginFrontend {
+            id: "demo".into(),
+            url: format!("/plugins/{token}/entry.js"),
+            settings: serde_json::Map::from_iter([("mode".into(), json!("a"))]),
+        };
+        recording.state_with_frontends(name, scene.session(), Some(&[frontend]));
+    }
     let rename = |name: &str| content("renameWorkspace", json!({ "name": name, "epoch": 0 }));
     let names = [
         (rename("Review 0"), "review-0"),

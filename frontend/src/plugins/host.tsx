@@ -142,11 +142,8 @@ export function PluginHost({ loader = defaultLoader }: { loader?: PluginLoader }
           const mod = await loader(fe.url);
           if (entry.controller.signal.aborted) return;
           const cleanup = await mod.activate?.(ctx);
-          if (typeof cleanup === "function") {
-            if (entry.controller.signal.aborted) cleanup();
-            else entry.disposers.push(cleanup);
-          }
-          pluginRegistry.setError(pluginId, null);
+          if (typeof cleanup === "function") ctx.onDispose(cleanup);
+          if (!entry.controller.signal.aborted) pluginRegistry.setError(pluginId, null);
         } catch (err) {
           if (entry.controller.signal.aborted) return;
           disposePlugin(pluginId, entry);

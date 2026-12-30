@@ -18,7 +18,9 @@ mod viewer;
 
 use super::{project::audience_of, project::project_in, saved::Saved, wire};
 use crate::test_support::TestApp;
-use api_types::{Audience, DocWire, SeatAccess, SessionCommand, WorkspaceCommand};
+use api_types::{
+    Audience, DocWire, GuestPluginFrontend, SeatAccess, SessionCommand, WorkspaceCommand,
+};
 use outcomes::Outcomes;
 use scene::Scene;
 use serde::Serialize;
@@ -86,10 +88,22 @@ impl Recording {
     /// Records `session` as the state `name`, projected for the owner and for a Guest. A state recorded twice must
     /// be the same Doc: a step may lead to a state the scenario built directly.
     fn state(&mut self, name: &str, session: &SessionState) {
+        self.state_with_frontends(name, session, None);
+    }
+
+    fn state_with_frontends(
+        &mut self,
+        name: &str,
+        session: &SessionState,
+        plugin_frontends: Option<&[GuestPluginFrontend]>,
+    ) {
         let audience = |host_details| {
             project_in(
                 &session.doc,
-                super::project::ProjectOptions::for_audience(Audience { host_details }),
+                super::project::ProjectOptions {
+                    audience: Audience { host_details },
+                    plugin_frontends,
+                },
                 &self.environment,
             )
         };

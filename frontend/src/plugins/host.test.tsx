@@ -1,17 +1,20 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { AccessContext } from "../client/access";
 import { DEFAULT_SETTINGS, FakeSettings } from "../client/fakeSettings";
+import { ChangesProvider } from "../client/resource";
 import type { PluginsInfo } from "../generated/api";
-import { FakeSocket } from "../session/fakeSession";
-import { SessionProvider } from "../session/session";
+import { INITIAL_VIEW } from "../playback/view";
+import { scenario } from "../session/fakeScenario";
+import { FakeSocket, openJoinLink } from "../session/fakeSession";
+import { SessionProvider, useSession } from "../session/session";
 import { PluginHost, type PluginLoader } from "./host";
-import { PluginViewsProvider } from "./listing";
-import { AmbientPluginLayer, PluginMountHost } from "./mounts";
+import { PluginViewsProvider, usePluginListing } from "./listing";
+import { PluginMountHost, VideoPluginMountHost } from "./mounts";
 import { pluginRegistry, setPluginTokens } from "./registry";
-import type { PluginContext } from "./types";
+import type { MountContext, PluginContext, VideoMountContext } from "./types";
 
-function pluginsWith(frontend: string | undefined): PluginsInfo {
+function pluginsWith(frontend: string): PluginsInfo {
   return {
     plugins: [
       {
@@ -34,28 +37,33 @@ function pluginsWith(frontend: string | undefined): PluginsInfo {
 }
 
 function stubBackend(info: PluginsInfo) {
+  const list = vi.fn(async () => ({ ok: true, status: 200, json: async () => info }));
   vi.stubGlobal("WebSocket", FakeSocket);
   vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    if (url.endsWith("/api/plugins")) {
-      return Promise.resolve({ ok: true, status: 200, json: async () => info });
-    }
+    if (new URL(url, location.href).pathname === "/api/plugins") return list();
     return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
   });
+  return list;
 }
 
 function renderHost(loader: PluginLoader, owner = true) {
-  return render(
-    <AccessContext.Provider value={{ owner }}>
-      <FakeSettings state={DEFAULT_SETTINGS}>
-        <SessionProvider>
-          <PluginViewsProvider>
-            <PluginHost loader={loader} />
-          </PluginViewsProvider>
-        </SessionProvider>
-      </FakeSettings>
-    </AccessContext.Provider>,
-  );
+  return renderHook(() => ({ seat: useSession().state, listing: usePluginListing() }), {
+    wrapper: ({ children }) => (
+      <AccessContext.Provider value={{ owner }}>
+        <FakeSettings state={DEFAULT_SETTINGS}>
+          <ChangesProvider>
+            <SessionProvider>
+              <PluginViewsProvider>
+                <PluginHost loader={loader} />
+                {children}
+              </PluginViewsProvider>
+            </SessionProvider>
+          </ChangesProvider>
+        </FakeSettings>
+      </AccessContext.Provider>
+    ),
+  });
 }
 
 afterEach(() => {
@@ -73,108 +81,123 @@ describe("PluginHost", () => {
     const loader: PluginLoader = vi.fn(async () => ({
       activate(ctx: PluginContext) {
         ctx.ui.mount("sidebar", { id: "panel", title: "Panel", render: () => {} });
+        ctx.styles.addSheet("body { --demo-active: yes; }");
         ctx.onDispose(disposed);
       },
     }));
 
-    const view = renderHost(loader, true);
+    const activeStyle = () => getComputedStyle(document.body).getPropertyValue("--demo-active");
+    const view = renderHost(loader);
     await waitFor(() => {
       expect(pluginRegistry.getSnapshot().sidebar.map((m) => m.fullId)).toEqual(["demo.panel"]);
     });
 
+    expect(activeStyle()).toBe("yes");
     view.unmount();
+    expect(activeStyle()).toBe("");
     expect(disposed).toHaveBeenCalledTimes(1);
     expect(pluginRegistry.getSnapshot().sidebar).toEqual([]);
   });
 
   it("does not activate for a Guest seat even when HTTP access is Owner", async () => {
     const room = FakeSocket.host("watch");
-    window.sessionStorage.setItem(
-      "ax-devil.credential",
-      JSON.stringify({ kind: "join", session: room.id, secret: room.secret }),
-    );
+    openJoinLink(room.link);
     stubBackend(pluginsWith("/plugins/tok1/entry.js"));
     const loader: PluginLoader = vi.fn(async () => ({ activate: vi.fn() }));
 
-    renderHost(loader, true);
-    await waitFor(() => expect(FakeSocket.sockets.length).toBeGreaterThan(0));
-    await act(async () => {
-      await Promise.resolve();
-      await Promise.resolve();
+    const { result } = renderHost(loader);
+    await waitFor(() => {
+      expect(result.current.seat).toBe("guest");
+      expect(result.current.listing.frontends).toHaveLength(1);
     });
     expect(loader).not.toHaveBeenCalled();
-    expect(pluginRegistry.getSnapshot().sidebar).toEqual([]);
   });
 
-  it("activates read-only for a Guest seat when pluginViews is enabled and refuses mutations", async () => {
+  it("loads only the shared Guest views, read-only, across reload and revocation without a Doc edit", async () => {
     const room = FakeSocket.host("watch");
-    room.pluginViews = true;
-    const origDoc = room.shown.doc.bind(room.shown);
-    room.shown.doc = (ownerSeat: boolean) => ({
-      ...origDoc(ownerSeat),
-      pluginFrontends: ownerSeat
-        ? []
-        : [{ id: "demo", url: "/plugins/tok1/entry.js", settings: { mode: "a" } }],
+    openJoinLink(room.link);
+    const list = stubBackend(pluginsWith("/plugins/owner/entry.js"));
+    const activate = vi.fn((ctx: PluginContext) => {
+      ctx.ui.mount("sidebar", { id: "panel", title: "Panel", render: () => {} });
+      ctx.commands.register({ id: "cmd", title: "Cmd", run: () => {} });
     });
-    window.sessionStorage.setItem(
-      "ax-devil.credential",
-      JSON.stringify({ kind: "join", session: room.id, secret: room.secret }),
-    );
-    stubBackend(pluginsWith("/plugins/tok1/entry.js"));
-    let captured: PluginContext | null = null;
-    const loader: PluginLoader = vi.fn(async () => ({
-      activate(ctx: PluginContext) {
-        captured = ctx;
-        ctx.ui.mount("sidebar", { id: "panel", title: "Panel", render: () => {} });
-        ctx.commands.register({ id: "cmd", title: "Cmd", run: () => {} });
-      },
-    }));
+    const loader = vi.fn(async (_url: string) => ({ activate }));
+    const project = (state: string, pluginViews: boolean) =>
+      act(() => {
+        room.pluginViews = pluginViews;
+        FakeSocket.latest.emit({
+          type: "doc",
+          docRev: room.docRev,
+          doc: scenario("empty").doc(state, "guest"),
+        });
+        room.share();
+      });
 
-    renderHost(loader, false);
-    await waitFor(() => {
-      expect(pluginRegistry.getSnapshot().sidebar.map((m) => m.fullId)).toEqual(["demo.panel"]);
-    });
+    const { result } = renderHost(loader, false);
+    await waitFor(() => expect(result.current.seat).toBe("guest"));
+    expect(result.current.listing).toMatchObject({ frontends: [], commands: [], failed: 0 });
+    expect(loader).not.toHaveBeenCalled();
+    project("plugin-views", true);
+    await waitFor(() => expect(activate).toHaveBeenCalledTimes(1));
+    const [guest] = activate.mock.calls[0];
+    expect(pluginRegistry.getSnapshot().sidebar.map((m) => m.fullId)).toEqual(["demo.panel"]);
     expect(pluginRegistry.getSnapshot().commands).toEqual([]);
-    expect(captured!.readOnly).toBe(true);
-    expect(captured!.settings.get()).toEqual({ mode: "a" });
-    await expect(captured!.settings.set({ mode: "b" })).rejects.toThrow("shared guest session");
-    await expect(captured!.state.set({ k: 1 })).rejects.toThrow("shared guest session");
-    await expect(captured!.files.pick({ mode: "file" })).rejects.toThrow("shared guest session");
+    expect(guest.readOnly).toBe(true);
+    expect(guest.settings.get()).toEqual({ mode: "a" });
+    await expect(guest.settings.set({ mode: "b" })).rejects.toThrow("shared guest session");
+    await expect(guest.state.set({ k: 1 })).rejects.toThrow("shared guest session");
+    await expect(guest.files.pick({ mode: "file" })).rejects.toThrow("shared guest session");
 
-    act(() => {
-      room.pluginViews = false;
-      room.share();
-    });
-    await waitFor(() => {
-      expect(pluginRegistry.getSnapshot().sidebar).toEqual([]);
-    });
+    project("plugin-reload", true);
+    await waitFor(() => expect(activate).toHaveBeenCalledTimes(2));
+    expect(loader).toHaveBeenLastCalledWith("/plugins/tok2/entry.js");
+    expect(guest.signal.aborted).toBe(true);
+    project("initial", false);
+    expect(result.current.listing.frontends).toEqual([]);
+    expect(pluginRegistry.getSnapshot().sidebar).toEqual([]);
+    expect(list).not.toHaveBeenCalled();
   });
 
-  it("rolls back partial contributions and records the error when activate rejects", async () => {
+  it("rolls back a failed reload and retains its error when the old activation finishes", async () => {
     stubBackend(pluginsWith("/plugins/tok1/entry.js"));
     const disposed = vi.fn();
-    const loader: PluginLoader = vi.fn(async () => ({
-      async activate(ctx: PluginContext) {
+    let finish!: (dispose: () => void) => void;
+    const loader: PluginLoader = async (url) => ({
+      async activate(ctx) {
+        if (url === "/plugins/tok1/entry.js")
+          return new Promise<() => void>((resolve) => {
+            finish = resolve;
+          });
         ctx.ui.mount("sidebar", { id: "partial", title: "Partial", render: () => {} });
         ctx.commands.register({ id: "cmd", title: "Cmd", run: () => {} });
         ctx.onDispose(disposed);
         throw new Error("boom during activate");
       },
-    }));
+    });
 
-    renderHost(loader, true);
+    renderHost(loader);
+    await waitFor(() => expect(finish).toBeDefined());
+    stubBackend(pluginsWith("/plugins/tok2/entry.js"));
+    act(() => FakeSocket.latest.emit({ type: "changed", topic: "plugins", revision: 2 }));
     await waitFor(() => {
       expect(pluginRegistry.getSnapshot().errors.get("demo")).toBe("boom during activate");
     });
     expect(disposed).toHaveBeenCalledTimes(1);
     expect(pluginRegistry.getSnapshot().sidebar).toEqual([]);
     expect(pluginRegistry.getSnapshot().commands).toEqual([]);
+    const lateDispose = vi.fn();
+    await act(async () => finish(lateDispose));
+    expect(lateDispose).toHaveBeenCalledOnce();
+    expect(pluginRegistry.getSnapshot().errors.get("demo")).toBe("boom during activate");
   });
 });
 
 describe("PluginMountHost", () => {
   it("recovers from a render error when a working render prop is provided", () => {
-    const broken = () => {
+    const aborted = vi.fn();
+    const broken = (el: HTMLElement, ctx: MountContext) => {
+      ctx.signal.addEventListener("abort", aborted);
+      el.textContent = "partial";
       throw new Error("render failed");
     };
     const working = (el: HTMLElement) => {
@@ -183,55 +206,71 @@ describe("PluginMountHost", () => {
 
     const { rerender } = render(<PluginMountHost name="demo.panel" render={broken} />);
     expect(screen.getByRole("alert").textContent).toContain("render failed");
+    expect(aborted).toHaveBeenCalledOnce();
+    expect(screen.queryByText("partial")).toBeNull();
 
     rerender(<PluginMountHost name="demo.panel" render={working} />);
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByText("recovered")).toBeTruthy();
   });
+
+  it("releases a failed video overlay and its picture listeners before the next resize", () => {
+    const aborted = vi.fn();
+    const resized = vi.fn();
+    const viewer = {
+      viewer: 1,
+      item: "item",
+      entry: "entry",
+      stream: {
+        getSnapshot: () => INITIAL_VIEW,
+        shown: () => undefined,
+        subscribe: () => () => {},
+        seek: vi.fn(),
+      },
+    };
+    const broken = (el: HTMLElement, ctx: VideoMountContext) => {
+      ctx.signal.addEventListener("abort", aborted);
+      ctx.pictureRect.onChange(resized);
+      ctx.setCapture(true);
+      el.textContent = "partial";
+      throw new Error("overlay failed");
+    };
+    const overlay = (width: number) => (
+      <VideoPluginMountHost
+        name="demo.overlay"
+        render={broken}
+        viewer={viewer}
+        live={false}
+        slot="main"
+        pictureRect={{ x: 0, y: 0, width, height: 50 }}
+      />
+    );
+    const { rerender } = render(overlay(100));
+    expect(screen.getByRole("alert").textContent).toContain("overlay failed");
+    expect(aborted).toHaveBeenCalledOnce();
+    expect(screen.queryByText("partial")).toBeNull();
+    rerender(overlay(200));
+    expect(resized).not.toHaveBeenCalled();
+  });
 });
 
-describe("setPluginTokens and AmbientPluginLayer", () => {
+describe("setPluginTokens", () => {
   it("restores overlapping CSS token overrides independently of disposal order", () => {
     const root = document.documentElement.style;
     root.setProperty("--accent", "#111111");
-    const disposeA = setPluginTokens({ "--accent": "#aa0000" });
+    const disposeA = setPluginTokens({ "--accent": "#aa0000", "--holiday-glow": "1" });
     const disposeB = setPluginTokens({ "--accent": "#00bb00" });
     expect(root.getPropertyValue("--accent")).toBe("#00bb00");
+    expect(root.getPropertyValue("--holiday-glow")).toBe("1");
 
     // Disposing A first must keep B's value intact.
     disposeA();
     expect(root.getPropertyValue("--accent")).toBe("#00bb00");
+    expect(root.getPropertyValue("--holiday-glow")).toBe("");
 
     // Disposing B restores the original baseline, not A's defunct value.
     disposeB();
     expect(root.getPropertyValue("--accent")).toBe("#111111");
     root.removeProperty("--accent");
-  });
-
-  it("positions multiple ambient mount wrappers over the same viewport", () => {
-    const removeA = pluginRegistry.addAmbient("demo", {
-      id: "a",
-      render: (el) => {
-        el.textContent = "layer-a";
-      },
-    });
-    const removeB = pluginRegistry.addAmbient("demo", {
-      id: "b",
-      render: (el) => {
-        el.textContent = "layer-b";
-      },
-    });
-    try {
-      render(<AmbientPluginLayer />);
-      const layer = screen.getByTestId("ambient-plugin-layer");
-      expect(layer.children).toHaveLength(2);
-      for (const child of Array.from(layer.children)) {
-        expect(child.className).toContain("absolute");
-        expect(child.className).toContain("inset-0");
-      }
-    } finally {
-      removeA();
-      removeB();
-    }
   });
 });
