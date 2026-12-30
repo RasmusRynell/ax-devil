@@ -36,10 +36,6 @@ export class QuadSink implements PrimitiveSink {
     this.out.clear();
   }
 
-  endLayer(index: number): void {
-    this.out.endLayer(index);
-  }
-
   private use(
     stroke: number,
     width: number,

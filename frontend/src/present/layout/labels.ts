@@ -97,11 +97,6 @@ export class Labels {
     );
   }
 
-  /** Forget the runs measured so far; the next pass measures them again. */
-  discardRuns(): void {
-    this.cache.discard();
-  }
-
   private fontFor(plan: MarkPlan, weight: number, pixels: number): FontHandle {
     const slot = plan.index * 4 + weight;
     let font = this.fonts[slot];
@@ -142,7 +137,8 @@ export class Labels {
     const base = record * 12;
     const plain = plan.kind === Kind.Text;
     // Without a background the box is the ink and the origin alone; texts have none.
-    const inkOnly = plan.background === null;
+    const background = (words[base + Rec.Flags] & Flag.Fill) !== 0 ? words[base + Rec.Fill] : 0;
+    const inkOnly = (background & 0xff) === 0;
     const size = sizes.of(plan, Len.Size);
     const padX = sizes.of(plan, Len.PadX);
     const padY = sizes.of(plan, Len.PadY);
@@ -207,7 +203,7 @@ export class Labels {
     const placed = plan.place[this.chosen];
     if (plain) sink.text(record, this.x, this.y, placed, size);
     else sink.label(record, this.x, this.y, placed, size, padX, padY, radius, gap);
-    this.emit(marks, base, first, count, size, radius, dpr, plain, hasBars, sink);
+    this.emit(marks, first, count, size, radius, dpr, inkOnly ? 0 : background, hasBars, sink);
     return true;
   }
 
@@ -259,20 +255,17 @@ export class Labels {
 
   private emit(
     marks: MarkBuffer,
-    base: number,
     first: number,
     count: number,
     size: number,
     radius: number,
     dpr: number,
-    plain: boolean,
+    background: number,
     hasBars: boolean,
     sink: PrimitiveSink,
   ): void {
     const { box, cache, runEntry } = this;
-    const flags = marks.words[base + Rec.Flags];
-    const background = marks.words[base + Rec.Fill];
-    if (!plain && (flags & Flag.Fill) !== 0 && (background & 0xff) > 0)
+    if (background !== 0)
       sink.rect(
         box.x,
         box.y,

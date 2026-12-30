@@ -68,11 +68,6 @@ export class RunCache {
     this.fontIds.clear();
   }
 
-  /** Forget everything at the next `begin`: runs measured on a page that drops glyphs are missing some. */
-  discard(): void {
-    this.generation = -1;
-  }
-
   /** The number that stands for `font` in `run`; valid until the next reset of the page. */
   fontId(font: FontHandle): number {
     let id = this.fontIds.get(font);

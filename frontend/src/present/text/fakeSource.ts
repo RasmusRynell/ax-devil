@@ -8,6 +8,7 @@ import type { FontHandle, Glyph, TextSource } from "./source";
  */
 export class FakeText implements TextSource {
   generation = 0;
+  readonly overflowed = false;
   dropOverflow = false;
   private readonly fonts = new Map<string, { handle: FontHandle; glyphs: Map<number, Glyph> }>();
   private readonly owner = new Map<FontHandle, Map<number, Glyph>>();

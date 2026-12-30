@@ -21,7 +21,6 @@ import {
 /** A mark being built: expressions are lowered after every variable's type is settled, then land here. */
 interface Draft {
   type: MarkName;
-  layer: number;
   index: number;
   pointer: string;
   fields: Partial<Record<FieldName, Compiled>>;
@@ -35,7 +34,6 @@ interface Draft {
 
 /** The layer a mark belongs to, as marks need it. */
 export interface LayerContext {
-  readonly index: number;
   readonly relations: boolean;
   readonly scope: Scope;
 }
@@ -254,7 +252,6 @@ export function compileMark(
   if (!object) return null;
   const draft: Draft = {
     type,
-    layer: layer.index,
     index,
     pointer,
     fields: {},

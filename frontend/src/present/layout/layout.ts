@@ -68,22 +68,25 @@ export class Layouter {
   ): void {
     this.report = report;
     this.faults.clear();
-    try {
-      this.passes(marks, catalog, cols, view, sink);
-    } catch (error) {
-      if (!(error instanceof AtlasFull)) throw error;
-      const text = this.text;
-      const dropping = text.dropOverflow;
-      text.reset();
-      text.dropOverflow = true;
+    const text = this.text;
+    const dropping = text.dropOverflow;
+    // A previous retry may have cached blank glyphs. Only a new page invalidates all of them,
+    // including the per-font tables. Keep the current page during a shared multi-lane retry.
+    if (!text.overflowed || dropping) {
       try {
-        // Rows that failed before the page filled up stay failed and are not counted again.
         this.passes(marks, catalog, cols, view, sink);
-      } finally {
-        text.dropOverflow = dropping;
-        // Runs measured while glyphs were dropped lack some; the next pass measures them again.
-        this.labels.discardRuns();
+        return;
+      } catch (error) {
+        if (!(error instanceof AtlasFull)) throw error;
       }
+    }
+    text.reset();
+    text.dropOverflow = true;
+    try {
+      // Rows that failed before the page filled up stay failed and are not counted again.
+      this.passes(marks, catalog, cols, view, sink);
+    } finally {
+      text.dropOverflow = dropping;
     }
   }
 
@@ -114,13 +117,8 @@ export class Layouter {
     this.sizes.view(view.width, view.height, view.zoom, program);
     this.sizes.nums = marks.nums;
     sink.begin();
-    let at = 0;
-    for (let layer = 0; layer < marks.layerCount; layer++) {
-      const end = marks.layerEnd[layer];
-      for (; at < end; at++)
-        this.record(program.marks[marks.words[at * 12 + Rec.Spec]], marks, at, cols, view, sink);
-      sink.endLayer(layer);
-    }
+    for (let at = 0; at < marks.count; at++)
+      this.record(program.marks[marks.words[at * 12 + Rec.Spec]], marks, at, cols, view, sink);
   }
 
   private record(
@@ -449,7 +447,7 @@ export class Layouter {
     head[3] = (ey - uy * length + ux * spread) / view.height;
     head[4] = (ex - ux * length + uy * spread) / view.width;
     head[5] = (ey - uy * length - ux * spread) / view.height;
-    sink.polygon(head, 0, 3, view.width, view.height, 0, 0, false, (stroke | 0xff) >>> 0);
+    sink.polygon(head, 0, 3, view.width, view.height, 0, 0, false, stroke);
     return true;
   }
 }

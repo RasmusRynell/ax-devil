@@ -255,7 +255,6 @@ class CatalogCompiler {
       }
       const scope = relations ? RELATION : ENTITY;
       const spec = {
-        index,
         feature,
         relations,
         when: null as Scalar | null,
@@ -273,7 +272,7 @@ class CatalogCompiler {
           this.session,
           mark,
           pointerTo(pointerTo(at, "marks"), markIndex),
-          { index, relations, scope },
+          { relations, scope },
           this.markCount++,
         );
         if (made) spec.marks.push(made);

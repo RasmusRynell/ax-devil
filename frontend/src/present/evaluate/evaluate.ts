@@ -88,11 +88,9 @@ export function evaluate(
   const kept = rows.rows;
   for (let i = 0; i < rows.count; i++) computeVars(catalog, kept[i], theme);
   for (const layer of program.layers) {
-    if (!layer.never && (style.hidden & layer.featureBit) === 0) {
-      if (layer.relations) writeLayerRows(layer, rows.relations, rows.relationCount, true, report);
-      else writeLayerRows(layer, kept, rows.count, false, report);
-    }
-    out.endLayer(layer.index);
+    if (layer.never || (style.hidden & layer.featureBit) !== 0) continue;
+    if (layer.relations) writeLayerRows(layer, rows.relations, rows.relationCount, true, report);
+    else writeLayerRows(layer, kept, rows.count, false, report);
   }
   if (faults.any) out.compact(faults);
 }

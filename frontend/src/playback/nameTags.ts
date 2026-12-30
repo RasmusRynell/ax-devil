@@ -124,6 +124,5 @@ export class NameTags {
         text.dropOverflow = false;
       }
     }
-    sink.endLayer(0);
   }
 }
