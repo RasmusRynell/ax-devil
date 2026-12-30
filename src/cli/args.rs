@@ -20,6 +20,9 @@ use handlers::Handlers;
 use serde_json::Value;
 use std::{ffi::OsString, path::Path, sync::Arc};
 
+// Resolver setting keys also become clap IDs. A dot cannot occur in a setting key.
+const SUBCOMMAND_CONFIG_ID: &str = "subcommand.config";
+
 /// Reads the process arguments; prints help, a version or a usage error and exits when that is what was asked for.
 pub(super) fn parse(handlers: &Handlers) -> Cli {
     try_parse_from(handlers, std::env::args_os()).unwrap_or_else(|error| error.exit())
@@ -33,13 +36,10 @@ where
 {
     let matches = command(handlers).try_get_matches_from(args)?;
     let mut global = Global::from_arg_matches(&matches)?;
-    if let Some((name, local)) = matches.subcommand() {
-        let config = local.get_one::<std::path::PathBuf>("local_config").cloned();
-        global.config = if matches!(name, "clear-cache" | "catalog") {
-            config
-        } else {
-            config.or(global.config)
-        };
+    if let Some((_, local)) = matches.subcommand()
+        && let Some(config) = local.get_one::<std::path::PathBuf>(SUBCOMMAND_CONFIG_ID)
+    {
+        global.config = Some(config.clone());
     }
     if let Some(("playlist", playlist)) = matches.subcommand() {
         // The derive knows no resolver, so it cannot read this subcommand; the options every command takes it can.
@@ -48,8 +48,7 @@ where
             command: Some(playlist_command_of(handlers, playlist)?),
         });
     }
-    let cli = Cli::from_arg_matches(&matches)?;
-    let mut cli = cli;
+    let mut cli = Cli::from_arg_matches(&matches)?;
     cli.global = global;
     if let Some(Command::Local {
         video,
@@ -230,7 +229,7 @@ fn command(handlers: &Handlers) -> clap::Command {
         .subcommand(playlist_command(handlers))
         .mut_subcommands(|command| {
             command.arg(
-                Arg::new("local_config")
+                Arg::new(SUBCOMMAND_CONFIG_ID)
                     .long("config")
                     .global(true)
                     .value_name("PATH")

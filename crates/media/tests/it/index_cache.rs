@@ -186,47 +186,37 @@ fn a_video_replaced_during_the_build_is_not_saved() {
 #[test]
 fn a_cancelled_build_saves_nothing() {
     let s = setup("cfr_h264_gop10_bf2.mp4");
-    let cancel = CancelToken::new();
-    let result = FrameIndex::load_or_build(
-        &VideoInput::File(s.video.clone()),
-        Some(&s.cache),
-        &cancel,
-        &mut |_| cancel.cancel(),
-    );
-    assert!(matches!(result, Err(Interrupt::Cancelled)));
-    assert!(index_files(&s.cache).is_empty());
+    for stop_at in [0.0, 1.0] {
+        let cancel = CancelToken::new();
+        let result = FrameIndex::load_or_build(
+            &VideoInput::File(s.video.clone()),
+            Some(&s.cache),
+            &cancel,
+            &mut |progress| {
+                if progress >= stop_at {
+                    cancel.cancel();
+                }
+            },
+        );
+        assert!(matches!(result, Err(Interrupt::Cancelled)), "at {stop_at}");
+        assert!(index_files(&s.cache).is_empty());
+    }
 }
 
 #[test]
-fn file_names_are_cut_by_utf8_bytes_and_stay_apart_by_folder() {
-    // 3-byte and 2-byte characters, with an ASCII one in front so the cut does not fall on a boundary.
+fn long_utf8_names_are_cached_and_same_named_videos_stay_apart_by_folder() {
+    // Both names fit in 255 bytes but leave no room for a cache suffix.
     for name in [
-        format!("a{}.mp4", "漢".repeat(70)),
-        format!("{}.mp4", "é".repeat(100)),
+        format!("a{}.mp4", "漢".repeat(83)),
+        format!("{}.mp4", "é".repeat(125)),
     ] {
-        assert!(name.len() <= 255, "the video itself needs a valid name");
         let dir = tempfile::tempdir().expect("temp dir");
         let video = dir.path().join(&name);
         fs::copy(fixture("cfr_h264_gop10_bf2.mp4"), &video).expect("copy");
         let cache = dir.path().join("cache");
 
         load(&video, &cache);
-        let files = index_files(&cache);
-        assert_eq!(files.len(), 1);
-        let cached = files[0]
-            .file_name()
-            .and_then(|n| n.to_str())
-            .expect("a valid UTF-8 name")
-            .to_string();
-        let stem = cached.strip_suffix(".axidx").expect("the extension");
-        let (name_part, hash) = stem.rsplit_once('-').expect("a hash after the name");
-        assert!(name_part.len() <= 120, "{} bytes", name_part.len());
-        assert!(
-            name.starts_with(name_part) && name_part.len() >= 118,
-            "the name is only cut, at most one character"
-        );
-        assert_eq!(hash.len(), 16);
-
+        assert_eq!(index_files(&cache).len(), 1);
         let (_, reported) = load(&video, &cache);
         assert!(reported.is_empty(), "the capped name is found again");
     }

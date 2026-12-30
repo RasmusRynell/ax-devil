@@ -22,8 +22,8 @@ const HEAD_BYTES: usize = MAGIC.len() + 2 + FINGERPRINT_BYTES;
 const FIXED_BODY_BYTES: usize = 4 + 4 + 4 + 8 + 8 + 8 + 8 + 8;
 /// The folder under the cache folder that holds the index files.
 pub const INDEX_FOLDER: &str = "frame-index";
-/// The extension of an index file.
-pub const INDEX_EXTENSION: &str = "axidx";
+const INDEX_EXTENSION: &str = "axidx";
+const HASH_BYTES: usize = 8;
 /// The longest part of an index file name taken from the video's own name, in UTF-8 bytes.
 const NAME_BYTES: usize = 120;
 
@@ -184,6 +184,25 @@ impl<'a> Reader<'a> {
     }
 }
 
+fn valid_name_char(c: char) -> bool {
+    !c.is_control() && !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+}
+
+/// Whether `name` has the filename format of an index in [`INDEX_FOLDER`].
+pub fn is_index_file(name: &str) -> bool {
+    let Some((stem, INDEX_EXTENSION)) = name.rsplit_once('.') else {
+        return false;
+    };
+    let Some((video, hash)) = stem.rsplit_once('-') else {
+        return false;
+    };
+    !video.is_empty()
+        && video.len() <= NAME_BYTES
+        && video.chars().all(valid_name_char)
+        && hash.len() == 2 * HASH_BYTES
+        && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 /// Where the index of the video at `canonical` lives: `<cache_dir>/frame-index/<name>-<hash>.axidx`, where the name
 /// is the video's file name cut to at most 120 UTF-8 bytes on a character boundary, and the hash is the first 16
 /// hex digits of the SHA-256 of the whole canonical path, which tells apart files of the same name.
@@ -194,24 +213,14 @@ pub(crate) fn path_for(cache_dir: &Path, canonical: &Path) -> PathBuf {
         .unwrap_or_default();
     let name: String = name
         .chars()
-        .map(|c| {
-            if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
-                '_'
-            } else {
-                c
-            }
-        })
+        .map(|c| if valid_name_char(c) { c } else { '_' })
         .scan(0, |used, c| {
             *used += c.len_utf8();
             (*used <= NAME_BYTES).then_some(c)
         })
         .collect();
     let digest = Sha256::digest(canonical.as_os_str().as_encoded_bytes());
-    let hash: String = digest
-        .iter()
-        .take(8)
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    let hash = foundation::hex(&digest[..HASH_BYTES]);
     cache_dir
         .join(INDEX_FOLDER)
         .join(format!("{name}-{hash}.{INDEX_EXTENSION}"))

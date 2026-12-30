@@ -497,20 +497,6 @@ async fn plugins_installed_updated_and_removed_through_the_registry_are_listed_a
 }
 
 #[test]
-fn utilities_use_only_their_local_config() {
-    for command in [vec!["clear-cache"], vec!["catalog", "list"]] {
-        let mut root = vec!["--config", "root.json"];
-        root.extend(&command);
-        assert_eq!(parse(&root).unwrap().global.config, None);
-        root.extend(["--config", "local.json"]);
-        assert_eq!(
-            parse(&root).unwrap().global.config,
-            Some(PathBuf::from("local.json"))
-        );
-    }
-}
-
-#[test]
 fn local_rejects_missing_files_and_directories_before_launch() {
     let folder = tempfile::tempdir().unwrap();
     let video = folder.path().join("video.mp4");

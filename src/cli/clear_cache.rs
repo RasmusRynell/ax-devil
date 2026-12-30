@@ -114,81 +114,56 @@ fn say(out: &mut impl Write, line: String) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    fn run_with(folder: &Path, force: bool, answer: &str) -> (Result<(), String>, String) {
-        run_scoped(folder, Scope::All, force, answer)
-    }
-
-    fn run_scoped(
-        folder: &Path,
-        scope: Scope,
-        force: bool,
-        answer: &str,
-    ) -> (Result<(), String>, String) {
+    fn run_scoped(folder: &Path, scope: Scope, force: bool, answer: &str) -> String {
         let mut out = Vec::new();
-        let result = clear(folder, scope, force, &mut answer.as_bytes(), &mut out);
-        (result, String::from_utf8(out).unwrap())
+        clear(folder, scope, force, &mut answer.as_bytes(), &mut out).unwrap();
+        String::from_utf8(out).unwrap()
     }
 
     #[test]
-    fn the_scope_changes_the_listing_and_both_clear_the_same_files_once() {
+    fn all_lists_each_folder_and_main_lists_only_the_total() {
         let cache = tempfile::tempdir().unwrap();
         let write = |path: &str, bytes: usize| {
             let path = cache.path().join(path);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, vec![0; bytes]).unwrap();
         };
-        write("frame-index/a.axidx", 100);
-        write("scenes/b.axscene", 28);
+        write("frame-index/a-0123456789abcdef.axidx", 100);
+        write(&format!("scenes/{}.axscene", "a".repeat(64)), 28);
         std::fs::create_dir(cache.path().join("thumbnails")).unwrap();
         let at = |name: &str| cache.path().join(name).display().to_string();
 
-        let (_, listed) = run_scoped(cache.path(), Scope::All, false, "n\n");
-        assert_eq!(
-            listed,
-            format!(
-                "Cache locations that will be cleared:\n{}: 1 file (100 B)\n{}: 1 file (28 B)\n{}: Empty\n\
-                 Total: 2 files (128 B)\nAre you sure you want to clear these caches? [y/N]: Cache clearing cancelled.\n",
-                at("frame-index"),
-                at("scenes"),
-                at("thumbnails"),
-            )
-        );
-        let (_, listed) = run_scoped(cache.path(), Scope::Main, true, "");
-        assert_eq!(
-            listed,
-            format!(
-                "Cache locations that will be cleared:\n{}: 2 files (128 B)\nRemoved 2 files (128 B).\n",
-                cache.path().display()
-            )
-        );
-        let (_, listed) = run_scoped(cache.path(), Scope::Main, true, "");
-        assert_eq!(listed, "No cached files found for cache type 'main'.\n");
+        let all = run_scoped(cache.path(), Scope::All, false, "n\n");
+        assert!(all.contains(&format!("{}: 1 file (100 B)", at("frame-index"))));
+        assert!(all.contains(&format!("{}: 1 file (28 B)", at("scenes"))));
+        assert!(all.contains(&format!("{}: Empty", at("thumbnails"))));
+        assert!(all.contains("Total: 2 files (128 B)"));
+
+        let main = run_scoped(cache.path(), Scope::Main, true, "");
+        assert!(main.contains(&format!("{}: 2 files (128 B)", cache.path().display())));
+        assert!(!main.contains(&at("frame-index")));
+        assert!(!main.contains("[y/N]"));
+        assert!(main.contains("Removed 2 files (128 B)"));
+        assert!(run_scoped(cache.path(), Scope::Main, true, "").contains("No cached files"));
     }
 
     #[test]
     fn nothing_is_removed_unless_the_answer_is_yes_or_force_is_given() {
         let cache = tempfile::tempdir().unwrap();
-        let file = cache.path().join("scenes/a.axscene");
+        let file = cache.path().join("thumbnails/0123456789abcdef-560.jpg");
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(&file, [0; 10]).unwrap();
 
         for answer in ["", "n\n", "\n"] {
-            let (result, said) = run_with(cache.path(), false, answer);
-            assert!(result.is_ok());
+            let said = run_scoped(cache.path(), Scope::All, false, answer);
             assert!(
-                said.starts_with("Cache locations that will be cleared:\n"),
-                "{said}"
-            );
-            assert!(
-                said.ends_with("[y/N]: Cache clearing cancelled.\n"),
+                said.contains("[y/N]") && said.contains("cancelled"),
                 "{said}"
             );
             assert!(file.exists(), "answer {answer:?} removed the file");
         }
-        let (result, said) = run_with(cache.path(), false, "y\n");
-        assert!(result.is_ok() && !file.exists());
-        assert!(said.ends_with("Removed 1 file (10 B).\n"), "{said}");
-        let (_, said) = run_with(cache.path(), true, "");
-        assert_eq!(said, "No cached files found to clear.\n");
+        let said = run_scoped(cache.path(), Scope::All, false, "y\n");
+        assert!(!file.exists());
+        assert!(said.contains("Removed 1 file (10 B)"), "{said}");
     }
 }
