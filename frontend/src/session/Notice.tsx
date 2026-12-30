@@ -10,6 +10,7 @@ import type { SessionState } from "./sessionState";
 
 /** What each way a session or a connection can end says to the person in it. */
 export const ENDINGS: Record<Ending, string> = {
+  left: "You left the session.",
   stopped: "The owner stopped sharing.",
   ownerGone: "The owner left and did not come back.",
   replaced: "Opened in another tab.",

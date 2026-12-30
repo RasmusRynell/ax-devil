@@ -1,7 +1,7 @@
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { readyLane } from "../inspect/fakeFileAnswer";
 import { useDifferences } from "../lanes/LaneMenuDiff";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { FakeSocket } from "../session/fakeSession";
 import { scenario } from "../session/fakeScenario";
@@ -52,7 +52,10 @@ const [A, B] = [s.ids["list/A"], s.ids["list/B"]];
 
 it("crosses empty videos in both directions and pauses at the near end's first changed frame", async () => {
   const clips = await Promise.all([setup(), setup(), setup()]);
-  for (const { server } of clips) server.open(20);
+  for (const { server, stream } of clips) {
+    server.open(20);
+    stream.play();
+  }
   const runs = [
     { start: 3, end: 6 },
     { start: 12, end: 17 },
@@ -78,6 +81,9 @@ it("crosses empty videos in both directions and pauses at the near end's first c
   function Playlist() {
     const [entry, choose] = useState("0");
     const index = Number(entry);
+    // The viewer still has the outgoing stream when it sees the new entry.
+    const [playing, arrive] = useState(index);
+    useEffect(() => arrive(index), [index]);
     return (
       <PlaylistSteps
         value={{
@@ -87,12 +93,14 @@ it("crosses empty videos in both directions and pauses at the near end's first c
           next: index < 2 ? String(index + 1) : undefined,
         }}
       >
-        <Buttons index={index} />
+        <Buttons index={playing} />
       </PlaylistSteps>
     );
   }
   render(<Playlist />);
   fireEvent.click(screen.getByRole("button", { name: "First difference in next video" }));
+  expect(clips[0].stream.getSnapshot()).toMatchObject({ playhead: 0, playing: true });
+  expect(clips[1].stream.getSnapshot()).toMatchObject({ playhead: 0, playing: false });
   expect(clips[2].stream.getSnapshot()).toMatchObject({ playhead: 3, playing: false });
   fireEvent.click(screen.getByRole("button", { name: "Last difference in previous video" }));
   expect(clips[0].stream.getSnapshot()).toMatchObject({ playhead: 12, playing: false });
@@ -126,10 +134,10 @@ describe("video viewer entries", () => {
     );
     flushFrames();
   };
-  const mount = async (sent: ClientMessage[], entryId?: string) => {
+  const mount = async (sent: ClientMessage[]) => {
     render(
       <SessionProvider>
-        <Viewer sent={sent} entryId={entryId} />
+        <Viewer sent={sent} />
       </SessionProvider>,
     );
     await act(async () => {});
@@ -231,12 +239,11 @@ describe("video viewer entries", () => {
     );
     const sent: ClientMessage[] = [];
     const store = new SessionStore({ now: () => 10_000 });
-    const tree = (entryId?: string) => (
+    render(
       <SessionProvider store={store}>
-        <Viewer sent={sent} entryId={entryId} />
-      </SessionProvider>
+        <Viewer sent={sent} />
+      </SessionProvider>,
     );
-    const view = render(tree());
     expect((await slider()).value).toBe("12");
     act(() => room.publish({ ...room.presenter, ...viewing([list, { entry: B }]) }));
     await act(async () => {});
@@ -246,7 +253,7 @@ describe("video viewer entries", () => {
     expect(room.seats[1]?.view).toBeTruthy();
 
     sent.length = 0;
-    view.rerender(tree(A));
+    act(() => store.setView((view) => ({ ...view, ...viewing([list, { entry: A }]) })));
     await act(async () => {});
     expect((await slider()).value).toBe("0");
     expect(sent.find((message) => message.type === "Open")).toEqual({
@@ -254,43 +261,5 @@ describe("video viewer entries", () => {
       ticket: expect.any(String),
       data_bytes: expect.any(Number),
     });
-  });
-
-  it("does not resume a position that was kept for another entry", async () => {
-    const sent: ClientMessage[] = [];
-    const room = await mount(sent, A);
-    // The view holds a clock for entry B while the viewer shows A: it is B's, not A's.
-    seed(room, B, 55);
-    act(() => room.show(s));
-    expect((await slider()).value).toBe("0");
-    expect(sent[0]).toEqual({
-      type: "Open",
-      ticket: expect.any(String),
-      data_bytes: expect.any(Number),
-    });
-  });
-
-  it("moves a following window to the presenter's new entry without a revoked notice", async () => {
-    const room = FakeSocket.host("watch");
-    room.show(s);
-    seed(room, A, 12);
-    window.sessionStorage.setItem(
-      "ax-devil.credential",
-      JSON.stringify({ kind: "join", session: room.id, secret: room.secret }),
-    );
-    render(
-      <SessionProvider store={new SessionStore({ now: () => 10_000 })}>
-        <Viewer sent={[]} />
-      </SessionProvider>,
-    );
-    expect((await slider()).value).toBe("12");
-
-    act(() => room.publish({ ...room.presenter, ...viewing([list, { entry: B }]) }));
-    await act(async () => {});
-    // The backend ends the stream of the entry the presenter left; that is not news to this window.
-    act(() => sockets[0]({ type: "closed", code: 4403 }));
-    expect((await slider()).value).toBe("0");
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(tickets().at(-1)).toMatchObject({ entry: B });
   });
 });

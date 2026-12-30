@@ -10,7 +10,7 @@ import {
 } from "../generated/api";
 import { InspectionPins } from "./inspectionPins";
 import type { FieldId } from "./fields";
-import { writeClipboard } from "../tools/table/clipboard";
+import { writeClipboard } from "../client/clipboard";
 import { keyOf, sampleAt, shownAt, sameInspection } from "./inspectionSummary";
 import type { InspectionView, LaneFrame, Selection, Summary } from "../lanes/contract";
 import type { ClientMessage, FieldWire, InspectionWire, ServerMessage } from "../stream/protocol";
@@ -296,17 +296,18 @@ export class Inspections {
       !this.#visible
     )
       return;
-    if (field !== "pins") this.#cancelRead();
-    if (field !== null && field !== "raw" && field !== "pins") {
-      const cut = [
-        ...reply.fields,
-        ...this.#pins.fields.filter(
-          (field): field is FieldWire => field != null && typeof field !== "string",
-        ),
-      ]
+    let cut: FieldWire["cut"];
+    if (typeof field === "number") {
+      const fields = [...reply.fields];
+      for (const value of this.#pins.fields.values())
+        if (value && value !== "unavailable") fields.push(value);
+      cut = fields
         .map((entry) => (path ? entry.path_cut : entry.cut))
         .find((cut) => cut?.[0] === field);
       if (!cut) return;
+    }
+    if (field !== "pins") this.#cancelRead();
+    if (cut) {
       if (cut[1] > MAX_COPY_BYTES) {
         this.#error = `Value is ${cut[1]} bytes; copying supports at most ${MAX_COPY_BYTES} bytes`;
         this.#notify();
@@ -410,14 +411,14 @@ export class Inspections {
     void writeClipboard(
       () => copy.value,
       () => serial === this.#serial,
-    ).then((written) => {
+    ).then((result) => {
       if (serial !== this.#serial) return;
       this.#writing = false;
       this.#writingCopy = null;
-      this.#copied = written;
+      this.#copied = result === "copied";
       // A fresh click can grant clipboard permission after a long transfer, including an HTTP watcher.
-      this.#copy = written ? null : copy;
-      this.#error = written ? null : "Could not copy the value";
+      this.#copy = result === "refused" ? copy : null;
+      this.#error = this.#copy ? "Could not copy the value" : null;
       this.#notify();
     });
   }
@@ -485,6 +486,12 @@ export class Inspections {
     }
     this.#ask(frame, selection.entity);
     const found = reply?.state === "Found" ? reply : null;
+    // A terminal first reply has no continuation for pending pins, including an edited pin set.
+    if (
+      this.#pins.next !== null &&
+      (reply?.state === "Refused" || this.#initial?.state === "unavailable")
+    )
+      this.#pins.refuse();
     return {
       state: reply ? "ready" : this.#initial?.state === "unavailable" ? "unavailable" : "loading",
       selection,

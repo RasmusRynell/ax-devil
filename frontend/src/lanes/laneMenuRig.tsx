@@ -7,7 +7,7 @@ import type { SettingsApi } from "../client/settings";
 import type { CadenceWire } from "../stream/protocol";
 import { LANE_SETTINGS } from "./fakeOpened";
 import { LaneMenu } from "./LaneMenu";
-import type { LaneState } from "./lanes";
+import { LaneSet, type LaneSettings, type LaneState } from "./lanes";
 
 /** What the lane menu's tests share: a lane of two classes, the catalogs on offer, and a menu rendered over fake settings. */
 
@@ -41,6 +41,7 @@ export interface Backend {
   defaultCatalog?: string;
 }
 
+/** Feed each edit back through the same LaneSet as playback before the next interaction. */
 export function setup(
   lane: Partial<LaneState> = {},
   status: LaneStatusWire = READY,
@@ -48,8 +49,6 @@ export function setup(
   cadence: CadenceWire | null = null,
   { catalogs = CATALOGS, defaultCatalog = "" }: Backend = {},
 ) {
-  const onChange = vi.fn();
-  const onHide = vi.fn();
   const onApplyAll = vi.fn();
   const state: LaneState = {
     label: "DPM",
@@ -63,7 +62,14 @@ export function setup(
     catalogRevision: 1,
     ...lane,
   };
-  const menu = (shown: LaneState) => (
+  const lanes = new LaneSet();
+  lanes.open([state], state.settings);
+  let shown = state;
+  const onChange = vi.fn((edit: Partial<LaneSettings>) => {
+    lanes.set(0, edit);
+    rendered.rerender(menu());
+  });
+  const menu = () => (
     <AccessContext.Provider value={{ owner: true }}>
       <FakeSettings
         apply={save}
@@ -73,19 +79,22 @@ export function setup(
         }}
       >
         <LaneMenu
-          lane={shown}
+          lane={{ ...shown, settings: lanes.states[0].settings }}
           catalogs={catalogs}
           cadence={cadence}
           onChange={onChange}
-          onHide={onHide}
           onApplyAll={onApplyAll}
         />
       </FakeSettings>
     </AccessContext.Provider>
   );
-  const rendered = render(menu(state));
-  const show = (change: Partial<LaneState>) => rendered.rerender(menu({ ...state, ...change }));
-  return { onChange, onHide, onApplyAll, save, state, show, ...rendered };
+  const rendered = render(menu());
+  const show = (change: Partial<LaneState>) => {
+    shown = { ...state, ...change };
+    if (change.settings) lanes.set(0, change.settings);
+    rendered.rerender(menu());
+  };
+  return { onChange, onApplyAll, save, show, ...rendered };
 }
 
 /** Opens a tab by name; the Filter tab's name carries its count of changed controls. */

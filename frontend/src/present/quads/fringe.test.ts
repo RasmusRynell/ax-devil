@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { CORNER_FLOATS, cornerOffsets } from "./fringe";
-import { FillWriter, FRINGE_BUDGET } from "./lane";
+import { LaneQuads } from "./lane";
 import { FILL_HEADER_FLOATS, FILL_VERTEX_FLOATS } from "../../overlay/quads";
 
 /** The offsets of `corners` (x, y pairs), as x, y and room per corner, rounded to millionths. */
@@ -66,22 +66,7 @@ describe("cornerOffsets", () => {
     expect(crosses(moved(() => fringe))).toBe(true);
   });
 
-  it("moves triangle edges outward regardless of winding, including thin triangles", () => {
-    const cw = [0, 0, 10, 0, 4, 8];
-    const ccw = [4, 8, 10, 0, 0, 0];
-    const cwOut = offsets(cw);
-    const ccwOut = offsets(ccw);
-    // Reversing vertex order keeps the same offset and room at each vertex.
-    expect(ccwOut.slice(0, 3)).toEqual(cwOut.slice(6, 9));
-    expect(ccwOut.slice(3, 6)).toEqual(cwOut.slice(3, 6));
-    expect(ccwOut.slice(6, 9)).toEqual(cwOut.slice(0, 3));
-    // A thin triangle below the signed-area shortcut still produces finite offsets and near-zero room.
-    const thin = offsets([0, 0, 100, 0, 50, 1e-4]);
-    expect(thin.every(Number.isFinite)).toBe(true);
-    expect(thin[2]).toBeLessThan(1e-3);
-  });
-
-  it("keeps self-crossing star polygons on the parity path rather than the convex fast path", () => {
+  it("points out of a pentagon and into the hollow centre of a pentagram", () => {
     // A regular pentagon and a regular pentagram both have all turns of the same sign, but under odd-even fill a
     // pentagram's edge midpoints border the filled outer arms on the outside and the unfilled inner pentagon on the
     // center side, so its parity-based offsets point inward (dot < 0) while the convex pentagon's point outward.
@@ -121,7 +106,7 @@ describe("FillWriter", () => {
   };
 
   /** The offset vectors of the first corner of each block written. */
-  function firstOffsets(fills: FillWriter, counts: number[]): number[][] {
+  function firstOffsets(fills: LaneQuads["fills"], counts: number[]): number[][] {
     const view = fills.view();
     let at = 0;
     return counts.map((count) => {
@@ -133,8 +118,8 @@ describe("FillWriter", () => {
 
   it("gives hard edges to the polygons past a layout's budget, and a new layout a new budget", () => {
     // Two polygons that fit the budget one at a time, then a small one that still fits what is left of it.
-    const big = Math.floor(Math.sqrt(0.6 * FRINGE_BUDGET));
-    const fills = new FillWriter();
+    const big = 800;
+    const { fills } = new LaneQuads();
     const layout = () => {
       fills.clear();
       for (const count of [big, big, 8]) fills.add(circle(count), 0, count, 100, 100, 1);

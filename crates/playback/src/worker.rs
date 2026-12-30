@@ -2,7 +2,7 @@
 
 use crate::decoder::decode_threads;
 use crate::plan::reads_on;
-use crate::source::{PARKED_SLOTS, Source, State};
+use crate::source::{Source, State};
 use crate::{FrameSet, SharedFrame, Span, SpanDecoder, lock};
 use foundation::{ErrorCode, FrameFailure, UserError};
 use std::ops::RangeInclusive;
@@ -297,14 +297,14 @@ impl Source {
         // waited for: its frame stays unplanned until it frees a slot, and nobody else is held back by it.
         let mut placed = false;
         let mut starved = false;
-        let State { sessions, .. } = &mut *state;
+        let State {
+            sessions, parked, ..
+        } = &mut *state;
         for viewer in sessions.values_mut() {
-            let parked = viewer.parked.iter().any(|held| held.id().sequence_id == id);
-            if parked || !self.viewer_needs(viewer, id) {
+            if !self.viewer_needs(viewer, id) {
                 continue;
             }
-            if viewer.parked.len() < PARKED_SLOTS {
-                viewer.parked.push(frame.clone());
+            if parked.offer(viewer, &frame) {
                 viewer.wake.notify_one();
                 placed = true;
             } else {

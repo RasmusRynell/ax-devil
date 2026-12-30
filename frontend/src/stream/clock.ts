@@ -25,7 +25,7 @@ export function steppedSpeed(speed: number, direction: 1 | -1): number {
 }
 
 /** The last frame whose time is at or before `timeUs`; 0 for a time before the first frame. */
-export function atOrBefore(times: Float64Array, timeUs: number): number {
+function atOrBefore(times: Float64Array, timeUs: number): number {
   let low = 0;
   let high = times.length - 1;
   while (low < high) {
@@ -34,17 +34,6 @@ export function atOrBefore(times: Float64Array, timeUs: number): number {
     else high = middle - 1;
   }
   return low;
-}
-
-/**
- * The frame a follower shows at `nowServerUs` (server µs): the intent's frame while paused, otherwise the frame due
- * after the time elapsed since `atUs`, at the intent's speed. Always inside the video.
- */
-export function followFrame(times: Float64Array, intent: ClockIntent, nowServerUs: number): number {
-  const anchor = Math.min(times.length - 1, Math.max(0, intent.frame));
-  if (!intent.playing) return anchor;
-  const elapsedUs = (nowServerUs - intent.atUs) * (intent.speedCenti / 100);
-  return atOrBefore(times, times[anchor] + elapsedUs);
 }
 
 /** What the clock needs to know about the buffered frames. */
@@ -138,6 +127,17 @@ export class PlaybackClock {
     this.#requested = this.#clamp(sequenceId);
     this.#floor = this.#origin = this.#requested;
     if (this.#playing) this.#anchor(this.#times[this.#requested]);
+  }
+
+  /** A running follower keeps the time already spent in the due frame so the next one arrives on schedule. */
+  followFrame(intent: ClockIntent, nowServerUs: number): void {
+    const anchor = this.#clamp(intent.frame);
+    this.#speed = clampSpeed(intent.speedCenti / 100);
+    const mediaUs = this.#times[anchor] + (nowServerUs - intent.atUs) * this.#speed;
+    this.#requested = intent.playing ? atOrBefore(this.#times, mediaUs) : anchor;
+    this.#floor = this.#origin = this.#requested;
+    this.#playing = intent.playing && this.#requested < this.#last;
+    if (this.#playing) this.#anchor(mediaUs);
   }
 
   /** Steps relative to the requested position, not the frame on screen, which may lag behind it; playing goes on. */

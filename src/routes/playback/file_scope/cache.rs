@@ -8,10 +8,8 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
-/// The memory budget for the lanes' kept queries (512 MiB). A
-/// placement takes eight bytes per frame, the events' eight per event and a listing four per object or event, so the history is nearly all of it. A history
-/// two lanes share is counted for each, which only makes the bound safer. One kept query over the budget stays, for
-/// the lane that has just used it.
+/// The memory budget for the lanes' kept queries (512 MiB). Shared histories count once per lane.
+/// A lane's most recent entry can stay even if it exceeds the budget on its own.
 pub(super) const CACHE_BYTES: usize = 512 << 20;
 
 /// What a lane's last query computed, valid for the revisions it names.
@@ -27,9 +25,8 @@ pub(super) struct Cached {
 }
 
 impl Cached {
-    /// Whether it was made under the revisions `input` has.
-    pub(super) fn is_for(&self, input: &FileScopeInput) -> bool {
-        (self.data_revision, self.policy_revision) == (input.data_revision, input.policy_revision)
+    fn revisions(&self) -> (u32, u32) {
+        (self.data_revision, self.policy_revision)
     }
 
     fn bytes(&self) -> usize {
@@ -51,7 +48,7 @@ struct Slot {
     cached: Option<Cached>,
     /// Held while the lane's history and placement are read, so the callers that need them read them once.
     building: Arc<Mutex<()>>,
-    /// When it was last put, to tell which lane used its entry longest ago.
+    /// When the lane last read or updated its entry.
     used: u64,
 }
 
@@ -59,6 +56,20 @@ struct Slot {
 struct Slots {
     lanes: HashMap<u16, Slot>,
     clock: u64,
+}
+
+impl Slots {
+    /// A hit counts as use even for appearances and details, which never update a listing.
+    fn get(&mut self, lane: u16, revisions: (u32, u32)) -> Option<&mut Cached> {
+        let slot = self.lanes.get_mut(&lane)?;
+        let held = slot
+            .cached
+            .as_mut()
+            .filter(|held| held.revisions() == revisions)?;
+        self.clock += 1;
+        slot.used = self.clock;
+        Some(held)
+    }
 }
 
 /// The kept queries of a viewer's lanes. A lane keeps something only while it wants its list (`open` to `release`), so
@@ -85,11 +96,6 @@ impl Cache {
         self.slots().lanes.entry(lane).or_default();
     }
 
-    /// What the lane keeps, which stays kept. `None` when it keeps nothing or wants no list.
-    fn peek(&self, lane: u16) -> Option<Cached> {
-        self.slots().lanes.get(&lane)?.cached.clone()
-    }
-
     /// The lane's history and placement for the revisions of `input`: the kept ones, else what `build` reads, which
     /// is then kept. A caller that comes while another reads them for the lane waits and uses what that one kept, so
     /// the file is read once.
@@ -107,27 +113,25 @@ impl Cache {
         let _reading = building
             .as_ref()
             .map(|building| building.lock().unwrap_or_else(PoisonError::into_inner));
-        match self.peek(lane).filter(|held| held.is_for(input)) {
-            Some(held) => Ok(held),
-            None => Ok(self.insert(lane, build()?)),
+        let revisions = (input.data_revision, input.policy_revision);
+        if let Some(held) = self.slots().get(lane, revisions) {
+            return Ok(held.clone());
         }
+        Ok(self.insert(lane, build()?))
     }
 
     /// Keeps `cached` for the lane unless it was released, and returns the entry the lane keeps: an entry of the same
     /// revisions that it already keeps stays, with its listings.
     fn insert(&self, lane: u16, cached: Cached) -> Cached {
         let mut slots = self.slots();
+        if let Some(held) = slots.get(lane, cached.revisions()) {
+            return held.clone();
+        }
         slots.clock += 1;
         let used = slots.clock;
         let Some(slot) = slots.lanes.get_mut(&lane) else {
             return cached;
         };
-        if let Some(held) = slot.cached.as_ref().filter(|held| {
-            (held.data_revision, held.policy_revision)
-                == (cached.data_revision, cached.policy_revision)
-        }) {
-            return held.clone();
-        }
         slot.cached = Some(cached.clone());
         slot.used = used;
         self.evict(&mut slots, lane);
@@ -144,20 +148,10 @@ impl Cache {
         change: impl FnOnce(&mut Cached),
     ) {
         let mut slots = self.slots();
-        slots.clock += 1;
-        let used = slots.clock;
-        let Some(slot) = slots.lanes.get_mut(&lane) else {
-            return;
-        };
-        let Some(held) = slot
-            .cached
-            .as_mut()
-            .filter(|held| (held.data_revision, held.policy_revision) == revisions)
-        else {
+        let Some(held) = slots.get(lane, revisions) else {
             return;
         };
         change(held);
-        slot.used = used;
         self.evict(&mut slots, lane);
     }
 

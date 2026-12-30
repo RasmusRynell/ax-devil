@@ -26,6 +26,33 @@ class MountErrorBoundary extends Component<
   }
 }
 
+/** A render that throws may already have populated its container and subscribed to events. */
+function mount(
+  el: HTMLElement,
+  setError: (message: string | null) => void,
+  render: (signal: AbortSignal) => void | (() => void),
+) {
+  const controller = new AbortController();
+  let cleanup: void | (() => void);
+  const dispose = () => {
+    controller.abort();
+    try {
+      if (typeof cleanup === "function") cleanup();
+    } catch {
+      // A broken plugin disposer must not prevent clearing the mount.
+    }
+    el.replaceChildren();
+  };
+  setError(null);
+  try {
+    cleanup = render(controller.signal);
+    return dispose;
+  } catch (err) {
+    dispose();
+    setError(err instanceof Error ? err.message : String(err));
+  }
+}
+
 /** Renders an imperative DOM mount contributed by a frontend plugin inside an isolated error boundary. */
 export function PluginMountHost({
   name,
@@ -58,23 +85,7 @@ function MountInner({
   useEffect(() => {
     const el = hostRef.current;
     if (!el) return;
-    const controller = new AbortController();
-    setError(null);
-    let cleanup: void | (() => void);
-    try {
-      cleanup = render(el, { signal: controller.signal });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
-    return () => {
-      controller.abort();
-      try {
-        if (typeof cleanup === "function") cleanup();
-      } catch {
-        // Ignore cleanup errors on unmount.
-      }
-      el.replaceChildren();
-    };
+    return mount(el, setError, (signal) => render(el, { signal }));
   }, [render]);
 
   return (
@@ -128,45 +139,33 @@ export function VideoPluginMountHost({
   useEffect(() => {
     const el = hostRef.current;
     if (!el) return;
-    const controller = new AbortController();
-    setError(null);
-    setCapture(false);
-    let cleanup: void | (() => void);
-    try {
-      cleanup = render(el, {
-        signal: controller.signal,
+    return mount(el, setError, (signal) => {
+      const listeners = rectListenersRef.current;
+      signal.addEventListener("abort", () => {
+        setCapture(false);
+        listeners.clear();
+      });
+      return render(el, {
+        signal,
         item: viewer.item,
         entry: viewer.entry,
         live,
         slot,
-        viewer: pluginViewer(viewer, controller.signal),
+        viewer: pluginViewer(viewer, signal),
         pictureRect: {
           get: () => rectRef.current,
           onChange: (fn) => {
-            rectListenersRef.current.add(fn);
+            if (!signal.aborted) listeners.add(fn);
             return () => {
-              rectListenersRef.current.delete(fn);
+              if (!signal.aborted) listeners.delete(fn);
             };
           },
         },
         setCapture: (enabled) => {
-          if (!controller.signal.aborted) setCapture(Boolean(enabled));
+          if (!signal.aborted) setCapture(Boolean(enabled));
         },
       });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
-    return () => {
-      controller.abort();
-      setCapture(false);
-      rectListenersRef.current.clear();
-      try {
-        if (typeof cleanup === "function") cleanup();
-      } catch {
-        // Ignore cleanup errors on unmount.
-      }
-      el.replaceChildren();
-    };
+    });
   }, [render, viewer, slot, live]);
 
   return (
@@ -188,10 +187,7 @@ export function AmbientPluginLayer() {
   const { ambient } = usePluginRegistry();
   if (ambient.length === 0) return null;
   return (
-    <div
-      data-testid="ambient-plugin-layer"
-      className="pointer-events-none fixed inset-0 z-40 overflow-hidden"
-    >
+    <div className="pointer-events-none fixed inset-0 z-40 overflow-hidden">
       {ambient.map((mount: RegisteredAmbientMount) => (
         <PluginMountHost
           key={mount.fullId}

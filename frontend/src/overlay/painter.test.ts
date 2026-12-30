@@ -3,50 +3,56 @@ import { TextAtlas } from "./atlas";
 import { OverlayPainter, type LaneDrawing } from "./painter";
 import { LaneQuads } from "../present";
 
-/**
- * A context that accepts every call and records it, with the capabilities switched on and the framebuffer bound at
- * the end. Calls named in `throws` throw, and creations named in `nothing` answer null, as under resource pressure.
- */
+/** Simulate allocation and draw failures and observe the state left for the next lane. */
 function recordingContext() {
-  const calls: [string, ...unknown[]][] = [];
-  const throws = new Set<string>();
-  const nothing = new Set<string>();
-  const enabled = new Set<unknown>();
-  const bound: { framebuffer: unknown } = { framebuffer: null };
-  // Each constant is its own number, so a flag is told from another by value.
-  const constants = new Map<string, number>();
-  const constant = (name: string) => {
-    if (!constants.has(name)) constants.set(name, constants.size + 1);
-    return constants.get(name);
+  let textureUnit: unknown;
+  const state = {
+    failure: "",
+    enabled: new Set<unknown>(),
+    framebuffer: null as unknown,
+    textures: new Map<unknown, unknown>(),
+    writes: [true, true, true, true],
+    targets: new Set<unknown>(),
   };
   const gl = new Proxy(
-    { drawingBufferWidth: 100, drawingBufferHeight: 100 },
+    { drawingBufferWidth: 100, drawingBufferHeight: 100, TEXTURE0: 0 },
     {
       get(target, name: string) {
         if (name in target) return target[name as keyof typeof target];
-        if (name === name.toUpperCase()) return constant(name);
+        if (name === name.toUpperCase()) return name;
         return (...args: unknown[]) => {
-          calls.push([name, ...args]);
-          if (nothing.has(name)) return null;
-          if (throws.has(name)) throw new Error(`${name} failed`);
-          if (name === "enable") enabled.add(args[0]);
-          if (name === "disable") enabled.delete(args[0]);
-          if (name === "bindFramebuffer") bound.framebuffer = args[1];
-          if (name === "checkFramebufferStatus") return constant("FRAMEBUFFER_COMPLETE");
+          if (name === "checkFramebufferStatus")
+            return state.failure === name
+              ? "FRAMEBUFFER_INCOMPLETE_ATTACHMENT"
+              : "FRAMEBUFFER_COMPLETE";
+          if (name === state.failure) {
+            if (name.startsWith("create")) return null;
+            throw new Error(`${name} failed`);
+          }
+          if (["createTexture", "createRenderbuffer", "createFramebuffer"].includes(name)) {
+            const resource = {};
+            state.targets.add(resource);
+            return resource;
+          }
+          if (name.startsWith("delete")) state.targets.delete(args[0]);
+          if (name === "enable") state.enabled.add(args[0]);
+          if (name === "disable") state.enabled.delete(args[0]);
+          if (name === "bindFramebuffer") state.framebuffer = args[1];
+          if (name === "activeTexture") textureUnit = args[0];
+          if (name === "bindTexture") state.textures.set(textureUnit, args[1]);
+          if (name === "colorMask") state.writes = args.map(Boolean);
           return name.startsWith("get") ? true : {};
         };
       },
     },
   ) as unknown as WebGL2RenderingContext;
-  return { gl, calls, throws, nothing, enabled, bound };
+  return { gl, state };
 }
 
 const quad = new LaneQuads();
 quad.quads.rect(0, 0, 10, 10, 0, 0xffffffff);
-const mask = (lane: LaneQuads) =>
-  lane.fills.add(new Float32Array([0, 0, 1, 1, 0, 1, 1, 0]), 0, 4, 100, 100, 0x80008000);
 const polygon = new LaneQuads();
-mask(polygon);
+polygon.fills.add(new Float32Array([0, 0, 1, 1, 0, 1, 1, 0]), 0, 4, 100, 100, 0x80008000);
 const drawn = (quads: LaneQuads): LaneDrawing => ({
   lane: 0,
   version: 1,
@@ -57,37 +63,18 @@ const drawn = (quads: LaneQuads): LaneDrawing => ({
 const cell = { x: 0, y: 0, width: 100, height: 100 };
 
 describe("OverlayPainter", () => {
-  it("batches overlapping triangles without sharing a stencil or crossing a mask or layer", () => {
-    const { gl, calls } = recordingContext();
-    const painter = new OverlayPainter(gl);
-    const lane = new LaneQuads();
-    const triangle = new Float32Array([0, 0, 1, 0, 0, 1]);
-    const add = () => lane.fills.add(triangle, 0, 3, 100, 100, 0x80800000);
-    add();
-    add();
-    mask(lane);
-    add();
-    lane.endLayer(0);
-    add();
-    painter.draw({ ...drawn(lane), opacity: 1 }, cell, cell);
-    const draws = calls.filter(([name]) => name.startsWith("drawArrays"));
-    expect(draws.map((call) => call[4] ?? "mask")).toEqual([2, "mask", "mask", "mask", 1, 1]);
-  });
-
-  it.each([
-    ["a shader cannot be made", "nothing", "createShader"],
-    ["a framebuffer cannot be made", "nothing", "createFramebuffer"],
-    ["the layer is not complete", "throws", "checkFramebufferStatus"],
-  ] as const)("changes no state when the fade layer cannot be set up: %s", (_, kind, call) => {
-    const context = recordingContext();
-    const painter = new OverlayPainter(context.gl);
-    context.calls.length = 0;
-    context[kind].add(call);
-    expect(() => painter.draw(drawn(quad), cell, cell)).toThrow();
-    expect(context.enabled.size).toBe(0);
-    expect(context.calls.map(([name]) => name)).not.toContain("viewport");
-    expect(context.bound.framebuffer).toBeNull();
-  });
+  it.each(["createShader", "createFramebuffer", "checkFramebufferStatus"])(
+    "releases the failed fade target and restores the canvas after %s fails",
+    (call) => {
+      const { gl, state } = recordingContext();
+      const painter = new OverlayPainter(gl);
+      state.failure = call;
+      expect(() => painter.draw(drawn(quad), cell, cell)).toThrow();
+      expect(state.targets.size).toBe(0);
+      expect(state.enabled.size).toBe(0);
+      expect(state.framebuffer).toBeNull();
+    },
+  );
 
   it.each([
     ["a quad", "drawArraysInstanced", quad],
@@ -95,42 +82,39 @@ describe("OverlayPainter", () => {
   ] as const)(
     "leaves the canvas bound and the state off when drawing %s fails",
     (_, call, parts) => {
-      const context = recordingContext();
-      const painter = new OverlayPainter(context.gl);
-      context.calls.length = 0;
-      context.throws.add(call);
+      const { gl, state } = recordingContext();
+      const painter = new OverlayPainter(gl);
+      state.failure = call;
       expect(() => painter.draw(drawn(parts), cell, cell)).toThrow(`${call} failed`);
-      // The layer was bound while the failure happened.
-      expect(context.calls.filter(([name]) => name === "bindFramebuffer").length).toBeGreaterThan(
-        1,
-      );
-      expect(context.bound.framebuffer).toBeNull();
-      expect(context.enabled.size).toBe(0);
+      expect(state.framebuffer).toBeNull();
+      expect(state.writes).toEqual([true, true, true, true]);
+      expect(state.enabled.size).toBe(0);
     },
   );
 
   it("restores the atlas texture binding on sync even when no new glyphs need uploading", () => {
-    const context = recordingContext();
-    const painter = new OverlayPainter(context.gl);
+    const { gl, state } = recordingContext();
+    const painter = new OverlayPainter(gl);
     const atlas = new TextAtlas(
       {
         metrics: () => ({ ascent: 8, descent: 2, capHeight: 7, lineHeight: 10 }),
         measure: () => ({ advance: 5, left: 0, top: -8, right: 5, bottom: 2 }),
-        draw: () => {},
+        draw: () => undefined,
         read: (_x, _y, w, h) => new Uint8Array(w * h),
-        clear: () => {},
+        clear: () => undefined,
       },
       64,
     );
+    atlas.glyph(atlas.font("", 10, 0), 65);
     painter.sync(atlas);
-    const page = context.calls.find(([name]) => name === "bindTexture")?.[2];
-    expect(page).toBeDefined();
-    context.calls.length = 0;
+    const unit = gl.TEXTURE0 + 3;
+    const page = state.textures.get(unit);
+    expect(state.targets.has(page)).toBe(true);
+    gl.activeTexture(unit);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.activeTexture(gl.TEXTURE0);
 
     painter.sync(atlas);
-    expect(context.calls).toEqual([
-      ["activeTexture", context.gl.TEXTURE0 + 3],
-      ["bindTexture", context.gl.TEXTURE_2D, page],
-    ]);
+    expect(state.textures.get(unit)).toBe(page);
   });
 });

@@ -1,50 +1,63 @@
 //! New, Open, Save and Discard: the operations that replace the workspace or write its file.
 
 use super::{Failure, SessionFiles, WorkspaceFiles, name_of};
-use api_types::WorkspaceCommand;
 use foundation::{ErrorCode, HostPath, UserError};
-use sessions::session::{Command, Handle, Refusal};
+use sessions::session::{Command, Handle, Refusal, SessionState};
 use std::{path::PathBuf, sync::Arc};
 use workspace::Workspace;
-use workspace::store::{DocCommand, Saved};
+use workspace::store::{DocCommand, Saved, WorkspaceState};
 use workspace_files::{Claim, resolved};
 
-/// The Session command that `command` sends once its file work is done, over the workspace that work read or wrote and
-/// the file it names; `None` for a command that sends none.
-pub(in crate::session) fn sent(
-    command: &WorkspaceCommand,
-    workspace: Workspace,
-    file: Option<HostPath>,
-) -> Option<Command> {
-    Some(Command::Content(match command {
-        WorkspaceCommand::New | WorkspaceCommand::Open { .. } | WorkspaceCommand::Discard => {
-            DocCommand::Replace {
-                saved: Saved::As(workspace.clone()),
-                workspace,
-                file,
-            }
-        }
-        WorkspaceCommand::Save { .. } => DocCommand::MarkSaved {
-            workspace,
-            file: file?,
-        },
-        WorkspaceCommand::Keep => DocCommand::Keep,
-        WorkspaceCommand::ExportBookmarks { .. } => return None,
-    }))
+pub(in crate::session) fn replacement(workspace: Workspace, file: Option<HostPath>) -> DocCommand {
+    DocCommand::Replace {
+        saved: Saved::As(workspace.clone()),
+        workspace,
+        file,
+    }
+}
+
+fn changed() -> UserError {
+    let reason = "The workspace changed. Review the latest edits and try again.";
+    UserError::new(ErrorCode::InvalidRequest, reason)
+}
+
+pub(in crate::session) fn offer(
+    state: &SessionState,
+    epoch: u64,
+) -> Result<&WorkspaceState, UserError> {
+    let current = &state.doc.workspace;
+    if current.epoch != epoch || !matches!(current.saved, Saved::Recovered { offer: true }) {
+        return Err(changed());
+    }
+    Ok(current)
+}
+
+pub(super) fn keep(handle: &Handle, epoch: u64) -> Result<(), Failure> {
+    commit(handle, offer(&handle.state(), epoch)?, DocCommand::Keep)
+}
+
+fn commit(handle: &Handle, outgoing: &WorkspaceState, command: DocCommand) -> Result<(), Failure> {
+    if handle.commit_workspace(outgoing, command)? {
+        return Ok(());
+    }
+    Err(changed().into())
 }
 
 impl WorkspaceFiles {
-    /// Makes `workspace` current for `command`, keeping the copy of the work it replaces.
+    /// Makes `workspace` current, keeping the copy of the work it replaces.
     pub(super) async fn replace(
         &self,
         handle: &Handle,
         files: &mut SessionFiles,
-        command: &WorkspaceCommand,
         workspace: Workspace,
         file: Option<PathBuf>,
     ) -> Result<(), Failure> {
-        let replace = sent(command, workspace, file.map(HostPath::new)).ok_or(Refusal::Invalid)?;
-        self.swap(handle, files, replace).await
+        self.swap(
+            handle,
+            files,
+            replacement(workspace, file.map(HostPath::new)),
+        )
+        .await
     }
 
     /// Sends `replace`, a command that replaces the workspace, after keeping the copy of the work it replaces.
@@ -52,26 +65,27 @@ impl WorkspaceFiles {
         &self,
         handle: &Handle,
         files: &mut SessionFiles,
-        replace: Command,
+        replace: DocCommand,
     ) -> Result<(), Failure> {
+        let state = handle.state();
+        let outgoing = &state.doc.workspace;
         // Recovery failures are logged by sync; they do not prevent the requested workspace switch.
-        let outgoing = handle.state();
-        let _ = self.sync(files, &outgoing.doc.workspace).await;
-        // Other windows can push the copy out of the recents, so it is put back rather than trusted to be there.
+        let _ = self.sync(files, outgoing).await;
+        // Other windows can push the copy out of the recents, so put it back before leaving.
         if let Some(copy) = files.copy.clone()
-            && outgoing.doc.workspace.modified()
+            && outgoing.modified()
             && copy.is_written()
         {
-            let recovers = outgoing
-                .doc
-                .workspace
-                .file
-                .as_ref()
-                .map(|file| file.as_path());
-            self.record(files, copy.path(), recovers).await;
+            self.record(
+                files,
+                copy.path(),
+                outgoing.file.as_ref().map(HostPath::as_path),
+            )
+            .await;
         }
-        // A refusal changes nothing; after the replacement, nothing awaits before the copy is let go of.
-        handle.command(replace)?;
+        // Another Owner may have edited during either write.
+        commit(handle, outgoing, replace)?;
+        // Nothing awaits between the replacement and releasing its old copy.
         files.copy = None;
         files.listed = false;
         files.synced = None;
@@ -105,11 +119,7 @@ impl WorkspaceFiles {
                 }
             },
         };
-        // Only selects the kind for `sent`: its path is ignored, and the launch path has no real command to pass.
-        let open = WorkspaceCommand::Open {
-            path: path.to_string_lossy().into_owned(),
-        };
-        self.replace(handle, files, &open, workspace, Some(path.clone()))
+        self.replace(handle, files, workspace, Some(path.clone()))
             .await?;
         self.record(files, &path, None).await;
         Ok(())
@@ -156,11 +166,11 @@ impl WorkspaceFiles {
             }
         };
         let saved = Saved::Recovered { offer: true };
-        let replace = Command::Content(DocCommand::Replace {
+        let replace = DocCommand::Replace {
             workspace: workspace.clone(),
             file: recovers.clone().map(HostPath::new),
             saved,
-        });
+        };
         self.swap(handle, files, replace).await?;
         let copy = claimed.path().to_owned();
         files.copy = Some(Arc::new(claimed));
@@ -176,7 +186,6 @@ impl WorkspaceFiles {
         &self,
         handle: &Handle,
         files: &mut SessionFiles,
-        command: &WorkspaceCommand,
         path: Option<PathBuf>,
         replace: bool,
     ) -> Result<(), Failure> {
@@ -204,35 +213,25 @@ impl WorkspaceFiles {
         files
             .off(move || workspace_files::save(&written, &to))
             .await?;
-        let saved =
-            sent(command, snapshot, Some(HostPath::new(&target))).ok_or(Refusal::Invalid)?;
-        handle.command(saved)?;
+        handle.command(Command::Content(DocCommand::MarkSaved {
+            workspace: snapshot,
+            file: HostPath::new(&target),
+        }))?;
         let _ = self.sync(files, &handle.state().doc.workspace).await;
         self.record(files, &target, None).await;
         Ok(())
     }
 
-    /// Writes every bookmark to the CSV file `path`. Any other kind of file is refused, so a seat cannot use the export to
-    /// overwrite a file that is not a CSV.
+    /// Writes every bookmark to the CSV file `path`.
     pub(super) async fn export_bookmarks(
         &self,
         handle: &Handle,
         files: &SessionFiles,
         path: PathBuf,
     ) -> Result<(), Failure> {
-        if !path
-            .extension()
-            .is_some_and(|found| found.eq_ignore_ascii_case("csv"))
-        {
-            return Err(
-                UserError::new(ErrorCode::InvalidPath, "The file must end in .csv")
-                    .at(HostPath::new(&path))
-                    .into(),
-            );
-        }
         let text = workspace::store::bookmarks_csv(&handle.state().doc.workspace);
         files
-            .off(move || workspace_files::write_text(&path, &text))
+            .off(move || workspace_files::write_csv(&path, &text))
             .await?;
         Ok(())
     }
@@ -243,22 +242,18 @@ impl WorkspaceFiles {
         &self,
         handle: &Handle,
         files: &mut SessionFiles,
-        command: &WorkspaceCommand,
+        epoch: u64,
     ) -> Result<(), Failure> {
-        let file = handle
-            .state()
-            .doc
-            .workspace
-            .file
-            .as_ref()
-            .map(|file| file.as_path().to_owned());
+        let state = handle.state();
+        let outgoing = offer(&state, epoch)?;
+        let file = outgoing.file.as_ref().map(|file| file.as_path().to_owned());
         let workspace = match file.clone() {
             Some(path) => files.off(move || workspace_files::load(&path)).await?,
             None => Workspace::default(),
         };
-        let saved =
-            sent(command, workspace, file.clone().map(HostPath::new)).ok_or(Refusal::Invalid)?;
-        handle.command(saved)?;
+        let saved = replacement(workspace, outgoing.file.clone());
+        // A fresh edit made during the read was never offered for discard.
+        commit(handle, outgoing, saved)?;
         // Unmodified now, so the sync deletes the copy.
         let _ = self.sync(files, &handle.state().doc.workspace).await;
         if let Some(file) = file {

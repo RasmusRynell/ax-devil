@@ -211,9 +211,10 @@ fn a_jpeg_is_whole_only_when_it_decodes_within_the_size_limits() {
     let start = scan + 2 + usize::from(jpeg[scan + 3]) + 16;
     damaged[start..jpeg.len() - 4].fill(0x5A);
     assert!(!whole_jpeg(&damaged, 560), "damaged inside");
-    // The 64x48 picture is refused from its header at an edge of 32, and a file over the byte limit unread.
+    // At 63 the 64x48 picture fits the pixel budget but exceeds the edge.
     assert!(whole_jpeg(&jpeg, 64));
-    assert!(!whole_jpeg(&jpeg, 32), "larger than the edge");
+    assert!(!whole_jpeg(&jpeg, 63), "too wide");
+    assert!(!whole_jpeg(&jpeg, 32), "too many pixels");
     let padding = vec![0; usize::try_from(MAX_JPEG_BYTES).expect("fits")];
     let mut huge = jpeg.clone();
     huge.splice(jpeg.len() - 2..jpeg.len() - 2, padding);

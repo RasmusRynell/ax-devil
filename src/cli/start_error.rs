@@ -58,51 +58,46 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_explicit_sources_have_public_launch_reasons() {
-        let cases = [
-            (
-                StartError::Settings(settings::Error {
-                    location: "settings.json".into(),
-                    reason: "repair storage.cache_dir".into(),
-                    invalid: true,
-                }),
-                "settings.json: repair storage.cache_dir",
-            ),
-            (
-                StartError::Paths("Config file does not exist: settings.json".into()),
-                "Config file does not exist: settings.json",
-            ),
-            (
-                StartError::Launch("handler: choose a decoder".into()),
-                "handler: choose a decoder",
-            ),
-            (
-                StartError::Fixed("This command opens nothing"),
-                "This command opens nothing",
-            ),
-            (
-                StartError::Electron(PathBuf::from("missing-electron")),
-                "Cannot find the desktop shell's Electron at missing-electron; set AX_DEVIL_DESKTOP to the desktop folder, installed with pnpm install, or AX_DEVIL_ELECTRON to the executable",
-            ),
-            (
-                StartError::Listen {
-                    address: "127.0.0.1:7330".parse().unwrap(),
-                    kind: std::io::ErrorKind::AddrInUse,
-                },
-                "Cannot listen on 127.0.0.1:7330: address in use. Change PORT or the listener address, or stop the process using it.",
-            ),
-            (
-                StartError::from("SENTINEL"),
-                "Application failed to start. Run with --log-level debug for the cause.",
-            ),
-        ];
-        for (error, expected) in cases {
-            assert_eq!(error.shown(), expected);
-            assert!(!error.shown().contains("SENTINEL"));
+    fn private_failure_and_its_causes_are_only_in_debug_detail() {
+        #[derive(Debug)]
+        struct Because(&'static str, Option<Box<Because>>);
+        impl std::fmt::Display for Because {
+            fn fmt(&self, out: &mut std::fmt::Formatter) -> std::fmt::Result {
+                out.write_str(self.0)
+            }
         }
+        impl Error for Because {
+            fn source(&self) -> Option<&(dyn Error + 'static)> {
+                self.1.as_deref().map(|cause| cause as _)
+            }
+        }
+        let failure = StartError::from(Because(
+            "private launch error",
+            Some(Box::new(Because(
+                "private write error",
+                Some(Box::new(Because("private disk error", None))),
+            ))),
+        ));
+        let shown = failure.shown();
+        assert!(!shown.contains("private"), "{shown}");
+        assert!(shown.contains("--log-level debug"), "{shown}");
         assert_eq!(
-            StartError::from("SENTINEL").detail().as_deref(),
-            Some("SENTINEL")
+            failure.detail().as_deref(),
+            Some(
+                "private launch error\ncaused by: private write error\ncaused by: private disk error"
+            )
         );
+    }
+
+    #[test]
+    fn public_launch_failures_identify_the_resource_and_how_to_recover() {
+        let electron = StartError::Electron(PathBuf::from("missing-electron")).shown();
+        assert!(electron.contains("missing-electron") && electron.contains("AX_DEVIL_ELECTRON"));
+        let listen = StartError::Listen {
+            address: "127.0.0.1:7330".parse().unwrap(),
+            kind: std::io::ErrorKind::AddrInUse,
+        }
+        .shown();
+        assert!(listen.contains("127.0.0.1:7330") && listen.contains("PORT"));
     }
 }

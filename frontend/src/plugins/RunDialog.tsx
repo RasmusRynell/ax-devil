@@ -17,7 +17,7 @@ import {
   settingsOf,
   textOf,
 } from "../resolvers/fields";
-import { useCommand } from "../session/session";
+import { useCommand, useSessionId } from "../session/session";
 import { boundViewers, type BoundViewer } from "../viewer/bound";
 import type { PluginCommand } from "./listing";
 import { streamTask } from "./tasks";
@@ -181,6 +181,7 @@ interface Shell {
 /** Runs registered commands, prompting for manifest inputs only when they weren't supplied by a favorite. */
 export function useRunPlugin(commands: readonly PluginCommand[], { front, notify }: Shell) {
   const send = useCommand();
+  const session = useSessionId();
   const [open, setOpen] = useState<Run | null>(null);
   const [progress, setProgress] = useState<TaskProgressInfo>();
   const request = useRef<AbortController | null>(null);
@@ -211,7 +212,8 @@ export function useRunPlugin(commands: readonly PluginCommand[], { front, notify
       });
     } else {
       await streamTask(
-        target ?? { item: null, entry: null },
+        session,
+        target,
         { handler: reader.id, lanes, options },
         (update) => {
           if (!signal.aborted) setProgress(update);
@@ -249,14 +251,18 @@ export function useRunPlugin(commands: readonly PluginCommand[], { front, notify
       return runtime.run(context);
     }
     if (!reader) return notify(`Plugin action unavailable: ${id}`);
-    if (
-      !target &&
-      (!favorite || reader.kind === "derived_lane" || reader.video || reader.lanes.length)
-    )
-      return notify("Open it first");
+    const needsEntry = reader.kind === "derived_lane" || reader.video || reader.lanes.length > 0;
+    if (!target && (command.on !== "app" || needsEntry)) return notify("Open it first");
     const controller = new AbortController();
     request.current = controller;
-    const next = { command, reader, target, slot: at.slot, favorite: !!favorite, controller };
+    const next = {
+      command,
+      reader,
+      target: needsEntry ? target : undefined,
+      slot: at.slot,
+      favorite: !!favorite,
+      controller,
+    };
     setOpen(next);
     if (favorite) {
       try {

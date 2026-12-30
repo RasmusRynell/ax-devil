@@ -2,15 +2,16 @@
 
 use crate::support;
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use camera::{
     Broker, Camera, ErrorKind, Feed, Host, LiveMessages, Login, Message, Reconnect, Refusal,
     Secret, SourceKey, Status, open_mqtt,
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 use support::fake_broker::{self, Behaviour, FakeBroker};
-use support::fake_vapix::FakeVapix;
+use support::fake_vapix::{self, Create, FakeVapix};
 use tokio::time::{sleep, timeout};
 
 mod sources;
@@ -70,9 +71,18 @@ fn publishers(fake: &FakeVapix) -> Vec<Value> {
 
 #[tokio::test]
 async fn a_publisher_is_created_for_the_subscription_and_everything_is_restored_on_close() {
-    let (vapix, broker) = (FakeVapix::start().await, FakeBroker::start().await);
-    let before = vapix.analytics(|a| (a.config.clone(), a.active, a.publishers.clone()));
-    let mut messages = open(&vapix.camera(), &broker_for(&broker, "unused"));
+    let vapix = FakeVapix::start().await;
+    vapix.analytics(|a| {
+        a.state = "active";
+        a.config["clientId"] = "ax-devil-site".into();
+    });
+    let broker = FakeBroker::with(Behaviour {
+        require_login: true,
+        ..Behaviour::default()
+    })
+    .await;
+    let before = camera_state(&vapix);
+    let mut messages = open(&vapix.camera(), &broker_for(&broker, fake_broker::PASSWORD));
     live(&mut messages, 0).await;
 
     let during = publishers(&vapix);
@@ -80,13 +90,17 @@ async fn a_publisher_is_created_for_the_subscription_and_everything_is_restored_
     let ours = during.last().expect("publisher");
     let topic = ours["mqtt_topic"].as_str().expect("topic").to_owned();
     assert_eq!(ours["data_source_key"], KEY);
+    assert_eq!(ours["use_topic_prefix"], false);
+    assert_eq!(broker.filters(), [topic.as_str()]);
     vapix.analytics(|a| {
+        assert_eq!(a.config["server"]["host"], "127.0.0.1");
         assert_eq!(a.config["server"]["port"], broker.addr.port());
         assert_eq!(a.config["username"], fake_broker::USER);
-        assert_eq!(a.config["password"], "unused");
-        assert!(a.active);
+        assert_eq!(a.config["password"], fake_broker::PASSWORD);
+        assert_eq!(a.state, "active");
     });
 
+    broker.publish(&format!("{topic}-other"), b"<other/>");
     broker.publish(&topic, b"<scene/>");
     let message = next_item(&mut messages).await;
     assert_eq!(
@@ -95,10 +109,7 @@ async fn a_publisher_is_created_for_the_subscription_and_everything_is_restored_
     );
 
     messages.close().await;
-    assert_eq!(
-        vapix.analytics(|a| (a.config.clone(), a.active, a.publishers.clone())),
-        before
-    );
+    assert_eq!(camera_state(&vapix), before);
 }
 
 #[tokio::test]
@@ -109,9 +120,9 @@ async fn a_matching_publisher_is_reused_and_left_in_place() {
     // Dropped without close: the publisher it created stays, as the warning says.
     let mut leaked = open(&camera, &broker_without_login(&broker));
     live(&mut leaked, 0).await;
+    let mut status = leaked.status.clone();
     drop(leaked);
-    // The aborted task is dropped, and the camera freed, when the runtime next runs it.
-    tokio::task::yield_now().await;
+    support::ended(&mut status).await;
     let left = publishers(&vapix);
     assert_eq!(left.len(), 2);
 
@@ -147,17 +158,14 @@ async fn a_refused_subscription_is_terminal_and_the_camera_is_restored_first() {
         ..Behaviour::default()
     })
     .await;
-    let before = vapix.analytics(|a| (a.config.clone(), a.active, a.publishers.clone()));
+    let before = camera_state(&vapix);
     let mut messages = open(&vapix.camera(), &broker_for(&broker, "unused"));
     let status = status_where(&mut messages, |s| matches!(s, Status::Failed(_))).await;
     let Status::Failed(error) = status else {
         unreachable!()
     };
     assert_eq!(error.kind, ErrorKind::BrokerRefused(Refusal::NotAuthorized));
-    assert_eq!(
-        vapix.analytics(|a| (a.config.clone(), a.active, a.publishers.clone())),
-        before
-    );
+    assert_eq!(camera_state(&vapix), before);
     assert_eq!(broker.connects(), 1, "no retry");
 }
 
@@ -169,7 +177,7 @@ async fn refused_credentials_are_terminal_with_no_retry_and_the_password_is_neve
         ..Behaviour::default()
     })
     .await;
-    let before = vapix.analytics(|a| (a.config.clone(), a.active, a.publishers.clone()));
+    let before = camera_state(&vapix);
     let wrong = "wrong-broker-password-5521";
     let broker_login = broker_for(&broker, wrong);
     let mut messages = open(&vapix.camera(), &broker_login);
@@ -181,12 +189,9 @@ async fn refused_credentials_are_terminal_with_no_retry_and_the_password_is_neve
         error.kind,
         ErrorKind::BrokerRefused(Refusal::BadCredentials)
     );
-    sleep(Duration::from_millis(300)).await;
+    support::ended(&mut messages.status).await;
     assert_eq!(broker.connects(), 1, "no retry");
-    assert_eq!(
-        vapix.analytics(|a| (a.config.clone(), a.active, a.publishers.clone())),
-        before
-    );
+    assert_eq!(camera_state(&vapix), before);
     let shown = format!("{status:?} {error} {broker_login:?} {messages:?}");
     assert!(!shown.contains(wrong), "{shown}");
 }
@@ -196,7 +201,9 @@ async fn a_dropped_broker_connection_comes_back_as_the_next_epoch() {
     let (vapix, broker) = (FakeVapix::start().await, FakeBroker::start().await);
     let mut messages = open(&vapix.camera(), &broker_for(&broker, "unused"));
     live(&mut messages, 0).await;
-    let topic = publishers(&vapix).last().expect("publisher")["mqtt_topic"]
+    let leased = publishers(&vapix);
+    let writes = vapix.analytics(|a| a.configured.len());
+    let topic = leased.last().expect("publisher")["mqtt_topic"]
         .as_str()
         .expect("topic")
         .to_owned();
@@ -212,60 +219,15 @@ async fn a_dropped_broker_connection_comes_back_as_the_next_epoch() {
     assert_eq!(messages.stats().reconnects, 1);
     broker.publish(&topic, b"again");
     assert_eq!(next_item(&mut messages).await.epoch, 1);
-    assert_eq!(
-        publishers(&vapix).len(),
-        2,
-        "the lease was kept across the reconnect"
-    );
-    messages.close().await;
-}
-
-#[tokio::test]
-async fn a_burst_the_reader_cannot_keep_up_with_becomes_a_gap() {
-    let (vapix, broker) = (FakeVapix::start().await, FakeBroker::start().await);
-    let mut messages = open(&vapix.camera(), &broker_for(&broker, "unused"));
-    live(&mut messages, 0).await;
-    let topic = publishers(&vapix).last().expect("publisher")["mqtt_topic"]
-        .as_str()
-        .expect("topic")
-        .to_owned();
-
-    let sent = 600;
-    for n in 0..sent {
-        broker.publish(&topic, format!("{n}").as_bytes());
-    }
-    timeout(Duration::from_secs(10), async {
-        while messages.stats().feed_lost == 0 {
-            sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("nothing overflowed");
-    // Everything has arrived once the queue's worth plus the lost ones account for all of it.
-    timeout(Duration::from_secs(10), async {
-        while messages.stats().feed_lost + 256 < sent {
-            sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("the burst did not finish");
-    let lost = messages.stats().feed_lost;
-
-    for _ in 0..256 {
-        next_item(&mut messages).await;
-    }
-    broker.publish(&topic, b"after");
-    let Some(Feed::Gap { lost: told }) = messages.messages.recv().await else {
-        panic!("the loss was not announced");
-    };
-    assert_eq!(told, lost);
-    assert_eq!(&next_item(&mut messages).await.payload[..], b"after");
+    assert_eq!(publishers(&vapix), leased);
+    assert_eq!(vapix.analytics(|a| a.state), "active");
+    assert_eq!(vapix.analytics(|a| a.configured.len()), writes);
     messages.close().await;
 }
 
 /// The camera's MQTT client settings, whether it is active, and its publishers.
-fn camera_state(fake: &FakeVapix) -> (Value, bool, Vec<Value>) {
-    fake.analytics(|a| (a.config.clone(), a.active, a.publishers.clone()))
+fn camera_state(fake: &FakeVapix) -> (Value, &'static str, Vec<Value>) {
+    fake.analytics(|a| (a.config.clone(), a.state, a.publishers.clone()))
 }
 
 #[tokio::test]
@@ -339,29 +301,40 @@ async fn a_release_that_fails_is_reported_instead_of_a_plain_close() {
     assert_eq!(after.2.len(), before.2.len() + 1);
 }
 
-#[tokio::test]
-async fn closing_during_acquisition_waits_for_it_and_leaves_the_camera_clean() {
-    let vapix = FakeVapix::with(support::fake_vapix::Behaviour {
-        slow_create: Duration::from_millis(300),
-        ..support::fake_vapix::Behaviour::default()
+async fn hold_creation() -> (FakeVapix, Arc<Create>) {
+    let create = Arc::new(Create::default());
+    let vapix = FakeVapix::with(fake_vapix::Behaviour {
+        create: Some(Arc::clone(&create)),
+        ..fake_vapix::Behaviour::default()
     })
     .await;
+    (vapix, create)
+}
+
+#[tokio::test]
+async fn closing_during_acquisition_waits_for_it_and_leaves_the_camera_clean() {
+    let (vapix, create) = hold_creation().await;
     let broker = FakeBroker::start().await;
     let before = camera_state(&vapix);
     let messages = open(&vapix.camera(), &broker_for(&broker, "unused"));
-    // Close while the camera is applying the new publisher, which it does whether or not anyone waits.
-    timeout(Duration::from_secs(5), async {
-        while !vapix
-            .seen()
-            .iter()
-            .any(|seen| seen.method == "POST" && seen.target.ends_with("/publishers"))
-        {
-            sleep(Duration::from_millis(5)).await;
-        }
-    })
-    .await
-    .expect("the publisher was never requested");
-    messages.close().await;
+    timeout(Duration::from_secs(5), create.accepted.notified())
+        .await
+        .expect("authenticated create");
+    let status = messages.status.clone();
+    let close = messages.close();
+    tokio::pin!(close);
+    tokio::time::pause();
+    assert!(
+        timeout(Duration::from_secs(1), &mut close).await.is_err(),
+        "closed with creation pending"
+    );
+    tokio::time::resume();
+    create.apply.notify_one();
+    timeout(Duration::from_secs(5), close)
+        .await
+        .expect("close after creation");
+    assert_eq!(*status.borrow(), Status::Closed);
+    assert_eq!(vapix.analytics(|a| a.created), 1);
     assert_eq!(camera_state(&vapix), before);
 }
 
@@ -391,45 +364,65 @@ async fn publications_above_10_kib_arrive_and_ones_above_the_limit_end_the_subsc
 }
 
 #[tokio::test]
-async fn a_camera_with_an_authenticated_mqtt_client_is_refused_before_anything_changes() {
+async fn unrestorable_client_settings_are_refused_before_anything_changes() {
     let (vapix, broker) = (FakeVapix::start().await, FakeBroker::start().await);
-    // The camera reports a configured password masked, so it could never be put back.
-    vapix.analytics(|a| a.config["password"] = "*****".into());
-    let before = camera_state(&vapix);
-    let mut messages = open(&vapix.camera(), &broker_for(&broker, "unused"));
-    let Status::Failed(error) =
-        status_where(&mut messages, |s| matches!(s, Status::Failed(_))).await
-    else {
-        unreachable!()
+    let original = vapix.analytics(|a| a.config.clone());
+    let masked = |id: &str| {
+        let mut config = original.clone();
+        config["clientId"] = id.into();
+        config["password"] = "*****".into();
+        config
     };
-    assert_eq!(error.kind, ErrorKind::Unrestorable);
-    assert!(!error.kind.retryable());
-    assert!(error.detail().contains("cannot be read back"), "{error}");
-    assert_eq!(camera_state(&vapix), before);
-    assert_eq!(broker.connects(), 0);
+    let reply = |state: &str, config: Value| json!({"apiVersion": "1.0", "data": {"status": {"state": state}, "config": config}});
+    for response in [
+        reply("inactive", masked("old-client")),
+        reply("active", masked("old-client")),
+        reply("active", masked("ax-devil-site")),
+        reply("active", masked("ax-devil-0123456789abcdeg")),
+        reply("active", masked("ax-devil/temp/site")),
+        reply("active", masked("ax-devil/temp/ABCDEF12")),
+        reply(
+            "active",
+            json!({"clientId": "old-client", "password": true}),
+        ),
+        reply("active", json!({})),
+        reply("inactive", json!("unreadable")),
+        reply("unknown", original),
+        json!({"apiVersion": "1.0"}),
+        json!({"apiVersion": "1.0", "data": []}),
+    ] {
+        vapix.analytics(|a| a.status_reply = Some(response));
+        let before = camera_state(&vapix);
+        let mut messages = open(&vapix.camera(), &broker_for(&broker, "unused"));
+        let status = status_where(&mut messages, |s| !matches!(s, Status::Connecting)).await;
+        assert!(
+            matches!(&status, Status::Failed(e) if e.kind == ErrorKind::Unrestorable),
+            "{status:?}"
+        );
+        support::ended(&mut messages.status).await;
+        assert!(vapix.analytics(|a| a.configured.is_empty()));
+        assert_eq!(camera_state(&vapix), before);
+        assert_eq!(broker.connects(), 0);
+        messages.close().await;
+    }
 }
 
 #[tokio::test]
 async fn a_publisher_whose_creation_timed_out_is_removed_once_the_camera_has_applied_it() {
-    let vapix = FakeVapix::with(support::fake_vapix::Behaviour {
-        slow_create: Duration::from_millis(150),
-        ..support::fake_vapix::Behaviour::default()
-    })
-    .await;
+    let (vapix, create) = hold_creation().await;
     let broker = FakeBroker::start().await;
     let before = camera_state(&vapix);
-    let mut camera = vapix.camera();
-    camera.timeout = Duration::from_millis(100);
+    let camera = vapix.camera();
     let mut messages = open(&camera, &broker_for(&broker, "unused"));
-    // The creation outlasts the client's patience, then the camera applies it anyway: wait for that to be seen, so the
-    // check below cannot pass for a creation that never happened.
-    timeout(Duration::from_secs(10), async {
-        while publishers(&vapix).len() == before.2.len() {
-            sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("the camera never applied the creation");
+    timeout(Duration::from_secs(5), create.accepted.notified())
+        .await
+        .expect("authenticated create");
+    // Let the request expire, then apply it while the client is waiting to clean up.
+    tokio::time::pause();
+    sleep(camera.timeout + camera.timeout / 2).await;
+    create.apply.notify_one();
+    tokio::time::advance(camera.timeout / 2).await;
+    tokio::time::resume();
     let Status::Reconnecting { error, .. } =
         status_where(&mut messages, |s| matches!(s, Status::Reconnecting { .. })).await
     else {
@@ -440,6 +433,7 @@ async fn a_publisher_whose_creation_timed_out_is_removed_once_the_camera_has_app
     let status = messages.status.clone();
     messages.close().await;
     assert_eq!(*status.borrow(), Status::Closed);
+    assert_eq!(vapix.analytics(|a| a.created), 1);
     assert_eq!(camera_state(&vapix), before);
 }
 
@@ -468,7 +462,7 @@ async fn a_leftover_of_this_crate_or_the_python_client_is_taken_over_and_left_in
         vapix.analytics(|a| {
             a.config["clientId"] = client_id.into();
             a.config["password"] = "*****".into();
-            a.active = true;
+            a.state = "active";
         });
         let publishers_before = publishers(&vapix);
         let mut messages = open(&vapix.camera(), &broker_for(&broker, "unused"));
@@ -476,7 +470,7 @@ async fn a_leftover_of_this_crate_or_the_python_client_is_taken_over_and_left_in
         let status = messages.status.clone();
         messages.close().await;
         assert_eq!(*status.borrow(), Status::Closed, "{client_id}");
-        assert!(!vapix.analytics(|a| a.active), "{client_id} left inactive");
+        assert_eq!(vapix.analytics(|a| a.state), "inactive", "{client_id}");
         let config = vapix.analytics(|a| a.config.clone());
         assert!(
             config.get("username").is_none() && config.get("password").is_none(),

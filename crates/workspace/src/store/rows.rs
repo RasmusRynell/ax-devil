@@ -208,7 +208,7 @@ const KEY_SEPARATOR: char = '\u{1f}';
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::{DocCommand, apply, complete};
+    use crate::store::{DocCommand, complete, tests::apply};
     use crate::{
         Environment, WorkspaceItem,
         intake::{self, NewOverlay},

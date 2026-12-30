@@ -230,7 +230,7 @@ pub struct EventView<'a> {
 }
 
 impl<'a> EventView<'a> {
-    /// Finds Python's nearest equal event: kind, label and ordered ids match; frame distance breaks ties in file order.
+    /// Finds the nearest event with equal kind, label and ordered ids. Equal distances favor the lower file event index.
     pub fn nearest(
         self,
         previous: &EventAnchor,
@@ -238,7 +238,6 @@ impl<'a> EventView<'a> {
         cancel: &CancelToken,
     ) -> Result<Option<u32>, Cancelled> {
         let mut best = None;
-        let mut distance = u64::MAX;
         for &event in &self.events.order {
             cancel.check()?;
             let Some(data) = self.history.event(event) else {
@@ -256,12 +255,11 @@ impl<'a> EventView<'a> {
                 continue;
             }
             let delta = u64::from(self.events.frames[event as usize]).abs_diff(frame);
-            if best.is_none() || delta < distance {
-                best = Some(event);
-                distance = delta;
+            if best.is_none_or(|current| (delta, event) < current) {
+                best = Some((delta, event));
             }
         }
-        Ok(best)
+        Ok(best.map(|(_, event)| event))
     }
 
     /// The row of event `event`; `None` when the video does not show it.

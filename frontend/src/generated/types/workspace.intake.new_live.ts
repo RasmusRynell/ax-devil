@@ -11,8 +11,7 @@ import type { LiveRtspRoute } from "./workspace.live";
  */
 export type NewLiveWire = { 
 /**
- * The name; the host when empty. The caller gives it with [`with_label`](super::with_label); the intake leaves
- * the item unnamed.
+ * The name, or the host when empty. The caller names the item with [`super::with_label_as`].
  */
 label?: string, 
 /**

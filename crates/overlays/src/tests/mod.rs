@@ -196,13 +196,6 @@ pub(super) async fn next(viewer: &mut ViewerOverlays) -> OverlayEvent {
         .expect("the viewer is open")
 }
 
-/// Whether no event arrives soon.
-pub(super) async fn quiet(viewer: &mut ViewerOverlays) -> bool {
-    tokio::time::timeout(Duration::from_millis(250), viewer.next_event(None))
-        .await
-        .is_err()
-}
-
 /// Reads events until every source of `lanes` has a Ready status with its alignment, which follows the first one.
 pub(super) async fn until_ready(viewer: &mut ViewerOverlays, lanes: &[u16]) {
     let mut waiting = lanes.to_vec();
@@ -235,6 +228,15 @@ pub(super) struct Sent {
 }
 
 impl Sent {
+    /// Waits for the expected samples and map cells, counting all lanes.
+    async fn receive(&mut self, viewer: &mut ViewerOverlays, samples: usize, cells: usize) {
+        while self.samples.len() < samples
+            || self.maps.iter().map(|run| run.samples.len()).sum::<usize>() < cells
+        {
+            self.record(next(viewer).await);
+        }
+    }
+
     /// Takes note of `event`.
     pub(super) fn record(&mut self, event: OverlayEvent) {
         match event {
@@ -260,20 +262,11 @@ impl Sent {
     }
 }
 
-/// Reads events until nothing arrives for a while.
-pub(super) async fn settle(viewer: &mut ViewerOverlays) -> Sent {
+/// Collects one delivery, including the control events preceding the data.
+pub(super) async fn receive(viewer: &mut ViewerOverlays, samples: usize, cells: usize) -> Sent {
     let mut sent = Sent::default();
-    settle_into(viewer, &mut sent).await;
+    sent.receive(viewer, samples, cells).await;
     sent
-}
-
-/// Like [`settle`], adding to `sent`.
-pub(super) async fn settle_into(viewer: &mut ViewerOverlays, sent: &mut Sent) {
-    while let Ok(Some(event)) =
-        tokio::time::timeout(Duration::from_millis(400), viewer.next_event(None)).await
-    {
-        sent.record(event);
-    }
 }
 
 /// The `(frame, sample)` cells of all runs of `lane`.

@@ -380,7 +380,7 @@ mod tests {
     }
 
     #[test]
-    fn h264_stap_a_and_fu_a_become_one_keyframe() {
+    fn h264_stap_a_and_fu_a_form_a_keyframe_and_supply_later_parameter_sets() {
         let mut stap = vec![24, 0, SPS.len() as u8];
         stap.extend(SPS);
         stap.extend([0, PPS.len() as u8]);
@@ -388,8 +388,9 @@ mod tests {
         // An IDR slice (0x65, then 4 bytes) in two FU-A fragments.
         let mut a = packet(90, false, &stap);
         a.capture = Some(CaptureTime(7));
+        let mut assembler = VideoAssembler::new(params(VideoCodec::H264, b""));
         let frames = run(
-            &mut VideoAssembler::new(params(VideoCodec::H264, b"")),
+            &mut assembler,
             &[
                 a,
                 packet(90, false, &[0x7C, 0x85, 1, 2]),
@@ -405,6 +406,11 @@ mod tests {
                 data: Bytes::from(annex_b(&[SPS, PPS, &[0x65, 1, 2, 3, 4]])),
             }]
         );
+        let later = run(
+            &mut assembler,
+            &[packet(91, true, &[0x41, 2]), packet(92, true, &[0x65, 3])],
+        );
+        assert_eq!(later[1].data, Bytes::from(annex_b(&[SPS, PPS, &[0x65, 3]])));
     }
 
     #[test]
@@ -434,6 +440,13 @@ mod tests {
             ],
         );
         assert_eq!(frames.len(), 2);
+        assert_eq!(frames[0].timestamp, 1);
+        assert_eq!(frames[0].data, Bytes::from(annex_b(&[&[0x41, 1]])));
+        assert_eq!(frames[1].timestamp, 2);
+        assert_eq!(
+            frames[1].data,
+            Bytes::from(annex_b(&[&[0x41, 2], &[0x41, 3]]))
+        );
     }
 
     #[test]
@@ -553,31 +566,6 @@ mod tests {
             frames[1].data,
             expected(4),
             "the recovery keyframe carries the whole sets"
-        );
-    }
-
-    #[test]
-    fn in_band_parameter_sets_are_kept_for_later_keyframes() {
-        let mut stap = vec![24, 0, SPS.len() as u8];
-        stap.extend(SPS);
-        stap.extend([0, PPS.len() as u8]);
-        stap.extend(PPS);
-        let frames = run(
-            &mut VideoAssembler::new(params(VideoCodec::H264, b"")),
-            &[
-                packet(1, false, &stap),
-                packet(1, true, &[0x65, 1]),
-                packet(2, true, &[0x41, 2]),
-                packet(3, true, &[0x65, 3]),
-            ],
-        );
-        assert_eq!(
-            frames[0].data,
-            Bytes::from(annex_b(&[SPS, PPS, &[0x65, 1]]))
-        );
-        assert_eq!(
-            frames[2].data,
-            Bytes::from(annex_b(&[SPS, PPS, &[0x65, 3]]))
         );
     }
 

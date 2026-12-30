@@ -4,8 +4,8 @@ import type { PluginsInfo } from "../generated/api";
 import { installFakeFullscreen } from "../client/fakeFullscreen";
 import { pluginRegistry } from "../plugins/registry";
 import { scenario } from "../session/fakeScenario";
-import { PANE_MIME } from "../viewer/Pane";
-import { installFakeSession, renderShell } from "./shellHarness";
+import { FakeSocket } from "../session/fakeSession";
+import { installFakeSession, renderShell, showShell } from "./shellHarness";
 
 installFakeFullscreen();
 
@@ -39,8 +39,8 @@ const MAP_PLUGINS: PluginsInfo = {
   ],
 };
 
-function registerMapMount(onMount?: () => void) {
-  return pluginRegistry.addMain("room-viewer", {
+function registerMapMount(plugin: string, onMount?: () => void) {
+  return pluginRegistry.addMain(plugin, {
     id: "map",
     title: "Room 3D Map",
     icon: "map",
@@ -110,15 +110,16 @@ describe("main plugin pane", () => {
   it("opens as a resizable, draggable split pane alongside viewers and persists open/close", async () => {
     stubPluginsFetch(Promise.resolve(MAP_PLUGINS));
     let mounts = 0;
-    registerMapMount(() => {
+    registerMapMount("room-viewer", () => {
       mounts += 1;
     });
     const save = vi.fn(async () => null);
     const room = await renderShell({ save });
     act(() => room.show(videos, "a-open"));
 
-    fireEvent.click(await screen.findByRole("button", { name: "Room 3D Map" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Room 3D Map", pressed: false }));
     await screen.findByTestId("plugin-frame");
+    expect(screen.getByRole("button", { name: "Room 3D Map", pressed: true })).toBeTruthy();
     expect(save).toHaveBeenCalledWith({ set: { "ui.main_plugin": "room-viewer.map" } });
     expect(mounts).toBe(1);
 
@@ -143,7 +144,6 @@ describe("main plugin pane", () => {
     };
     const header = pluginPane.querySelector("[draggable]") as HTMLElement;
     fireEvent.dragStart(header, { dataTransfer });
-    expect(dataTransfer.types).toEqual([PANE_MIME]);
     const dropEvent = Object.assign(createEvent.drop(videoPane), {
       dataTransfer,
       clientX: 400,
@@ -161,10 +161,11 @@ describe("main plugin pane", () => {
 
     fireEvent.click(within(pluginPane).getByRole("button", { name: "Close this pane" }));
     await waitFor(() => expect(screen.queryByTestId("plugin-frame")).toBeNull());
+    expect(screen.getByRole("button", { name: "Room 3D Map", pressed: false })).toBeTruthy();
     expect(save).toHaveBeenCalledWith({ set: { "ui.main_plugin": "" } });
   });
 
-  it("waits for async plugin listing before restoring a saved main plugin pane", async () => {
+  it("waits for both the plugin listing and its frontend mount before restoring a saved pane", async () => {
     let resolvePlugins!: (info: PluginsInfo) => void;
     stubPluginsFetch(
       new Promise<PluginsInfo>((resolve) => {
@@ -182,9 +183,12 @@ describe("main plugin pane", () => {
     expect(screen.queryByTestId("plugin-frame")).toBeNull();
     expect(save).not.toHaveBeenCalled();
 
-    await act(async () => {
-      resolvePlugins(MAP_PLUGINS);
-      registerMapMount();
+    await act(async () => resolvePlugins(MAP_PLUGINS));
+    expect(screen.queryByTestId("plugin-frame")).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+
+    act(() => {
+      registerMapMount("room-viewer");
     });
 
     await screen.findByTestId("plugin-frame");
@@ -246,17 +250,24 @@ describe("main plugin pane", () => {
     },
   );
 
-  it("does not restore or overwrite the persisted main plugin in a guest session", async () => {
-    stubPluginsFetch(Promise.resolve(MAP_PLUGINS));
-    registerMapMount();
+  it("lets a Guest explore a plugin without restoring or changing the Owner's preference", async () => {
+    const room = FakeSocket.host("explore");
+    room.pluginViews = true;
+    room.show(scenario("empty"), "plugin-views");
+    registerMapMount("demo");
     const save = vi.fn(async () => null);
-    await renderShell({
-      access: { owner: false },
-      values: { "ui.main_plugin": "room-viewer.map" },
+    await showShell({
+      guestOf: room,
+      values: { "ui.main_plugin": "demo.map" },
       save,
     });
 
+    const button = await screen.findByRole("button", { name: "Room 3D Map" });
     expect(screen.queryByTestId("plugin-frame")).toBeNull();
+    fireEvent.click(button);
+    await screen.findByTestId("plugin-frame");
+    fireEvent.click(screen.getByRole("button", { name: "Close this pane" }));
+    await waitFor(() => expect(screen.queryByTestId("plugin-frame")).toBeNull());
     expect(save).not.toHaveBeenCalled();
   });
 });

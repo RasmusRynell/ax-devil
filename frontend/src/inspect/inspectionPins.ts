@@ -1,11 +1,11 @@
 import { MAX_INSPECTION_PINS } from "../generated/api";
-import { fieldKey, type FieldId, type PinField } from "./fields";
+import { fieldKey, type FieldId, type PinFields } from "./fields";
 import type { FieldWire } from "../stream/protocol";
 
 /** Pinned identities and current-sample previews. Request ordering belongs solely to Inspections. */
 export class InspectionPins {
   ids: readonly FieldId[] = [];
-  fields: readonly PinField[] = [];
+  fields: PinFields = new Map();
   next: number | null = null;
   /** Replaces the requested identities, discarding all values until this sample is resolved. */
   set(ids: readonly FieldId[]): boolean {
@@ -20,7 +20,7 @@ export class InspectionPins {
   }
   /** Discards current-sample values without forgetting the user's identities. */
   clear(): void {
-    this.fields = this.ids.map(() => undefined);
+    this.fields = new Map(this.ids.map((id) => [fieldKey(id), undefined]));
     this.next = this.ids.length ? 0 : null;
   }
   /** A cancelled reply may already have advanced the server cursor; resume only by restarting at zero. */
@@ -29,14 +29,23 @@ export class InspectionPins {
   }
   /** Stops a refused attempt without labelling unresolved fields absent. */
   refuse(): void {
-    this.fields = this.fields.map((field) => (field === undefined ? "unavailable" : field));
+    const fields = new Map(this.fields);
+    for (const [key, field] of fields) if (field === undefined) fields.set(key, "unavailable");
+    this.fields = fields;
     this.next = null;
   }
   /** Accepts only an owner-ordered reply; undefined is pending, null is confirmed absent. */
   accept(fields: readonly (readonly [number, FieldWire])[], next: number | null): void {
-    const resolved = [...this.fields];
-    for (const [index, field] of fields) if (index < this.ids.length) resolved[index] ??= field;
-    this.fields = next === null ? resolved.map((field) => field ?? null) : resolved;
+    const resolved = new Map(this.fields);
+    for (const [index, field] of fields) {
+      const id = this.ids[index];
+      if (!id) continue;
+      const key = fieldKey(id);
+      if (resolved.get(key) === undefined) resolved.set(key, field);
+    }
+    if (next === null)
+      for (const [key, field] of resolved) if (field === undefined) resolved.set(key, null);
+    this.fields = resolved;
     this.next = next;
   }
   /** Bounded digest requests; legacy saved pins use their segmented path. */

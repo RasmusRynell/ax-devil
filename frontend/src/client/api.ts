@@ -18,9 +18,8 @@ export function apiFetch(path: string, init: RequestInit = {}): Promise<Response
   }
   if (held?.kind === "join") {
     const link = `${held.session}.${held.secret}`;
-    const stored = readStoredSeat();
-    const seatToken =
-      stored && !stored.own && stored.token && sendable(stored.token) ? stored.token : null;
+    const stored = readStoredSeat(held);
+    const seatToken = stored && sendable(stored.token) ? stored.token : null;
     if (sendable(link) || seatToken) {
       const headers = new Headers(init.headers);
       if (sendable(link)) headers.set("X-Join-Link", link);

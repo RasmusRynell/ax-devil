@@ -114,61 +114,78 @@ pub(super) fn words(step: Step, error: &retina::Error) -> String {
 mod tests {
     use super::*;
 
-    /// Whatever retina quotes, the words hold none of it: the URL with its query, a path parameter or a userinfo, a
-    /// header value echoed back, a body.
     #[test]
-    fn the_words_of_a_failure_are_constants_whatever_retina_quotes() {
-        let hostile = [
-            "200 response to DESCRIBE CSeq=2: DESCRIBE response at rtsp://root:URLPASS@127.0.0.1:554/s?token=QUERYSECRET has unexpected content type /s;session=PATHSECRET\\n\\nconn: x",
-            "RTSP framing error: bad line SECRET: nope",
-            "Unable to connect to RTSP server: rtsp://u:URLPASS@h/s?token=SECRET",
-            "Error reading from RTSP peer: SECRET\\n\\nconn: SECRET",
-            "Unsupported: codec SECRET",
-            "Failed precondition: SECRET",
-            "Invalid argument: SECRET header SDP",
-            "401 response to DESCRIBE CSeq=1: SECRET",
-        ];
-        for text in hostile {
-            for status in [None, Some(401), Some(200)] {
-                for step in [Step::Describe, Step::Setup, Step::Play, Step::Stream] {
-                    let words = Cause::of(status, text).words(step);
-                    for secret in [
-                        "SECRET",
-                        "URLPASS",
-                        "token",
-                        "session",
-                        "127.0.0.1",
-                        "rtsp://",
-                    ] {
-                        assert!(!words.contains(secret), "{secret} in {words} from {text}");
-                    }
-                }
+    fn diagnostics_name_the_problem_and_stage_without_quoting_the_url_or_camera() {
+        let check = |step, status, text, problem: &str, stage: &str| {
+            let words = Cause::of(status, text).words(step);
+            assert!(words.contains(problem) && words.contains(stage), "{words}");
+            for secret in [
+                "SECRET",
+                "URLPASS",
+                "token",
+                "session",
+                "rtsp://",
+                "127.0.0.1",
+            ] {
+                assert!(!words.contains(secret), "{secret} in {words}");
             }
-        }
-    }
-
-    #[test]
-    fn a_failure_still_says_what_kind_it_was_and_where() {
-        let said = |status, text, step| Cause::of(status, text).words(step);
-        assert_eq!(
-            said(
-                Some(200),
-                "200 response to DESCRIBE CSeq=2: DESCRIBE response at x has unexpected content type y",
-                Step::Describe
-            ),
-            "the camera's answer has an unexpected content type while describing the stream"
+        };
+        check(
+            Step::Describe,
+            Some(200),
+            "200 response to DESCRIBE: rtsp://root:URLPASS@127.0.0.1/s?token=SECRET has unexpected content type /s;session=SECRET",
+            "content type",
+            "describing",
         );
-        assert_eq!(
-            said(
-                Some(404),
-                "404 response to DESCRIBE CSeq=1: x",
-                Step::Describe
-            ),
-            "the camera answered 404 while describing the stream"
+        check(
+            Step::Describe,
+            Some(404),
+            "404 response to DESCRIBE: SECRET",
+            "404",
+            "describing",
         );
-        assert_eq!(
-            said(None, "Error reading from RTSP peer: x", Step::Stream),
-            "the connection broke while playing the stream"
+        check(
+            Step::Describe,
+            None,
+            "Unable to connect to rtsp://u:URLPASS@h/s?token=SECRET",
+            "connection",
+            "describing",
+        );
+        check(
+            Step::Setup,
+            None,
+            "Invalid argument: SECRET header SDP",
+            "understood",
+            "setting up",
+        );
+        check(
+            Step::Setup,
+            None,
+            "Unsupported: codec SECRET",
+            "supported",
+            "setting up",
+        );
+        check(Step::Play, None, "Timeout: SECRET", "time", "starting");
+        check(
+            Step::Stream,
+            None,
+            "RTSP framing error: SECRET",
+            "valid RTSP",
+            "playing",
+        );
+        check(
+            Step::Stream,
+            None,
+            "Error reading from RTSP peer: SECRET\n\nconn: SECRET",
+            "connection",
+            "playing",
+        );
+        check(
+            Step::Stream,
+            None,
+            "Failed precondition: SECRET",
+            "failed",
+            "playing",
         );
         assert_eq!(Step::Describe.otherwise(), ErrorKind::Unreachable);
         assert_eq!(Step::Play.otherwise(), ErrorKind::Lost);

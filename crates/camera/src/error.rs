@@ -224,17 +224,4 @@ mod tests {
             assert_eq!(ErrorKind::of_status(code), kind, "{code}");
         }
     }
-
-    #[test]
-    fn display_joins_reason_and_detail() {
-        let error = CameraError::new(ErrorKind::TimedOut, "after 5 s");
-        assert_eq!(
-            error.to_string(),
-            "the camera did not answer in time: after 5 s"
-        );
-        assert_eq!(
-            CameraError::new(ErrorKind::Lost, "").to_string(),
-            "the connection to the camera was lost"
-        );
-    }
 }

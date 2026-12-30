@@ -191,11 +191,6 @@ const FORMATS: Record<number, PixelFormat> = {
   [LAYOUT_RGBA]: "rgba",
 };
 const MATRICES: Record<number, Matrix> = { [MATRIX_BT601]: "bt601", [MATRIX_BT709]: "bt709" };
-/** Bytes of one tightly packed transport frame. */
-export function frameBytes(width: number, height: number, format: PixelFormat): number {
-  if (format === "rgba") return width * height * 4;
-  return width * height + 2 * Math.ceil(width / 2) * Math.ceil(height / 2);
-}
 
 function readU64(view: DataView, offset: number): number {
   const high = view.getUint32(offset + 4, true);

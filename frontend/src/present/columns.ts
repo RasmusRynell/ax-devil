@@ -29,7 +29,8 @@ export const Motion = { None: 0, Moving: 1, Stationary: 2, Unknown: 3 } as const
 export const MOTION_STATES = ["moving", "stationary", "unknown"] as const;
 
 const encoder = new TextEncoder();
-const lenient = new TextDecoder();
+// A leading U+FEFF belongs to the string, including when it is part of an entity id.
+const lenient = new TextDecoder("utf-8", { ignoreBOM: true });
 const MOTION_STATE_BYTES = MOTION_STATES.map((name) => encoder.encode(name));
 
 /** Validates RFC 3629 UTF-8 bytes without allocating a JS string (ASCII fast path for common entity/class tables). */

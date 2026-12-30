@@ -42,9 +42,8 @@ pub fn save(workspace: &Workspace, path: &Path) -> Result<(), UserError> {
     write_file(&backing, &document).map_err(|error| fail(&error))
 }
 
-/// Writes `text` to `path` like [`save`]: replacing the file only when complete, and leaving no temporary file when it
-/// cannot be written. The error names the file.
-pub fn write_text(path: &Path, text: &str) -> Result<(), UserError> {
+/// Writes bookmark CSV atomically like [`save`]. Both the chosen name and the target of a link must name a CSV.
+pub fn write_csv(path: &Path, text: &str) -> Result<(), UserError> {
     let fail = |error: &dyn std::fmt::Display| {
         UserError::new(
             ErrorCode::SaveFailed,
@@ -53,7 +52,18 @@ pub fn write_text(path: &Path, text: &str) -> Result<(), UserError> {
         .at(HostPath::new(path))
     };
     let backing = backing(path).map_err(|error| fail(&error))?;
-    write_bytes(&backing, text.as_bytes()).map_err(|error| fail(&error))
+    for candidate in [path, &backing] {
+        if !candidate
+            .extension()
+            .is_some_and(|found| found.eq_ignore_ascii_case("csv"))
+        {
+            return Err(
+                UserError::new(ErrorCode::InvalidPath, "The file must end in .csv")
+                    .at(HostPath::new(candidate)),
+            );
+        }
+    }
+    write_atomically(&backing, |file| file.write_all(text.as_bytes())).map_err(|error| fail(&error))
 }
 
 /// The file `path` stands for: its target when it is a symlink.
@@ -88,16 +98,23 @@ pub(crate) fn read_file(path: &Path) -> Result<(Workspace, Option<PathBuf>), Use
         .map_err(|reason| at(ErrorCode::WorkspaceInvalid, reason))
 }
 
-/// Writes `document` to the file `backing` as pretty JSON, as [`write_bytes`] does.
+/// Writes `document` to the file `backing` as pretty JSON.
 pub(crate) fn write_file(backing: &Path, document: &Value) -> io::Result<()> {
-    let mut text = serde_json::to_string_pretty(document)?;
-    text.push('\n');
-    write_bytes(backing, text.as_bytes())
+    write_atomically(backing, |file| write_json(file, document))
 }
 
-/// Writes `bytes` to the file `backing` through a temporary file in its folder, so a failure keeps the old file.
+pub(crate) fn write_json(file: &mut fs::File, document: &Value) -> io::Result<()> {
+    let mut text = serde_json::to_string_pretty(document)?;
+    text.push('\n');
+    file.write_all(text.as_bytes())
+}
+
+/// Replaces `backing` only after a temporary file in its folder has been written and synced.
 /// A new file is 0600 on Unix; an existing one keeps its permissions. Creates no folders.
-fn write_bytes(backing: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(crate) fn write_atomically(
+    backing: &Path,
+    write: impl FnOnce(&mut fs::File) -> io::Result<()>,
+) -> io::Result<()> {
     let folder = backing
         .parent()
         .filter(|folder| !folder.as_os_str().is_empty());
@@ -105,7 +122,7 @@ fn write_bytes(backing: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Ok(existing) = fs::metadata(backing) {
         temp.as_file().set_permissions(existing.permissions())?;
     }
-    temp.write_all(bytes)?;
+    write(temp.as_file_mut())?;
     temp.as_file().sync_all()?;
     temp.persist(backing).map_err(|error| error.error)?;
     Ok(())

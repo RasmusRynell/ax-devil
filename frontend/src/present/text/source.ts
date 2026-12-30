@@ -42,6 +42,8 @@ export class AtlasFull extends Error {
 export interface TextSource {
   /** Bumps whenever the page is reset, so cached layouts of the old page are known to be stale. */
   readonly generation: number;
+  /** The current page left out glyphs for lack of space. */
+  readonly overflowed: boolean;
   /** Leave out glyphs that do not fit instead of throwing `AtlasFull`; layout sets it while laying out on a fresh page. */
   dropOverflow: boolean;
   /** The font for a family (empty for the app's default), a size in device pixels and a `Weight`. */

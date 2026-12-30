@@ -12,7 +12,11 @@ use sessions::{
         ViewerView,
     },
 };
-use tokio::{task::yield_now, time::advance};
+use std::time::Duration;
+use tokio::{
+    task::yield_now,
+    time::{advance, timeout},
+};
 use workspace::store::DocCommand;
 
 const STOP: Command = Command::Control(Control::Stop);
@@ -23,8 +27,10 @@ async fn stopping_ends_every_watcher_and_restarting_revives_nothing() {
     let (owner, guest) = rig.shared(Access::Watch);
     let (_, key) = rig.open_video(&owner, "a.mp4");
     let first = stream(&rig.service, &guest, &key).unwrap();
+    // A replacement ticket for the same seat and viewer would already revoke the stream.
+    let other = rig.join(&owner);
     let Ok(sessions::session::Reply::Ticket(unused)) =
-        guest.command(Command::RequestTicket(key.clone(), vec![]))
+        other.command(Command::RequestTicket(key.clone(), vec![]))
     else {
         panic!("a ticket")
     };
@@ -32,12 +38,13 @@ async fn stopping_ends_every_watcher_and_restarting_revives_nothing() {
         (link(&owner), guest.resume_token().clone(), guest.seat());
     let mut feed = guest.feed();
 
+    assert!(matches!(authority(&first), Authority::Follow { .. }));
     owner.command(STOP).unwrap();
 
     assert_eq!(authority(&first), Authority::Revoked);
     assert!(matches!(
-        feed.next().await,
-        Change::Ended(EndReason::Stopped)
+        timeout(Duration::from_secs(1), feed.next()).await,
+        Ok(Change::Ended(EndReason::Stopped))
     ));
     assert!(matches!(
         rig.service.resume(&old_token),
@@ -50,21 +57,6 @@ async fn stopping_ends_every_watcher_and_restarting_revives_nothing() {
     assert!(
         owner.state().sharing.is_none(),
         "the session itself goes on"
-    );
-    assert!(
-        owner
-            .command(Command::Content(DocCommand::CloseViewer(
-                owner
-                    .state()
-                    .doc
-                    .workspace
-                    .open
-                    .iter()
-                    .copied()
-                    .next()
-                    .unwrap()
-            )))
-            .is_ok()
     );
 
     owner
@@ -80,6 +72,10 @@ async fn stopping_ends_every_watcher_and_restarting_revives_nothing() {
     assert_eq!(rig.service.redeem(&unused).err(), Some(Refusal::BadTicket));
     let again = rig.join(&owner);
     assert!(again.seat() > old_seat, "a seat is never reissued");
+    assert!(
+        stream(&rig.service, &again, &key).is_ok(),
+        "the viewer stayed open"
+    );
     assert_eq!(
         authority(&first),
         Authority::Revoked,
@@ -130,8 +126,8 @@ async fn a_seat_taken_over_by_a_newer_connection_loses_its_streams_and_its_say()
 
     assert_eq!(authority(&old), Authority::Revoked);
     assert!(matches!(
-        feed.next().await,
-        Change::Ended(EndReason::Replaced)
+        timeout(Duration::from_secs(1), feed.next()).await,
+        Ok(Change::Ended(EndReason::Replaced))
     ));
     assert_eq!(
         guest
@@ -140,6 +136,20 @@ async fn a_seat_taken_over_by_a_newer_connection_loses_its_streams_and_its_say()
         Some(Refusal::SeatGone)
     );
     assert!(stream(&rig.service, &newer, &key).is_ok());
+
+    // Two drops half a grace period apart. The first timer must not expire the second lease.
+    let token = newer.resume_token().clone();
+    drop(newer);
+    yield_now().await;
+    advance(GRACE / 2).await;
+    let resumed = rig.service.resume(&token).unwrap();
+    let token = resumed.resume_token().clone();
+    drop(resumed);
+    yield_now().await;
+    advance(GRACE / 2).await;
+    yield_now().await;
+    let back = rig.service.resume(&token).unwrap();
+    assert!(stream(&rig.service, &back, &key).is_ok());
 }
 
 #[tokio::test(start_paused = true)]
@@ -201,8 +211,8 @@ async fn the_session_ending_ends_every_stream_job_and_seat() {
 
     assert_eq!(authority(&held), Authority::Revoked);
     assert!(matches!(
-        feed.next().await,
-        Change::Ended(EndReason::OwnerGone)
+        timeout(Duration::from_secs(1), feed.next()).await,
+        Ok(Change::Ended(EndReason::OwnerGone))
     ));
     assert!(pending[0].0.cancel.is_cancelled());
     assert!(matches!(rig.service.resume(&token), Err(Refusal::SeatGone)));

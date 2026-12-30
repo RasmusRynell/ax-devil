@@ -5,7 +5,7 @@ use std::{
     collections::{HashMap, HashSet},
     hash::{Hash, Hasher},
     sync::{
-        Arc, Mutex, PoisonError,
+        Arc, LazyLock, Mutex, PoisonError,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
@@ -16,6 +16,7 @@ use futures_util::future::{join, join_all};
 use handlers::Handlers;
 use playback::SharedFrame;
 use scene::matching::MatchPolicy;
+use scene_store::Admission;
 use tokio::{runtime::Handle, sync::watch};
 use workspace::{LiveOverlay, LiveVideoContent, ResolvedCamera, url_without_password};
 
@@ -33,6 +34,14 @@ pub struct Spec {
     pub extra_overlays: Vec<LiveOverlay>,
 }
 
+/// A live plugin has no stored artifact. Only built-ins may be started on Guest demand.
+pub(super) fn built_in(overlay: &LiveOverlay) -> bool {
+    static BUILT_INS: LazyLock<Handlers> = LazyLock::new(Handlers::built_in);
+    overlay
+        .handler()
+        .is_none_or(|id| BUILT_INS.decoder(id).is_some())
+}
+
 impl Spec {
     /// The spec of `content`.
     pub fn of(content: &LiveVideoContent) -> Self {
@@ -41,6 +50,16 @@ impl Spec {
             overlay: content.overlay.clone(),
             extra_overlays: content.extra_overlays.clone(),
         }
+    }
+
+    /// The primary controls the video connection and frame gate. A Guest cannot start or hold a plugin primary.
+    /// Secondary plugins come and go on the shared feed so its built-in MQTT client stays unique.
+    fn omit_plugin_primary(&mut self) -> bool {
+        if built_in(&self.overlay) {
+            return false;
+        }
+        self.overlay = LiveOverlay::None;
+        true
     }
 
     /// The camera endpoint (host and web port) whose MQTT client this spec holds, or `None` for a spec without an
@@ -92,10 +111,13 @@ pub(super) struct Inner {
 impl Inner {
     /// A viewer of `feed` has gone. The last one out closes the pipeline in the background; its `Closing` slot is
     /// what [`LiveSources::shutdown`] waits on.
-    pub(super) fn release(self: &Arc<Self>, feed: &Arc<Feed>) {
+    pub(super) fn release(self: &Arc<Self>, feed: &Arc<Feed>, admission: Admission) {
         let (done, closing) = watch::channel(false);
         {
             let mut slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
+            if admission == Admission::Compute {
+                feed.release_owner();
+            }
             if feed.viewers.fetch_sub(1, Ordering::AcqRel) != 1 {
                 return;
             }
@@ -136,14 +158,19 @@ impl LiveSources {
     }
 
     /// A viewer of `content`, starting its pipeline when no other viewer has one. Opening a viewer is the first thing
-    /// that contacts the camera. `matching` is how the lane starts out matching samples to frames.
+    /// that contacts the camera. `matching` is how the lane starts out matching samples to frames. A viewer with
+    /// [`Admission::Reuse`] gets the video and any built-in overlays.
     pub async fn open(
         &self,
         content: &LiveVideoContent,
         handlers: &Handlers,
         matching: MatchPolicy,
+        admission: Admission,
     ) -> Result<LiveViewer, UserError> {
-        let spec = Spec::of(content);
+        let mut spec = Spec::of(content);
+        if admission == Admission::Reuse {
+            spec.omit_plugin_primary();
+        }
         self.0
             .started
             .lock()
@@ -160,11 +187,15 @@ impl LiveSources {
                 }
                 match slots.get(&spec) {
                     Some(Slot::Open(feed)) => {
+                        if admission == Admission::Compute {
+                            feed.acquire_owner(handlers)?;
+                        }
                         feed.viewers.fetch_add(1, Ordering::AcqRel);
                         return Ok(LiveViewer::attach(
                             Arc::clone(&self.0),
                             Arc::clone(feed),
                             matching,
+                            admission,
                         ));
                     }
                     Some(Slot::Closing(closing)) => closing.clone(),
@@ -182,10 +213,20 @@ impl LiveSources {
                         }) {
                             Some(closing) => closing,
                             None => {
-                                let feed = self.start(&spec, handlers)?;
+                                let feed = Feed::start(
+                                    spec.clone(),
+                                    Arc::clone(&self.0.connector),
+                                    handlers,
+                                    admission,
+                                )?;
                                 feed.viewers.fetch_add(1, Ordering::AcqRel);
                                 slots.insert(spec, Slot::Open(Arc::clone(&feed)));
-                                return Ok(LiveViewer::attach(Arc::clone(&self.0), feed, matching));
+                                return Ok(LiveViewer::attach(
+                                    Arc::clone(&self.0),
+                                    feed,
+                                    matching,
+                                    admission,
+                                ));
                             }
                         }
                     }
@@ -197,14 +238,29 @@ impl LiveSources {
         }
     }
 
+    /// Either feed can have the newest picture when the primary is an Owner-only plugin.
+    fn open_feeds(&self, content: &LiveVideoContent) -> impl Iterator<Item = Arc<Feed>> {
+        let mut spec = Spec::of(content);
+        let slots = self.0.slots.lock().unwrap_or_else(PoisonError::into_inner);
+        let lookup = |spec: &Spec| match slots.get(spec) {
+            Some(Slot::Open(feed)) => Some(Arc::clone(feed)),
+            Some(Slot::Closing(_)) | None => None,
+        };
+        let full = lookup(&spec);
+        let guest = if spec.omit_plugin_primary() {
+            lookup(&spec)
+        } else {
+            None
+        };
+        full.into_iter().chain(guest)
+    }
+
     /// What the open viewers of `content` have on screen: `None` when none is open, `Some(None)` while the stream has
     /// shown no picture yet, else the newest one. Asking connects to nothing.
     pub fn open_picture(&self, content: &LiveVideoContent) -> Option<Option<SharedFrame>> {
-        let slots = self.0.slots.lock().unwrap_or_else(PoisonError::into_inner);
-        match slots.get(&Spec::of(content)) {
-            Some(Slot::Open(feed)) => Some(feed.shared.picture.borrow().clone()),
-            Some(Slot::Closing(_)) | None => None,
-        }
+        self.open_feeds(content)
+            .map(|feed| feed.shared.picture.borrow().clone())
+            .max_by_key(|frame| frame.as_ref().map(|frame| frame.id().timestamp))
     }
 
     /// The newest stored picture for `entity` on the open feed of `content`, if any. Asking connects to nothing.
@@ -213,11 +269,9 @@ impl LiveSources {
         content: &LiveVideoContent,
         entity: &str,
     ) -> Option<scene::Image> {
-        let slots = self.0.slots.lock().unwrap_or_else(PoisonError::into_inner);
-        match slots.get(&Spec::of(content)) {
-            Some(Slot::Open(feed)) => feed.shared.entity_snapshot(entity),
-            Some(Slot::Closing(_)) | None => None,
-        }
+        self.open_feeds(content)
+            .filter_map(|feed| feed.entity_snapshot(entity))
+            .max_by_key(|image| image.timestamp)
     }
 
     /// Whether a viewer was opened for `host` since the app started: the user started a stream there.
@@ -227,30 +281,6 @@ impl LiveSources {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .contains(&host.to_ascii_lowercase())
-    }
-
-    fn start(&self, spec: &Spec, handlers: &Handlers) -> Result<Arc<Feed>, UserError> {
-        let lookup = |id: &str| {
-            handlers.decoder(id).cloned().ok_or_else(|| {
-                UserError::new(
-                    ErrorCode::UnknownHandler,
-                    format!("Unknown live overlay handler type: {id}"),
-                )
-            })
-        };
-        let decoder = spec.overlay.handler().map(lookup).transpose()?;
-        let mut extra_decoders = Vec::with_capacity(spec.extra_overlays.len());
-        for extra in &spec.extra_overlays {
-            if let LiveOverlay::DataHub { handler, .. } = extra {
-                extra_decoders.push((extra.clone(), lookup(handler)?));
-            }
-        }
-        Feed::start(
-            spec.clone(),
-            Arc::clone(&self.0.connector),
-            decoder,
-            extra_decoders,
-        )
     }
 
     /// Closes every pipeline and waits up to `deadline` for the connections to end, so a camera's temporary MQTT

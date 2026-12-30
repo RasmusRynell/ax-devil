@@ -1,8 +1,10 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { builtIn } from "../present/canonical/render";
-import { fullSample, syntheticSample } from "../present/fixtures";
-import { AtlasFull, compileFilter, type FontHandle, type Glyph } from "../present";
+import { fullSample } from "../present/fixtures";
+import { compileCatalogDocument, compileFilter } from "../present";
+import { TextAtlas } from "../overlay/atlas";
+import { AtlasText } from "../overlay/atlasText";
 import type { CompiledFilter, SampleView } from "../present";
 import { FakeText } from "../present/text/fakeSource";
 import type { LaneFrame } from "../lanes/contract";
@@ -18,20 +20,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** A page that is full after `room` glyph lookups, until reset. */
-class SmallPage extends FakeText {
-  lookups = 0;
-
-  constructor(private readonly room: number) {
-    super();
-  }
-
-  glyph(font: FontHandle, codePoint: number): Glyph {
-    if (!this.dropOverflow && this.lookups++ >= this.room) throw new AtlasFull();
-    return super.glyph(font, codePoint);
-  }
-}
-
 const frameOf = (sample: SampleView, overrides: Partial<LaneFrame> = {}): LaneFrame => ({
   source: 0,
   dataRevision: 1,
@@ -45,12 +33,6 @@ const frameOf = (sample: SampleView, overrides: Partial<LaneFrame> = {}): LaneFr
   theme: null,
   opacity: 1,
   ...overrides,
-});
-
-const lane = (index: number, variant: number): PlacedLane => ({
-  lane: index,
-  frame: frameOf(syntheticSample(20, variant), { source: index }),
-  view: { width: 1280, height: 720, dpr: 1 },
 });
 
 describe("lane layouts", () => {
@@ -109,31 +91,75 @@ describe("lane layouts", () => {
     expect(layouts.pick(0, 0.25, 0.25)).not.toBeNull();
   });
 
-  it("lays out an earlier lane again when a later one starts a new atlas page", () => {
-    const first = lane(0, 0);
-    const second = lane(1, 1);
-    // Room for the first lane and not for the second.
-    const measure = new SmallPage(Infinity);
-    new LaneLayouts(measure).layOut([first]);
-
-    const text = new SmallPage(measure.lookups);
-    const layouts = new LaneLayouts(text);
-    const drawings = layouts.layOut([first, second]);
-    expect(text.generation).toBe(1);
-    // The first lane was laid out twice (before and after the reset), the second once.
-    expect(drawings.map((drawing) => drawing?.version)).toEqual([2, 1]);
-    expect(layouts.layOut([first, second]).map((drawing) => drawing?.version)).toEqual([2, 1]);
+  it("recovers missing letters when another lane disappears or a shorter label fits", () => {
+    // Four 6x9 glyphs on each of three shelves, with a pixel between glyphs.
+    const atlas = new TextAtlas(
+      {
+        metrics: () => ({ ascent: 10, descent: 0, capHeight: 10, lineHeight: 10 }),
+        measure: () => ({ advance: 6, left: 0, top: -7, right: 6, bottom: 2 }),
+        draw: () => undefined,
+        read: () => new Uint8Array(),
+        clear: () => undefined,
+      },
+      32,
+    );
+    const place = [{ at: "top-left", anchor: "top-left" }];
+    const marks = [{ mark: "text", text: "id", color: "#ffffff", size: "10px", place }];
+    const result = compileCatalogDocument({
+      schema: 4,
+      name: "IDs",
+      description: "IDs",
+      layers: [{ marks }],
+    });
+    if (!result.ok) throw new Error(result.diagnostics[0].message);
+    const label = (lane: number, id: string): PlacedLane => ({
+      lane,
+      frame: frameOf(fullSample([{ id, box: [0, 0, 1, 1] }]), { catalog: result.catalog }),
+      view: { width: 100, height: 100, dpr: 1 },
+    });
+    const layouts = new LaneLayouts(new AtlasText(atlas));
+    const glyphs = (...lanes: PlacedLane[]) =>
+      layouts.layOut(lanes).map((drawing) => drawing?.quads.quads.count);
+    const first = label(0, "x");
+    const second = label(1, "abcdefghijkl");
+    expect(glyphs(first)).toEqual([1]);
+    // The second lane takes the whole new page, invalidating the first lane's old glyph.
+    expect(glyphs(first, second)).toEqual([0, 12]);
+    const generation = atlas.generation;
+    expect(glyphs(first, second)).toEqual([0, 12]);
+    expect(atlas.generation).toBe(generation);
+    expect(glyphs(first, label(2, "y"))).toEqual([1, 1]);
+    expect(glyphs(first, second)).toEqual([0, 12]);
+    expect(glyphs(first, { ...second, frame: undefined })).toEqual([1, undefined]);
+    expect(glyphs(label(0, "abcdefghijklm"))).toEqual([12]);
+    expect(glyphs(label(0, "m"))).toEqual([1]);
   });
 
-  it("lays out again when the page zoom changes, so px lengths keep their size on screen", () => {
+  it("keeps a six-pixel outline the same size on screen as page zoom changes", () => {
+    const marks = [{ mark: "box", stroke: "#ffffff", width: "6px" }];
+    const result = compileCatalogDocument({
+      schema: 4,
+      name: "Boxes",
+      description: "Boxes",
+      layers: [{ marks }],
+    });
+    if (!result.ok) throw new Error(result.diagnostics[0].message);
+    const placed = {
+      lane: 0,
+      frame: frameOf(fullSample([{ id: "a", box: [0.2, 0.2, 0.8, 0.8] }]), {
+        catalog: result.catalog,
+      }),
+      view: { width: 100, height: 100, dpr: 1 },
+    };
     const layouts = new LaneLayouts(new FakeText());
-    const placed = lane(0, 0);
-    const version = () => layouts.layOut([placed])[0]?.version;
-    expect(version()).toBe(1);
-    expect(version()).toBe(1);
-    page.axDevilWindow = { zoomFactor: () => 2 };
-    expect(version()).toBe(2);
-    expect(version()).toBe(2);
+    // The sixth field in the box quad is its stroke in CSS pixels.
+    const stroke = () => layouts.layOut([placed])[0]?.quads.quads.subarray()[5];
+    expect(stroke()).toBe(6);
+    let zoom = 1.5;
+    page.axDevilWindow = { zoomFactor: () => zoom };
+    expect(stroke()).toBe(4);
+    zoom = 2;
+    expect(stroke()).toBe(3);
   });
 
   describe("objects", () => {

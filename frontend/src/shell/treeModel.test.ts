@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { scenario } from "../session/fakeScenario";
-import { filteredOut, sectionsOf, tipOf, treeOf, visibleRows, type Order } from "./treeModel";
+import { filteredOut, sectionsOf, tipOf, treeOf, visibleRows } from "./treeModel";
 
 const KINDS = scenario("tree-kinds");
 const { ids } = KINDS;
@@ -42,12 +42,6 @@ describe("sections", () => {
     expect(
       sectionsOf(tree, new Set([ids.cam]), ALL, "workspace").find(({ id }) => id === "live")?.mark,
     ).toBe("live");
-  });
-
-  it("lists only the sections asked for", () => {
-    expect(
-      sectionsOf(tree, new Set(), ["videos", "playlists"], "workspace").map(({ id }) => id),
-    ).toEqual(["videos", "playlists"]);
   });
 });
 
@@ -139,87 +133,48 @@ describe("search", () => {
   });
 
   it("sorts top-level rows by name with what is inside them, equal names keeping the saved order", () => {
-    const names = (order: Order) =>
-      sectionsOf(sorted, new Set(), ["playlists"], order)[0].rows.map(({ info }) => info.label);
-    expect(names("workspace")).toEqual([
-      "b",
-      "1",
-      "Z",
-      "0",
-      "Y",
+    expect(sectionsOf(sorted, new Set(), ["playlists"], "workspace")[0].rows).toEqual(sorted);
+    const rows = sectionsOf(sorted, new Set(), ["playlists"], "name")[0].rows;
+    expect(rows.filter(({ level }) => level === 1).map(({ info }) => info.label)).toEqual([
       "a",
-      "1",
-      "X",
+      "b",
       "B",
-      "1",
-      "zebra",
-      "1",
-      "éclair",
-      "1",
       "eagle",
-      "1",
-      "😀",
-      "1",
-      "\uE000",
-      "1",
-      "ırmak",
-      "1",
       "irmak",
-      "1",
       "İstanbul",
-      "1",
       "Straße",
-      "1",
+      "zebra",
+      "éclair",
+      "ırmak",
       "οδος",
-      "1",
+      "\uE000",
+      "😀",
     ]);
-    expect(names("name")).toEqual([
-      "a",
-      "1",
-      "X",
+    // Both entries and their lanes move with b, in the order the workspace supplied.
+    const labels = rows.map(({ info }) => info.label);
+    expect(labels.slice(labels.indexOf("b"), labels.indexOf("B"))).toEqual([
       "b",
       "1",
       "Z",
       "0",
       "Y",
-      "B",
-      "1",
-      "eagle",
-      "1",
-      "irmak",
-      "1",
-      "İstanbul",
-      "1",
-      "Straße",
-      "1",
-      "zebra",
-      "1",
-      "éclair",
-      "1",
-      "ırmak",
-      "1",
-      "οδος",
-      "1",
-      "\uE000",
-      "1",
-      "😀",
-      "1",
     ]);
   });
 
   it("sorts top-level rows by location, ignoring case, with rows that have none last in the saved order", () => {
     const places = treeOf(scenario("tree-locations").doc().workspace);
-    const order = sectionsOf(places, new Set(), ["videos"], "location")[0].rows.map(
-      ({ info }) => info.label,
-    );
+    const order = sectionsOf(places, new Set(), ["videos"], "location")[0].rows.map(({ info }) => [
+      info.label,
+      info.detail,
+    ]);
     expect(order).toEqual([
-      "a.mp4",
-      "B.mp4",
-      "c.mp4",
-      "same.mp4",
-      "same.mp4",
-      "none.mp4",
-      "also-none.mp4",
+      ["a.mp4", ""],
+      ["B.mp4", ""],
+      ["c.mp4", ""],
+      ["same.mp4", "p"],
+      ["same.mp4", "q"],
+      ["none.mp4", ""],
+      ["also-none.mp4", ""],
     ]);
   });
 });

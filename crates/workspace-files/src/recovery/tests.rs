@@ -1,16 +1,6 @@
 use super::*;
 use std::io::Write;
 
-struct FullDisk;
-impl Write for FullDisk {
-    fn write(&mut self, _: &[u8]) -> io::Result<usize> {
-        Err(io::ErrorKind::StorageFull.into())
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
 #[test]
 fn a_failed_first_write_removes_the_reservation_but_a_failed_update_keeps_recovery() {
     let dir = tempfile::tempdir().unwrap();
@@ -22,16 +12,20 @@ fn a_failed_first_write_removes_the_reservation_but_a_failed_update_keeps_recove
         if previously_written {
             copy.write(&Workspace::default(), None).unwrap();
         }
-        let changed = Workspace {
-            name: Some("Unsaved changes".into()),
-            ..Workspace::default()
-        };
+        let before = fs::read(&path).unwrap();
         let error = copy
-            .write_with(&changed, None, |_, document| {
-                serde_json::to_writer(&mut FullDisk, document).map_err(io::Error::other)
+            .write_with(|temp| {
+                temp.write_all(b"partial document")?;
+                Err(io::ErrorKind::StorageFull.into())
             })
             .unwrap_err();
         assert_eq!(error.code, ErrorCode::SaveFailed);
+        assert_eq!(fs::read(&path).unwrap(), before);
+        assert_eq!(
+            fs::read_dir(dir.path()).unwrap().count(),
+            2,
+            "only the copy and its lock"
+        );
         assert_eq!(
             copy.is_written(),
             previously_written,

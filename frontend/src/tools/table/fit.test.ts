@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { dragWidth, fitColumns, rememberedWidths, type Measure } from "./fit";
+import { dragWidth, fitColumns, type Measure } from "./fit";
 
 const measure = (natural: number, floor: number, least: number, empty = false): Measure => ({
   natural,
@@ -71,10 +71,7 @@ describe("fitColumns", () => {
     );
   });
 
-  it("brings a column back when room returns, and hides the later of two equal priorities", () => {
-    const user = new Map([["ID", 150]]);
-    expect(fitColumns(COLS, MEASURES, 300, user).shown).toEqual([0, 1, 2, 3]);
-    expect(fitColumns(COLS, MEASURES, 500, user).shown).toEqual([0, 1, 2, 3, 4]);
+  it("hides the later of two equal priorities", () => {
     const ties = [{ title: "A" }, { title: "B", priority: 1 }, { title: "C", priority: 1 }];
     const sizes = [measure(50, 50, 40), measure(60, 60, 40), measure(60, 60, 40)];
     expect(fitColumns(ties, sizes, 120, new Map()).shown).toEqual([0, 1]);
@@ -91,11 +88,5 @@ describe("dragWidth", () => {
     expect(drag(10)).toBe(60);
     expect(drag(100)).toBeNull();
     expect(drag(100, { width: 100, sized: true })).toBe(100);
-  });
-
-  it("remembers widths per table for the session", () => {
-    rememberedWidths("fit-test").set("ID", 120);
-    expect(rememberedWidths("fit-test").get("ID")).toBe(120);
-    expect(rememberedWidths("fit-test-other").size).toBe(0);
   });
 });

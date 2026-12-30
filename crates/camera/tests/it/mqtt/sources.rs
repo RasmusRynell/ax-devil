@@ -4,16 +4,25 @@ use super::*;
 
 #[tokio::test]
 async fn a_data_source_the_camera_does_not_offer_is_refused_before_anything_changes() {
+    let (_logging, logged) = support::log::capture();
     let mixed: Vec<String> = (0..9)
         .flat_map(|n| [String::new(), format!("scene{n}#1")])
         .chain([" ".into(), "scene0#1".into()])
+        .collect();
+    let same_channel: Vec<String> = (0..9)
+        .flat_map(|n| [format!("scene{n}#1"), format!("scene{n}#9")])
         .collect();
     for (sources, expected, remaining) in [
         (vec![String::new()], vec![], 0),
         (mixed, (0..8).map(|n| format!("scene{n}#1")).collect(), 3),
         (
-            vec![" ".into(), "same#1".into(), "same#1".into()],
-            vec![" ".into(), "same#1".into(), "same#1".into()],
+            same_channel,
+            (0..8).map(|n| format!("scene{n}#9")).collect(),
+            1,
+        ),
+        (
+            vec!["other#1".into(), "scene\nforged#9".into()],
+            vec!["scene\nforged#9".into()],
             0,
         ),
     ] {
@@ -40,9 +49,13 @@ async fn a_data_source_the_camera_does_not_offer_is_refused_before_anything_chan
         // The key is the app's, but whatever reaches an error is printed on a line of its own.
         assert!(error.to_string().contains("nothing\\n2026"), "{error}");
         assert!(!error.to_string().contains('\n'), "{error}");
+        assert!(vapix.analytics(|a| a.configured.is_empty()));
         assert_eq!(camera_state(&vapix), before);
         assert_eq!(broker.connects(), 0);
         assert_eq!(error.source_alternatives, Some((expected, remaining)));
         messages.close().await;
     }
+    let log = logged.text();
+    assert!(log.contains("scene\\nforged#9"), "{log}");
+    assert!(!log.contains("scene\nforged#9"), "{log}");
 }

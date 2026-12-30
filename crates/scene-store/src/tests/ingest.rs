@@ -194,11 +194,31 @@ fn a_scene_before_the_video_is_not_stored_and_is_warned_about() {
     assert!(skipped.more_reasons);
 }
 
+/// Returns once a prefix is readable and the decoder is waiting just before `step`.
+fn open_paused(rig: &Rig, step: usize) -> (Arc<Track>, mpsc::Sender<()>, CancelToken) {
+    let (reached, signal) = mpsc::channel();
+    let (release, released) = mpsc::channel();
+    let released = Mutex::new(released);
+    rig.decoder.before_step(move |n, cancel| {
+        if n == step {
+            reached.send(cancel.clone()).expect("sent");
+            released
+                .lock()
+                .expect("lock")
+                .recv_timeout(Duration::from_secs(10))
+                .expect("released");
+        }
+    });
+
+    let track = rig.open().expect("opens once a prefix is published");
+    let cancel = signal
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the decoder reached the pause");
+    (track, release, cancel)
+}
+
 #[test]
 fn a_header_lets_the_track_be_read_while_the_decode_runs() {
-    let (reached, signal) = mpsc::channel();
-    let (release, released) = mpsc::channel::<()>();
-    let (reached, released) = (Mutex::new(reached), Mutex::new(released));
     let mut script = Script::new(
         (0..6)
             .map(|n| step(n, &[(1, n as u32)], OnEqualKey::Merge))
@@ -206,17 +226,7 @@ fn a_header_lets_the_track_be_read_while_the_decode_runs() {
     );
     script.header = true;
     let mut rig = Rig::new(script, eager());
-    rig.decoder.before_step(move |n, _| {
-        if n == 3 {
-            reached.lock().expect("lock").send(()).expect("sent");
-            released.lock().expect("lock").recv().expect("released");
-        }
-    });
-
-    let track = rig.open().expect("opens once a prefix is published");
-    signal
-        .recv_timeout(Duration::from_secs(10))
-        .expect("the decode reached step 3");
+    let (track, release, _) = open_paused(&rig, 3);
 
     let early = track.snapshot();
     assert_eq!(early.keys, frame_keys(&[0, 1]));
@@ -292,20 +302,8 @@ fn keys_out_of_order_renumber_the_samples_once_whatever_the_sort_budget() {
         step(1, &[(2, 5)], OnEqualKey::Merge),
     ]);
     script.header = true;
-    let (reached, signal) = mpsc::channel();
-    let (release, released) = mpsc::channel::<()>();
-    let (reached, released) = (Mutex::new(reached), Mutex::new(released));
     let rig = Rig::new(script, eager());
-    rig.decoder.before_step(move |n, _| {
-        if n == 4 {
-            reached.lock().expect("lock").send(()).expect("sent");
-            released.lock().expect("lock").recv().expect("released");
-        }
-    });
-    let track = rig.open().expect("opens");
-    signal
-        .recv_timeout(Duration::from_secs(10))
-        .expect("reached");
+    let (track, release, _) = open_paused(&rig, 4);
     let before = track.snapshot();
     let old = track.scene(1).expect("scene");
 
@@ -499,14 +497,12 @@ fn dropping_every_handle_while_reading_stops_the_decode_and_stores_nothing() {
     let mut script = Script::new(steps);
     script.header = true;
     let rig = Rig::new(script, eager());
-    // Without a cancel the decode would wait here for good.
-    rig.decoder.before_step(|n, cancel| {
-        while n == 3 && !cancel.is_cancelled() {
-            thread::sleep(Duration::from_millis(1));
-        }
-    });
+    let (track, release, cancel) = open_paused(&rig, 3);
+    assert!(!cancel.is_cancelled());
 
-    drop(rig.open().expect("opens"));
+    drop(track);
+    assert!(cancel.is_cancelled(), "the decoder lost its last reader");
+    release.send(()).expect("released");
 
     // The thread ends and removes its temporary file; nothing is stored.
     let scenes = rig.dir.path().join("cache").join("scenes");

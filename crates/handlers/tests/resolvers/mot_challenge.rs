@@ -7,14 +7,14 @@ use handler_api::{
     Choice, ImageSequence, PlaylistResolver, ResolvedEntry, ResolvedPlaylists, Settings, Values,
     VideoRef,
 };
-use handlers::resolvers::resolvers;
+use handlers::Handlers;
 use serde_json::json;
 
 fn resolver() -> Arc<dyn PlaylistResolver> {
-    resolvers()
-        .into_iter()
-        .find(|resolver| resolver.spec().id == "mot_challenge")
+    Handlers::built_in()
+        .resolver("mot_challenge")
         .unwrap()
+        .clone()
 }
 
 /// What the host hands the resolver: the settings, checked against its form.
@@ -113,16 +113,13 @@ fn a_sequence_with_a_bad_seqinfo_is_a_warning_and_the_rest_resolve() {
     let resolved = resolve(&root_settings(root)).unwrap();
 
     let values = values(&root_settings(root)).unwrap();
-    assert_eq!(
-        resolver().watched(&values, &CancelToken::new()).unwrap(),
-        [
-            root.join("SEQ-01"),
-            root.join("SEQ-02"),
-            root.join("SEQ-01/seqinfo.ini"),
-            root.join("SEQ-02/seqinfo.ini"),
-        ],
-        "a sequence that appears, and an edit in place of any seqinfo.ini, the bad one too, resolve again"
-    );
+    let watched = resolver().watched(&values, &CancelToken::new()).unwrap();
+    // A repaired descriptor must trigger a new resolution even if it could not be read.
+    for sequence in ["SEQ-01", "SEQ-02"] {
+        let folder = root.join(sequence);
+        assert!(watched.contains(&folder));
+        assert!(watched.contains(&folder.join("seqinfo.ini")));
+    }
     assert_eq!(names(&resolved.playlists[0].entries), ["SEQ-01"]);
     assert_eq!(resolved.playlists[0].sequence_groups, Some(1));
     let [warning] = resolved.warnings.as_slice() else {
@@ -189,17 +186,19 @@ fn lanes_are_detections_then_one_ground_truth() {
 }
 
 #[test]
-fn lists_all_sequences_or_only_the_named_ones() {
+fn a_missing_selection_is_reported_alongside_the_sequences_that_remain() {
     let dir = tempfile::tempdir().unwrap();
     simple(dir.path(), "SEQ-01");
     simple(dir.path(), "SEQ-02");
-
-    assert_eq!(
-        names(&entries(&root_settings(dir.path()))),
-        ["SEQ-01", "SEQ-02"]
-    );
     let subset = settings(json!({ "root": dir.path(), "sequences": ["SEQ-02", "GONE"] }));
-    assert_eq!(names(&entries(&subset)), ["SEQ-02"]);
+
+    let resolved = resolve(&subset).unwrap();
+
+    assert_eq!(names(&resolved.playlists[0].entries), ["SEQ-02"]);
+    let [warning] = &resolved.warnings[..] else {
+        panic!("one missing selection")
+    };
+    assert!(warning.reasons[0].contains("GONE"), "{warning:?}");
 }
 
 #[test]
@@ -319,35 +318,16 @@ fn a_scan_offers_each_sequence_by_name_with_its_size_rate_and_length() {
 }
 
 #[test]
-fn a_scan_attaches_a_missing_root_to_the_root_setting_and_honours_cancel() {
+fn a_scan_distinguishes_an_empty_root_from_a_missing_one_and_honours_cancel() {
     let dir = tempfile::tempdir().unwrap();
-    simple(dir.path(), "SEQ-01");
+    let empty = root_settings(dir.path());
+    assert!(scan(&empty, &CancelToken::new()).unwrap().is_empty());
+
     let gone = root_settings(&dir.path().join("gone"));
-    for settings in [settings(json!({})), gone] {
-        match scan(&settings, &CancelToken::new()) {
-            Err(Interrupt::Failed(error)) => {
-                assert_eq!(error.location, Some(Location::field("root")))
-            }
-            other => panic!("expected a failure at root, got {other:?}"),
-        }
-    }
-    assert!(
-        scan(&root_settings(dir.path()), &CancelToken::new()).is_ok(),
-        "an empty folder is no failure"
-    );
+    assert!(matches!(scan(&gone, &CancelToken::new()),
+        Err(Interrupt::Failed(error)) if error.location == Some(Location::field("root"))));
 
     let cancel = CancelToken::new();
     cancel.cancel();
-    assert!(matches!(
-        scan(&root_settings(dir.path()), &cancel),
-        Err(Interrupt::Cancelled)
-    ));
-    let other = resolver().scan(
-        "root",
-        &values(&root_settings(dir.path())).unwrap(),
-        &CancelToken::new(),
-    );
-    assert!(
-        matches!(other, Err(Interrupt::Failed(error)) if error.location == Some(Location::field("root")))
-    );
+    assert!(matches!(scan(&empty, &cancel), Err(Interrupt::Cancelled)));
 }

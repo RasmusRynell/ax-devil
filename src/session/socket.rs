@@ -237,6 +237,7 @@ fn refuse(refusal: Refusal, malformed: u16) -> Exit {
         | Refusal::NotSharing
         | Refusal::AlreadySharing
         | Refusal::ContentUnavailable
+        | Refusal::LaneNameConflict
         | Refusal::TooManyStreams
         | Refusal::BadTicket => ENDED,
     };

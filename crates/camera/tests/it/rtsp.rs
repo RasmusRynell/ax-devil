@@ -55,6 +55,21 @@ pub(crate) async fn next_unit(stream: &mut LiveStream) -> AccessUnit {
         .expect("the stream is alive")
 }
 
+/// Drain queued pictures and require a frame from the first reconnection within one deadline.
+pub(crate) async fn recovered_video(stream: &mut LiveStream) {
+    let epoch = timeout(WAIT, async {
+        loop {
+            let unit = stream.video.recv().await.expect("a frame after recovery");
+            if unit.epoch != 0 {
+                break unit.epoch;
+            }
+        }
+    })
+    .await
+    .expect("no frame from the new connection");
+    assert_eq!(epoch, 1);
+}
+
 pub(crate) async fn next_feed<T>(feed: &mut tokio::sync::mpsc::Receiver<Feed<T>>) -> Feed<T> {
     timeout(WAIT, feed.recv())
         .await
@@ -102,7 +117,7 @@ async fn video_and_metadata_arrive_with_the_cameras_capture_times() {
         panic!("a document");
     };
     assert_eq!(doc.xml.as_ref(), sample_document().as_slice());
-    assert!(doc.capture.is_some());
+    assert_eq!(doc.capture, Some(CaptureTime(FIRST_CAPTURE)));
 
     let describe = fake
         .seen()
@@ -156,7 +171,7 @@ async fn a_wrong_password_fails_at_once_without_a_retry_and_is_never_shown() {
     ] {
         assert!(!text.contains(wrong) && !text.contains(PASSWORD), "{text}");
     }
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    support::ended(&mut stream.status).await;
     assert_eq!(fake.connections(), 1, "no retry");
     assert_eq!(stream.stats().reconnects, 0);
 
@@ -211,13 +226,11 @@ async fn a_keepalive_with_a_rotated_nonce_reauthenticates_without_reconnecting()
     // keepalive authenticated with the rotated nonce, and confirm the stream never dropped or reconnected.
     timeout(WAIT, async {
         loop {
-            let reauthed = fake.seen().iter().any(|seen| {
-                seen.method == "OPTIONS"
-                    && seen
-                        .authorization
-                        .as_deref()
-                        .is_some_and(|header| header.contains("rotated-nonce"))
-            });
+            let reauthed = fake
+                .seen()
+                .iter()
+                .skip_while(|seen| seen.method != "PLAY")
+                .any(|seen| seen.method == "OPTIONS" && seen.authorised);
             if reauthed {
                 break;
             }
@@ -238,16 +251,7 @@ async fn an_unsupported_codec_ends_the_connection_task_without_scheduling_retrie
     let mut stream = open_stream(&fake.camera(), request(true, false));
     let status = status_where(&mut stream, |s| matches!(s, Status::Failed(_))).await;
     assert!(matches!(&status, Status::Failed(e) if e.kind == ErrorKind::Unsupported));
-    // The final status is delivered by the task that owns retries. Its sender must close, not remain asleep
-    // until another attempt. Advance controlled time beyond every backoff as well.
-    tokio::time::pause();
-    tokio::time::advance(Duration::from_secs(60)).await;
-    assert!(
-        timeout(WAIT, stream.status.changed())
-            .await
-            .unwrap()
-            .is_err()
-    );
+    support::ended(&mut stream.status).await;
     assert_eq!(fake.connections(), 1);
 }
 
@@ -281,14 +285,7 @@ async fn a_dropped_connection_comes_back_as_the_next_epoch() {
     assert_eq!(error.kind, ErrorKind::Lost);
     assert!(!format!("{reconnecting:?}").contains(PASSWORD));
     status_where(&mut stream, |s| *s == Status::Live { epoch: 1 }).await;
-    let mut epochs = Vec::new();
-    while epochs.last() != Some(&1) {
-        epochs.push(next_unit(&mut stream).await.epoch);
-    }
-    assert!(
-        epochs.windows(2).all(|w| w[0] <= w[1]),
-        "epochs only grow: {epochs:?}"
-    );
+    recovered_video(&mut stream).await;
     assert_eq!(stream.stats().reconnects, 1);
     stream.close().await;
     assert_eq!(fake.connections(), 2);
@@ -310,7 +307,7 @@ async fn a_silent_camera_is_reconnected() {
         matches!(&reconnecting, Status::Reconnecting { error, .. } if error.kind == ErrorKind::Silent)
     );
     status_where(&mut stream, |s| *s == Status::Live { epoch: 1 }).await;
-    while next_unit(&mut stream).await.epoch == 0 {}
+    recovered_video(&mut stream).await;
     stream.close().await;
 }
 
@@ -321,47 +318,70 @@ async fn packets_that_make_no_picture_do_not_count_as_video() {
         ..Behaviour::default()
     })
     .await;
-    let mut request = request(true, false);
+    let mut request = request(true, true);
     request.reconnect.silence = Some(Duration::from_millis(300));
     let mut stream = open_stream(&fake.camera(), request);
-    // Packets arrive every few milliseconds, but no frame is whole after the lost one.
+    // Healthy metadata and more video packets cannot hide the lack of intact pictures.
+    assert!(matches!(next_feed(&mut stream.metadata).await, Feed::Item(doc) if doc.epoch == 0));
     let reconnecting =
         status_where(&mut stream, |s| matches!(s, Status::Reconnecting { .. })).await;
     assert!(
         matches!(&reconnecting, Status::Reconnecting { error, .. } if error.kind == ErrorKind::Silent)
     );
+    recovered_video(&mut stream).await;
+    timeout(WAIT, async {
+        while let Some(Feed::Item(doc)) = stream.metadata.recv().await {
+            if doc.epoch != 0 {
+                assert_eq!(doc.epoch, 1);
+                return;
+            }
+        }
+        panic!("metadata ended or had a gap");
+    })
+    .await
+    .expect("no metadata from the new connection");
     stream.close().await;
 }
 
 #[tokio::test]
 async fn a_slow_reader_loses_video_up_to_the_next_keyframe_and_is_told_how_many() {
+    const BURST: u32 = 150;
     let fake = FakeRtsp::with(Behaviour {
-        burst: 150,
+        burst: BURST,
         ..Behaviour::default()
     })
     .await;
     let mut stream = open_stream(&fake.camera(), request(true, false));
-    while stream.stats().video_dropped < 50 {
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    let mut queued = Vec::new();
+    timeout(WAIT, async {
+        while stream.stats().video_dropped == 0
+            || stream.video.len() as u64 + stream.stats().video_dropped < u64::from(BURST)
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the burst did not overflow the video queue");
+    let mut queued = 0;
     while let Ok(unit) = stream.video.try_recv() {
-        queued.push(frame_index(&unit.data));
+        assert_eq!(
+            frame_index(&unit.data),
+            queued,
+            "the queue preserves the start, in order"
+        );
+        queued += 1;
     }
-    assert_eq!(
-        queued,
-        (0..queued.len() as u32).collect::<Vec<_>>(),
-        "what fit is the start, in order"
-    );
-    let dropped = stream.stats().video_dropped;
+    assert!(queued > 0);
     let next = next_unit(&mut stream).await;
     assert!(
         next.keyframe,
         "after a drop, the next frame delivered is a keyframe"
     );
     assert!(frame_index(&next.data).is_multiple_of(GOP));
-    assert!(frame_index(&next.data) > queued.len() as u32);
-    assert!(stream.stats().video_dropped >= dropped);
+    assert_eq!(
+        u64::from(frame_index(&next.data)),
+        u64::from(queued) + stream.stats().video_dropped
+    );
+    stream.close().await;
 }
 
 #[tokio::test]
@@ -372,21 +392,21 @@ async fn a_slow_reader_gets_a_gap_instead_of_silently_missing_metadata() {
     })
     .await;
     let mut stream = open_stream(&fake.camera(), request(false, true));
-    while stream.stats().feed_lost < 5 {
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    let mut queued = 0;
-    while let Ok(Feed::Item(_)) = stream.metadata.try_recv() {
-        queued += 1;
-    }
-    assert!(queued > 0);
-    let lost = stream.stats().feed_lost;
-    let Feed::Gap { lost: gap } = next_feed(&mut stream.metadata).await else {
-        panic!("a gap comes before the next document");
-    };
-    assert!(gap >= lost && gap <= stream.stats().feed_lost);
-    assert!(matches!(
-        next_feed(&mut stream.metadata).await,
-        Feed::Item(_)
-    ));
+    timeout(WAIT, async {
+        while stream.stats().feed_lost == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let lost = stream.stats().feed_lost;
+        assert!(matches!(stream.metadata.recv().await, Some(Feed::Item(_))));
+        loop {
+            if let Feed::Gap { lost: gap } = stream.metadata.recv().await.expect("metadata") {
+                assert!(gap >= lost && gap <= stream.stats().feed_lost);
+                break;
+            }
+        }
+        assert!(matches!(stream.metadata.recv().await, Some(Feed::Item(_))));
+    })
+    .await
+    .expect("no gap followed by fresh metadata");
+    stream.close().await;
 }

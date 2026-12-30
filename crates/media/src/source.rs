@@ -202,9 +202,10 @@ pub(crate) fn probe(opened: &Opened, path: &Path) -> Result<VideoInfo, UserError
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::ErrorKind;
     use std::net::TcpListener;
     use std::sync::mpsc;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     /// FFmpeg waits for the bytes of a server that accepted and then says nothing, as it does for a stalled network
     /// source. (A named pipe would not do: FFmpeg reads a local file with a blocking system call, which nothing
@@ -212,18 +213,35 @@ mod tests {
     #[test]
     fn opening_a_source_that_never_delivers_stops_when_cancelled_and_is_not_a_failure() {
         let silent = TcpListener::bind("127.0.0.1:0").unwrap();
+        silent.set_nonblocking(true).unwrap();
         let address = format!("tcp://{}", silent.local_addr().unwrap());
         let cancel = CancelToken::new();
         let (done, finished) = mpsc::channel();
         let token = cancel.clone();
-        std::thread::spawn(move || done.send(open(Path::new(&address), &token).err()).unwrap());
-        let _accepted = silent.accept().unwrap();
+        let opener = std::thread::spawn(move || {
+            let _ = done.send(open(Path::new(&address), &token).err());
+        });
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let _accepted = loop {
+            match silent.accept() {
+                Ok(connection) => break connection,
+                Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                    assert!(Instant::now() < deadline, "the opener never connected");
+                    match finished.recv_timeout(Duration::from_millis(10)) {
+                        Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                        early => panic!("opening ended before cancellation: {early:?}"),
+                    }
+                }
+                Err(error) => panic!("accept failed: {error}"),
+            }
+        };
 
         // The server never answers, so opening can only end by the cancel: any other outcome is a failure below.
         cancel.cancel();
         let outcome = finished
-            .recv_timeout(Duration::from_secs(10))
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
             .expect("a cancelled open returns");
+        opener.join().unwrap();
         assert!(matches!(outcome, Some(Interrupt::Cancelled)), "{outcome:?}");
     }
 }

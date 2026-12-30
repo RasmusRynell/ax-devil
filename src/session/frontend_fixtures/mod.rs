@@ -18,7 +18,9 @@ mod viewer;
 
 use super::{project::audience_of, project::project_in, saved::Saved, wire};
 use crate::test_support::TestApp;
-use api_types::{Audience, DocWire, SeatAccess, SessionCommand, WorkspaceCommand};
+use api_types::{
+    Audience, DocWire, GuestPluginFrontend, SeatAccess, SessionCommand, WorkspaceCommand,
+};
 use outcomes::Outcomes;
 use scene::Scene;
 use serde::Serialize;
@@ -86,10 +88,22 @@ impl Recording {
     /// Records `session` as the state `name`, projected for the owner and for a Guest. A state recorded twice must
     /// be the same Doc: a step may lead to a state the scenario built directly.
     fn state(&mut self, name: &str, session: &SessionState) {
+        self.state_with_frontends(name, session, None);
+    }
+
+    fn state_with_frontends(
+        &mut self,
+        name: &str,
+        session: &SessionState,
+        plugin_frontends: Option<&[GuestPluginFrontend]>,
+    ) {
         let audience = |host_details| {
             project_in(
                 &session.doc,
-                super::project::ProjectOptions::for_audience(Audience { host_details }),
+                super::project::ProjectOptions {
+                    audience: Audience { host_details },
+                    plugin_frontends,
+                },
                 &self.environment,
             )
         };
@@ -172,17 +186,20 @@ impl Recording {
     }
 }
 
-/// The input the adapter (`files::Files::run`) gives the Session for a workspace command, after the file work it does
-/// first. Only the commands that need no file are supported: Keep, and New or Discard of a workspace without one.
+/// Only records commands that need no file, with the same recovery offer check as the file adapter.
 fn workspace_input(command: WorkspaceCommand, session: &SessionState) -> Command {
-    match &command {
-        WorkspaceCommand::Keep => {}
-        WorkspaceCommand::New | WorkspaceCommand::Discard
-            if session.doc.workspace.file.is_none() => {}
-        other => panic!("a recorded step cannot run {other:?}, which reads or writes a file"),
+    if let WorkspaceCommand::Keep { epoch } | WorkspaceCommand::Discard { epoch } = &command {
+        super::files::offer(session, *epoch).expect("the recovery offer is current");
     }
-    super::files::sent(&command, workspace::Workspace::default(), None)
-        .expect("Keep, New and Discard send a command")
+    Command::Content(match command {
+        WorkspaceCommand::Keep { .. } => workspace::store::DocCommand::Keep,
+        WorkspaceCommand::New | WorkspaceCommand::Discard { .. }
+            if session.doc.workspace.file.is_none() =>
+        {
+            super::files::replacement(workspace::Workspace::default(), None)
+        }
+        other => panic!("a recorded step cannot run {other:?}, which reads or writes a file"),
+    })
 }
 
 /// The command a client sends to open the viewer of `item`.

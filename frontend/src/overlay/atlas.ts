@@ -85,8 +85,8 @@ export class TextAtlas {
   #uploads: AtlasUpload[] = [];
   /** Leave out glyphs that do not fit instead of throwing `AtlasFull`; set while laying out on a fresh page. */
   dropOverflow = false;
-  /** Glyphs left out since the last reset. */
-  dropped = 0;
+  /** This page has cached blanks for glyphs that would fit on a fresh page. */
+  overflowed = false;
 
   /** `pageSize` other than the default is for tests. */
   constructor(source: GlyphSource, pageSize = ATLAS_PAGE_SIZE) {
@@ -166,7 +166,7 @@ export class TextAtlas {
     this.#dirty = { left: Infinity, top: Infinity, right: 0, bottom: 0 };
     this.#dirtyRows = [];
     this.#uploads = [{ type: "reset", generation: this.#generation }];
-    this.dropped = 0;
+    this.overflowed = false;
   }
 
   /** The page changes since the last call. */
@@ -193,10 +193,7 @@ export class TextAtlas {
     const height = Math.ceil(ink.bottom) - top;
     const blank = { ...NO_GLYPH, advance: ink.advance };
     if (!(width > 0 && height > 0)) return blank;
-    if (width >= this.#size || height >= this.#size) {
-      this.dropped++;
-      return blank;
-    }
+    if (width >= this.#size || height >= this.#size) return blank;
     // Shelves fill left to right and top to bottom, with a pixel between bitmaps so sampling never bleeds.
     let { x, y, row } = this.#shelf;
     if (x + width + 1 > this.#size) {
@@ -211,7 +208,7 @@ export class TextAtlas {
     if (y + height + 1 > this.#size) {
       if (!this.dropOverflow) throw new AtlasFull();
       // Kept as blank: nothing frees room on this page, so it is tried again on the next one.
-      this.dropped++;
+      this.overflowed = true;
       return blank;
     }
     this.#shelf = { x: x + width + 1, y, row: Math.max(row, height) };

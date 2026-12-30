@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::Workspace;
-use crate::store::tests::{add, finish, generation, item};
+use crate::store::tests::{add, apply, finish, generation, item};
 
 /// Three items, the first of which cannot resolve, added with a viewer requested: `(state, ids, jobs)`.
 fn three(folder: &std::path::Path) -> (WorkspaceState, [ItemId; 3], Vec<ResolveJob>) {
@@ -62,6 +62,12 @@ fn an_item_that_stops_waiting_publishes_the_rest_and_a_replacement_publishes_not
         Resolution::Resolved { .. }
     ));
     assert_eq!(state.open, HashSet::from([second]));
+    assert!(!state.resolutions.contains_key(&third));
+    assert_eq!(
+        finish(&state, &jobs[2]),
+        state,
+        "the removed item's late result changes nothing"
+    );
 
     let (state, _, jobs) = three(folder.path());
     let state = finish(&state, &jobs[1]);

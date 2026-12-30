@@ -1,6 +1,6 @@
 //! Which samples a viewer's inspection may read: only those it was sent and still holds.
 
-use super::{Env, next, settle, shown, until_ready, want};
+use super::{Env, next, receive, shown, until_ready, want};
 use crate::OverlayEvent;
 
 #[tokio::test]
@@ -19,7 +19,7 @@ async fn only_a_sample_sent_under_the_current_revision_and_still_held_can_be_ins
         "the sample is not sent yet"
     );
 
-    let sent = settle(&mut viewer).await;
+    let sent = receive(&mut viewer, 3, 3).await;
 
     let mut held: Vec<u64> = sent.samples.iter().map(|item| item.sample).collect();
     held.sort_unstable();
@@ -35,7 +35,7 @@ async fn only_a_sample_sent_under_the_current_revision_and_still_held_can_be_ins
     assert!(viewer.inspect_target(0, 1, 4).is_none(), "never sent");
 
     viewer.want(want(20, 1, 1));
-    let moved = settle(&mut viewer).await;
+    let moved = receive(&mut viewer, 3, 3).await;
     let mut evicted: Vec<u32> = moved.evicts.iter().flat_map(|(_, s)| s.clone()).collect();
     evicted.sort_unstable();
     assert_eq!(evicted, [1, 2, 3]);

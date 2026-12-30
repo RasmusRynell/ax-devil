@@ -243,6 +243,13 @@ fn the_view_lane_keeps_the_latest_view_and_applies_at_most_sixty_a_second() {
     lane.offer(4, shows(SidebarView::Sessions));
     assert!(lane.take(start + Duration::from_millis(5)).is_none());
     assert!(lane.take(start + Duration::from_millis(17)).is_some());
+
+    // A command such as Follow must flush a waiting view before the next rate-limited tick.
+    let now = start + Duration::from_millis(20);
+    lane.offer(5, shows(SidebarView::Bookmarks));
+    assert!(lane.take(now).is_none());
+    assert_eq!(lane.flush(now), Some((5, shows(SidebarView::Bookmarks))));
+    assert!(lane.take(now + Duration::from_millis(17)).is_none());
 }
 
 #[tokio::test(start_paused = true)]
@@ -421,6 +428,7 @@ async fn inspection_permission_tracks_the_seats_current_view_without_restricting
         let (owner, guest) = rig.shared(access);
         let (_, key) = rig.open_video(&owner, "a.mp4");
         let watching = stream(&rig.service, &guest, &key).unwrap();
+        assert!(matches!(authority(&watching), Authority::Follow { .. }));
         let own = stream(&rig.service, &owner, &key).unwrap();
         let allowed = watching.inspection_permission();
         assert!(allowed());

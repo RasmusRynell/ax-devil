@@ -1,4 +1,5 @@
 import { useContext, useMemo, useState, type ReactNode } from "react";
+import { writeClipboard } from "../client/clipboard";
 import { isPluginCommand, pluginEntries } from "../client/commands";
 import { reasonOf } from "../client/errors";
 import { SettingsContext } from "../client/settings";
@@ -8,7 +9,6 @@ import { usePluginCommands } from "../plugins/listing";
 import { RunCommandContext } from "../plugins/RunDialog";
 import { useStreamStatuses, type StreamStatus } from "../live/streamState";
 import { useCan, useCommand, useDoc, useView } from "../session/session";
-import { writeClipboard } from "../tools/table/clipboard";
 import { useShow } from "../viewer/useViewers";
 import { useItemDialogs } from "./ItemDialogs";
 import { rowInformation } from "./rowInformation";

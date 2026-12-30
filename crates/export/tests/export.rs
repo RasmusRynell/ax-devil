@@ -36,28 +36,14 @@ const TIMES: [(i64, i64); 6] = [
 ];
 
 /// Draws what the job's frame number says, so the output shows which frames were exported and in which order.
+#[derive(Default)]
 struct Fake {
-    size: (u32, u32),
     set_up: Option<RenderSetup>,
     jobs: Vec<RenderJob>,
     answers: VecDeque<Pixels>,
     most_waiting: usize,
     fail_at: Option<u64>,
     cancel_at: Option<(u64, CancelToken)>,
-}
-
-impl Fake {
-    fn new() -> Self {
-        Self {
-            size: (WIDTH, HEIGHT),
-            set_up: None,
-            jobs: Vec::new(),
-            answers: VecDeque::new(),
-            most_waiting: 0,
-            fail_at: None,
-            cancel_at: None,
-        }
-    }
 }
 
 /// The luma the fake draws for source frame `n`.
@@ -68,7 +54,7 @@ fn luma(n: u64) -> u8 {
 impl Renderer for Fake {
     fn setup(&mut self, setup: &RenderSetup) -> Result<(u32, u32), UserError> {
         self.set_up = Some(setup.clone());
-        Ok(self.size)
+        Ok((WIDTH, HEIGHT))
     }
 
     fn submit(&mut self, job: RenderJob) -> Result<(), UserError> {
@@ -82,7 +68,7 @@ impl Renderer for Fake {
         if self.fail_at == Some(job.seq) {
             return Err(UserError::new(ErrorCode::Internal, "the page crashed"));
         }
-        let (w, h) = self.size;
+        let (w, h) = (WIDTH, HEIGHT);
         let pixels = match setup.output {
             Output::I420 => {
                 let mut data = vec![luma(n); (w * h) as usize];
@@ -152,6 +138,12 @@ fn index_of(input: &VideoInput) -> Arc<FrameIndex> {
     Arc::new(index.expect("an index"))
 }
 
+fn fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/video")
+        .join(name)
+}
+
 fn plain_lane() -> ExportLane {
     ExportLane {
         source: None,
@@ -205,7 +197,7 @@ fn a_range_keeps_the_times_of_its_frames_and_replaces_the_destination() {
     let (video, index) = source(dir.path());
     let out = dir.path().join("out.mp4");
     fs::write(&out, "old").unwrap();
-    let mut fake = Fake::new();
+    let mut fake = Fake::default();
     let mut reported = Vec::new();
 
     run(
@@ -272,10 +264,12 @@ fn a_cancelled_or_failed_export_leaves_the_destination_and_the_folder_as_they_we
     let before = names(dir.path());
 
     let token = CancelToken::new();
-    let mut cancelling = Fake::new();
-    cancelling.cancel_at = Some((2, token.clone()));
     // The renderer fails the moment it is cancelled, as a page does when its waits are cut short: still a cancel.
-    cancelling.fail_at = Some(2);
+    let mut cancelling = Fake {
+        cancel_at: Some((2, token.clone())),
+        fail_at: Some(2),
+        ..Fake::default()
+    };
     let result = run(
         &spec(&video, &index, 0..=5, out.clone()),
         &mut cancelling,
@@ -286,8 +280,10 @@ fn a_cancelled_or_failed_export_leaves_the_destination_and_the_folder_as_they_we
     assert_eq!(fs::read_to_string(&out).unwrap(), "old");
     assert_eq!(names(dir.path()), before);
 
-    let mut failing = Fake::new();
-    failing.fail_at = Some(3);
+    let mut failing = Fake {
+        fail_at: Some(3),
+        ..Fake::default()
+    };
     let result = export(&spec(&video, &index, 0..=5, out.clone()), &mut failing);
     assert!(
         matches!(result, Err(ExportError::Failed(error)) if error.reason == "the page crashed")
@@ -297,9 +293,49 @@ fn a_cancelled_or_failed_export_leaves_the_destination_and_the_folder_as_they_we
 }
 
 #[test]
+fn an_unreadable_frame_fails_the_export_and_preserves_the_destination() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("still.png");
+    fs::write(&out, "old").unwrap();
+    let before = names(dir.path());
+    let damaged = fixture("truncated.mp4");
+    let index = index_of(&VideoInput::File(damaged.clone()));
+    let last = index.timeline().last();
+    let mut job = spec(&damaged, &index, last..=last, out.clone());
+    job.format = EncodeFormat::Png;
+    let Err(ExportError::Failed(error)) = export(&job, &mut Fake::default()) else {
+        panic!("the unreadable frame must fail the export");
+    };
+    assert_eq!(error.code, ErrorCode::DecodeFailed);
+    assert!(
+        error.reason.contains(&format!("Frame {last} ")),
+        "{error:?}"
+    );
+    assert_eq!(fs::read_to_string(&out).unwrap(), "old");
+    assert_eq!(names(dir.path()), before);
+}
+
+fn assert_refused(job: &ExportSpec) {
+    let mut fake = Fake::default();
+    let result = export(job, &mut fake);
+    assert!(
+        matches!(&result, Err(ExportError::Failed(error)) if error.code == ErrorCode::InvalidPath),
+        "{:?}: {result:?}",
+        job.destination
+    );
+    assert!(fake.set_up.is_none(), "invalid path reached the renderer");
+}
+
+#[test]
 fn an_output_that_would_overwrite_an_input_or_cannot_be_written_is_refused() {
     let dir = tempfile::tempdir().unwrap();
-    let (video, index) = source(dir.path());
+    let video = dir.path().join("source.mp4");
+    fs::copy(fixture("cfr_h264_gop10_bf2.mp4"), &video).unwrap();
+    let index = index_of(&VideoInput::File(video.clone()));
+    let hard = dir.path().join("hard.mp4");
+    fs::hard_link(&video, &hard).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&video, dir.path().join("soft.mp4")).unwrap();
     let shot = dir.path().join("shot.png");
     fs::write(&shot, "x").unwrap();
     let before = names(dir.path());
@@ -310,57 +346,99 @@ fn an_output_that_would_overwrite_an_input_or_cannot_be_written_is_refused() {
     };
     let cases = [
         (mp4, video.clone(), vec![]),
-        (mp4, dir.path().join(".").join("source.mp4"), vec![]),
+        (mp4, hard.clone(), vec![]),
+        #[cfg(unix)]
+        (mp4, dir.path().join("soft.mp4"), vec![]),
         (EncodeFormat::Png, shot.clone(), vec![shot.clone()]),
         (mp4, PathBuf::from("out.mp4"), vec![]),
         (mp4, dir.path().join("out.mov"), vec![]),
         (mp4, dir.path().join("missing").join("out.mp4"), vec![]),
     ];
     for (format, destination, inputs) in cases {
-        let mut fake = Fake::new();
-        let frames = if format == EncodeFormat::Png {
-            0..=0
-        } else {
-            0..=5
-        };
-        let mut job = spec(&video, &index, frames, destination.clone());
+        let mut job = spec(&video, &index, 0..=0, destination);
         (job.format, job.inputs) = (format, inputs);
-        let result = export(&job, &mut fake);
-        assert!(
-            matches!(&result, Err(ExportError::Failed(error)) if error.code == ErrorCode::InvalidPath),
-            "{destination:?}: {result:?}"
-        );
-        assert!(
-            fake.set_up.is_none(),
-            "{destination:?} reached the renderer"
-        );
+        assert_refused(&job);
     }
     assert_eq!(fs::read(&video).unwrap(), video_bytes);
+    assert_eq!(fs::read(&hard).unwrap(), video_bytes);
     assert_eq!(fs::read_to_string(&shot).unwrap(), "x");
     assert_eq!(names(dir.path()), before);
 }
 
-#[cfg(unix)]
 #[test]
-fn an_output_that_links_to_the_source_is_refused() {
+fn a_still_cannot_replace_a_sequence_image_or_its_links() {
+    // Keep the socket path short even with a long TMPDIR.
+    #[cfg(unix)]
+    let dir = tempfile::tempdir_in("/tmp").unwrap();
+    #[cfg(not(unix))]
     let dir = tempfile::tempdir().unwrap();
-    let (video, index) = source(dir.path());
-    let video_bytes = fs::read(&video).unwrap();
-    let hard = dir.path().join("hard.mp4");
-    let soft = dir.path().join("soft.mp4");
-    fs::hard_link(&video, &hard).unwrap();
-    std::os::unix::fs::symlink(&video, &soft).unwrap();
+    let seq = dir.path().join("seq");
+    fs::create_dir(&seq).unwrap();
+    let image = seq.join("000001.png");
+    let mut png = Encoder::create(&image, EncodeFormat::Png, WIDTH, HEIGHT, None).unwrap();
+    let picture = Picture::Rgba {
+        data: &[255; (WIDTH * HEIGHT * 4) as usize],
+        stride: WIDTH as usize * 4,
+    };
+    png.write(picture, 0, 1).unwrap();
+    png.finish().unwrap();
+    let before = fs::read(&image).unwrap();
+    let linked = dir.path().join("linked.png");
+    fs::hard_link(&image, &linked).unwrap();
 
-    for destination in [hard, soft] {
-        let mut fake = Fake::new();
-        let result = export(&spec(&video, &index, 0..=5, destination.clone()), &mut fake);
-        assert!(
-            matches!(&result, Err(ExportError::Failed(error)) if error.code == ErrorCode::InvalidPath),
-            "{destination:?}: {result:?}"
-        );
-        assert!(fake.set_up.is_none());
+    // On a case-insensitive volume the spelling in the pattern can differ from the directory entry.
+    let upper = seq.join("000001.PNG");
+    let pattern = seq.join(if upper.is_file() {
+        "%06d.PNG"
+    } else {
+        "%06d.png"
+    });
+    let input = VideoInput::ImageSequence(ImageSequenceInput {
+        pattern: pattern.clone(),
+        start_number: 1,
+        frame_rate: FrameRate::parse("30").unwrap(),
+        frame_count: 2,
+    });
+    let sibling = seq.join("copy000004.png");
+    let mut job = spec(&pattern, &index_of(&input), 0..=0, sibling);
+    job.video = input;
+    job.format = EncodeFormat::Png;
+    job.inputs.push(pattern);
+    // Both the sibling's digits and the directory scan find this non-file.
+    #[cfg(unix)]
+    let _socket = std::os::unix::net::UnixDatagram::bind(seq.join("000004.png")).unwrap();
+    fs::write(&job.destination, []).unwrap();
+    export(&job, &mut Fake::default()).expect("export a distinct sibling");
+    assert!(fs::metadata(&job.destination).unwrap().len() > 0);
+    if !upper.exists() {
+        job.destination = upper;
+        fs::write(&job.destination, []).unwrap();
+        export(&job, &mut Fake::default()).expect("different files on a case-sensitive volume");
     }
-    assert_eq!(fs::read(&video).unwrap(), video_bytes);
+
+    let mut refuse = |destination: &Path| {
+        job.destination = destination.to_owned();
+        assert_refused(&job);
+        assert!(fs::read(&image).unwrap() == before, "source changed");
+    };
+    refuse(&image);
+    refuse(&linked);
+    assert_eq!(fs::read(linked).unwrap(), before);
+    // Exporting frame 1 must not fill a gap at frame 2, or create another numbered image beyond it.
+    for name in ["000002.png", "000002.PNG", "000007.png"] {
+        let absent = seq.join(name);
+        refuse(&absent);
+        assert!(!absent.exists());
+    }
+    #[cfg(unix)]
+    {
+        let original = dir.path().join("original.png");
+        std::os::unix::fs::symlink("../original.png", seq.join("000002.png")).unwrap();
+        refuse(&original);
+        fs::copy(&image, &original).unwrap();
+        refuse(&original);
+        assert_eq!(fs::read(original).unwrap(), before);
+    }
 }
 
 /// The track of an ONVIF file with two samples, at 0 and 0.5 s on the video's clock, and the file.
@@ -411,7 +489,7 @@ fn the_renderer_is_sent_each_sample_once_while_it_holds_it() {
     let mut job = spec(&video, &index, 0..=5, dir.path().join("out.mp4"));
     job.lanes = vec![on_source(true), on_source(false), plain_lane()];
     job.inputs = vec![mot];
-    let mut fake = Fake::new();
+    let mut fake = Fake::default();
 
     export(&job, &mut fake).expect("the export");
 
@@ -454,10 +532,11 @@ fn the_renderer_is_sent_each_sample_once_while_it_holds_it() {
 #[test]
 fn a_still_is_one_frame_written_as_a_png() {
     let dir = tempfile::tempdir().unwrap();
-    let (video, index) = source(dir.path());
+    let video = fixture("cfr_h264_gop10_bf2.mp4");
+    let index = index_of(&VideoInput::File(video.clone()));
     let mut job = spec(&video, &index, 2..=3, dir.path().join("0.png"));
     job.format = EncodeFormat::Png;
-    let mut fake = Fake::new();
+    let mut fake = Fake::default();
     assert!(
         matches!(export(&job, &mut fake), Err(ExportError::Failed(_))),
         "a still is one frame"

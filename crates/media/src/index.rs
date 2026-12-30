@@ -188,6 +188,7 @@ impl FrameIndex {
             ))
         })?;
         progress(1.0);
+        cancel.check()?;
         if let (Some(cache_file), Origin::Packets(stored)) = (&cache_file, &index.origin) {
             // A source that changed during the scan may have been read half old, half new.
             if Fingerprint::of_path(path).is_ok_and(|now| now == fingerprint) {

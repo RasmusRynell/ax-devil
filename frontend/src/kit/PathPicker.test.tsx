@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { FolderListing } from "../generated/api";
 import { FolderProblem, PathPicker, type ListFolder, type PickMode } from "./PathPicker";
 
@@ -41,7 +41,10 @@ function pick(mode: PickMode, extra: Partial<Parameters<typeof PathPicker>[0]> =
         places: path === undefined ? PLACES : [],
       });
     // The backend refuses a file as a folder, and a path that is nothing.
-    return Promise.reject(new FolderProblem("Cannot open that folder", path.endsWith(".mp4")));
+    const file = Object.entries(FOLDERS).some(([dir, { entries }]) =>
+      entries.some((entry) => !entry.folder && `${dir}/${entry.name}` === path),
+    );
+    return Promise.reject(new FolderProblem("Cannot open that folder", file));
   };
   const onChoose = vi.fn();
   render(
@@ -74,8 +77,10 @@ describe("path picker", () => {
     expect(path()).toBe("/home/me");
     // Folders only; Enter opens the folder under the cursor.
     expect(screen.queryByRole("option", { name: "notes.txt" })).toBeNull();
-    await keys("Enter");
+    fireEvent.keyDown(await list(), { key: "Enter" });
+    fireEvent.click(screen.getByRole("button", { name: "Choose" }));
     await vi.waitFor(() => expect(path()).toBe("/home/me/clips"));
+    expect(choose).not.toHaveBeenCalled();
     // The places stay, though a folder's own listing carries none.
     expect(screen.getByRole("button", { name: "Home" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Up" }));
@@ -94,10 +99,31 @@ describe("path picker", () => {
     expect(choose).toHaveBeenCalledExactlyOnceWith("/home/me/clips/b.mp4");
   });
 
+  it("keeps a path edited while a previous folder is opening", async () => {
+    let finish!: (listing: FolderListing) => void;
+    const loading = new Promise<FolderListing>((resolve) => (finish = resolve));
+    const choose = pick("folder", {
+      list: (path) => (path ? loading : Promise.resolve({ places: PLACES, entries: [] })),
+    });
+    const field = screen.getByRole("textbox", { name: "Path" });
+    await screen.findByRole("button", { name: "Home" });
+    fireEvent.change(field, { target: { value: "/home/me/clips" } });
+    await act(async () => finish({ path: "/home/me", entries: [], places: [] }));
+    fireEvent.click(screen.getByRole("button", { name: "Choose" }));
+    expect(choose).not.toHaveBeenCalled();
+    expect(path()).toBe("/home/me/clips");
+  });
+
   it("goes to a typed path, and a typed file path opens its folder with the file ready", async () => {
-    const choose = pick("file");
+    const choose = pick("file", { extensions: [".mp4"] });
     await screen.findByRole("option", { name: "clips" });
     const field = screen.getByRole("textbox", { name: "Path" });
+    // Pasting a filtered-out file must not offer to choose a different one.
+    fireEvent.change(field, { target: { value: "/home/me/clips/b.txt" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await screen.findByRole("option", { name: "a.mp4" });
+    fireEvent.click(screen.getByRole("button", { name: "Choose" }));
+    expect(choose).not.toHaveBeenCalled();
     fireEvent.change(field, { target: { value: "/home/me/clips/b.mp4" } });
     fireEvent.keyDown(field, { key: "Enter" });
     await screen.findByRole("option", { name: "b.mp4" });
@@ -113,13 +139,6 @@ describe("path picker", () => {
     await screen.findByRole("option", { name: "clips" });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await vi.waitFor(() => expect(choose).toHaveBeenCalledExactlyOnceWith("/home/me/marks.csv"));
-    cleanup();
-
-    const again = pick("save", { extensions: [".txt"], name: "notes" });
-    await screen.findByRole("option", { name: "notes.txt" });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Replace" }));
-    expect(again).toHaveBeenCalledExactlyOnceWith("/home/me/notes.txt");
     cleanup();
 
     // A file the listing does not show asks too; a question that fails returns no path.
@@ -154,9 +173,63 @@ describe("path picker", () => {
     );
     fireEvent.change(field, { target: { value: "/nowhere/deep/new.csv" } });
     fireEvent.keyDown(field, { key: "Enter" });
+    // While opening a different folder the previous destination is no longer a choice.
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await screen.findByText("Cannot open that folder");
     expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(typed).not.toHaveBeenCalled();
+  });
+
+  it("keeps a newer save name while opening a pasted file's folder", async () => {
+    let finish!: (listing: FolderListing) => void;
+    const choose = pick("save", {
+      extensions: [".csv"],
+      list: (target) => {
+        if (!target) return Promise.resolve({ places: [], entries: [] });
+        if (target === "/srv/old.csv") return Promise.reject(new FolderProblem("File", true));
+        return new Promise((resolve) => (finish = resolve));
+      },
+    });
+    const field = screen.getByRole("textbox", { name: "Path" });
+    fireEvent.change(field, { target: { value: "/srv/old.csv" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    const name = screen.getByRole("textbox", { name: "Name" });
+    fireEvent.change(name, { target: { value: "latest.csv" } });
+    await act(async () => finish({ path: "/srv", entries: [], places: [] }));
+    expect(name).toHaveProperty("value", "latest.csv");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await vi.waitFor(() => expect(choose).toHaveBeenCalledExactlyOnceWith("/srv/latest.csv"));
+  });
+
+  it("discards late checks after selecting another file or editing away and back", async () => {
+    const checks: { path: string; answer: (exists: boolean) => void }[] = [];
+    const choose = pick("save", {
+      extensions: [".txt"],
+      name: "draft",
+      exists: (path) => new Promise((answer) => checks.push({ path, answer })),
+    });
+    const notes = await screen.findByRole("option", { name: "notes.txt" });
+    const save = screen.getByRole("button", { name: "Save" });
+    fireEvent.click(save);
+    fireEvent.click(notes);
+    await act(async () => checks[0].answer(false));
+    expect(choose).not.toHaveBeenCalled();
+
+    const name = screen.getByRole("textbox", { name: "Name" });
+    fireEvent.change(name, { target: { value: "notes" } });
+    fireEvent.click(save);
+    fireEvent.change(name, { target: { value: "other" } });
+    fireEvent.change(name, { target: { value: "notes" } });
+    fireEvent.click(save);
+    expect(checks[1].path).toBe("/home/me/notes.txt");
+    expect(checks[2].path).toBe(checks[1].path);
+    await act(async () => checks[1].answer(false));
+    expect(choose).not.toHaveBeenCalled();
+    await act(async () => checks[2].answer(true));
+    expect(choose).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("button", { name: "Replace" }));
+    expect(choose).toHaveBeenCalledExactlyOnceWith("/home/me/notes.txt");
   });
 });

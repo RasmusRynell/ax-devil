@@ -1,7 +1,7 @@
 import { expect, it } from "vite-plus/test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { scenario } from "../session/fakeScenario";
-import { FakeSocket, type Room } from "../session/fakeSession";
+import { FakeSocket, openJoinLink, type Room } from "../session/fakeSession";
 import { FakeSettings } from "../client/fakeSettings";
 import { SessionProvider } from "../session/session";
 import { KeptStateProvider } from "../kit/keptState";
@@ -24,6 +24,7 @@ it("lists only Videos and Playlists in Offline, and counts them in the header", 
   expect(screen.getByRole("heading", { name: /^Videos/ })).toBeTruthy();
   expect(screen.getByRole("heading", { name: /^Playlists/ })).toBeTruthy();
   expect(screen.queryByRole("heading", { name: /^Live/ })).toBeNull();
+  expect(screen.queryByRole("heading", { name: /^Other/ })).toBeNull();
   expect(screen.getByText("5")).toBeTruthy();
   expect(screen.getByRole("searchbox", { name: "Search files" })).toBeTruthy();
 });
@@ -107,7 +108,7 @@ it("keeps a view's search, sort and folds while another view or no view is shown
   expect(screen.queryByRole("tree", { name: "Videos" })).toBeNull();
 });
 
-it("lets a seat that edits content rename the workspace from its title, and no other", async () => {
+it("offers an editable workspace title to the Owner and a plain heading to a watching Guest", async () => {
   const sidebar = (
     <FakeSettings>
       <SessionProvider>
@@ -122,11 +123,7 @@ it("lets a seat that edits content rename the workspace from its title, and no o
   expect(screen.getByRole("button", { name: "Untitled" })).toBeTruthy();
   unmount();
 
-  const room = FakeSocket.host("watch");
-  window.sessionStorage.setItem(
-    "ax-devil.credential",
-    JSON.stringify({ kind: "join", session: room.id, secret: room.secret }),
-  );
+  openJoinLink(FakeSocket.host("watch").link);
   render(sidebar);
   await act(async () => {});
   expect(screen.getByRole("heading", { name: "Untitled" })).toBeTruthy();

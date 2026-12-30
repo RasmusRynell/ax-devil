@@ -5,26 +5,17 @@ import { basisOf, FileRequests, type Basis, type FileRequestsHost } from "./file
 import type { ClientMessage } from "../stream/protocol";
 
 const FAILED = { state: "Failed", code: "Internal", params: {}, reason: "Disk full" } as const;
-const ask = (lane: number, request: number): ClientMessage => ({
-  type: "Event",
-  lane,
-  request,
-  event: 0,
-  bins: 0,
-});
-
-/** A list of kind Events, whose page is what was asked, and a lookup of kind Event; they share a lane and a socket. */
+/** A debounced Events list whose page remembers the query and data revision it was answered for. */
 function rig() {
   const lanes = readyLane();
   const sent: ClientMessage[] = [];
   const released: number[] = [];
-  let owner = true;
   let ids = 0;
   const host: FileRequestsHost = {
     lanes,
     send: (message) => sent.push(message),
     after,
-    owner: () => owner,
+    owner: () => true,
     request: () => ++ids,
     changed: () => {},
     released: (lane) => released.push(lane),
@@ -34,34 +25,30 @@ function rig() {
       kind: "Events",
       shape: "list",
       basis: basisOf,
-      message: ask,
+      message: (lane, request, kind) => ({
+        type: "EventQuery",
+        lane,
+        request,
+        query: { groups: [[{ path: "kind", op: "eq", value: kind, negated: false }]] },
+        offset: 0,
+        limit: 1,
+        locate: null,
+        frame: null,
+      }),
       page: (_, asked, data) => ({ asked, data }),
-    },
-    host,
-  );
-  const lookup = new FileRequests<"Event", number, Basis, number>(
-    {
-      kind: "Event",
-      shape: "lookup",
-      basis: basisOf,
-      message: ask,
-      page: (body, asked) => (body.event === asked ? body.event : null),
     },
     host,
   );
   const rows = (request: number, over?: Parameters<typeof found>[2]) =>
     found(
       request,
-      { kind: "Events", total: 1, matched: 1, offset: 0, rows: [], located: null, frame_row: null },
+      { kind: "Events", total: 0, matched: 0, offset: 0, rows: [], located: null, frame_row: null },
       over,
     );
-  const event = (request: number, number: number) =>
-    found(request, { kind: "Event", event: number, detail: null });
   /** The id of the newest request sent. */
   const last = () => (sent.at(-1) as { request: number }).request;
   const wait = (ms = 150) => vi.advanceTimersByTime(ms);
-  const setOwner = (value: boolean) => (owner = value);
-  return { lanes, sent, released, list, lookup, rows, event, last, wait, setOwner };
+  return { lanes, sent, released, list, rows, last, wait };
 }
 
 beforeEach(() => vi.useFakeTimers());
@@ -80,6 +67,7 @@ describe("a list", () => {
     expect(t.sent).toHaveLength(1);
     t.list.want(0, "c");
     t.list.flush(0);
+    expect(t.sent.at(-1)).toMatchObject({ query: { groups: [[{ value: "c" }]] } });
     t.wait();
     expect(t.sent).toHaveLength(2);
   });
@@ -131,16 +119,23 @@ describe("a list", () => {
   });
 
   const changes: [string, (t: ReturnType<typeof rig>) => void][] = [
-    ["a new Ready revision", (t) => t.lanes.setStatus(0, { ...READY, data_revision: 2 })],
+    [
+      "a new Ready revision",
+      (t) =>
+        t.lanes.setStatus(0, {
+          ...READY,
+          data_revision: 2,
+          ingest: { state: "Reading" },
+          samples: 2000,
+        }),
+    ],
     ["a new policy revision", (t) => t.lanes.set(0, { tolerance_ms: 120 })],
-    ["the ingest ending", (t) => t.lanes.setStatus(0, READY)],
-    ["the viewer owning its frames again", (t) => t.setOwner(true)],
+    ["the ingest ending", (t) => t.lanes.setStatus(0, { ...READY, samples: 2000 })],
   ];
 
   it.each(changes)("asks again on %s, not on progress of the same file", (_, change) => {
     const t = rig();
     t.lanes.setStatus(0, { ...READY, ingest: { state: "Reading" } });
-    t.setOwner(false);
     t.list.want(0, "a");
     t.wait();
     t.list.receive(unavailable(t.last(), { state: "Reading" }));
@@ -197,29 +192,5 @@ describe("a list", () => {
       page: { asked: "a", data: 1 },
       unavailable: null,
     });
-  });
-});
-
-describe("a lookup", () => {
-  it("asks at once and shows nothing until answered, nor the old answer when it asks again", () => {
-    const t = rig();
-    t.lookup.want(0, 4);
-    expect(t.sent).toHaveLength(1);
-    expect(t.lookup.view(0)).toEqual({ pending: true, page: null, unavailable: null });
-    t.lookup.receive(t.event(t.last(), 4));
-    expect(t.lookup.view(0)).toEqual({ pending: false, page: 4, unavailable: null });
-    t.lanes.setStatus(0, { ...READY, data_revision: 2 });
-    t.lookup.refresh();
-    expect(t.sent).toHaveLength(2);
-    expect(t.lookup.view(0)).toMatchObject({ pending: true, page: null });
-  });
-
-  it("drops an answer about something else than was asked", () => {
-    const t = rig();
-    t.lookup.want(0, 4);
-    t.lookup.receive(t.event(t.last(), 5));
-    expect(t.lookup.view(0).page).toBeNull();
-    t.lookup.receive(t.event(t.last(), 4));
-    expect(t.lookup.view(0).page).toBe(4);
   });
 });

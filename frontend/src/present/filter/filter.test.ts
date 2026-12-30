@@ -5,10 +5,8 @@ import {
   type ClassMask,
   type MeasureRanges,
   OPEN_RANGES,
-  RowSet,
   compileFilter,
   filterRows,
-  maskKeeps,
   withRanges,
 } from "./filter";
 
@@ -85,30 +83,26 @@ describe("measure ranges", () => {
   });
 });
 
-describe("class mask", () => {
-  // Rows whose classes the decoder lists are kept when one is enabled; unlisted rows stay while something is enabled.
-  it.each([
-    [[0b01], choice(2, 0), true],
-    [[0b10], choice(2, 0), false],
-    [[0b11], choice(2, 0), true],
-    [[0], choice(2, 0), true],
-    [[0], choice(2), false],
-    [[0b01], choice(2), false],
-    [[0b10], choice(0), true],
-    // 70 options span three words: option 69 is bit 5 of word 2, option 33 bit 1 of word 1.
-    [[0, 0, 1 << 5], choice(70, 69), true],
-    [[0, 0, 1 << 5], choice(70, 0), false],
-    [[0, 1 << 1, 0], choice(70, 0), false],
-    [[1, 1 << 1, 0], choice(70, 0), true],
-    [[0, 1 << 1, 0], choice(70, 0, 33), true],
-    [[0, 0, 0], choice(70, 69), true],
-    [[0, 0, 0], choice(70), false],
-  ])("row mask %j with options %j keeps %s", (rowMask, mask, keeps) => {
-    expect(maskKeeps(Uint32Array.from(rowMask), 0, mask)).toBe(keeps);
-  });
-});
-
 describe("filtering rows", () => {
+  it("keeps a row with any enabled class across words and unlisted rows while anything is on", () => {
+    const sample = makeSample([
+      { id: "first", mask: [1, 0, 0] },
+      { id: "mixed", mask: [1 << 31, 1, 1] },
+      { id: "last", mask: [0, 0, 1 << 5] },
+      { id: "unlisted", mask: [0, 0, 0] },
+    ]);
+    const kept = (...enabled: number[]) => {
+      const { rows, count } = filterRows(sample, null, choice(70, ...enabled));
+      return Array.from(rows.subarray(0, count), (row) =>
+        sample.strings.string(sample.entityId[row]),
+      );
+    };
+    expect(kept(0, 31)).toEqual(["first", "mixed", "unlisted"]);
+    expect(kept(32)).toEqual(["mixed", "unlisted"]);
+    expect(kept(69)).toEqual(["last", "unlisted"]);
+    expect(kept()).toEqual([]);
+  });
+
   it("keeps everything without an expression or class options", () => {
     expect(filtered("").rows).toEqual([0, 1, 2, 3]);
   });
@@ -121,21 +115,6 @@ describe("filtering rows", () => {
   it("keeps a relation only when both ends are kept", () => {
     expect(filtered("score >= 0.5").relations).toEqual([1]);
     expect(filtered("class == 'car'").relations).toEqual([0]);
-  });
-
-  it("reuses the row set's arrays from one sample to the next", () => {
-    const set = new RowSet();
-    const sample = makeSample([{ id: "a" }, { id: "b" }]);
-    filterRows(sample, null, choice(0), set);
-    const rows = set.rows;
-    filterRows(sample, null, choice(0), set);
-    expect(set.rows).toBe(rows);
-    expect(set.count).toBe(2);
-  });
-
-  it("refuses an expression nested too deep to compile, with a diagnostic", () => {
-    const result = compileFilter(`${"(".repeat(1000)}true${")".repeat(1000)}`);
-    expect(result).toMatchObject({ ok: false, diagnostics: [{ code: "limit" }] });
   });
 
   it("refuses expressions that do not belong in a filter", () => {

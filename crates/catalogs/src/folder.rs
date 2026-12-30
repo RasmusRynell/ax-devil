@@ -142,7 +142,7 @@ impl Folder {
         self.poll_with(|file| file == name)
     }
 
-    /// A poll that reads at once the files `now` accepts, and the others once they looked the same twice.
+    /// Reads or removes the files `now` accepts at once. Other files must look the same twice.
     fn poll_with(&mut self, now: impl Fn(&str) -> bool) -> Vec<Change> {
         let Some(listed) = self.list() else {
             return Vec::new();
@@ -183,7 +183,7 @@ impl Folder {
             {
                 return true;
             }
-            if tracked.missing {
+            if tracked.missing || now(name) {
                 changes.push(Change::Remove(name.clone()));
                 return false;
             }

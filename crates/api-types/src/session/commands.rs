@@ -244,9 +244,17 @@ pub enum WorkspaceCommand {
         replace: Option<bool>,
     },
     /// Keep the changes restored from a recovery copy.
-    Keep,
+    Keep {
+        /// The epoch of the workspace whose recovery offer was shown.
+        #[ts(type = "number")]
+        epoch: u64,
+    },
     /// Drop the changes restored from a recovery copy: back to the saved file, or an empty Untitled workspace.
-    Discard,
+    Discard {
+        /// The epoch of the workspace whose recovery offer was shown.
+        #[ts(type = "number")]
+        epoch: u64,
+    },
     /// Write every bookmark to the CSV file at `path`, replacing it only when complete.
     ExportBookmarks {
         /// The file, absolute.

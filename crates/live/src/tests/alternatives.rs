@@ -5,8 +5,11 @@ use api_types::Audience;
 #[tokio::test]
 async fn unavailable_sources_are_projected_for_each_viewers_rights() {
     let rig = rig();
-    let mut owner = rig.open(&content("camera.local", mqtt("missing#2"))).await;
-    let watcher = rig.open(&content("camera.local", mqtt("missing#2"))).await;
+    let stream = content("camera.local", mqtt_with_handler("missing#2", "ONVIF_XML"));
+    let mut owner = rig.open(&stream).await;
+    let watcher = rig.guest(&stream).await;
+    assert!(owner.has_overlay() && watcher.has_overlay());
+    assert_eq!(rig.fake.videos().len(), 1);
     let wire = rig.fake.messages()[0].clone();
     let mut error = CameraError::fake(ErrorKind::SourceUnavailable, "");
     error.source_alternatives = Some(((0..8).map(|n| format!("topic{n}#2")).collect(), 3));
@@ -33,11 +36,12 @@ async fn unavailable_sources_are_projected_for_each_viewers_rights() {
                 )
             );
             let projected = watcher.project_status(
-                status,
+                watcher.status(),
                 Audience {
                     host_details: false,
                 },
             );
+            assert_eq!(projected.overlay, status.overlay);
             assert_eq!(projected.alternatives, None);
             break;
         }

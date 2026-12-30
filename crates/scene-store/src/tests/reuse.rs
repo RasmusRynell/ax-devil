@@ -10,7 +10,7 @@ use scene::Coverage;
 
 use super::*;
 use crate::{
-    format::{Identity, Tail},
+    format::{HEADER_LEN, Identity, Tail},
     load::republish,
     stat::Stat,
 };
@@ -92,18 +92,6 @@ fn each_identity_component_invalidates() {
 
         assert_eq!(fixture.decoder.runs(), 2, "{name} must invalidate");
     }
-}
-
-#[test]
-fn the_store_format_version_invalidates() {
-    let mut fixture = Fixture::new(SHAPE);
-    drop(fixture.open());
-    rewrite(&fixture.artifacts()[0], |bytes| bytes[4] ^= 0xFF);
-    fixture.restart();
-
-    drop(fixture.open());
-
-    assert_eq!(fixture.decoder.runs(), 2);
 }
 
 #[test]
@@ -306,13 +294,14 @@ fn a_file_replaced_at_its_path_is_not_shared_with_a_new_open_but_the_holders_kee
 #[test]
 fn corrupt_or_foreign_artifacts_are_rebuilt() {
     type Damage = fn(&mut Vec<u8>);
-    let table: [(&str, Damage); 6] = [
+    let table: [(&str, Damage); 7] = [
         ("truncated", |b| b.truncate(b.len() / 2)),
         ("empty", |b| b.clear()),
         ("foreign", |b| {
             *b = b"this is not a scene artifact at all".repeat(10)
         }),
         ("magic", |b| b[0] = b'X'),
+        ("store format version", |b| b[4] ^= 0xFF),
         ("end mark", |b| {
             let last = b.len() - 1;
             b[last] ^= 0xFF;
@@ -373,41 +362,27 @@ fn a_damaged_record_is_an_error_for_that_scene_and_the_next_open_rebuilds() {
 }
 
 #[test]
-fn an_artifact_claiming_a_huge_section_is_discarded_without_allocating_it() {
-    use std::io::{Seek, SeekFrom, Write};
-
+fn an_oversized_section_is_rejected_even_with_a_valid_checksum() {
     let mut fixture = Fixture::new(SHAPE);
     drop(fixture.open());
-    // Every section starts at byte 8, leaving a terabyte of claimed history. NTFS needs an explicit
-    // sparse flag before extending the file, otherwise it reserves the entire terabyte.
-    let len = 1_u64 << 40;
+    // The identity has the smallest section limit. Leave the other three sections empty.
+    let limit = 1 << 20;
     let artifact = &fixture.artifacts()[0];
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        assert!(
-            std::process::Command::new("fsutil")
-                .creation_flags(CREATE_NO_WINDOW)
-                .args(["sparse", "setflag"])
-                .arg(artifact)
-                .status()
-                .unwrap()
-                .success()
-        );
+    for len in [limit, limit + 1] {
+        rewrite(artifact, |bytes| {
+            bytes.truncate(HEADER_LEN as usize);
+            let end = HEADER_LEN + len;
+            bytes.resize(end as usize, 0);
+            let checksum = crc32fast::hash(&bytes[HEADER_LEN as usize..]);
+            for offset in [HEADER_LEN; 4] {
+                bytes.extend_from_slice(&offset.to_le_bytes());
+            }
+            bytes.extend_from_slice(&checksum.to_le_bytes());
+            bytes.extend_from_slice(b"AXSE");
+        });
+        let file = File::open(artifact).expect("artifact");
+        assert_eq!(Tail::read(&file).is_ok(), len == limit);
     }
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .open(artifact)
-        .expect("artifact");
-    file.set_len(len).expect("sparse");
-    file.seek(SeekFrom::Start(len - 40)).expect("seek");
-    for word in [8_u64; 4] {
-        file.write_all(&word.to_le_bytes()).expect("offset");
-    }
-    file.write_all(&[0; 4]).expect("checksum");
-    file.write_all(b"AXSE").expect("end mark");
-    drop(file);
     fixture.restart();
 
     assert!(fixture.open().scene(1).is_ok());

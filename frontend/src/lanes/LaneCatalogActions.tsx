@@ -88,10 +88,12 @@ export function LaneCatalogActions({
     change.current = onChange;
   });
 
-  // A form opened for one catalog must not copy another once the lane's selector moves on.
+  // Forms, confirmations and errors belong to the catalog that triggered them.
   useEffect(() => {
     selection.current += 1;
     setNaming(null);
+    setConfirming(false);
+    setRefusal(null);
     setArriving(null);
     setBusy(false);
     return () => {

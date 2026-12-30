@@ -174,6 +174,16 @@ pub enum CameraProperty {
     },
 }
 
+/// A saved stream for a login check or a camera question. Two sessions can open the same workspace file.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct LiveItemRef {
+    /// The session holding the stream.
+    pub session: String,
+    /// The workspace item.
+    #[ts(type = "string")]
+    pub item: ItemId,
+}
+
 /// The camera a question is about. Anything left out takes the configured default, and text may be a `$NAME`
 /// reference, which expands under the same rule as the references of a stream.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -197,8 +207,7 @@ pub struct LiveConnection {
     /// A live stream this connection is another of. The backend fills a blank user and password from that stream's
     /// saved login, as it does when the stream is added (see `workspace::intake::NewLive::like`), so the question
     /// authenticates as the stream will and no literal password reaches the client.
-    #[ts(type = "string", optional)]
-    pub like: Option<ItemId>,
+    pub like: Option<LiveItemRef>,
 }
 
 /// The body of `POST /api/live/resolutions`.

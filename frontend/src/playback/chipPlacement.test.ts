@@ -41,6 +41,7 @@ describe("hover chip placement", () => {
     // Free room by side: right, left, above, below.
     const cases: [Box, "right" | "left" | "above" | "below"][] = [
       [{ x: 50, y: 100, width: 80, height: 60 }, "right"],
+      [{ x: 120, y: 10, width: 160, height: 280 }, "right"], // Equal room on the left.
       [{ x: 250, y: 100, width: 140, height: 60 }, "left"],
       [{ ...wide, y: 200, height: 90 }, "above"],
       [{ ...wide, y: 10, height: 100 }, "below"],
@@ -55,11 +56,6 @@ describe("hover chip placement", () => {
       };
       expect(placed[side]).toBe(true);
     }
-  });
-
-  it("prefers right, then left, then above, then below when the room is equal", () => {
-    const box = { x: 120, y: 10, width: 160, height: 280 };
-    expect(chipBox(box).x).toBeGreaterThanOrEqual(box.x + box.width);
   });
 });
 

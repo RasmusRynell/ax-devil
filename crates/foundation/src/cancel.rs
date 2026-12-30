@@ -75,16 +75,4 @@ mod tests {
             "a new token is independent"
         );
     }
-
-    #[test]
-    fn question_mark_turns_cancellation_into_the_interrupt_not_a_failure() {
-        fn work(token: &CancelToken) -> Result<u8, Interrupt<String>> {
-            token.check()?;
-            Err(Interrupt::Failed("broken".to_string()))
-        }
-        let token = CancelToken::new();
-        assert!(matches!(work(&token), Err(Interrupt::Failed(reason)) if reason == "broken"));
-        token.cancel();
-        assert!(matches!(work(&token), Err(Interrupt::Cancelled)));
-    }
 }

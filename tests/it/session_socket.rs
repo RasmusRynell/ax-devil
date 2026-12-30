@@ -79,6 +79,18 @@ pub(crate) fn view(seq: u64, open: bool) -> Value {
         "sidebar": {"view": "live", "open": open}, "viewers": {}}})
 }
 
+async fn share(owner: &mut Socket, seq: u64, access: &str) -> String {
+    let share = json!({"type": "control", "control": {"type": "share", "access": access}});
+    owner.say(command(seq, share)).await;
+    let seat = owner
+        .until("seat with sharing started", |m| {
+            m["type"] == "seat" && !m["sharing"].is_null()
+        })
+        .await;
+    let link = seat["sharing"]["link"].as_str().unwrap();
+    link.split_once("join=").unwrap().1.to_owned()
+}
+
 /// A view with the sidebar `open` and viewer 1 showing `item`.
 fn viewing(seq: u64, open: bool, item: &Value) -> Value {
     json!({"type": "view", "seq": seq, "view": {
@@ -165,32 +177,12 @@ async fn a_session_works_alone_then_a_watcher_joins_it_sees_only_what_it_may_and
         .await;
 
     // Sharing: a link appears for the owner, and the session is listed.
-    owner
-        .say(command(
-            2,
-            json!({"type": "control", "control": {"type": "share", "access": "watch"}}),
-        ))
-        .await;
-    let seat = owner
-        .until("seat with sharing started", |m| {
-            m["type"] == "seat" && !m["sharing"].is_null()
-        })
-        .await;
-    let link = seat["sharing"]["link"]
-        .as_str()
-        .unwrap()
-        .split("join=")
-        .nth(1)
-        .unwrap()
-        .to_owned();
+    let link = share(&mut owner, 3, "watch").await;
     let listed = get(&address, "/api/sessions", PASSWORD).await;
     assert_eq!(listed[0]["id"], json!(session));
 
     // The Guest sees the Doc without the host's path or reasons, and cannot change anything.
-    let mut guest = Socket::connect(&address, "/api/session").await;
-    let hello = json!({"type": "hello", "auth": {"type": "join", "link": link},
-                       "cursors": {"show": true, "share": true}});
-    guest.say(hello).await;
+    let mut guest = Socket::join(&address, &link).await;
     let doc = guest.settled_doc().await;
     let seen = doc["doc"].to_string();
     for host_only in [
@@ -209,13 +201,14 @@ async fn a_session_works_alone_then_a_watcher_joins_it_sees_only_what_it_may_and
         seen.contains("FileNotFound"),
         "the Guest still learns that it failed: {seen}"
     );
-    guest.say(view(1, false)).await;
+    guest.say(view(1, true)).await;
     let seat = guest
         .until("seat acknowledging view 1", |m| {
             m["type"] == "seat" && m["viewsDone"] == 1
         })
         .await;
     assert_eq!(seat["access"], json!("watch"));
+    assert_eq!(seat["mode"], "following");
     assert_eq!(
         seat["view"]["sidebar"]["open"],
         json!(false),
@@ -251,7 +244,7 @@ async fn a_session_works_alone_then_a_watcher_joins_it_sees_only_what_it_may_and
 
     owner
         .say(command(
-            3,
+            4,
             json!({"type": "control", "control": {"type": "stop"}}),
         ))
         .await;
@@ -273,12 +266,7 @@ async fn a_session_works_alone_then_a_watcher_joins_it_sees_only_what_it_may_and
         json!(null),
         "a private session has no link"
     );
-    let mut late = Socket::connect(&address, "/api/session").await;
-    late.say(
-        json!({"type": "hello", "auth": {"type": "join", "link": link},
-                    "cursors": {"show": true, "share": true}}),
-    )
-    .await;
+    let mut late = Socket::join(&address, &link).await;
     assert_eq!(late.closed().await, 4401);
 }
 
@@ -287,32 +275,29 @@ async fn a_follow_sent_after_a_waiting_view_is_not_undone_by_it() {
     let folder = tempfile::tempdir().unwrap();
     let address = serve(folder.path()).await;
     let mut owner = Socket::own(&address, Some(PASSWORD)).await;
-    owner.until("seat message", of_type("seat")).await;
-    let share = json!({"type": "control", "control": {"type": "share", "access": "explore"}});
-    owner.say(command(1, share)).await;
-    let seat = owner
-        .until("seat with sharing started", |m| {
-            m["type"] == "seat" && !m["sharing"].is_null()
-        })
-        .await;
-    let link = seat["sharing"]["link"].as_str().unwrap();
-    let link = link.split("join=").nth(1).unwrap();
-
-    let mut guest = Socket::connect(&address, "/api/session").await;
-    let hello = json!({"type": "hello", "auth": {"type": "join", "link": link},
-                       "cursors": {"show": true, "share": true}});
-    guest.say(hello).await;
-    // Sent in one burst: the second view waits for the lane's rate, and the follow arrives while it does.
+    let link = share(&mut owner, 1, "explore").await;
+    let mut guest = Socket::join(&address, &link).await;
+    // Send the views and Follow in one burst. The reply and the latest view can arrive in either order.
     guest.say(view(1, false)).await;
     guest.say(view(2, false)).await;
     guest.say(command(1, json!({"type": "follow"}))).await;
 
-    let seat = guest
-        .until("seat acknowledging view 2", |m| {
-            m["type"] == "seat" && m["viewsDone"] == 2
-        })
+    let (mut acknowledged, mut following) = (false, false);
+    guest
+        .until(
+            "Follow acknowledged and view 2 settled in Follow mode",
+            |m| {
+                if m["type"] == "ack" && m["seq"] == 1 {
+                    assert_eq!(m["outcome"], json!({"status": "ok"}));
+                    acknowledged = true;
+                }
+                if m["type"] == "seat" && m["viewsDone"] == 2 {
+                    following = m["mode"] == "following";
+                }
+                acknowledged && following
+            },
+        )
         .await;
-    assert_eq!(seat["mode"], json!("following"));
 }
 
 #[tokio::test]
@@ -320,20 +305,14 @@ async fn a_guest_is_refused_before_staged_scan_and_file_inputs_are_checked() {
     let folder = tempfile::tempdir().unwrap();
     let address = serve(folder.path()).await;
     let mut owner = Socket::own(&address, Some(PASSWORD)).await;
-    owner.until("seat message", of_type("seat")).await;
-    let share = json!({"type": "control", "control": {"type": "share", "access": "explore"}});
-    owner.say(command(1, share)).await;
-    let seat = owner
-        .until("seat with sharing started", |m| {
-            m["type"] == "seat" && !m["sharing"].is_null()
+    let link = share(&mut owner, 1, "explore").await;
+    let mut guest = Socket::join(&address, &link).await;
+    guest.say(view(1, false)).await;
+    guest
+        .until("exploring Guest", |m| {
+            m["type"] == "seat" && m["mode"] == "exploring"
         })
         .await;
-    let link = seat["sharing"]["link"].as_str().unwrap();
-    let link = link.split("join=").nth(1).unwrap();
-    let mut editor = Socket::connect(&address, "/api/session").await;
-    let hello = json!({"type": "hello", "auth": {"type": "join", "link": link},
-                       "cursors": {"show": true, "share": true}});
-    editor.say(hello).await;
 
     let item = workspace::ItemId::generate().to_string();
     let content = |doc| json!({"type": "content", "command": doc});
@@ -342,20 +321,27 @@ async fn a_guest_is_refused_before_staged_scan_and_file_inputs_are_checked() {
     let missing =
         json!({"type": "Video", "path": folder.path().join("lost.mp4").display().to_string()});
     let scanned = json!({"type": "Live", "found": "192.0.2.1"});
+    let recipe = json!({"type": "Live", "host": "camera.example"});
     let add = |items| content(json!({"type": "addItems", "open": false, "items": items}));
     let export = json!({"type": "workspace", "command": {"type": "exportBookmarks", "path": "relative.csv"}});
     for (seq, cmd) in [
         unstaged,
         edit,
+        add(json!([recipe])),
+        add(json!([missing])),
         add(json!([scanned])),
-        add(json!([scanned, missing])),
+        add(json!([recipe, scanned])),
+        add(json!([scanned, missing, recipe])),
         export,
+        json!({"type": "control", "control": {"type": "stop"}}),
     ]
     .into_iter()
     .enumerate()
     {
-        editor.say(command(seq as u64 + 1, cmd.clone())).await;
-        let ack = editor.until("ack message", of_type("ack")).await;
+        let seq = seq as u64 + 1;
+        guest.say(command(seq, cmd.clone())).await;
+        let ack = guest.until("command acknowledgment", of_type("ack")).await;
+        assert_eq!(ack["seq"], seq, "{cmd}");
         assert_eq!(
             ack["outcome"],
             json!({"status": "refused", "code": "NotAllowed"}),
@@ -378,33 +364,23 @@ async fn a_watcher_whose_network_is_cut_takes_its_seat_back_but_not_after_the_sh
     let folder = tempfile::tempdir().unwrap();
     let address = serve(folder.path()).await;
     let mut owner = Socket::own(&address, Some(PASSWORD)).await;
-    owner.until("seat message", of_type("seat")).await;
-    let share = json!({"type": "control", "control": {"type": "share", "access": "watch"}});
-    owner.say(command(1, share)).await;
-    let seat = owner
-        .until("seat with sharing started", |m| {
-            m["type"] == "seat" && !m["sharing"].is_null()
-        })
-        .await;
-    let link = seat["sharing"]["link"].as_str().unwrap();
-    let link = link.split("join=").nth(1).unwrap();
+    let link = share(&mut owner, 1, "watch").await;
 
     // The Guest reaches the backend through a proxy that can be cut.
     let proxy = Proxy::to(&address).await;
-    let mut guest = Socket::connect(proxy.address(), "/api/session").await;
-    let hello = json!({"type": "hello", "auth": {"type": "join", "link": link},
-                       "cursors": {"show": true, "share": true}});
-    guest.say(hello).await;
+    let mut guest = Socket::join(proxy.address(), &link).await;
     let welcome = guest.until("welcome message", of_type("welcome")).await;
     let (seat_id, token) = (
-        welcome["seat"].clone(),
+        welcome["seat"].as_u64().unwrap(),
         welcome["resume"].as_str().unwrap().to_owned(),
     );
+    let before = guest.until("initial seat", of_type("seat")).await;
+    assert_eq!(before["view"]["sidebar"]["open"], true);
 
     // The connection drops while the presenter moves on; the Guest resumes the same seat and catches up.
     proxy.cut();
     assert_eq!(guest.closed().await, 0, "cut, not closed");
-    owner.say(view(1, true)).await;
+    owner.say(view(1, false)).await;
     owner
         .until("seat acknowledging view 1", |m| {
             m["type"] == "seat" && m["viewsDone"] == 1
@@ -417,8 +393,8 @@ async fn a_watcher_whose_network_is_cut_takes_its_seat_back_but_not_after_the_sh
     assert_ne!(again, token, "each welcome brings a new token");
     let seat = guest.until("seat message", of_type("seat")).await;
     assert_eq!(
-        seat["view"]["sidebar"]["open"],
-        json!(true),
+        seat["view"]["sidebar"],
+        json!({"view": "live", "open": false}),
         "the presenter's view"
     );
 

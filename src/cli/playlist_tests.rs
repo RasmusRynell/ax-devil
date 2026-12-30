@@ -1,17 +1,18 @@
 use super::{
-    tests::{items, parse},
+    tests::{items, stream_defaults},
     *,
 };
 use serde_json::{Value, json};
 use workspace::Source;
 
-fn playlist(args: &[&str]) -> (String, Settings) {
-    let Some(Command::Playlist { resolver, settings }) =
-        parse(&[&["playlist"], args].concat()).unwrap().command
-    else {
-        panic!("a playlist command opens a playlist");
+fn playlist(args: &[&str]) -> workspace::PlaylistRecipe {
+    let [item]: [workspace::WorkspaceItem; 1] =
+        items(&[&["playlist"], args].concat()).try_into().unwrap();
+    let Source::Playlist(recipe) = item.recipe.source else {
+        panic!("expected a playlist");
     };
-    (resolver, settings)
+    assert!(item.label.is_empty());
+    recipe
 }
 
 fn absolute(path: &str) -> String {
@@ -24,20 +25,14 @@ fn absolute(path: &str) -> String {
 
 #[test]
 fn mot_arguments_become_settings_with_the_root_absolute_and_all_sequences_when_left_out() {
-    let (resolver, settings) = playlist(&["mot_challenge", "data/mot"]);
-    assert_eq!(resolver, "mot_challenge");
-    assert_eq!(
-        settings,
-        json!({ "root": absolute("data/mot") })
-            .as_object()
-            .unwrap()
-            .clone()
-    );
-
     let root = absolute("data/mot");
-    let (_, settings) = playlist(&["mot_challenge", &root, "--sequences", "MOT17-02,MOT17-04"]);
+    let all = playlist(&["mot_challenge", "data/mot"]);
+    assert_eq!(all.resolver, "mot_challenge");
+    assert_eq!(Value::Object(all.settings), json!({ "root": root }));
+
+    let selected = playlist(&["mot_challenge", &root, "--sequences", "MOT17-02,MOT17-04"]);
     assert_eq!(
-        Value::Object(settings),
+        Value::Object(selected.settings),
         json!({ "root": root, "sequences": ["MOT17-02", "MOT17-04"] })
     );
 }
@@ -45,19 +40,12 @@ fn mot_arguments_become_settings_with_the_root_absolute_and_all_sequences_when_l
 #[test]
 fn folder_pair_arguments_are_positional_folders_then_a_registered_handler() {
     let (videos, overlays) = (absolute("v"), absolute("o"));
-    let (_, settings) = playlist(&[
-        "folder_pair",
-        &videos,
-        &overlays,
-        "--handler-type",
-        "MOT_FILE",
-    ]);
-    assert_eq!(
-        Value::Object(settings),
-        json!({ "videos_dir": videos, "overlays_dir": overlays, "handler_type": "MOT_FILE" })
-    );
+    let plain = playlist(&["folder_pair", &videos, &overlays, "--handler-type", "CVAT"]);
+    assert_eq!(plain.settings["videos_dir"], videos);
+    assert_eq!(plain.settings["overlays_dir"], overlays);
+    assert_eq!(plain.settings["handler_type"], "CVAT");
 
-    let (_, settings) = playlist(&[
+    let mot = playlist(&[
         "folder_pair",
         &videos,
         &overlays,
@@ -68,7 +56,10 @@ fn folder_pair_arguments_are_positional_folders_then_a_registered_handler() {
         "--option",
         "height=48",
     ]);
-    assert_eq!(settings["options"], json!({ "width": 64, "height": 48 }));
+    assert_eq!(
+        mot.settings["options"],
+        json!({ "width": 64, "height": 48 })
+    );
 }
 
 #[test]
@@ -92,10 +83,13 @@ fn an_installed_resolver_is_a_playlist_subcommand_with_its_settings_as_arguments
             &root,
             "--runs",
             "a,b",
+            "--config",
+            "playlist.json",
         ],
     )
     .unwrap();
 
+    assert_eq!(cli.global.config, Some(PathBuf::from("playlist.json")));
     let Some(Command::Playlist { resolver, settings }) = cli.command else {
         panic!("a playlist command opens a playlist");
     };
@@ -114,6 +108,7 @@ fn an_installed_resolver_is_a_playlist_subcommand_with_its_settings_as_arguments
         .as_array_mut()
         .unwrap()
         .extend([
+            json!({ "key": "local_config", "label": "Resolver config", "kind": "text" }),
             json!({ "key": "decoder", "label": "Decoder", "kind": "handler", "required": true }),
             json!({ "key": "options", "label": "Options", "kind": "decoder_options",
                 "handler_field": "decoder", "required": true }),
@@ -132,24 +127,45 @@ fn an_installed_resolver_is_a_playlist_subcommand_with_its_settings_as_arguments
     assert!(open("mot_challenge").is_err());
     assert!(matches!(open("builtin.mot_challenge").unwrap().command,
         Some(Command::Playlist { resolver, .. }) if resolver == "mot_challenge"));
-    let cli = args::try_parse_from(
-        &handlers,
-        [
-            "ax-devil",
-            "playlist",
-            "python-runs.mot_challenge",
-            &root,
-            "--decoder",
-            "builtin.MOT_FILE",
-        ],
-    )
-    .unwrap();
-    let Some(Command::Playlist { resolver, settings }) = cli.command else {
-        panic!("a playlist command opens a playlist");
-    };
-    assert_eq!(resolver, "python-runs.mot_challenge");
-    assert_eq!(settings["decoder"], "MOT_FILE");
-    assert_eq!(settings["options"], json!({}));
+
+    let qualified = "python-runs.mot_challenge";
+    let args = [
+        "ax-devil",
+        "--config",
+        "global.json",
+        "playlist",
+        qualified,
+        &root,
+        "--decoder",
+        "builtin.CVAT",
+        "--local-config",
+        "plugin-value",
+    ];
+    for (extra, expected) in [
+        (&[][..], "global.json"),
+        (&["--config", "playlist.json"], "playlist.json"),
+    ] {
+        let cli = args::try_parse_from(&handlers, [&args[..], extra].concat()).unwrap();
+        assert_eq!(cli.global.config, Some(PathBuf::from(expected)));
+        let opened = launch::launch_items(cli.command, &handlers, stream_defaults).unwrap();
+        let Source::Playlist(recipe) = &opened[0].recipe.source else {
+            panic!("expected an installed playlist");
+        };
+        assert_eq!(recipe.resolver, qualified);
+        assert_eq!(recipe.settings["decoder"], "CVAT");
+        assert_eq!(recipe.settings["local_config"], "plugin-value");
+        assert_eq!(recipe.settings["options"], json!({}));
+    }
+
+    let help = args::try_parse_from(&handlers, ["ax-devil", "playlist", qualified, "--help"])
+        .err()
+        .expect("resolver help");
+    assert_eq!(help.kind(), clap::error::ErrorKind::DisplayHelp);
+    let help = help.to_string();
+    assert!(
+        help.contains("--local-config") && help.contains("--config <PATH>"),
+        "{help}"
+    );
 
     // A setting may not repeat an argument every command takes; the plugins crate keeps that list.
     use clap::CommandFactory;
@@ -166,14 +182,4 @@ fn an_installed_resolver_is_a_playlist_subcommand_with_its_settings_as_arguments
             );
         }
     }
-}
-
-#[test]
-fn a_playlist_command_line_becomes_the_item_the_dialog_would_add() {
-    let items = items(&["playlist", "mot_challenge", &absolute("data/mot")]);
-    let Source::Playlist(recipe) = &items[0].recipe.source else {
-        panic!("playlist opens a playlist");
-    };
-    assert_eq!(recipe.resolver, "mot_challenge");
-    assert_eq!(items[0].label, "");
 }

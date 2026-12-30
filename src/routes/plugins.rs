@@ -1,6 +1,4 @@
-//! Routes that install, remove and configure plugins. Installing, removing and updating run code on this machine, so
-//! they need Full access; the settings of a plugin already installed are the Owner's (see the route table). Listing is
-//! in [`super::handlers`].
+//! Owner routes that install, remove and configure plugins. Listing is in [`super::handlers`].
 
 use crate::{AppState, Failure, access::Principal};
 use api_types::{
@@ -40,8 +38,7 @@ async fn changed(
     }
 }
 
-/// Stores the settings of an installed plugin, which the plugin's form must accept, and rebuilds what depends on
-/// them. An Owner without Full access gets no host reasons or paths in a refusal.
+/// Validates the settings of an installed plugin and reloads its handlers with the new values.
 pub(crate) async fn settings(
     principal: Principal,
     State(state): State<AppState>,
@@ -121,7 +118,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_plugin_is_installed_listed_updated_and_removed_and_a_refusal_says_why() {
+    async fn a_plugin_is_installed_listed_and_removed_and_a_refusal_says_why() {
         let test = TestApp::over(|folder| {
             Plugins::new(Ok(folder.join("plugins.json")), Handlers::built_in())
         });
@@ -153,25 +150,11 @@ mod tests {
             assert_eq!(json(&body)["code"], "PluginInvalid", "{path}");
         }
 
-        // Updating reads the manifest again, by id or by folder, and refuses what is not installed.
-        for target in ["shell-times", plugin] {
-            let (status, body) = test
-                .send(post("/api/plugins/update", json!({ "target": target })))
-                .await;
-            assert_eq!(status, StatusCode::OK, "{target}");
-            assert_eq!(installed(&json(&body)), ["shell-times"], "{target}");
+        for route in ["/api/plugins/update", "/api/plugins/remove"] {
+            let (status, body) = test.send(post(route, json!({ "target": "nobody" }))).await;
+            assert_eq!(status, StatusCode::NOT_FOUND);
+            assert_eq!(json(&body)["code"], "UnknownHandler");
         }
-        let (status, body) = test
-            .send(post("/api/plugins/update", json!({ "target": "nobody" })))
-            .await;
-        assert_eq!(status, StatusCode::NOT_FOUND);
-        assert_eq!(json(&body)["code"], "UnknownHandler");
-
-        let (status, body) = test
-            .send(post("/api/plugins/remove", json!({ "target": "nobody" })))
-            .await;
-        assert_eq!(status, StatusCode::NOT_FOUND);
-        assert_eq!(json(&body)["code"], "UnknownHandler");
 
         let (status, body) = test
             .send(post(
@@ -183,8 +166,18 @@ mod tests {
         assert!(installed(&json(&body)).is_empty());
     }
 
+    fn demo_status(body: &[u8]) -> Value {
+        json(body)["plugins"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["status"]["id"] == "derived-demo")
+            .unwrap()["status"]
+            .clone()
+    }
+
     #[tokio::test]
-    async fn saved_settings_are_checked_against_the_form_and_rebuild_the_plugins_decoders() {
+    async fn settings_change_the_derived_lane_identity_and_survive_a_refusal_and_update() {
         let test = TestApp::over(|folder| {
             Plugins::new(Ok(folder.join("plugins.json")), Handlers::built_in())
         });
@@ -193,13 +186,7 @@ mod tests {
             .send(post("/api/plugins/install", json!({ "path": plugin })))
             .await;
         assert_eq!(status, StatusCode::OK);
-        let listed = json(&body)["plugins"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|entry| entry["source"]["kind"] == "installed")
-            .unwrap()["status"]
-            .clone();
+        let listed = demo_status(&body);
         let kinds: Vec<_> = listed["rows"]
             .as_array()
             .unwrap()
@@ -212,19 +199,13 @@ mod tests {
             listed["commands"][0]["id"],
             "derived-demo.derived-count-run"
         );
-        assert_eq!(listed["readers"].as_array().unwrap().len(), 2);
-        let url = listed["frontend"].as_str().unwrap();
-        let token = url
-            .strip_prefix("/plugins/")
-            .and_then(|rest| rest.strip_suffix("/index.js"))
-            .expect("a frontend address carries the plugin's token");
-        assert!(test.state.plugins.frontend_root(token).is_some());
-        assert!(
-            test.state
-                .plugins
-                .task("derived-demo.derived-count")
-                .is_some()
-        );
+        assert!(listed["frontend"].is_string());
+        let task = "derived-demo.derived-count";
+        assert_eq!(listed["commands"][0]["runs"], task);
+        let readers = listed["readers"].as_array().unwrap();
+        assert_eq!(readers.len(), 2);
+        assert!(readers.iter().any(|reader| reader["id"] == task));
+        assert!(test.state.plugins.task(task).is_some());
 
         let code_hash = || {
             test.state
@@ -233,9 +214,9 @@ mod tests {
                 .deriver("derived-demo.derived-union")
                 .unwrap()
                 .code_hash()
+                .unwrap()
         };
         let before = code_hash();
-        assert!(before.is_some());
         let (status, body) = test
             .send(post(
                 "/api/plugins/settings",
@@ -243,23 +224,17 @@ mod tests {
             ))
             .await;
         assert_eq!(status, StatusCode::OK);
-        let stored = &json(&body)["plugins"];
-        assert!(
-            stored
-                .to_string()
-                .contains(r#""values":{"label":"changed"}"#)
-        );
-        assert_ne!(code_hash(), before, "another setting is another program");
-        assert!(
-            test.state.plugins.frontend_root(token).is_some(),
-            "a reload keeps the token of a plugin that stays in its folder"
-        );
+        let stored = demo_status(&body);
+        assert_eq!(stored["values"], json!({ "label": "changed" }));
+        assert_eq!(stored["frontend"], listed["frontend"]);
+        let configured = code_hash();
+        assert_ne!(configured, before);
 
         // A value the form refuses, or a plugin that is not installed, changes nothing.
         let (status, body) = test
             .send(post(
                 "/api/plugins/settings",
-                json!({ "plugin": "derived-demo", "values": { "label": 5 } }),
+                json!({ "plugin": "derived-demo", "values": { "label": 5 }, "merge": true }),
             ))
             .await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
@@ -271,5 +246,23 @@ mod tests {
             ))
             .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(code_hash(), configured);
+
+        let (status, body) = test
+            .send(post("/api/plugins/update", json!({ "target": plugin })))
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(demo_status(&body)["values"], stored["values"]);
+        assert_eq!(code_hash(), configured);
+
+        let (status, body) = test
+            .send(post(
+                "/api/plugins/settings",
+                json!({ "plugin": "derived-demo", "values": { "label": null }, "merge": true }),
+            ))
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(demo_status(&body)["values"], listed["values"]);
+        assert_eq!(code_hash(), before);
     }
 }

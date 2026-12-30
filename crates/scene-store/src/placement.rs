@@ -5,25 +5,31 @@ use foundation::{CancelToken, Cancelled, Timeline};
 use scene::Coverage;
 use scene::matching::{MatchPolicy, SampleKeys, SelectCursor, Selection};
 
+use crate::query::sorted;
+
 /// How many frames between two checks of the cancel token.
 const CANCEL_EVERY: u32 = 4096;
+/// Group nearby breaks so even a shuffled file needs at most one extra pair per 512 edges.
+const BREAK_GROUP: u32 = 512;
 
-/// What every frame of a video shows of one overlay file, as the Overlay Lookup selects it. Eight bytes per frame.
+/// What every frame of a video shows of one overlay file, as the Overlay Lookup selects it.
 ///
 /// Frames are `u32`: a video past `u32::MAX` frames is placed up to that frame.
 pub struct Placement {
     frames: u32,
-    /// (Sample, frame) pairs in sample order, then frame order within a sample.
-    by_sample: Vec<(u32, u32)>,
-    /// When both orders agree, only blank frames can interrupt a sample run. With shuffled
-    /// samples any other sample can intervene, so those queries use the exact frame ids instead.
-    blank_frames: Option<Vec<u32>>,
+    /// (sample, frame) for each displayed sample's first and last frame, just once for a single frame.
+    /// Sorted by sample, so each history run is one slice.
+    edges: Box<[(u32, u32)]>,
+    /// Inclusive ranges of edge indices that contain breaks in frame continuity.
+    breaks: Box<[[u32; 2]]>,
+    /// Whether sample order and frame order agree.
+    ordered: bool,
 }
 
 impl Placement {
-    /// About how much memory the placement holds, in bytes.
+    /// About how much memory the placement holds. Each sample endpoint and group of breaks takes eight bytes.
     pub fn bytes(&self) -> usize {
-        size_of_val(self.by_sample.as_slice()) + self.blank_frames.as_deref().map_or(0, size_of_val)
+        size_of_val(&*self.edges) + size_of_val(&*self.breaks)
     }
 
     /// Selects the sample of every frame of `timeline`. Cancellation is checked as it goes.
@@ -36,93 +42,121 @@ impl Placement {
     ) -> Result<Self, Cancelled> {
         let frames = u32::try_from(timeline.len()).unwrap_or(u32::MAX);
         let mut cursor = SelectCursor::new();
-        let mut by_sample = Vec::new();
-        let mut blanks = Vec::new();
+        let mut edges = Vec::new();
         for frame in 0..frames {
-            if frame % CANCEL_EVERY == 0 {
+            if frame.is_multiple_of(CANCEL_EVERY) {
                 cancel.check()?;
             }
             let Some(id) = timeline.frame(u64::from(frame)) else {
                 break;
             };
-            match cursor.select(keys, coverage, id, timeline, policy) {
-                Selection::Sample { index, .. } => {
-                    by_sample.push((index as u32, frame));
-                }
-                Selection::None | Selection::Empty => blanks.push(frame),
+            let Selection::Sample { index, .. } =
+                cursor.select(keys, coverage, id, timeline, policy)
+            else {
+                continue;
+            };
+            // Each sample has one key. After expiry or a newer key, it cannot return.
+            let sample = index as u32;
+            match edges.as_mut_slice() {
+                [.., (a, _), (b, end)] if *a == sample && *b == sample => *end = frame,
+                _ => edges.push((sample, frame)),
             }
         }
-        let blank_frames = if by_sample.is_sorted() {
-            Some(blanks)
-        } else {
-            by_sample.sort_unstable();
-            cancel.check()?;
-            None
-        };
+        let ordered = edges.is_sorted();
+        if !ordered {
+            edges = sorted(edges, Ord::cmp, cancel)?;
+        }
+        let mut breaks: Vec<[u32; 2]> = Vec::new();
+        for (index, pair) in edges.windows(2).enumerate() {
+            let index = index as u32;
+            if index.is_multiple_of(CANCEL_EVERY) {
+                cancel.check()?;
+            }
+            if interrupted(pair) {
+                match breaks.last_mut() {
+                    Some([first, last]) if index - *first < BREAK_GROUP => *last = index + 1,
+                    _ => breaks.push([index, index + 1]),
+                }
+            }
+        }
+        cancel.check()?;
         Ok(Self {
             frames,
-            by_sample,
-            blank_frames,
+            edges: edges.into_boxed_slice(),
+            breaks: breaks.into_boxed_slice(),
+            ordered,
         })
     }
 
     /// The frames showing the samples of `runs` (first and last sample of each), as spans of consecutive frames
-    /// `[first, last]`. Spans that touch are one, even across runs.
+    /// `[first, last]`. Spans that touch are one.
     pub(crate) fn spans(&self, runs: &[[u32; 2]]) -> Vec<[u32; 2]> {
         let mut spans = Vec::new();
-        let Some(blanks) = &self.blank_frames else {
-            let mut frames: Vec<_> = self.matching_frames(runs).collect();
-            frames.sort_unstable();
-            for frame in frames {
-                push_span(&mut spans, [frame, frame]);
-            }
-            return spans;
-        };
-        for &run in runs {
-            let frames = self.frames_of(run);
-            let (Some(&(_, first)), Some(&(_, last))) = (frames.first(), frames.last()) else {
-                continue;
-            };
-            let from = blanks.partition_point(|&blank| blank <= first);
-            let to = blanks.partition_point(|&blank| blank < last);
-            let mut start = first;
-            for &blank in &blanks[from..to] {
-                if blank > start {
-                    push_span(&mut spans, [start, blank - 1]);
-                }
-                start = blank + 1;
-            }
-            push_span(&mut spans, [start, last]);
+        self.intervals(runs, |span| spans.push(span));
+        if !self.ordered {
+            spans.sort_unstable();
         }
+        spans.dedup_by(|next, previous| {
+            if previous[1] + 1 != next[0] {
+                return false;
+            }
+            previous[1] = next[1];
+            true
+        });
         spans
     }
 
     /// The first and last frame showing any sample of `runs`, or `None` when no frame shows one.
     pub(crate) fn bounds(&self, runs: &[[u32; 2]]) -> Option<(u32, u32)> {
-        let mut frames = self.matching_frames(runs);
-        let first = frames.next()?;
-        if self.blank_frames.is_some() {
+        if self.ordered {
+            let mut frames = runs
+                .iter()
+                .flat_map(|&run| &self.edges[self.edge_range(run)])
+                .map(|&(_, frame)| frame);
+            let first = frames.next()?;
             return Some((first, frames.next_back().unwrap_or(first)));
         }
-        Some(frames.fold((first, first), |(lo, hi), frame| {
-            (lo.min(frame), hi.max(frame))
-        }))
+        let (mut first, mut last) = (u32::MAX, 0);
+        self.intervals(runs, |[start, end]| {
+            first = first.min(start);
+            last = last.max(end);
+        });
+        (first <= last).then_some((first, last))
     }
 
-    fn matching_frames(&self, runs: &[[u32; 2]]) -> impl DoubleEndedIterator<Item = u32> {
-        runs.iter()
-            .flat_map(|&run| self.frames_of(run))
-            .map(|&(_, frame)| frame)
+    /// Visit each uninterrupted stretch in sample order. Only inspect the groups containing
+    /// a blank frame or an inversion, skipping straight to the end of each ordered stretch.
+    fn intervals(&self, runs: &[[u32; 2]], mut visit: impl FnMut([u32; 2])) {
+        for &run in runs {
+            let range = self.edge_range(run);
+            if range.is_empty() {
+                continue;
+            }
+            let mut first = self.edges[range.start].1;
+            let from = self
+                .breaks
+                .partition_point(|&[_, end]| end as usize <= range.start);
+            for &[start, end] in &self.breaks[from..] {
+                let lo = range.start.max(start as usize);
+                let hi = (range.end - 1).min(end as usize);
+                if lo >= hi {
+                    break;
+                }
+                for pair in self.edges[lo..=hi].windows(2) {
+                    if interrupted(pair) {
+                        visit([first, pair[0].1]);
+                        first = pair[1].1;
+                    }
+                }
+            }
+            visit([first, self.edges[range.end - 1].1]);
+        }
     }
 
-    fn frames_of(&self, [first, last]: [u32; 2]) -> &[(u32, u32)] {
-        let start = self
-            .by_sample
-            .partition_point(|&(sample, _)| sample < first);
-        let stop = self
-            .by_sample
-            .partition_point(|&(sample, _)| sample <= last);
-        &self.by_sample[start..stop]
+    fn edge_range(&self, [first, last]: [u32; 2]) -> std::ops::Range<usize> {
+        let start = self.edges.partition_point(|&(sample, _)| sample < first);
+        let stop = self.edges.partition_point(|&(sample, _)| sample <= last);
+        start..stop
     }
 
     /// The frames of `spans` for a strip of at most `bins` marks: gaps shorter than `frames / bins` are closed, so
@@ -144,10 +178,7 @@ impl Placement {
     }
 }
 
-/// Adds `span` after `spans`, joined to the last one when they touch.
-fn push_span(spans: &mut Vec<[u32; 2]>, span: [u32; 2]) {
-    match spans.last_mut() {
-        Some(last) if last[1] + 1 == span[0] => last[1] = span[1],
-        _ => spans.push(span),
-    }
+/// Two edges of the same sample delimit its whole sticky interval. Different samples must touch.
+fn interrupted(pair: &[(u32, u32)]) -> bool {
+    pair[0].0 != pair[1].0 && pair[0].1 + 1 != pair[1].1
 }

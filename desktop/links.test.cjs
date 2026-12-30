@@ -5,10 +5,10 @@ const { linkTarget, registerLinks, singleInstance } = require("./links.cjs");
 
 const LINK = `ax-devil://open?url=${encodeURIComponent("http://nas:7340/#join=abc")}`;
 
-function fakeApp({ lock = true, packaged = true, registers = true } = {}) {
+function fakeApp({ lock = () => true, packaged = true, registers = true } = {}) {
   const app = new EventEmitter();
   app.isPackaged = packaged;
-  app.requestSingleInstanceLock = () => lock;
+  app.requestSingleInstanceLock = lock;
   app.registered = [];
   app.setAsDefaultProtocolClient = (scheme) => {
     app.registered.push(scheme);
@@ -38,13 +38,35 @@ void test("a later launch reaches the running instance, and one that cannot be r
     true,
   );
 
-  // The later launch's own arguments, and the folder it was typed in, which relative paths in a command mean.
-  const later = (args, cwd = "/") => app.emit("second-instance", {}, [], cwd, { args });
+  const later = (args, cwd = "/", chromium = args) => {
+    const second = fakeApp({
+      lock(payload) {
+        app.emit("second-instance", {}, ["ax-devil", ...chromium], cwd, payload);
+        return false;
+      },
+    });
+    const previous = process.argv;
+    try {
+      process.argv = ["ax-devil", ...args];
+      assert.equal(
+        singleInstance(() => assert.fail("delivered to the second instance"), { app: second }),
+        false,
+      );
+    } finally {
+      process.argv = previous;
+    }
+  };
   later([LINK]);
   later(["--server=http://nas:7340"]);
   later([]);
+  // Chromium moves switches ahead of the command. The recording still belongs to the later launch's folder.
+  later(["--log-level=DEBUG", "local", "--video", "a.mp4"], "/rec", [
+    "--log-level=DEBUG",
+    "--video",
+    "local",
+    "a.mp4",
+  ]);
   // A global option alone is no command, and a server wins over one.
-  later(["--log-level=DEBUG", "local", "--video", "a.mp4"], "/rec");
   later(["--log-level=DEBUG"], "/rec");
   later(["--server=http://nas:7340", "local", "--video", "a.mp4"], "/rec");
   assert.deepEqual(launches, [
@@ -66,15 +88,6 @@ void test("a later launch reaches the running instance, and one that cannot be r
   app.emit("open-url", event, "https://example.com/");
   assert.deepEqual(launches.slice(6), [{ link: LINK }]);
   assert.equal(prevented, 2);
-});
-
-void test("a second instance quits instead of running", () => {
-  const app = fakeApp({ lock: false });
-  assert.equal(
-    singleInstance(() => assert.fail("not delivered here"), { app }),
-    false,
-  );
-  assert.equal(app.listenerCount("second-instance"), 0);
 });
 
 void test("only a packaged app takes the ax-devil link, and a refusal is reported", () => {

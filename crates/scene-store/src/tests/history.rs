@@ -155,7 +155,7 @@ fn open(dir: &TempDir, registry: &TrackRegistry) -> Arc<Track> {
 
 fn waited(track: &Track) -> Result<Arc<History>, HistoryUnavailable> {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while matches!(track.history(), Err(HistoryUnavailable::Reading)) {
+    while matches!(track.snapshot().ingest, crate::Ingest::Reading) {
         assert!(
             std::time::Instant::now() < deadline,
             "the ingest never ended"
@@ -183,12 +183,9 @@ pub(super) fn scenes() -> Vec<Scene> {
     ]
 }
 
-#[test]
-fn the_history_records_classes_runs_and_events_per_entity() {
-    let history = history_of(&scenes(), &policy_of(&[("show_car", "car")]));
-
+fn assert_history(history: &History) {
     assert_eq!(
-        entities(&history),
+        entities(history),
         [
             ("a".into(), strings(&["car", "bus"]), vec![[0, 2]]),
             ("b".into(), Vec::new(), vec![[1, 2]]),
@@ -207,6 +204,8 @@ fn the_history_records_classes_runs_and_events_per_entity() {
         history.event_kinds(0).collect::<Vec<_>>(),
         [OperationKind::Rename]
     );
+    assert!(history.kept(&[0b01], 0), "the car became a bus");
+    assert!(!history.kept(&[0b10], 0), "only trucks are enabled");
 }
 
 #[test]
@@ -227,7 +226,7 @@ fn a_run_ends_where_an_entity_misses_a_sample() {
 #[test]
 fn a_finished_track_loads_its_history_from_the_artifact_and_a_reopen_finds_it_again() {
     let dir = tempfile::tempdir().expect("temp dir");
-    let policy = policy_of(&[("show_car", "car")]);
+    let policy = policy_of(&[("show_car", "car"), ("show_truck", "truck")]);
     let runs = Arc::new(AtomicUsize::new(0));
     let emit = || Emit {
         scenes: scenes(),
@@ -238,18 +237,59 @@ fn a_finished_track_loads_its_history_from_the_artifact_and_a_reopen_finds_it_ag
     };
     let track = open(&dir, &registry(&dir, emit(), Tuning::default()));
     let history = waited(&track).expect("the ingest ended");
-    let expected = entities(&history);
+    assert_history(&history);
     drop((history, track));
 
     let again = open(&dir, &registry(&dir, emit(), Tuning::default()));
 
     let loaded = again.history().expect("read from the stored artifact");
-    assert_eq!(entities(&loaded), expected);
+    assert_history(&loaded);
     assert_eq!(runs.load(Ordering::SeqCst), 1, "the reopen did not decode");
     assert!(
         Arc::ptr_eq(&loaded, &again.history().expect("shared")),
         "callers share one copy while any holds it"
     );
+}
+
+#[test]
+fn a_scene_larger_than_the_whole_cache_is_served_but_not_kept() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let time = TimeSlice::at(SceneTime::Frame(1));
+    let note = Event::new(
+        time,
+        Operation::Note {
+            text: "x".repeat(8192),
+        },
+    );
+    let emit = Emit {
+        scenes: vec![
+            scene_of(0, &[("a", &[])]),
+            Scene::new(time)
+                .with_events(vec![note.clone()])
+                .expect("one clock"),
+        ],
+        policy: policy_of(&[]),
+        header: false,
+        fail: false,
+        runs: Arc::default(),
+    };
+    let track = open(
+        &dir,
+        &registry(&dir, emit, Tuning::default()).with_scene_cache(4096),
+    );
+    let resident = track.scene(0).expect("small scene");
+    let large = track.scene(1).expect("oversized scene");
+    assert_eq!(large.events(), [note]);
+    let weak = Arc::downgrade(&large);
+    drop(large);
+    assert!(
+        weak.upgrade().is_none(),
+        "the note alone exceeds the budget"
+    );
+    assert!(Arc::ptr_eq(
+        &resident,
+        &track.scene(0).expect("still resident")
+    ));
 }
 
 #[test]

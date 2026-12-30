@@ -57,10 +57,15 @@ export function usableCatalog(
   return chosen && chosen.problem === undefined ? chosen : undefined;
 }
 
+/** Which document playback requests and export names, independent of a plain lane's carried style. */
+export function catalogOf({ plainCatalog, settings }: LaneState): string {
+  return plainCatalog ?? settings.catalog;
+}
+
 /**
  * The revision of the lane's chosen catalog that compiled, is still the newest the backend sent and is still listed
  * without a problem, else nothing (loading, failed, deleted): the one rule for what may be copied, made the default or
- * applied to the other lanes. The lane keeps drawing and exporting its last good catalog by `catalogRevision` alone.
+ * applied to the other lanes. Export retention does not affect these actions.
  */
 export function judgedRevision(
   { catalogRevision, catalogProblem, settings }: LaneState,
@@ -217,6 +222,7 @@ export class LaneSet {
     lanes: readonly LaneInfo[],
     defaults: LaneSettings,
     seeds: readonly LaneSettings[] = [],
+    plainCatalog = defaults.catalog,
   ): ClientMessage[] {
     const before = this.#states;
     const same =
@@ -238,6 +244,7 @@ export class LaneSet {
         slot: lane.slot,
         source: lane.source,
         status: lane.source === null ? "plain" : { status: "Loading" },
+        ...(lane.source === null && { plainCatalog }),
         settings,
         policyRevision,
         pending: false,
@@ -277,10 +284,16 @@ export class LaneSet {
     return this.#replace(lane, (state) => (state.look === look ? state : { ...state, look }));
   }
 
-  /** The revision of the document the lane's chosen catalog compiled from; `undefined` when none did. */
-  setCatalogRevision(lane: number, revision: number | undefined): boolean {
+  /** The compiled document and whether its text has expired on the export socket. */
+  setCatalogRevision(
+    lane: number,
+    revision: number | undefined,
+    catalogExpiry?: LaneState["catalogExpiry"],
+  ): boolean {
     return this.#replace(lane, (state) =>
-      state.catalogRevision === revision ? state : { ...state, catalogRevision: revision },
+      state.catalogRevision === revision && state.catalogExpiry === catalogExpiry
+        ? state
+        : { ...state, catalogRevision: revision, catalogExpiry },
     );
   }
 

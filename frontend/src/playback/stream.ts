@@ -13,7 +13,6 @@ import {
 import type { LaneControl, LaneFrame, LaneSettings, Selection, Surface } from "../lanes/contract";
 import { dataWindow, sampleBudgetBytes } from "../stream/data/dataWindow";
 import { FrameFailures } from "../stream/failures";
-import { followClock } from "../stream/follow";
 import { FrameBuffer, windowSize } from "../stream/FrameBuffer";
 import { DataWait, displaySource } from "../stream/frameSource";
 import { WantPlanner, sameWant } from "../stream/direction";
@@ -63,8 +62,7 @@ export class PlaybackStream implements LaneControl {
         this.#buffer?.newestPresentable(atOrBefore, notBefore),
     },
     { ready: (id) => this.#data.draw?.ready(id) ?? true },
-    this.#wait.since,
-    () => this.#deps.now(),
+    this.#wait,
   );
   /** The export this viewer's socket runs for the owner. */
   readonly exports = new ExportJobs((message) => this.#link.send(message));
@@ -178,6 +176,7 @@ export class PlaybackStream implements LaneControl {
   /** Sets where frames are drawn; `null` stops drawing. */
   setSurface(surface: Surface | null): void {
     this.#surface = surface;
+    if (surface) this.represent();
   }
 
   /** Draws the shown frame again, for a surface that lost its picture or a pause. */
@@ -302,12 +301,12 @@ export class PlaybackStream implements LaneControl {
 
   #applyFollowed(): void {
     const clock = this.#clock;
-    const times = this.#times;
-    if (!this.#followed || !clock || !times) return;
+    if (!this.#followed || !clock) return;
     const { intent, serverNowUs } = this.#followed;
-    const { speed, started } = followClock(clock, times, intent, serverNowUs());
-    this.#speed = speed;
-    if (started) this.#planner?.played();
+    const wasPlaying = clock.playing;
+    clock.followFrame(intent, serverNowUs());
+    this.#speed = clock.speed;
+    if (!wasPlaying && clock.playing) this.#planner?.played();
     this.#wait.restart();
     this.#changed();
   }
@@ -445,6 +444,7 @@ export class PlaybackStream implements LaneControl {
     // Playing ended by itself at the last frame: a pause is the intent, unless it follows a presenter.
     if (wasPlaying && !clock.playing && !this.#followed) this.#intend();
     if (presented !== undefined) {
+      this.#wait.stop();
       this.#draw(presented);
       // At the last frame there is nothing to play: it stays and says so.
       const spent = this.#resumeAt !== undefined && clock.playhead >= this.#frameCount - 1;
@@ -452,16 +452,9 @@ export class PlaybackStream implements LaneControl {
       else if (this.#autoplay && !this.#autoplayHeld) this.play();
     }
     this.#sendWant();
-    this.#holdForData(clock, presented !== undefined);
     this.#publish();
     if (clock.playing) this.#arm();
   };
-
-  /** A paused clock with its video but not the lanes' data asks for a refresh when the wait ends. */
-  #holdForData(clock: PlaybackClock, presented: boolean): void {
-    if (clock.playing || presented || clock.info()?.sequenceId === clock.playhead) return;
-    if (this.#buffer?.has(clock.playhead)) this.#wait.hold();
-  }
 
   #arm(): void {
     if (this.#clock && !this.#cancelFrame) this.#cancelFrame = this.#deps.frame(this.#tick);

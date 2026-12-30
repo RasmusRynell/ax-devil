@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { writeNativeClipboard } from "../client/clipboard";
 import { Button } from "../kit/Button";
 import { Dialog } from "../kit/Dialog";
 import { useSettings } from "../client/settings";
@@ -38,7 +39,7 @@ export function AboutDialog({ version, onClose }: { version: string; onClose: ()
       ...(log === undefined ? [] : [`Log ${log}`]),
     ].join("\n");
     setProblem(null);
-    navigator.clipboard.writeText(text).catch(failed);
+    writeNativeClipboard(text).catch(failed);
   };
   const diagnostics = file && (canCopy || (openLogs && log !== undefined));
   return (

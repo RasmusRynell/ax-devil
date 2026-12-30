@@ -212,15 +212,21 @@ async fn mqtt_analytics_arrive_and_the_camera_is_left_clean() {
         }
     })
     .await;
-    let status = live.status.borrow().clone();
+    let status = live.status.clone();
+    let before_close = status.borrow().clone();
     live.close().await;
     assert_eq!(
         device.analytics_publishers().await.expect("publishers"),
         before,
-        "publishers left behind"
+        "publishers changed after close, status {:?}",
+        *status.borrow()
     );
+    if let Status::Failed(error) = before_close {
+        panic!("MQTT ended before close: {error}");
+    }
+    assert_eq!(*status.borrow(), Status::Closed, "MQTT close failed");
     let message = received
         .expect("no message in 20 s")
-        .unwrap_or_else(|| panic!("no message; {status:?}"));
+        .expect("subscription ended without a message");
     assert!(!message.payload.is_empty());
 }

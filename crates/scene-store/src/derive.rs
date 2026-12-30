@@ -28,12 +28,20 @@ use crate::{
 
 /// The folder under the cache folder that holds lane files.
 pub const LANE_FOLDER: &str = "lanes";
-/// The extension of a lane file.
-pub const LANE_EXTENSION: &str = "jsonl";
+const LANE_EXTENSION: &str = "jsonl";
 /// The folder under the cache folder that holds bundles.
 pub const DERIVED_FOLDER: &str = "derived";
-/// The extension of a bundle.
-pub const DERIVED_EXTENSION: &str = "json";
+const DERIVED_EXTENSION: &str = "json";
+
+/// Whether `name` has the filename format of a lane in [`LANE_FOLDER`].
+pub fn is_lane_file(name: &str) -> bool {
+    crate::is_digest_file(name, LANE_EXTENSION)
+}
+
+/// Whether `name` has the filename format of a bundle in [`DERIVED_FOLDER`].
+pub fn is_bundle_file(name: &str) -> bool {
+    crate::is_digest_file(name, DERIVED_EXTENSION)
+}
 
 /// How often a wait for an input's ingest looks at its cancel token.
 const WAIT_SLICE: Duration = Duration::from_millis(20);

@@ -1,41 +1,13 @@
 //! The ADF beta decoders, through the registry as the host uses it.
 
-use foundation::{CancelToken, Interrupt, MediaTime};
-use handler_api::Settings;
-use scene::{Event, Scene, SceneTime, Value};
+use foundation::{CancelToken, MediaTime};
+use handler_api::{OnEqualKey, Settings};
+use scene::{SceneTime, Value};
 use serde_json::{Value as Json, json};
 
-use crate::common;
+use crate::common::{self, Collected, decode, delete, failure, rename};
 
 const NOON: i64 = 1_715_508_000_000_000;
-
-/// The Scenes and skipped lines of a file whose lines are `lines`.
-fn decode(id: &str, lines: &[String]) -> (Vec<Scene>, Vec<(u64, String)>) {
-    let text = lines.join("\n");
-    let (gave, result) = common::run_input(
-        &*common::decoder(id),
-        &mut common::lines(text.as_bytes()),
-        &Settings::new(),
-        &CancelToken::new(),
-    );
-    result.expect("a bad line never fails the file");
-    (gave.scenes, gave.skipped)
-}
-
-/// Why a file fails as a whole.
-fn failure(id: &str, lines: &[String]) -> String {
-    let text = lines.join("\n");
-    let (_, result) = common::run_input(
-        &*common::decoder(id),
-        &mut common::lines(text.as_bytes()),
-        &Settings::new(),
-        &CancelToken::new(),
-    );
-    let Err(Interrupt::Failed(error)) = result else {
-        panic!("the file should fail");
-    };
-    error.0
-}
 
 fn time(seconds: i64) -> SceneTime {
     SceneTime::Timestamp(MediaTime(NOON + seconds * 1_000_000))
@@ -59,7 +31,13 @@ fn a_frame_keeps_the_time_box_class_and_colors_of_each_observation() {
     // Beta frames are plain JSON: the wrapper form reads, a timestamp column and a tab before it does not.
     let wrapped = json!({"frame": record}).to_string();
     let tsv = format!("{timestamp}\t{wrapped}");
-    let (scenes, skipped) = decode("ADF_BETA_FRAME", &[record.to_string(), wrapped, tsv]);
+    let Collected {
+        scenes,
+        skipped,
+        policies,
+        ..
+    } = decode("ADF_BETA_FRAME", &[record.to_string(), wrapped, tsv]);
+    assert_eq!(policies, [OnEqualKey::Replace; 2]);
 
     assert_eq!(skipped.len(), 1);
     assert_eq!(skipped[0].0, 3);
@@ -104,7 +82,9 @@ fn frames_join_in_one_scene_and_only_the_first_class_is_used() {
          "observations": [observation("a", "2024-05-12T10:00:02Z", json!({"type": "Car"}))],
          "operations": [{"type": "RenameOperation", "from": "a", "to": "b"}]}
     ]});
-    let (scenes, skipped) = decode("ADF_BETA_FRAME", &[record.to_string()]);
+    let Collected {
+        scenes, skipped, ..
+    } = decode("ADF_BETA_FRAME", &[record.to_string()]);
 
     assert!(skipped.is_empty(), "{skipped:?}");
     let [scene] = &scenes[..] else {
@@ -125,8 +105,14 @@ fn frames_join_in_one_scene_and_only_the_first_class_is_used() {
         plate[0].attribute("plate_number"),
         Some(&Value::Str("ABC123".into()))
     );
-    let labels: Vec<_> = scene.events().iter().map(Event::label).collect();
-    assert_eq!(labels, ["Delete gone", "Delete 0", "Rename a → b"]);
+    assert_eq!(
+        scene.events(),
+        [
+            delete(time(0), "gone"),
+            delete(time(0), "0"),
+            rename(time(2), "a", "b")
+        ]
+    );
 }
 
 #[test]
@@ -135,7 +121,9 @@ fn beta_names_classes_by_exact_spelling_and_gives_them_only_its_own_details() {
     let blue = json!([{"name": "Blue", "score": 0.7}]);
     let seen = |class: Json| {
         let line = json!({"timestamp": at, "observations": [observation("a", at, class)]});
-        let (scenes, skipped) = decode("ADF_BETA_FRAME", &[line.to_string()]);
+        let Collected {
+            scenes, skipped, ..
+        } = decode("ADF_BETA_FRAME", &[line.to_string()]);
         (
             scenes
                 .first()
@@ -225,6 +213,14 @@ fn beta_lists_faces_before_bags_where_v1_lists_bags_before_faces() {
             &CancelToken::new(),
         );
         let filters = result.expect("an empty input decodes").filter.options;
+        for (class, id) in [("face", "show_faces"), ("bag", "show_bags")] {
+            let matching: Vec<_> = filters
+                .iter()
+                .filter(|option| option.rule.matches([class]))
+                .map(|option| option.id.as_ref())
+                .collect();
+            assert_eq!(matching, [id], "{decoder}: {class}");
+        }
         let last = &filters[filters.len() - 3..];
         last.iter().map(|option| option.id.to_string()).collect()
     };
@@ -249,7 +245,9 @@ fn an_empty_velocity_position_or_geoposition_is_none_and_a_blank_class_type_is_n
         empty[key] = json!({});
     }
     let frame = json!({"timestamp": at, "observations": [empty.clone()]});
-    let (scenes, skipped) = decode("ADF_BETA_FRAME", &[frame.to_string()]);
+    let Collected {
+        scenes, skipped, ..
+    } = decode("ADF_BETA_FRAME", &[frame.to_string()]);
     assert!(skipped.is_empty(), "{skipped:?}");
     assert!(
         scenes[0].entities()[0].observations()[0]
@@ -260,7 +258,7 @@ fn an_empty_velocity_position_or_geoposition_is_none_and_a_blank_class_type_is_n
     let mut tracked = track("a", at, "");
     tracked["observations"][0]["world_position"] = json!({});
     tracked["observations"][0]["geoposition"] = json!({});
-    let (scenes, _) = decode("ADF_BETA_CONSOLIDATED", &[tracked.to_string()]);
+    let Collected { scenes, .. } = decode("ADF_BETA_CONSOLIDATED", &[tracked.to_string()]);
     let seen = &scenes[0].entities()[0].observations()[0];
     assert!(seen.classifications.is_empty() && seen.measurements.is_none());
 }
@@ -317,7 +315,13 @@ fn consolidated_tracks_are_scenes_by_time_and_lines_of_one_time_stay_apart_for_t
         track("track-3", "2024-05-12T10:00:00Z", "Human").to_string(),
         json!({"object": track("track-4", "2024-05-12T10:00:02Z", "Car")}).to_string(),
     ];
-    let (scenes, skipped) = decode("ADF_BETA_CONSOLIDATED", &lines);
+    let Collected {
+        scenes,
+        skipped,
+        policies,
+        ..
+    } = decode("ADF_BETA_CONSOLIDATED", &lines);
+    assert_eq!(policies, [OnEqualKey::Merge; 4]);
 
     assert!(skipped.is_empty(), "{skipped:?}");
     let seen: Vec<_> = scenes
@@ -362,7 +366,9 @@ fn a_bad_record_is_skipped_by_its_line_number_and_the_rest_are_read() {
         json!({"timestamp": "2024-05-12T10:00:00Z", "observations": [no_box]}).to_string(),
         good.to_string(),
     ];
-    let (scenes, skipped) = decode("ADF_BETA_FRAME", &lines);
+    let Collected {
+        scenes, skipped, ..
+    } = decode("ADF_BETA_FRAME", &lines);
     assert_eq!(scenes.len(), 2);
     let positions: Vec<_> = skipped.iter().map(|(position, _)| *position).collect();
     assert_eq!(positions, [2, 3, 4]);
@@ -406,7 +412,7 @@ fn a_bad_beta_track_fails_the_whole_file_and_of_one_id_the_last_track_wins() {
         with("id", json!("0")),
         {"object": track("a", "2024-05-12T10:00:01Z", "Bus")},
     ]});
-    let (scenes, _) = decode("ADF_BETA_CONSOLIDATED", &[document.to_string()]);
+    let Collected { scenes, .. } = decode("ADF_BETA_CONSOLIDATED", &[document.to_string()]);
     let seen: Vec<_> = scenes
         .iter()
         .map(|scene| (scene.time().start(), scene.entities()[0].id().to_string()))
@@ -424,7 +430,7 @@ fn a_beta_track_class_gets_the_details_of_what_its_name_becomes() {
         {"type": "VehicleOther", "colors": blue},
         {"type": "Bike", "colors": blue},
     ]);
-    let (scenes, _) = decode("ADF_BETA_CONSOLIDATED", &[one.to_string()]);
+    let Collected { scenes, .. } = decode("ADF_BETA_CONSOLIDATED", &[one.to_string()]);
 
     let classes = &scenes[0].entities()[0].observations()[0].classifications;
     assert_eq!(classes[0].class_type, "human");

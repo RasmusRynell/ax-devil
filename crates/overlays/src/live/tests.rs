@@ -13,8 +13,8 @@ use handler_api::{
 };
 use scene::matching::{MatchPolicy, Sticky, Tolerance};
 use scene::{
-    BoundingBox, Coverage, Entity, EntityId, Event, FilterPolicy, Geometry, MatchBasis,
-    Observation, Operation, Scene, SceneTime, TimeSlice,
+    BoundingBox, ClassType, Classification, Coverage, Entity, EntityId, Event, FilterPolicy,
+    Geometry, MatchBasis, Observation, Operation, Scene, SceneTime, TimeSlice, Value,
 };
 use scene_store::{Feed, LiveTrack, TrackRead};
 
@@ -52,6 +52,22 @@ fn scene_of(line: &str) -> Scene {
             )])
             .unwrap(),
         Some("empty") => scene,
+        // Distinct numeric columns would exceed the item's 32-bit offsets. Encoding refuses them before allocation.
+        Some("oversized") => {
+            let bounds = BoundingBox::new(0.1, 0.1, 0.2, 0.2).unwrap();
+            let entities = (0..24_000_u64).map(|id| {
+                let mut class = Classification::new(ClassType::from_static("car"));
+                class
+                    .attributes
+                    .push((format!("attribute{id}").into(), Value::Int(1)));
+                let mut observation = Observation::new(time, Geometry::Box(bounds));
+                observation.classifications.push(class);
+                let mut entity = Entity::new(EntityId::from(id));
+                entity.push_observation(observation);
+                entity
+            });
+            scene.with_entities(entities.collect()).unwrap()
+        }
         _ => {
             let mut entity = Entity::new(EntityId::from(1u64));
             entity.push_observation(Observation::new(
@@ -147,18 +163,29 @@ impl Feed for Held {
     }
 }
 
-/// A track holding the samples the lines make, all published.
-fn track_of(lines: &[&'static str]) -> Arc<LiveTrack> {
-    track_keeping(lines, 100)
+/// A feed the test can keep writing to, with the last sample still open.
+fn open_track(
+    lines: Vec<&'static str>,
+    cap: usize,
+) -> (Arc<LiveTrack>, mpsc::Sender<&'static str>) {
+    let (more, later) = mpsc::channel();
+    let feed = Held(Some(Open(Lines(lines, 0), later)));
+    let values = SPEC.options.validate(&Settings::new()).unwrap();
+    let track = LiveTrack::start(Arc::new(Decode), values, Box::new(feed), cap).unwrap();
+    (track, more)
 }
 
-/// A track that keeps at most `cap` samples, with the newest of the lines published.
-fn track_keeping(lines: &[&'static str], cap: usize) -> Arc<LiveTrack> {
+/// A track holding the samples the lines make, all published.
+fn track_of(lines: &[&'static str]) -> Arc<LiveTrack> {
     let values = SPEC.options.validate(&Settings::new()).unwrap();
     let feed = Once(Some(Lines(lines.to_vec(), 0)));
-    let track = LiveTrack::start(Arc::new(Decode), values, Box::new(feed), cap).unwrap();
+    let track = LiveTrack::start(Arc::new(Decode), values, Box::new(feed), 100).unwrap();
     let newest = lines.last().unwrap().split(' ').next().unwrap();
-    let newest = MediaTime(newest.parse().unwrap());
+    wait_for_sample(&track, MediaTime(newest.parse().unwrap()));
+    track
+}
+
+fn wait_for_sample(track: &LiveTrack, newest: MediaTime) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while track
         .snapshot()
@@ -171,7 +198,6 @@ fn track_keeping(lines: &[&'static str], cap: usize) -> Arc<LiveTrack> {
         assert!(Instant::now() < deadline, "the samples never arrived");
         thread::sleep(Duration::from_millis(2));
     }
-    track
 }
 
 /// A lane that has seen none of the samples the track holds, as if it had attached before they arrived.
@@ -267,8 +293,8 @@ fn a_sample_is_evicted_when_none_of_the_last_frames_refers_to_it() {
 }
 
 #[test]
-fn an_empty_scene_clears_what_an_earlier_sample_drew() {
-    let track = track_of(&["0", "100000 empty"]);
+fn empty_and_unencodable_samples_clear_the_boxes_until_a_healthy_sample_arrives() {
+    let track = track_of(&["0", "100000 empty", "200000 oversized", "300000"]);
     let mut lane = lane_over(&track);
     assert_eq!(release(&mut lane, &track, frame(0, 0)).map.samples, [0]);
 
@@ -281,6 +307,15 @@ fn an_empty_scene_clears_what_an_earlier_sample_drew() {
     assert_eq!(out.map.samples, [1]);
     assert_eq!(out.items.len(), 1);
     assert_eq!(out.items[0].sample, 1);
+    assert_eq!(out.items[0].item, track.empty_item());
+
+    let failed = release(&mut lane, &track, frame(3, 200_000));
+    assert_eq!(failed.map.samples, [2]);
+    assert_eq!(failed.items[0].item, out.items[0].item);
+    let healthy = release(&mut lane, &track, frame(4, 300_000));
+    assert_eq!(healthy.map.samples, [3]);
+    assert_eq!(healthy.items[0].item, track.item(3).unwrap());
+    assert_ne!(healthy.items[0].item, out.items[0].item);
 }
 
 #[test]
@@ -306,7 +341,8 @@ fn sticky_keeps_only_a_sample_that_matched_a_frame() {
     // Sample 2 misses the tolerance, so it is discarded and sample 1 stays.
     assert_eq!(cell(2, 1_200_000), (1, 2));
     // The sticky timeout counts from the admitted sample.
-    assert_eq!(cell(3, 3_200_000), (NONE_CELL, 0));
+    assert_eq!(cell(3, 3_125_000), (1, 2));
+    assert_eq!(cell(4, 3_125_001), (NONE_CELL, 0));
 }
 
 #[test]
@@ -345,15 +381,8 @@ fn sticky_turned_back_on_starts_empty_until_a_new_match() {
 
 #[test]
 fn events_that_join_a_sample_after_a_deadline_frame_showed_it_open_are_reported() {
-    let (more, later) = mpsc::channel();
-    let feed = Held(Some(Open(Lines(vec!["0", "100000 events"], 0), later)));
-    let values = SPEC.options.validate(&Settings::new()).unwrap();
-    let track = LiveTrack::start(Arc::new(Decode), values, Box::new(feed), 100).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while track.snapshot().keys.len() != 1 {
-        assert!(Instant::now() < deadline, "the first sample never arrived");
-        thread::sleep(Duration::from_millis(2));
-    }
+    let (track, more) = open_track(vec!["0", "100000 events"], 100);
+    wait_for_sample(&track, MediaTime(0));
     let mut lane = lane_over(&track);
     let policy = LanePolicy {
         subscribed: true,
@@ -362,6 +391,9 @@ fn events_that_join_a_sample_after_a_deadline_frame_showed_it_open_are_reported(
 
     // The frame cannot wait for the sample at 100 ms to close, and reports the event it has.
     let first = lane.release(frame(0, 100_000), &track.snapshot_with_open(), &policy);
+    assert_eq!(first.map.samples, [1]);
+    assert_eq!(first.items[0].sample, 1);
+    assert_eq!(first.items[0].data_revision, first.map.data_revision);
     assert_eq!(
         first
             .events
@@ -373,11 +405,16 @@ fn events_that_join_a_sample_after_a_deadline_frame_showed_it_open_are_reported(
 
     // More joins it: the track is numbered anew, and the new event is reported, only it.
     more.send("100000 events").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
     while track.snapshot().generation != 1 {
         assert!(Instant::now() < deadline, "the second record never arrived");
         thread::sleep(Duration::from_millis(2));
     }
     let second = lane.release(frame(1, 140_000), &track.snapshot_with_open(), &policy);
+    assert_ne!(second.map.data_revision, first.map.data_revision);
+    assert_eq!(second.map.samples, [1]);
+    assert_eq!(second.items[0].sample, 1);
+    assert_eq!(second.items[0].data_revision, second.map.data_revision);
     let reported = second.events.expect("the joined event is reported").samples;
     assert_eq!((reported.len(), reported[0].events.len()), (1, 1));
     assert_eq!(reported[0].time, MediaTime(100_000));
@@ -390,15 +427,8 @@ fn events_that_join_a_sample_after_a_deadline_frame_showed_it_open_are_reported(
 
 #[test]
 fn a_lane_attached_while_a_sample_is_open_does_not_repeat_the_events_already_shown_from_it() {
-    let (_more, later) = mpsc::channel();
-    let feed = Held(Some(Open(Lines(vec!["0", "100000 events"], 0), later)));
-    let values = SPEC.options.validate(&Settings::new()).unwrap();
-    let track = LiveTrack::start(Arc::new(Decode), values, Box::new(feed), 100).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while track.snapshot().keys.len() != 1 {
-        assert!(Instant::now() < deadline, "the first sample never arrived");
-        thread::sleep(Duration::from_millis(2));
-    }
+    let (track, _more) = open_track(vec!["0", "100000 events"], 100);
+    wait_for_sample(&track, MediaTime(0));
     let open = track.snapshot_with_open();
     let mut lane = LiveLane::new(track.clone(), &open, 0, 0, 1);
     let policy = LanePolicy {
@@ -411,15 +441,8 @@ fn a_lane_attached_while_a_sample_is_open_does_not_repeat_the_events_already_sho
 
 #[test]
 fn events_that_replace_the_open_sample_after_attaching_are_reported() {
-    let (more, later) = mpsc::channel();
-    let feed = Held(Some(Open(Lines(vec!["0", "100000 events"], 0), later)));
-    let values = SPEC.options.validate(&Settings::new()).unwrap();
-    let track = LiveTrack::start(Arc::new(Decode), values, Box::new(feed), 100).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while track.snapshot().keys.len() != 1 {
-        assert!(Instant::now() < deadline, "the first sample never arrived");
-        thread::sleep(Duration::from_millis(2));
-    }
+    let (track, more) = open_track(vec!["0", "100000 events"], 100);
+    wait_for_sample(&track, MediaTime(0));
     let mut lane = LiveLane::new(track.clone(), &track.snapshot_with_open(), 0, 0, 1);
     let policy = LanePolicy {
         subscribed: true,
@@ -428,13 +451,15 @@ fn events_that_replace_the_open_sample_after_attaching_are_reported() {
 
     // Another event takes the place of the one the viewer has, before the next frame.
     more.send("100000 other replace").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
     while track.snapshot().generation != 1 {
         assert!(Instant::now() < deadline, "the replacement never arrived");
         thread::sleep(Duration::from_millis(2));
     }
     let out = lane.release(frame(0, 140_000), &track.snapshot_with_open(), &policy);
     let reported = out.events.expect("the replacing event is reported").samples;
-    assert_eq!((reported.len(), reported[0].events.len()), (1, 1));
+    assert_eq!(reported.len(), 1);
+    assert_eq!(reported[0].events, scene_of("100000 other").events());
     assert_eq!(reported[0].time, MediaTime(100_000));
     assert_eq!(
         lane.release(frame(1, 180_000), &track.snapshot_with_open(), &policy)
@@ -445,41 +470,27 @@ fn events_that_replace_the_open_sample_after_attaching_are_reported() {
 
 #[test]
 fn a_lane_that_the_track_outran_reports_the_samples_it_kept_and_a_gap_once() {
-    let track = track_keeping(
-        &[
-            "0 events",
-            "100000 events",
-            "200000 events",
-            "300000 events",
-            "400000 events",
-            "500000",
-        ],
-        4,
-    );
-    // The viewer saw the first sample and then stopped reading while the track dropped the oldest samples.
-    let mut lane = lane_over(&track);
-    lane.reported = Some(MediaTime(0));
-    lane.reported_events = vec![scene_of("0 events").events()[0].clone()];
+    let (track, more) = open_track(vec![], 4);
+    let mut lane = LiveLane::new(track.clone(), &track.snapshot(), 0, 0, 1);
+    more.send("0 events").unwrap();
+    more.send("100000 events").unwrap();
+    wait_for_sample(&track, MediaTime(0));
+    let first = release(&mut lane, &track, frame(0, 0));
+    assert_eq!(first.events.unwrap().samples[0].time, MediaTime(0));
 
-    let out = release(&mut lane, &track, frame(0, 500_000));
-    let kept = track
-        .snapshot()
-        .keys
-        .times
-        .as_ref()
-        .unwrap()
-        .get(0)
-        .unwrap();
-    assert!(
-        kept > MediaTime(100_000),
-        "the track dropped unreported samples"
-    );
+    // Five closed samples overrun the four-sample track. It drops the three oldest together.
+    for line in ["200000 events", "300000 events", "400000 events", "500000"] {
+        more.send(line).unwrap();
+    }
+    wait_for_sample(&track, MediaTime(400_000));
+    let out = release(&mut lane, &track, frame(1, 500_000));
     let reported = out.events.expect("the kept samples have events").samples;
-    assert_eq!(reported[0].time, kept);
+    let times: Vec<_> = reported.iter().map(|sample| sample.time).collect();
+    assert_eq!(times, [MediaTime(300_000), MediaTime(400_000)]);
     assert_eq!(lane.take_gap(), Some(MediaTime(0)));
     assert_eq!(lane.take_gap(), None);
 
     // Reading again finds nothing more lost.
-    release(&mut lane, &track, frame(1, 540_000));
+    assert_eq!(release(&mut lane, &track, frame(2, 540_000)).events, None);
     assert_eq!(lane.take_gap(), None);
 }

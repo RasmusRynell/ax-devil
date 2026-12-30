@@ -18,6 +18,14 @@ fn timeline(frames: usize) -> Timeline {
     Timeline::new(times).expect("a timeline")
 }
 
+/// File positions paired with sample indices in timestamp order.
+fn records(pairs: &[(u64, u32)]) -> KeyChunks<FrameKey> {
+    pairs
+        .iter()
+        .map(|&(frame, sample)| FrameKey { frame, sample })
+        .collect()
+}
+
 fn place(keys: &SampleKeys, frames: usize, coverage: Coverage, policy: &MatchPolicy) -> Placement {
     Placement::new(
         keys,
@@ -360,17 +368,37 @@ fn a_listing_longer_than_one_sorted_run_is_still_in_order() {
     let names: Vec<String> = (0..20_001).rev().map(|n| format!("id{n}")).collect();
     let entities: Vec<(&str, &[&str])> =
         names.iter().map(|name| (name.as_str(), &[][..])).collect();
-    let history = history_of(&[scene_of(0, &entities)], &policy_of(&[]));
-    let placement = one_to_one(1);
+    let history = history_of(&[scene_of(0, &entities), scene_of(1, &[])], &policy_of(&[]));
 
-    let ascending = listed(
-        &history,
-        &placement,
-        &query(&[], Search::default(), SortKey::Id, false),
-    );
+    // The earlier timestamp is the second record. By frame, all objects share one long sticky interval.
+    let keys = SampleKeys {
+        frames: Some(records(&[(0, 1), (1, 0)])),
+        times: Some(vec![MediaTime(0), MediaTime(40_000)].into()),
+    };
+    let policy = MatchPolicy {
+        basis: Some(MatchBasis::Frame),
+        sticky: Sticky {
+            enabled: true,
+            timeout: None,
+        },
+        ..MatchPolicy::default()
+    };
+    let retained = |frames| place(&keys, frames, Coverage::Sparse, &policy);
+    let long = retained(1_000_000);
+    let short = retained(3).bytes();
+    assert!(short > 0, "the cache counts the placement");
+    assert_eq!(long.bytes(), short, "only the duration grew");
 
-    let expected: Vec<String> = (0..20_001).map(|n| format!("id{n}")).collect();
-    assert_eq!(ascending, expected);
+    let matches = query(&[], Search::default(), SortKey::Id, false)
+        .run(&history, &long, &CancelToken::new())
+        .expect("listed");
+    let rows = matches.rows(&history, &long, 0, usize::MAX, 1);
+    assert_eq!(rows.len(), names.len());
+    for (row, expected) in rows.iter().zip(names.iter().rev()) {
+        assert_eq!(&row.id, expected);
+        assert_eq!((row.first_frame, row.last_frame), (1, 999_999));
+        assert_eq!(row.presence, [[1, 999_999]]);
+    }
 }
 
 #[test]
@@ -453,7 +481,18 @@ fn placement_puts_objects_on_exactly_the_frames_the_lookup_shows_their_samples()
         policy(MatchBasis::Frame, None),
         policy(MatchBasis::Time, None),
     );
+    // Time-ordered samples in file order. Both of b's runs and both of d's runs appear in reverse.
+    let shuffled = SampleKeys {
+        frames: Some(records(&[(0, 3), (2, 1), (3, 0), (7, 2), (40, 4)])),
+        times: times.times.clone(),
+    };
     let cases = [
+        (&shuffled, Coverage::Sparse, by_frame),
+        (
+            &shuffled,
+            Coverage::Sparse,
+            policy(MatchBasis::Frame, Some(Some(MediaTime(80_000)))),
+        ),
         (&frames, Coverage::Dense, by_frame),
         (&frames, Coverage::Sparse, by_frame),
         (
@@ -546,36 +585,12 @@ fn appearances_keep_every_gap() {
 }
 
 #[test]
-fn presence_marks_stay_within_the_bins_and_cover_the_frames() {
-    let frames = 1000;
-    let placement = one_to_one(frames);
-    // Runs of consecutive samples with irregular gaps between them.
-    let (mut seed, mut at) = (7_u32, 0_u32);
-    let mut runs = Vec::new();
-    while at < frames as u32 - 40 {
-        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
-        let (start, end) = (
-            at + 2 + (seed >> 16) % 30,
-            at + 2 + (seed >> 16) % 30 + (seed >> 8) % 12,
-        );
-        runs.push([start, end]);
-        at = end;
-    }
-    let spans = placement.spans(&runs);
-
-    for bins in [0_u16, 1, 3, 10, 64, 999, 2000] {
-        let marks = placement.presence(&spans, bins);
-        assert!(marks.len() <= usize::from(bins), "{bins} bins: {marks:?}");
-        for span in &spans {
-            let covered = marks
-                .iter()
-                .any(|mark| mark[0] <= u64::from(span[0]) && u64::from(span[1]) <= mark[1]);
-            assert!(covered || bins == 0, "{bins} bins lose {span:?}");
-        }
-        let gap = frames as u64 / u64::from(bins.max(1));
-        assert!(
-            marks.windows(2).all(|pair| pair[1][0] - pair[0][1] > gap),
-            "{bins} bins leave a gap shorter than {gap}: {marks:?}"
-        );
-    }
+fn presence_marks_close_only_gaps_shorter_than_a_bin() {
+    let placement = one_to_one(16);
+    let marks = |bins| placement.presence(&[[0, 0], [4, 5], [10, 11], [13, 15]], bins);
+    assert!(marks(0).is_empty());
+    assert_eq!(marks(1), [[0, 15]]);
+    // Four frames per bin: the three-frame gap closes, the four-frame gap stays.
+    assert_eq!(marks(4), [[0, 5], [10, 15]]);
+    assert_eq!(marks(16), [[0, 0], [4, 5], [10, 11], [13, 15]]);
 }

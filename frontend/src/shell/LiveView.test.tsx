@@ -443,7 +443,7 @@ describe("stream menu", () => {
 });
 
 it("inspects with the saved login rather than sending credentials", async () => {
-  await renderView("initial");
+  const room = await renderView("initial");
   fireEvent.contextMenu(await screen.findByText("Lobby"));
   fireEvent.click(screen.getByRole("menuitem", { name: "Inspect camera" }));
   await waitFor(() => expect(fetched).toHaveBeenCalledWith("/api/live/optics", expect.any(String)));
@@ -452,7 +452,7 @@ it("inspects with the saved login rather than sending credentials", async () => 
     host: "10.0.0.9",
     protocol: "https",
     port: 0,
-    like: streams.ids.lobby,
+    like: { session: room.id, item: streams.ids.lobby },
   });
 });
 

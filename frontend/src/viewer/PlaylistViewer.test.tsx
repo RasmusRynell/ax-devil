@@ -1,23 +1,28 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { entriesOf, scenario } from "../session/fakeScenario";
+import { scenario } from "../session/fakeScenario";
 import { FakeSocket, type Room } from "../session/fakeSession";
 import { viewing } from "../session/fakeViews";
 import { SessionProvider, useDoc, useView } from "../session/session";
 import type { VideoViewerProps } from "../playback/VideoViewer";
 import { NO_ACTIONS, ViewerActionsContext, useViewerActions, type ViewerActions } from "./actions";
-import { hiddenOf, NOTHING_HIDDEN } from "./hidden";
-import { adjacentEntry, PlaylistViewer } from "./PlaylistViewer";
+import { PlaylistViewer } from "./PlaylistViewer";
 
 const ownActions: ViewerActions = { "play-pause": () => undefined };
 
 // An entry's video viewer that says which entry it was given.
 vi.mock("../playback/VideoViewer", () => ({
-  VideoViewer: ({ entry: shown, next, hidden }: VideoViewerProps) => {
+  VideoViewer: ({ entry: shown, next, hidden, onHideLane }: VideoViewerProps) => {
     useViewerActions(ownActions);
     return (
       <>
         <p>playing {shown.label}</p>
+        {onHideLane &&
+          shown.lanes.map((lane) => (
+            <button key={lane} onClick={() => onHideLane(lane)}>
+              Hide {lane}
+            </button>
+          ))}
         <output aria-label="Visible">
           {shown.lanes.filter((lane) => !hidden?.lane(shown.id, lane)).join(",")}
         </output>
@@ -41,17 +46,6 @@ afterEach(() => {
   FakeSocket.reset();
 });
 
-describe("adjacent entry", () => {
-  it("skips hidden entries and stops at the ends", () => {
-    const entries = entriesOf(list.doc());
-    const hidden = hiddenOf(list.doc("bc-hidden").workspace.rows);
-    expect(adjacentEntry(entries, hidden, 0, 1)?.label).toBe("D");
-    expect(adjacentEntry(entries, hidden, 3, -1)?.label).toBe("A");
-    expect(adjacentEntry(entries, hidden, 0, -1)).toBeUndefined();
-    expect(adjacentEntry(entries, NOTHING_HIDDEN, 3, 1)).toBeUndefined();
-  });
-});
-
 /** The playlist's viewer, once the Doc has the item, with the commands it offers kept in `registry`. */
 function Host() {
   const item = useDoc()?.workspace.items[0];
@@ -60,7 +54,9 @@ function Host() {
   return (
     <>
       {item && resolution?.status === "Resolved" && resolution.content.kind === "Playlist" && (
-        <PlaylistViewer item={item.id} viewer={1} content={resolution.content} />
+        <ViewerActionsContext.Provider value={offer}>
+          <PlaylistViewer item={item.id} viewer={1} content={resolution.content} />
+        </ViewerActionsContext.Provider>
       )}
       <div data-testid="view">{JSON.stringify(viewers[1] ?? null)}</div>
     </>
@@ -77,9 +73,7 @@ async function mount(state = "initial", shown?: string, scene = list) {
   registry.current = NO_ACTIONS;
   render(
     <SessionProvider>
-      <ViewerActionsContext.Provider value={offer}>
-        <Host />
-      </ViewerActionsContext.Provider>
+      <Host />
     </SessionProvider>,
   );
   await act(async () => {});
@@ -88,7 +82,7 @@ async function mount(state = "initial", shown?: string, scene = list) {
     room.show(scene, state);
     room.publish({
       sidebar: room.presenter.sidebar,
-      ...viewing([ids.list, shown ? { entry: shown } : {}]),
+      ...viewing([scene.doc(state).workspace.items[0].id, shown ? { entry: shown } : {}]),
     });
   });
   const run = (id: string) => act(() => registry.current[id]?.());
@@ -181,31 +175,24 @@ describe("playlist viewer", () => {
   });
 
   it("keeps slots across jumps and missing matches without changing a clip's usual lanes", async () => {
-    const doc = structuredClone(list.doc());
-    const [a, b] = entriesOf(doc);
-    a.lanes = ["A", "unused"];
-    a.slots = ["tracks", "other"];
-    b.lanes = ["A", "B"];
-    b.slots = ["other", "tracks"];
-    const lane = doc.workspace.rows.find((row) => row.kind === "lane" && row.entry === a.id)!;
-    doc.workspace.rows.push({ ...lane, label: "unused", hidden: true });
-    const { run } = await mount("initial", undefined, { ...list, doc: () => doc });
+    const scene = scenario("reveal");
+    const { run } = await mount("initial", scene.ids["mot/A"], scene);
     const pick = (name: string) => {
       fireEvent.click(screen.getByRole("button", { name: /^Entry:/ }));
       fireEvent.click(screen.getByRole("menuitemcheckbox", { name }));
     };
     const visible = () => screen.getByLabelText("Visible").textContent;
     pick("Keep lane selection");
-    expect(screen.getByLabelText("Next").textContent).toBe(`${b.id}: B`);
-    run("next-entry");
-    expect(visible()).toBe("B");
-    pick("C");
+    fireEvent.click(screen.getByRole("button", { name: "Hide GT" }));
+    expect(visible()).toBe("DPM");
+    expect(screen.getByLabelText("Next").textContent).toBe(`${scene.ids["mot/B"]}: GT`);
+    pick("B");
     expect(screen.getByText(/No matching lanes/)).toBeTruthy();
-    expect(visible()).toBe("C");
+    expect(visible()).toBe("GT");
     run("previous-entry");
-    expect(visible()).toBe("B");
+    expect(visible()).toBe("DPM");
     pick("Keep lane selection");
-    expect(visible()).toBe("A,B");
+    expect(visible()).toBe("GT,DPM");
   });
 
   it("leaves the entry on screen for the next one that is not hidden when it is hidden, else the previous", async () => {
@@ -225,7 +212,7 @@ describe("playlist viewer", () => {
     expect(screen.getByText("playing A")).toBeTruthy();
   });
 
-  it("shows the entry the presenter moves to", async () => {
+  it("follows the presenter without offering entry changes to a watch-only guest", async () => {
     const room = FakeSocket.host("watch");
     room.show(list);
     room.publish({
@@ -251,7 +238,12 @@ describe("playlist viewer", () => {
     );
     expect(screen.getByText("playing C")).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
+    expect(registry.current["previous-entry"]).toBeUndefined();
+    expect(registry.current["next-entry"]).toBeUndefined();
+    expect(screen.getByRole("button", { name: "Previous entry" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "Next entry" })).toHaveProperty("disabled", true);
     fireEvent.click(screen.getByRole("button", { name: "Entry: C" }));
+    expect(screen.getByRole("menuitemcheckbox", { name: "B" })).toHaveProperty("disabled", true);
     expect(screen.getByRole("menuitemcheckbox", { name: "Keep lane selection" })).toHaveProperty(
       "disabled",
       true,

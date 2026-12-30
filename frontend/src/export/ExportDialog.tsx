@@ -1,6 +1,17 @@
-import { useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
-import type { ExportFormatWire, ExportQualityWire } from "../generated/api";
+import {
+  MAX_EXPORT_CATALOGS,
+  type ExportFormatWire,
+  type ExportQualityWire,
+} from "../generated/api";
 import { Dialog, DialogBody } from "../kit/Dialog";
 import { controlAria, Form, FormCheck, FormRow, FormSection, FormSelect } from "../kit/Form";
 import { FIELD } from "../kit/look";
@@ -17,7 +28,7 @@ const KINDS: readonly (readonly [Kind, string])[] = [
 ];
 
 const QUALITIES: readonly (readonly [ExportQualityWire, string])[] = [
-  ["lossless", "Lossless"],
+  ["lossless", "Maximum"],
   ["high", "High"],
   ["balanced", "Balanced"],
   ["small", "Small"],
@@ -160,7 +171,7 @@ export function ExportNotice({ onClose }: { onClose: () => void }) {
 /**
  * The modal export of the viewer's video: which lanes, a video or this frame, the frames and the quality, then the
  * running job with Cancel. The backend writes the file; a local window picks it with the native save dialog and any
- * other types a path on the server. `view` is read again when the job starts, so it carries the lanes as they are then.
+ * other types a path on the server. The selection is fixed when Export is pressed, with each lane read again at start.
  */
 export function ExportDialog({
   jobs,
@@ -177,8 +188,13 @@ export function ExportDialog({
   onClose: () => void;
 }) {
   const status = useSyncExternalStore(jobs.subscribe, jobs.getSnapshot);
-  const latest = useRef(view);
-  latest.current = view;
+  const latest = useRef<{ jobs: ExportJobs; view: PlaybackView } | null>(null);
+  useLayoutEffect(() => {
+    latest.current = { jobs, view };
+    return () => {
+      latest.current = null;
+    };
+  }, [jobs, view]);
   const pick = usePickPath();
   const offered = (lanes: PlaybackView["lanes"]) =>
     choicesOf(lanes).filter((choice) => only === undefined || choice.lane === only);
@@ -193,9 +209,12 @@ export function ExportDialog({
 
   const loading = choices.some((choice) => choice.cold === "loading");
   // With one lane there is no checkbox to bring it back, so it is always taken.
-  const skipped = (all: readonly { lane: number }[], lane: number) =>
-    all.length > 1 && unchecked.has(lane);
-  const picked = choices.filter((choice) => choice.wire && !skipped(choices, choice.lane));
+  const picked = choices.filter(
+    ({ wire, lane }) => wire && (choices.length === 1 || !unchecked.has(lane)),
+  );
+  const expired = choices.some((choice) => choice.cold === "evicted")
+    ? `The viewer holds up to ${MAX_EXPORT_CATALOGS} catalogs for export. Reload a catalog or hide unused lanes.`
+    : null;
   const alone =
     choices.length === 1 && choices[0].cold === "failed" ? view.lanes[choices[0].lane] : null;
   const aloneStatus = alone?.status;
@@ -230,13 +249,30 @@ export function ExportDialog({
       const source = (picked[0]?.label ?? name).split("/").filter(Boolean).pop() || name;
       const stem = source.replace(/\.[^.]*$/, "") || source;
       const chosen = await pick?.(exportFile(`${stem}.${kind}`, kind));
-      if (!chosen) return;
+      if (!chosen || !latest.current) return;
+      if (latest.current.jobs !== jobs)
+        throw new Error(
+          "The video changed while choosing a file. Check the selection and try again.",
+        );
       const target = withExtension(chosen, kind);
-      // The lanes are read now: the picker may have been open while they changed.
-      const now = offered(latest.current.lanes);
-      const lanes = now.flatMap((choice) =>
-        choice.wire && !skipped(now, choice.lane) ? [choice.wire] : [],
-      );
+      // Loading lanes can become ready, and selected ones can disappear while the picker is open.
+      const current = latest.current.view;
+      const available = new Map(offered(current.lanes).map(({ lane, wire }) => [lane, wire]));
+      const lanes = picked.map(({ lane, label }) => {
+        const wire = available.get(lane);
+        const before = view.lanes[lane];
+        const after = current.lanes[lane];
+        if (
+          !wire ||
+          current.status !== "ready" ||
+          after.slot !== before.slot ||
+          after.source !== before.source
+        )
+          throw new Error(
+            `${label} is no longer available for export. Check the selection and try again.`,
+          );
+        return wire;
+      });
       const format: ExportFormatWire =
         kind === "png" ? { format: "Png" } : { format: "Mp4", quality };
       jobs.start({ lanes, first, last, format, path: target });
@@ -278,7 +314,7 @@ export function ExportDialog({
         onOk={() => void start()}
         onCancel={close}
         busy={!ready || choosing}
-        error={failure ?? aloneWhy}
+        error={failure ?? expired ?? aloneWhy}
       >
         <Form>
           {choices.length > 1 && (

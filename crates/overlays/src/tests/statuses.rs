@@ -5,7 +5,7 @@ use std::time::Duration;
 use foundation::{CancelToken, Interrupt};
 use scene::MatchBasis;
 
-use super::{Env, next, overlay_at, settle, shown, want};
+use super::{Env, next, overlay_at, receive, sample_ids, shown, timeline, viewer_model::Rig, want};
 use crate::{LaneStatus, OverlayEvent};
 
 #[tokio::test]
@@ -42,18 +42,24 @@ async fn a_lane_is_loading_then_ready_with_the_file_filter_warnings_and_item_siz
     assert!(!ready.filter.options.is_empty(), "the file's class filters");
     assert!(!ready.warnings.is_empty(), "the skipped row is reported");
 
-    // The lane without an overlay never gets a status or data.
+    // Only the overlay lane sends a map. The missing rows retain the preceding sample.
     viewer.want(want(0, 0, 4));
     viewer.set_policy(0, 1, shown().0, true);
     viewer.set_policy(1, 1, shown().0, true);
-    let sent = settle(&mut viewer).await;
-    assert!(sent.maps.iter().all(|run| run.lane == 0));
+    let sent = receive(&mut viewer, 2, 5).await;
+    let [run] = sent.maps.as_slice() else {
+        panic!("one map for the overlay lane");
+    };
+    assert_eq!((run.lane, run.first), (0, 0));
+    assert_eq!(run.samples, [0, 0, 1, 1, 1]);
+    assert_eq!(run.kinds, [0, 2, 0, 2, 2]);
+    assert_eq!(sample_ids(&sent), [0, 1]);
 }
 
 #[tokio::test]
 async fn a_lane_that_cannot_load_fails_with_the_decoders_error_and_the_others_go_on() {
     let env = Env::new();
-    let missing = overlay_at("missing", "MOT_FILE", "/does/not/exist.txt".into());
+    let missing = overlay_at("missing", "MOT_FILE", env.path("missing.txt"));
     let Err(Interrupt::Failed(expected)) = env.tracks.registry.open(&missing, &CancelToken::new())
     else {
         panic!("the file cannot be opened");
@@ -128,7 +134,9 @@ async fn a_source_thread_that_dies_fails_its_lane_and_then_the_viewer_ends() {
     };
     assert_eq!(error.reason, "The overlays stopped unexpectedly");
     assert_eq!(
-        viewer.next_event(None).await,
+        tokio::time::timeout(Duration::from_secs(10), viewer.next_event(None))
+            .await
+            .expect("the viewer closes"),
         None,
         "no status for the plain lane"
     );
@@ -207,6 +215,44 @@ async fn a_lanes_alignment_warning_follows_its_tolerance() {
     assert!(ready_warnings(&mut viewer).await.is_empty());
 }
 
+#[test]
+fn a_stale_alignment_is_not_published() {
+    use scene::matching::{MatchPolicy, Tolerance, alignment};
+
+    let env = Env::new();
+    let overlay = env.overlay("late.xml", "ONVIF_XML", &onvif_at([0, 99_000]));
+    let mut rig = Rig::open(&env, overlay, timeline(5), 1);
+    let by_time = MatchPolicy {
+        basis: Some(MatchBasis::Time),
+        ..MatchPolicy::default()
+    };
+    let exact = MatchPolicy {
+        tolerance: Tolerance::Exact,
+        ..by_time
+    };
+    let keys = &rig.track.snapshot().keys;
+    let coverage = rig.track.coverage();
+    let current = alignment(keys, coverage, &rig.timeline, &by_time);
+    let stale = alignment(keys, coverage, &rig.timeline, &exact);
+    assert_eq!((current.matched, stale.matched), (2, 1));
+
+    let initial = rig.state.stale_alignments().pop().expect("initial scan");
+    rig.state.set_alignment(&initial, current, None);
+    rig.pump();
+    rig.policy(0, 1, exact, true);
+    let old = rig.state.stale_alignments().pop().expect("exact scan");
+    rig.policy(0, 2, by_time, true);
+    rig.state.set_alignment(&old, stale, None);
+    assert!(
+        rig.pump().is_empty(),
+        "the old scan changed the lane status"
+    );
+    assert!(
+        rig.state.stale_alignments().is_empty(),
+        "the current result was displaced"
+    );
+}
+
 #[tokio::test]
 async fn a_lane_with_a_few_samples_on_no_frame_is_warned_but_one_that_is_all_on_frames_is_not() {
     // 300 frames at 30 fps; the last sample comes 100 ms after the last frame, beyond the default 50 ms tolerance.
@@ -240,11 +286,9 @@ async fn an_option_the_decoder_does_not_take_is_warned_on_its_lane_whichever_ope
             [&clean, &stale]
         };
         let mut first = env.open(vec![Some(lanes[0].clone())], 1);
+        let first = ready_warnings(&mut first).await;
         let mut second = env.open(vec![Some(lanes[1].clone())], 1);
-        let (first, second) = (
-            ready_warnings(&mut first).await,
-            ready_warnings(&mut second).await,
-        );
+        let second = ready_warnings(&mut second).await;
         let (unflagged, flagged) = if stale_first {
             (second, first)
         } else {

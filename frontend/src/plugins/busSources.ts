@@ -88,7 +88,14 @@ export function listWorkspaceSources(items: readonly ItemState[]): PluginSource[
   return out;
 }
 
-function sourceEntry(items: readonly ItemState[], itemId: string, entry?: string) {
+/** A snapshot always belongs to an entry of this session, including a live stream's own item. */
+function snapshotQuery(
+  items: readonly ItemState[],
+  sessionId: string | null,
+  itemId: string,
+  entry: string | undefined,
+): URLSearchParams {
+  if (!sessionId) throw new PluginRefusal("not_found", "No active session");
   const found = items.find(({ id }) => id === itemId);
   if (!found || found.resolution.status !== "Resolved") {
     throw new PluginRefusal("not_found", `No resolved source ${itemId}`);
@@ -113,7 +120,7 @@ function sourceEntry(items: readonly ItemState[], itemId: string, entry?: string
   if (!id || (entry !== undefined && entry !== id)) {
     throw new PluginRefusal("not_found", `No such entry in source ${itemId}`);
   }
-  return { live: content.kind === "LiveVideo", id };
+  return new URLSearchParams({ session: sessionId, entry: id });
 }
 
 /** Fetches a JPEG snapshot for a resolved workspace media source, validating `entry` when given. */
@@ -124,15 +131,8 @@ export async function fetchSourceSnapshot(
   entry: string | undefined,
   signal: AbortSignal,
 ): Promise<SnapshotResult> {
-  const target = sourceEntry(items, itemId, entry);
-  let url: string;
-  if (target.live) {
-    url = `/api/live/snapshot/${encodeURIComponent(itemId)}`;
-  } else {
-    if (!sessionId) throw new PluginRefusal("not_found", "No active session");
-    url = `/api/thumbnail?${new URLSearchParams({ session: sessionId, entry: target.id })}`;
-  }
-  const response = await apiFetch(url, { signal });
+  const query = snapshotQuery(items, sessionId, itemId, entry);
+  const response = await apiFetch(`/api/thumbnail?${query}`, { signal });
   if (!response.ok) {
     throw refusalFromStatus(response.status, await readErrorReason(response));
   }
@@ -151,9 +151,8 @@ export async function fetchEntitySnapshot(
   slot: string | undefined,
   signal: AbortSignal,
 ): Promise<EntitySnapshotResult | null> {
-  if (!sessionId) throw new PluginRefusal("not_found", "No active session");
-  const { id: targetEntry } = sourceEntry(items, itemId, entry);
-  const query = new URLSearchParams({ session: sessionId, entry: targetEntry, entity });
+  const query = snapshotQuery(items, sessionId, itemId, entry);
+  query.set("entity", entity);
   if (slot !== undefined) query.set("slot", slot);
   const response = await apiFetch(`/api/entity-snapshot?${query}`, { signal });
   if (response.status === 404 || response.status === 503) return null;

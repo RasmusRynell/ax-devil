@@ -275,31 +275,62 @@ describe("lanes", () => {
     expect(wants().at(-1)).toMatchObject({ data_ahead: 0, data_behind: 0 });
   });
 
-  it("never draws another sample's marks: it waits for the map, the item and the catalog, and draws them together", async () => {
-    const { server, presented, drawn, refresh, retries, stream } = await setup();
+  it("finishes a paused seek when its wait expires mid-refresh and adds marks once the lane is ready", async () => {
+    const now = vi.fn(() => 0);
+    const { server, presented, drawn, refresh, retries, stream } = await setup(undefined, { now });
     server.open(10, [DPM]);
     server.status(0, READY);
-    server.frames(0);
+    now.mockReturnValue(1000);
+    stream.seek(2);
+    server.frames(2);
+    // The wait expires during this refresh. With no more messages the stream must wake itself.
+    const arrival = 1249.9;
+    now.mockReturnValueOnce(arrival).mockReturnValue(1250.1);
     refresh();
-    // The video is here; the lane has nothing, so the frame waits for it, but not for long.
     expect(presented).toEqual([]);
-    const timer = retries.at(-1);
-    expect(timer?.ms).toBeLessThanOrEqual(250);
-    refresh(250);
-    timer?.run();
+    const nextRefresh = 1267;
+    now.mockReturnValue(nextRefresh);
+    for (const timer of retries) if (arrival + timer.ms <= nextRefresh) timer.run();
     refresh();
-    expect(presented).toEqual([0]);
+    expect(presented).toEqual([2]);
     expect(drawn.at(-1)?.lanes).toEqual([undefined]);
     expect(stream.getSnapshot().lanes[0].pending).toBe(true);
     server.window(0, 9);
-    server.map({ cells: [0] });
-    server.sample();
-    expect(drawn).toHaveLength(1);
+    server.map({ first: 2, cells: [0] });
+    server.sample({ frame: 2, timeUs: 80_000 });
+    expect(drawn.at(-1)?.lanes).toEqual([undefined]);
     server.catalog();
-    expect(drawn).toHaveLength(2);
-    expect(drawn[1].lanes[0]).toMatchObject({ source: 0, dataRevision: 1, sample: 0, opacity: 1 });
-    expect(drawn[1].lanes[0]?.columns.rows).toBeGreaterThan(0);
+    expect(drawn.at(-1)?.lanes[0]).toMatchObject({
+      source: 0,
+      dataRevision: 1,
+      sample: 0,
+      opacity: 1,
+    });
+    expect(drawn.at(-1)?.lanes[0]?.columns.rows).toBeGreaterThan(0);
     expect(stream.getSnapshot().lanes[0].pending).toBe(false);
+  });
+
+  it("plays on without waiting for missing lane data", async () => {
+    const { stream, server, refresh, drawn } = await setup();
+    server.open(10, [DPM]);
+    server.status(0, READY);
+    server.frames(0, 1);
+    stream.play();
+    refresh(40);
+    expect(drawn).toEqual([{ sequenceId: 1, lanes: [undefined] }]);
+    expect(stream.getSnapshot().lanes[0].pending).toBe(true);
+  });
+
+  it("draws the paused frame and its marks when the surface attaches after delivery", async () => {
+    const { stream, refresh } = await shown();
+    stream.setSurface(null);
+    stream.step(1);
+    refresh();
+    const present = vi.fn();
+    stream.setSurface({ present });
+    expect(present).toHaveBeenCalledWith(expect.objectContaining({ sequenceId: 1 }), [
+      expect.objectContaining({ sample: 0 }),
+    ]);
   });
 
   it("shows a frame at once when its lanes have their data, and draws nothing for none or empty", async () => {

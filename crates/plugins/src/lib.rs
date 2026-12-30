@@ -46,7 +46,7 @@ pub use manifest::{
     ResolverHandler, SkippedHandler,
 };
 pub use program::Program;
-pub use registry::{Registry, RegistryError};
+pub use registry::{Registry, RegistryError, SettingsOwners};
 pub use resolver::PluginResolver;
 pub use task::{PluginTask, TaskProgress};
 
@@ -169,8 +169,9 @@ impl Loaded {
 
 /// Loads the plugins the registry file at `registry` lists. A broken registry, manifest or plugin never stops the
 /// app: it is reported in the result and the rest still load. Only the first working manifest for an id loads.
-pub fn load(registry: &Path) -> Loaded {
-    let registry = match Registry::read(registry) {
+/// Reuse `owners` across reads of this registry.
+pub fn load(registry: &Path, owners: &mut SettingsOwners) -> Loaded {
+    let registry = match owners.read(registry) {
         Ok(registry) => registry,
         Err(error) => {
             return Loaded {
@@ -186,7 +187,10 @@ pub fn load(registry: &Path) -> Loaded {
         .enumerate()
         .map(|(index, (plugin, manifest))| Entry {
             manifest,
-            plugin: plugin.and_then(|plugin| LoadedPlugin::new(plugin, registry.settings(index))),
+            plugin: plugin.and_then(|plugin| {
+                let settings = registry.settings(index, &plugin.id);
+                LoadedPlugin::new(plugin, settings)
+            }),
         })
         .collect();
     Loaded {

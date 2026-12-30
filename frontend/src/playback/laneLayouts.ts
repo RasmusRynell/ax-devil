@@ -84,6 +84,7 @@ export function describeRow(
 export class LaneLayouts {
   readonly #text: TextSource;
   readonly #presenters: LanePresenter[] = [];
+  #active = 0;
   /** How each lane was last laid out. */
   readonly #views: LayoutView[] = [];
   /** The row of the last entity looked up in a lane, valid while the lane's rows are as they were. */
@@ -111,14 +112,23 @@ export class LaneLayouts {
    */
   layOut(placed: readonly PlacedLane[]): (LaneDrawing | undefined)[] {
     const zoom = uiZoom();
-    const generation = this.#text.generation;
-    const drawings = placed.map((lane) => this.#present(lane, zoom));
-    if (this.#text.generation === generation) return drawings;
-    this.#text.dropOverflow = true;
+    const text = this.#text;
+    const generation = text.generation;
+    let active = 0;
+    const drawings = placed.map((lane) => {
+      if (lane.frame) active++;
+      return this.#present(lane, zoom);
+    });
+    // A changed layout retries dropped glyphs itself. A lane disappearing can free room
+    // without changing any surviving layout, so retry once on a smaller set too.
+    if (active < this.#active && text.overflowed && text.generation === generation) text.reset();
+    this.#active = active;
+    if (text.generation === generation) return drawings;
+    text.dropOverflow = true;
     try {
       return placed.map((lane) => this.#present(lane, zoom));
     } finally {
-      this.#text.dropOverflow = false;
+      text.dropOverflow = false;
     }
   }
 

@@ -32,9 +32,9 @@ function samePicked(a: Picked | null, b: Picked | null): boolean {
 }
 
 /** Where the cells are, as text, to tell a layout that moved from one that was merely rebuilt. */
-function cellsKey(cells: readonly LaneLayout[] | undefined): string {
-  return (cells ?? [])
-    .map(({ lane, rect }) => `${lane}:${rect.x},${rect.y},${rect.width},${rect.height}`)
+function cellsKey(cells: readonly LaneLayout[] | undefined): string | undefined {
+  return cells
+    ?.map(({ lane, rect }) => `${lane}:${rect.x},${rect.y},${rect.width},${rect.height}`)
     .join(" ");
 }
 
@@ -60,8 +60,8 @@ function devicePixels(entry: ResizeObserverEntry): [number, number] {
 function deviceCells(
   cells: readonly LaneLayout[] | undefined,
   canvas: HTMLCanvasElement,
-  width = canvas.width,
-  height = canvas.height,
+  width: number,
+  height: number,
 ): LaneCell[] | null {
   if (!cells) return null;
   const across = width / Math.max(1, canvas.clientWidth);
@@ -193,6 +193,7 @@ export function VideoCanvas({
     stream.represent();
   }, [differences, stream]);
   const layout = useRef(cells);
+  const resize = useRef<(() => void) | null>(null);
   const [unavailable, setUnavailable] = useState<string | null>(null);
   const [picture, setPicture] = useState<{ width: number; height: number } | null>(null);
   // What the handlers below need to be current without registering them again.
@@ -202,7 +203,6 @@ export function VideoCanvas({
   const pointer = useRef<Point | null>(null);
   /** Whether the pointer may be over an object; the moves and pictures that follow a drop set it again. */
   const armed = useRef(false);
-  const placed = useRef(cellsKey(cells));
   const press = useRef<{ start: Point; last: Point; dragged: boolean } | null>(null);
   /** Whether the last press moved far enough to be a drag, which the click after it must not count as. */
   const dragged = useRef(false);
@@ -241,28 +241,42 @@ export function VideoCanvas({
     drop();
   }, [viewport]);
   useEffect(() => {
+    if (cellsKey(layout.current) === cellsKey(cells)) return;
     layout.current = cells;
-    const element = canvas.current;
-    if (element) renderer.current?.setCells(deviceCells(cells, element));
-    if (placed.current !== cellsKey(cells)) {
-      placed.current = cellsKey(cells);
-      drop();
-    }
+    drop();
+    resize.current?.();
   }, [cells]);
   useEffect(() => {
     const element = canvas.current;
     if (!element) return;
-    let current: VideoRenderer;
-    // The picture's size comes with its frames; the renderer fits it into each cell.
-    const attach = () => {
-      current = new VideoRenderer(element);
+    let size: [number, number] | undefined;
+    const fit = () => {
+      if (!size) return;
+      const [width, height] = size;
+      const grid = deviceCells(layout.current, element, width, height);
+      if (renderer.current) return renderer.current.resize(width, height, grid);
+
+      // The canvas and grid are measured separately. Attaching presents the held frame immediately.
+      if (
+        !width ||
+        !height ||
+        (grid && !grid.some(({ rect }) => rect.width > 0 && rect.height > 0))
+      )
+        return;
+      let current: VideoRenderer;
+      try {
+        current = new VideoRenderer(element);
+      } catch (error) {
+        if (error instanceof RendererUnavailable) return setUnavailable(error.message);
+        throw error;
+      }
       renderer.current = current;
       current.onDrawn = () => {
         hover();
         live.current.onDrawn?.(current);
       };
       current.setViewport(shown.current);
-      current.setCells(deviceCells(layout.current, element));
+      current.resize(width, height, grid);
       stream.setSurface({
         present: (frame, lanes) => {
           armed.current = true;
@@ -274,23 +288,18 @@ export function VideoCanvas({
         },
       });
     };
-    try {
-      attach();
-    } catch (error) {
-      if (error instanceof RendererUnavailable) return setUnavailable(error.message);
-      throw error;
-    }
+    resize.current = fit;
     const observer = new ResizeObserver(([entry]) => {
-      const [width, height] = devicePixels(entry);
+      size = devicePixels(entry);
       drop();
-      current.resize(width, height, deviceCells(layout.current, element, width, height));
+      resize.current?.();
     });
     observer.observe(element, { box: "device-pixel-content-box" });
     // Page zoom changes the pixel density without always changing the canvas's device size; overlays follow it.
     let density: MediaQueryList;
     const redrawOnDensity = () => {
       drop();
-      current.redraw();
+      renderer.current?.redraw();
       watchDensity();
     };
     const watchDensity = () => {
@@ -299,16 +308,25 @@ export function VideoCanvas({
       density.addEventListener("change", redrawOnDensity, { once: true });
     };
     watchDensity();
-    // A lost graphics context loses the picture: draw the frame on screen again once it is back.
-    const lost = (event: Event) => event.preventDefault();
+    const detach = () => {
+      stream.setSurface(null);
+      resize.current = null;
+      if (renderer.current) renderer.current.onDrawn = null;
+      renderer.current = null;
+    };
+    const lost = (event: Event) => {
+      event.preventDefault();
+      detach();
+    };
     const restored = () => {
-      attach();
-      current.resize(element.width, element.height);
-      stream.represent();
+      resize.current = fit;
+      fit();
     };
     // Not a React handler, which is passive and could not keep the page from zooming under the pointer.
     const wheel = (event: WheelEvent) => {
       event.preventDefault();
+      const current = renderer.current;
+      if (!current) return;
       const lines = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 33 : 1;
       const notches = Math.max(-1, Math.min(1, (-event.deltaY * lines) / 100));
       drop();
@@ -324,12 +342,10 @@ export function VideoCanvas({
       element.removeEventListener("webglcontextrestored", restored);
       density.removeEventListener("change", redrawOnDensity);
       observer.disconnect();
-      stream.setSurface(null);
-      renderer.current = null;
-      current.onDrawn = null;
-      current.dispose();
+      renderer.current?.dispose();
+      detach();
     };
-  }, [stream]);
+  }, [stream, unavailable]);
   if (unavailable)
     return (
       <div

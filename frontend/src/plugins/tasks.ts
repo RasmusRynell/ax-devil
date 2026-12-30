@@ -1,20 +1,24 @@
 import { apiFetch, failWith } from "../client/api";
 import { reasonOf } from "../client/errors";
 import { linesOf } from "../client/lines";
-import type { TaskLine, TaskProgressInfo } from "../generated/api";
+import type { TaskLine, TaskProgressInfo, TaskRunRequest } from "../generated/api";
 import type { TaskRun } from "./types";
 
 /** Runs a task through the backend until it is done, failed or aborted, telling `onProgress` as it goes. */
 export async function streamTask(
-  { item, entry }: { item: string | null; entry: string | null },
+  session: string | null,
+  target: { item?: string | null; entry?: string | null } | undefined,
   { handler, lanes, options, grants }: TaskRun,
   onProgress: (progress: TaskProgressInfo) => void,
   signal: AbortSignal,
 ): Promise<unknown> {
-  const body: Record<string, unknown> = { lanes, options };
-  if (item !== null) body.item = item;
-  if (entry !== null) body.entry = entry;
-  if (grants && Object.keys(grants).length > 0) body.grants = grants;
+  const body: TaskRunRequest = { lanes, options, grants };
+  if (target?.item != null && target.entry != null) {
+    if (!session) throw new Error("No active session");
+    body.session = session;
+    body.item = target.item;
+    body.entry = target.entry;
+  }
   const response = await apiFetch(`/api/tasks/${encodeURIComponent(handler)}/run`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

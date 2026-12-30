@@ -67,17 +67,20 @@ fn prepare(
     let inputs = &task.spec().inputs;
     let needs_entry = !inputs.lanes.is_empty() || inputs.video;
     let (lanes, video) = if needs_entry {
-        let (Some(item), Some(entry_id)) = (request.item.as_deref(), request.entry.as_deref())
-        else {
+        let (Some(session), Some(item), Some(entry_id)) = (
+            request.session.as_deref(),
+            request.item.as_deref(),
+            request.entry.as_deref(),
+        ) else {
             return Err((
                 StatusCode::BAD_REQUEST,
                 UserError::new(
                     ErrorCode::InvalidRequest,
-                    "This task needs an open item and entry",
+                    "This task needs a session, item and entry",
                 ),
             ));
         };
-        let entry = find_entry(state, item, entry_id)?;
+        let entry = find_entry(state, session, item, entry_id)?;
         let lanes = request
             .lanes
             .into_iter()

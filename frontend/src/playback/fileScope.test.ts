@@ -7,7 +7,6 @@ import { LANE_SETTINGS } from "../lanes/fakeOpened";
 import type { FileBody, FileRowWire, Located } from "../generated/api";
 import { after, found, READY, readyLane, unavailable } from "../inspect/fakeFileAnswer";
 import { FileScope } from "../inspect/fileScope";
-import { setup } from "./fakePlayback";
 import type { ClientMessage } from "../stream/protocol";
 
 const SORT = { key: "id", descending: false } as const;
@@ -195,30 +194,5 @@ describe("a lane the list, an event and an object's appearances share", () => {
     expect(releases()).toBe(1);
     events.want(0, null);
     expect(releases()).toBe(2);
-  });
-});
-
-describe("in a playback session", () => {
-  it("asks once the lane is ready and again when the viewer follows, then owns its frames", async () => {
-    vi.useRealTimers();
-    const { stream, server, sent, retries } = await setup();
-    server.open(10, [{ label: "DPM", slot: "DPM", source: 0 }]);
-    server.status(0, READY);
-    stream.files.request(0, "car", SORT, 0, 50, 64);
-    const debounce = () => {
-      const index = retries.map((timer) => timer.ms).lastIndexOf(150);
-      expect(index).toBeGreaterThanOrEqual(0);
-      retries.splice(index, 1)[0].run();
-    };
-    debounce();
-    const queries = () => sent.filter((message) => message.type === "FileQuery");
-    expect(queries()).toHaveLength(1);
-    const request = (queries()[0] as Extract<ClientMessage, { type: "FileQuery" }>).request;
-    const policy = sent.filter((message) => message.type === "LanePolicy").length;
-    server.say(found(request, objects(), { policy_revision: policy }));
-    expect(stream.files.view(0).page?.rows).toEqual([ROW]);
-    stream.follow({ frame: 0, playing: false, speedCenti: 100, atUs: 0 }, () => 0);
-    debounce();
-    expect(queries()).toHaveLength(2);
   });
 });

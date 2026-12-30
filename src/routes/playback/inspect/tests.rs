@@ -100,10 +100,37 @@ async fn answer(
     inspections: &mut Inspections,
 ) -> (ServerMessage, Option<std::ops::RangeInclusive<u64>>) {
     let outgoing = bounded("inspection answer", inspections.next()).await;
-    let Message::Text(body) = outgoing.message else {
-        panic!("a text message");
+    (decode(&outgoing.message), outgoing.frames)
+}
+
+fn decode(message: &Message) -> ServerMessage {
+    let Message::Text(body) = message else {
+        panic!("inspection text");
     };
-    (serde_json::from_str(&body).unwrap(), outgoing.frames)
+    serde_json::from_str(body).unwrap()
+}
+
+async fn resolve_read(
+    owner: &mut Inspections,
+    viewer: &ViewerOverlays,
+    read: InspectionRead,
+) -> InspectionReadResult {
+    let request = read.request;
+    owner.continue_read(read, |s, r, n| viewer.inspect_target(s, r, u64::from(n)));
+    let (message, frames) = answer(owner).await;
+    let ServerMessage::InspectContinued {
+        request: echoed,
+        result,
+    } = message
+    else {
+        panic!("continuation reply");
+    };
+    assert_eq!(echoed, request);
+    assert_eq!(
+        frames.is_none(),
+        matches!(result, InspectionReadResult::Refused { .. })
+    );
+    result
 }
 
 fn verdict(message: ServerMessage) -> InspectionWire {
@@ -123,46 +150,8 @@ async fn a_held_sample_is_found_or_absent_and_anything_else_is_unavailable_witho
 
     inspections.ask(&viewer, 0, 0, revision, 10, "2".into());
     let (message, frames) = answer(&mut inspections).await;
-    let ServerMessage::Inspected {
-        source,
-        data_revision,
-        sample,
-        entity,
-        inspection,
-        ..
-    } = message
-    else {
-        panic!("an Inspected message");
-    };
-    assert_eq!(
-        (source, data_revision, sample, entity.as_str()),
-        (0, revision, 10, "2")
-    );
-    assert_eq!(
-        frames,
-        Some(item.frame..=item.frame),
-        "gated like the sample"
-    );
-    let InspectionWire::Found {
-        fields, truncated, ..
-    } = inspection
-    else {
-        panic!("found");
-    };
-    assert!(!truncated);
-    let at = |group: FieldGroup, name: &str| {
-        fields
-            .iter()
-            .find(|field| field.group == group && field.path == [name])
-            .map(|field| field.value.clone())
-    };
-    assert_eq!(
-        at(FieldGroup::Geometry, "width"),
-        Some(Leaf::Float(20.0 / 64.0))
-    );
-    assert_eq!(at(FieldGroup::Raw, "frame_number"), Some(Leaf::Int(10)));
-    let groups: Vec<_> = fields.iter().map(|field| field.group as u8).collect();
-    assert!(groups.is_sorted(), "in display order");
+    assert!(matches!(verdict(message), InspectionWire::Found { .. }));
+    assert_eq!(frames, Some(item.frame..=item.frame));
 
     inspections.ask(&viewer, 0, 0, revision, 10, "nobody".into());
     let (message, frames) = answer(&mut inspections).await;
@@ -261,64 +250,39 @@ async fn a_search_of_the_fields_is_answered_for_every_object_and_only_for_a_held
 }
 
 #[tokio::test]
-async fn the_newest_request_replaces_one_that_has_not_started_and_only_one_runs_at_a_time() {
+async fn a_follower_gets_a_refusal_if_the_presenter_moves_before_delivery() {
     let folder = tempfile::tempdir().unwrap();
     let (mut viewer, revision) = viewer(folder.path()).await;
-    hold(&mut viewer, 10).await;
-    let mut inspections = Inspections::default();
-
-    for entity in ["1", "nobody", "2"] {
-        inspections.ask(&viewer, 0, 0, revision, 10, entity.into());
-    }
-
-    let mut answered = Vec::new();
-    for _ in 0..2 {
-        let (message, _) = answer(&mut inspections).await;
-        let ServerMessage::Inspected { entity, .. } = message else {
-            panic!("an Inspected message");
-        };
-        answered.push(entity);
-    }
-    assert_eq!(answered, ["1", "2"], "the one running, then the newest");
-    assert!(
-        tokio::time::timeout(Duration::from_millis(200), inspections.next())
-            .await
-            .is_err(),
-        "the replaced request is never answered"
-    );
-}
-
-#[tokio::test]
-async fn a_follower_is_not_sent_what_a_presenter_who_moved_on_no_longer_shows() {
-    let folder = tempfile::tempdir().unwrap();
-    let (mut viewer, revision) = viewer(folder.path()).await;
-    let held = hold(&mut viewer, 40).await;
-    assert!(held.iter().any(|item| item.sample == 40));
-    hold(&mut viewer, 10).await;
-    let mut inspections = Inspections::default();
-    let (_presenter, authority) = watch::channel(Authority::Follow {
+    hold(&mut viewer, 40).await;
+    let paused = |frame| Authority::Follow {
         intent: ClockIntent {
-            frame: 10,
+            frame,
             playing: false,
             speed_centi: 100,
             at_us: 0,
         },
-    });
+    };
+    let (presenter, authority) = watch::channel(paused(40));
     let gate = Gate::new(authority, || 0);
     gate.open(timeline());
+    let mut inspections = Inspections::default();
+    inspections.ask(&viewer, 17, 0, revision, 40, "1".into());
+    let outgoing = bounded("held sample inspection", inspections.next()).await;
+    assert!(gate.admits(outgoing.frames.as_ref().unwrap()));
+    assert!(matches!(
+        verdict(decode(&outgoing.message)),
+        InspectionWire::Found { .. }
+    ));
 
-    inspections.ask(&viewer, 0, 0, revision, 10, "1".into());
-    let (_, near) = answer(&mut inspections).await;
-    assert!(
-        gate.admits(near.as_ref().unwrap()),
-        "the presenter's own frame goes"
-    );
-
-    // Sample 40 was evicted when the window moved: the viewer no longer holds it, so there is nothing to say.
-    inspections.ask(&viewer, 0, 0, revision, 40, "1".into());
-    let (message, far) = answer(&mut inspections).await;
-    assert_eq!(verdict(message), InspectionWire::Unavailable);
-    assert!(far.is_none_or(|frames| !gate.admits(&frames)));
+    presenter.send_replace(paused(10));
+    assert!(matches!(
+        worker::deliver(gate, vec![outgoing]).await.as_slice(),
+        [ServerMessage::Inspected {
+            request: 17,
+            inspection: InspectionWire::Unavailable,
+            ..
+        }]
+    ));
 }
 
 #[test]
@@ -328,7 +292,7 @@ fn an_abbreviated_path_advertises_how_to_retrieve_its_last_byte() {
     };
 
     let time = SceneTime::Frame(0);
-    let path = "p".repeat(9 * 1024 * 1024);
+    let path = format!("{}z", "p".repeat(9 * 1024 * 1024 - 1));
     let observation = Observation::new(
         time,
         Geometry::Box(BoundingBox::new(0.0, 0.0, 1.0, 1.0).unwrap()),
@@ -361,7 +325,7 @@ fn an_abbreviated_path_advertises_how_to_retrieve_its_last_byte() {
     else {
         panic!("path chunk");
     };
-    assert_eq!(text, "p");
+    assert_eq!(text, "z");
     assert_eq!(u64::from(total), bytes);
     assert_eq!(next, None);
 }

@@ -143,6 +143,10 @@ fn plugin(mode: &str) {
             ));
         }
         "wire" => {
+            let mut line = String::new();
+            std::io::stdin().read_line(&mut line).unwrap();
+            let request: serde_json::Value = serde_json::from_str(&line).unwrap();
+            assert_eq!(request["options"], serde_json::json!({"camera": "front"}));
             // A header with a repeated filter id is skipped, and a later valid one still counts.
             out(r#"{"header":{"filter":[{"id":"a","label":"A"},{"id":"a","label":"B"}]}}"#);
             out(
@@ -260,12 +264,15 @@ fn serde_json_string(text: &str) -> String {
 
 // The host side ---------------------------------------------------------------------------------------------
 
+fn program(mode: &str) -> serde_json::Value {
+    let exe = std::env::current_exe().expect("test binary path");
+    serde_json::json!([exe, format!("{MODE_PREFIX}{mode}")])
+}
+
 /// A decoder for this binary playing `mode`, with `FAKE_LISTED` passed through and `extra` manifest fields.
 fn fake(folder: &Path, mode: &str, extra: &str) -> std::sync::Arc<PluginDecoder> {
-    let exe = std::env::current_exe().expect("test binary path");
-    let program = serde_json::json!([exe, format!("{MODE_PREFIX}{mode}")]);
     let text = manifest_text(
-        &program.to_string(),
+        &program(mode).to_string(),
         &format!(r#","env":["FAKE_LISTED"]{extra}"#),
     );
     let text = if mode.starts_with("records-") {
@@ -321,7 +328,18 @@ fn environment_is_an_allowlist() {
 }
 
 fn wire_lines_reach_the_sink() {
-    let run = run_fake("wire", "", &CancelToken::new(), TestSink::default());
+    // The child checks that it got the declared default and no undeclared option.
+    let folder = tempfile::tempdir().unwrap();
+    let mut manifest = common::base();
+    manifest["program"] = program("wire");
+    let plugin = LoadedPlugin::load(&common::install(folder.path(), &manifest)).unwrap();
+    let run = decode(
+        &plugin.decoders[0],
+        &folder.path().join("input.test"),
+        &Settings::from_iter([("undeclared".into(), true.into())]),
+        &CancelToken::new(),
+        TestSink::default(),
+    );
     let summary = run.summary();
     let header = run.sink.header.as_ref().expect("header reached the sink");
     assert_eq!(header.filter.options.len(), 1);

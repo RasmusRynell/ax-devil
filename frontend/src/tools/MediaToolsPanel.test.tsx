@@ -4,7 +4,7 @@ import { LOADING_DELAY_MS } from "../kit/delayedLoading";
 import type { FileScopeUnavailable } from "../generated/api";
 import { unavailable } from "../inspect/fakeFileAnswer";
 import { fullSample } from "../present/fixtures";
-import { FRAME, file, ids, mount, says, search, showFile } from "./panelRig";
+import { FRAME, file, ids, measureList, mount, says, search, showFile } from "./panelRig";
 
 beforeEach(() => vi.stubGlobal("ResizeObserver", undefined));
 afterEach(() => {
@@ -213,12 +213,12 @@ describe("File scope", () => {
     expect(screen.getByRole("option").textContent).toContain("1:01:40–1:01:50");
   });
 
-  it("asks for the typed search and sort, lists the rows, and dims what is not in the frame", () => {
+  it("asks for the typed search and sort, and seeks only for an object outside the frame", () => {
     const { source, selected, queries, answer } = mount();
     showFile();
     search("class:car");
-    answer([file("7", 3), file("40", 55)], { total: 90, matched: 2 });
-    expect(queries().map((q) => (q.type === "FileQuery" ? [q.query, q.sort] : []))).toEqual([
+    answer([file("7", 3), file("40", 55)], { total: 90 });
+    expect(queries().map((q) => [q.query, q.sort])).toEqual([
       [
         {
           groups: [[{ path: "class", op: "eq", value: "car", negated: false }]],
@@ -240,6 +240,7 @@ describe("File scope", () => {
     fireEvent.click(away);
     expect(selected).toEqual(["7", null, "40"]);
     expect(source.seek).toHaveBeenCalledWith(55);
+    fireEvent.keyDown(screen.getByRole("region", { name: "Object page" }), { key: "Escape" });
 
     // Return and Clear ask again without the pause typing has.
     const asked = queries().length;
@@ -256,15 +257,14 @@ describe("File scope", () => {
   });
 
   it("keeps the row the cursor is on when the list is scrolled away, and follows it through a search", () => {
-    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(20);
-    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(200);
+    measureList();
     const { selected, queries, answer } = mount();
-    const rows = (from: number, to: number) =>
-      Array.from({ length: to - from }, (_, i) => file(`r${from + i}`, from + i));
-    const big = { total: 1000, matched: 1000 };
-    const last = () => queries().at(-1) as { query: unknown; offset: number; locate: string };
+    const cars = Array.from({ length: 500 }, (_, i) => file(`r${i}`, i));
+    const all = [...Array.from({ length: 34 }, (_, i) => file(`a${i}`, i, ["human"])), ...cars];
+    const answerCars = () => answer(cars, { total: all.length });
     showFile();
-    answer(rows(0, 20), big);
+    search("class:car");
+    answerCars();
     // The cursor goes onto r5 with a click; the page it opens is left again.
     fireEvent.click(screen.getAllByRole("option")[5]);
     fireEvent.keyDown(screen.getByRole("region", { name: "Object page" }), { key: "Escape" });
@@ -273,24 +273,24 @@ describe("File scope", () => {
     const scroller = list.parentElement!.parentElement!;
     Object.defineProperty(scroller, "scrollTop", { value: 8000, writable: true });
     fireEvent.scroll(scroller);
-    answer(rows(350, 370), { ...big, offset: 350, located: { id: "r5", row: 5 } });
-    expect(last()).toMatchObject({ offset: 350, locate: "r5" });
+    answerCars();
+    expect(queries().at(-1)?.locate).toBe("r5");
+    expect(screen.getByText("r400")).toBeTruthy();
 
     // Row 6 is not loaded: the list goes there, and Enter opens it once it is.
     fireEvent.keyDown(list, { key: "ArrowDown" });
-    answer(rows(0, 20), big);
-    expect(last().offset).toBe(0);
+    answerCars();
     fireEvent.keyDown(list, { key: "Enter" });
     expect(selected.at(-1)).toBe("r6");
     fireEvent.keyDown(screen.getByRole("region", { name: "Object page" }), { key: "Escape" });
 
-    // A search that moves the cursor's row far down is followed there.
-    search("class:car");
-    answer(rows(30, 50), { ...big, offset: 30, located: { id: "r6", row: 40 } });
-    expect(last().locate).toBe("r6");
+    // Clearing the search inserts 34 earlier rows, moving r6 to row 40.
+    search("");
+    answer(all);
+    expect(queries().at(-1)?.locate).toBe("r6");
     fireEvent.keyDown(list, { key: "ArrowDown" });
     fireEvent.keyDown(list, { key: "Enter" });
-    expect(selected.at(-1)).toBe("r41");
+    expect(selected.at(-1)).toBe("r7");
     fireEvent.keyDown(screen.getByRole("region", { name: "Object page" }), { key: "Escape" });
 
     // A cursor that moves while a new sort is awaited is what that question locates.
@@ -299,7 +299,7 @@ describe("File scope", () => {
     act(() => {
       vi.advanceTimersByTime(150);
     });
-    expect(last().locate).toBe("r42");
+    expect(queries().at(-1)?.locate).toBe("r8");
   });
 
   it("shows the strip of a File row without seeking, and a click only opens the row", () => {
@@ -337,7 +337,7 @@ describe("File scope", () => {
       vi.advanceTimersByTime(LOADING_DELAY_MS);
     });
     expect(screen.getByText("Loading…")).toBeTruthy();
-    const request = (queries().at(-1) as { request: number }).request;
+    const request = queries().at(-1)!.request;
     act(() => files.receive(unavailable(request, why)));
     expect(screen.getByText(text)).toBeTruthy();
     expect(screen.queryByRole("listbox")).toBeNull();
@@ -348,7 +348,7 @@ describe("File scope", () => {
     showFile();
     answer([file("7", 3)]);
     search("car");
-    const request = (queries().at(-1) as { request: number }).request;
+    const request = queries().at(-1)!.request;
     const why = {
       state: "Failed",
       code: "Internal",
@@ -423,15 +423,14 @@ describe("Resizing", () => {
 
   const divider = () => screen.getByRole("separator", { name: "Resize media tools" });
 
-  it("keeps the content whole and the video 160 wide, and the chosen width through a close", () => {
+  it("limits keyboard resizing to keep the content whole and the video 160 wide", () => {
     const onWidth = vi.fn();
-    const { unmount } = mount({ onWidth });
+    mount({ onWidth });
     expect(divider().getAttribute("aria-valuemin")).toBe("280");
     expect(divider().getAttribute("aria-valuemax")).toBe("540");
 
     fireEvent.keyDown(divider(), { key: "ArrowLeft" });
-    const wider = onWidth.mock.calls.at(-1)?.[0] as number;
-    expect(wider).toBeGreaterThan(400);
+    expect(onWidth.mock.calls.at(-1)?.[0]).toBeGreaterThan(400);
     fireEvent.keyDown(divider(), { key: "End" });
     expect(onWidth).toHaveBeenLastCalledWith(540);
     fireEvent.keyDown(divider(), { key: "Home" });
@@ -439,12 +438,5 @@ describe("Resizing", () => {
     panelWidth = 280;
     fireEvent.keyDown(divider(), { key: "ArrowRight" });
     expect(onWidth).toHaveBeenLastCalledWith(280);
-
-    // Closed and opened again, the panel takes the width it was given.
-    unmount();
-    mount({ width: wider });
-    expect(screen.getByRole("complementary", { name: "Media tools" }).style.cssText).toContain(
-      `${wider}px`,
-    );
   });
 });

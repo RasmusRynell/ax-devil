@@ -47,12 +47,15 @@ impl OverlayService {
         self.tracks.open(overlay, admission, cancel)
     }
 
-    /// Reads the overlay file into the cache folder's artifact, so that a viewer opened on it later finds the artifact
-    /// instead of decoding the file. Blocks until the file is read; give up early by cancelling `cancel`, which
-    /// stops the read when no viewer shares it. A file that cannot be read is an error, which a viewer opened on it
-    /// reports itself.
-    pub fn warm(&self, overlay: &OverlayRef, cancel: &CancelToken) -> Result<(), UserError> {
-        let track = match self.tracks.open(overlay, Admission::Compute, cancel) {
+    /// Prepares the artifact with the same admission as opening the lane. Blocks until the file is read or
+    /// `cancel` is cancelled, which stops the read when no viewer shares it.
+    pub fn warm(
+        &self,
+        overlay: &OverlayRef,
+        admission: Admission,
+        cancel: &CancelToken,
+    ) -> Result<(), UserError> {
+        let track = match self.open_track(overlay, admission, cancel) {
             Ok(track) => track,
             Err(Interrupt::Cancelled) => return Ok(()),
             Err(Interrupt::Failed(error)) => return Err(error),

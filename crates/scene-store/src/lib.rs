@@ -38,7 +38,7 @@ mod writer;
 #[cfg(test)]
 mod tests;
 
-pub use derive::{DERIVED_EXTENSION, DERIVED_FOLDER, LANE_EXTENSION, LANE_FOLDER, build_bundle};
+pub use derive::{DERIVED_FOLDER, LANE_FOLDER, build_bundle, is_bundle_file, is_lane_file};
 pub use events::{
     EventAnchor, EventDetail, EventMatches, EventObject, EventPlacement, EventQuery, EventRow,
     EventView, Involved,
@@ -51,6 +51,15 @@ pub use placement::Placement;
 pub use query::{Matches, Op, Query, Row, Search, Sort, SortKey, Term, appearances};
 pub use read::TrackRead;
 pub use registry::{
-    Admission, SCENE_CACHE_BYTES, SCENE_EXTENSION, SCENE_FOLDER, TrackKey, TrackRegistry,
+    Admission, SCENE_CACHE_BYTES, SCENE_FOLDER, TrackKey, TrackRegistry, is_scene_file,
 };
 pub use track::{Decided, Ingest, Track, TrackSnapshot};
+
+/// A stored artifact, lane or bundle is named by a full lowercase SHA-256 digest.
+fn is_digest_file(name: &str, extension: &str) -> bool {
+    name.rsplit_once('.').is_some_and(|(stem, ext)| {
+        ext == extension
+            && stem.len() == 64
+            && stem.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    })
+}

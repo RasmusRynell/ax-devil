@@ -1,15 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
-import type { Picked, Viewport } from "../lanes/contract";
-import type { Surface } from "../lanes/contract";
+import type { Picked, Surface, Viewport } from "../lanes/contract";
 import type { PlaybackStream } from "./stream";
 import type { VideoFrame } from "../stream/protocol";
+import { setup } from "./fakePlayback";
+import type { LaneCell } from "./renderer";
 import { VideoCanvas } from "./VideoCanvas";
 import { FIT, ZOOM_STEP } from "./viewport";
 
-// The picture needs WebGL; this suite is about where the pointer anchor sits and what the pointer asks for.
+// WebGL is unavailable in jsdom. Record each draw of a frame, including redraws on resize.
 const drawn = vi.hoisted(() => ({
   renderer: null as null | Record<string, ReturnType<typeof vi.fn>>,
+  paint: vi.fn(),
   unavailable: null as string | null,
 }));
 vi.mock("./renderer", async (importOriginal) => {
@@ -18,17 +20,32 @@ vi.mock("./renderer", async (importOriginal) => {
     ...(await importOriginal<typeof import("./renderer")>()),
     RendererUnavailable: FakeRendererUnavailable,
     VideoRenderer: class {
-      present = vi.fn();
-      resize = vi.fn();
-      setCells = vi.fn();
+      frame?: VideoFrame;
+      cells: readonly LaneCell[] | null = null;
+      present(frame: VideoFrame) {
+        this.frame = frame;
+        this.redraw();
+      }
+      resize(width: number, height: number, cells = this.cells) {
+        this.canvas.width = width;
+        this.canvas.height = height;
+        this.setCells(cells);
+      }
+      setCells(cells: readonly LaneCell[] | null) {
+        this.cells = cells;
+        this.redraw();
+      }
       setViewport = vi.fn();
-      redraw = vi.fn();
+      redraw() {
+        if (this.frame)
+          drawn.paint(this.frame.sequenceId, this.canvas.width, this.canvas.height, this.cells);
+      }
       pick = vi.fn(() => null);
       overPicture = vi.fn(() => true);
       zoomAt = vi.fn();
       panBy = vi.fn();
       dispose = vi.fn();
-      constructor() {
+      constructor(private readonly canvas: HTMLCanvasElement) {
         if (drawn.unavailable !== null) throw new FakeRendererUnavailable(drawn.unavailable);
         drawn.renderer = this as unknown as typeof drawn.renderer;
       }
@@ -37,7 +54,22 @@ vi.mock("./renderer", async (importOriginal) => {
 });
 
 beforeEach(() => {
-  // jsdom has neither media queries nor pointer capture.
+  drawn.paint.mockClear();
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(private readonly told: (entries: Partial<ResizeObserverEntry>[]) => void) {}
+      observe(canvas: HTMLCanvasElement) {
+        Object.defineProperties(canvas, {
+          clientWidth: { value: 400 },
+          clientHeight: { value: 200 },
+        });
+        const devicePixelContentBoxSize = [{ inlineSize: 800, blockSize: 400 }];
+        this.told([{ devicePixelContentBoxSize }]);
+      }
+      disconnect() {}
+    },
+  );
   vi.stubGlobal("matchMedia", () => ({ addEventListener() {}, removeEventListener() {} }));
   HTMLElement.prototype.setPointerCapture = () => {};
   HTMLElement.prototype.releasePointerCapture = () => {};
@@ -49,25 +81,49 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+function feed() {
+  let surface: Surface | null = null;
+  const stream = {
+    setSurface: (next: Surface | null) => (surface = next),
+  } as unknown as PlaybackStream;
+  const present = (width: number, height: number) =>
+    act(() => surface?.present({ width, height } as VideoFrame, []));
+  return { stream, present };
+}
+
 describe("video canvas", () => {
-  it("anchors other windows' pointers to the picture's own shape, once there is one", () => {
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        observe() {}
-        disconnect() {}
-      },
+  it("draws the paused frame once in its measured grid on mount and again on context recovery", async () => {
+    const { stream, server, refresh } = await setup();
+    server.open();
+    server.frames(0);
+    refresh();
+    const grid = (width: number, height: number, header = 0) => (
+      <VideoCanvas
+        stream={stream}
+        label="a.mp4"
+        anchor="frame:a"
+        cells={[{ lane: 0, rect: { x: 0, y: header, width, height } }]}
+      />
     );
-    let surface: Surface | null = null;
-    const stream = {
-      setSurface: (next: Surface | null) => (surface = next),
-    } as unknown as PlaybackStream;
+    const view = render(grid(0, 0));
+    view.rerender(grid(400, 200));
+    view.rerender(grid(400, 200));
+    const frame = [0, 800, 400, [{ lane: 0, rect: { x: 0, y: 0, width: 800, height: 400 } }]];
+    expect(drawn.paint.mock.calls).toEqual([frame]);
+    const canvas = view.getByRole("img");
+    fireEvent(canvas, new Event("webglcontextlost", { cancelable: true }));
+    view.rerender(grid(400, 180, 20));
+    fireEvent(canvas, new Event("webglcontextrestored"));
+    const inset = [0, 800, 400, [{ lane: 0, rect: { x: 0, y: 40, width: 800, height: 360 } }]];
+    expect(drawn.paint.mock.calls).toEqual([frame, inset]);
+  });
+
+  it("anchors other windows' pointers to the picture's own shape, once there is one", () => {
+    const { stream, present } = feed();
     const view = render(<VideoCanvas stream={stream} label="a.mp4" anchor="frame:a" />);
     const anchor = () => view.container.querySelector<HTMLElement>('[data-cursor-id="frame:a"]');
     expect(anchor()).toBeNull();
 
-    const present = (width: number, height: number) =>
-      act(() => surface?.present({ width, height } as VideoFrame, []));
     present(1920, 1080);
     expect(anchor()?.style.aspectRatio).toBe("1920 / 1080");
     present(1080, 1920);
@@ -75,10 +131,7 @@ describe("video canvas", () => {
   });
 
   it("anchors a pointer in each lane cell to the picture as fitted there", () => {
-    let surface: Surface | null = null;
-    const stream = {
-      setSurface: (next: Surface | null) => (surface = next),
-    } as unknown as PlaybackStream;
+    const { stream, present } = feed();
     const cells = [
       { lane: 0, rect: { x: 0, y: 0, width: 300, height: 100 } },
       { lane: 2, rect: { x: 300, y: 0, width: 100, height: 100 } },
@@ -86,7 +139,7 @@ describe("video canvas", () => {
     const view = render(
       <VideoCanvas stream={stream} label="a.mp4" anchor="frame:a" cells={cells} />,
     );
-    act(() => surface?.present({ width: 400, height: 200 } as VideoFrame, []));
+    present(400, 200);
     const at = (lane: number) =>
       view.container.querySelector<HTMLElement>(`[data-cursor-id="frame:a:${lane}"]`);
     expect(at(0)?.style).toMatchObject({
@@ -104,10 +157,7 @@ describe("video canvas", () => {
   });
 
   it("lays a lane's anchor over its zoomed picture, cut to the cell", () => {
-    let surface: Surface | null = null;
-    const stream = {
-      setSurface: (next: Surface | null) => (surface = next),
-    } as unknown as PlaybackStream;
+    const { stream, present } = feed();
     const cells = [{ lane: 0, rect: { x: 0, y: 0, width: 400, height: 200 } }];
     const view = render(
       <VideoCanvas
@@ -118,7 +168,7 @@ describe("video canvas", () => {
         viewport={{ zoom: 2, panX: 0, panY: 0 }}
       />,
     );
-    act(() => surface?.present({ width: 400, height: 200 } as VideoFrame, []));
+    present(400, 200);
     const anchor = view.container.querySelector<HTMLElement>('[data-cursor-id="frame:a:0"]');
     expect(anchor?.style).toMatchObject({
       left: "-200px",
@@ -222,10 +272,8 @@ describe("video canvas", () => {
     });
 
     it("drops the object on a zoom, and finds it again when the pointer moves or the next picture arrives", () => {
-      let surface: Surface | null = null;
-      const { surface: element, onHover } = mount({
-        stream: { setSurface: (next: Surface | null) => (surface = next) } as never,
-      });
+      const { stream, present } = feed();
+      const { surface: element, onHover } = mount({ stream });
       drawn.renderer?.pick.mockReturnValue(picked("t7"));
       drawn.renderer?.zoomAt.mockReturnValue(zoomed);
       const redrawn = () => (drawn.renderer as unknown as { onDrawn: () => void }).onDrawn();
@@ -240,7 +288,7 @@ describe("video canvas", () => {
 
       fireEvent.wheel(element, { deltaY: -100, clientX: 5, clientY: 5 });
       expect(onHover).toHaveBeenLastCalledWith(null);
-      act(() => surface?.present({ width: 4, height: 4 } as VideoFrame, []));
+      present(4, 4);
       redrawn();
       expect(onHover).toHaveBeenLastCalledWith(picked("t7"));
     });

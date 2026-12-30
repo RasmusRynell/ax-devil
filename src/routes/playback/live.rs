@@ -54,19 +54,21 @@ pub(super) async fn run(
     let mut closing = state.stopping.clone();
     let matching = lease.matching().get(LIVE_SLOT).copied();
     let handlers = state.plugins.handlers();
+    let opening = state.live.open(
+        content,
+        &handlers,
+        matching.unwrap_or_default(),
+        super::admission(lease),
+    );
     let viewer = tokio::select! {
-        opened = state.live.open(content, &handlers, matching.unwrap_or_default()) => opened.map_err(End::Failed)?,
+        opened = opening => opened.map_err(End::Failed)?,
         () = stopped(&mut closing) => return Err(End::Closed),
         () = gate.revoked() => return Err(End::Revoked),
-    };
-    let label = match content.overlay {
-        LiveOverlay::None => "Live",
-        ref overlay => overlay.mode_name(),
     };
     stream(
         viewer,
         Setup {
-            label,
+            overlay: &content.overlay,
             matching,
             library: &state.catalogs,
             audience,
@@ -83,8 +85,8 @@ pub(super) async fn run(
 
 /// What the stream knows besides the viewer.
 pub(super) struct Setup<'a> {
-    /// The lane's name.
-    pub(super) label: &'a str,
+    /// The requested overlay, including a plugin lane unavailable to this viewer.
+    pub(super) overlay: &'a LiveOverlay,
     /// The matching the workspace keeps for the lane; without it the lane starts as a recording's would.
     pub(super) matching: Option<MatchPolicy>,
     /// The catalogs the lane may draw with.
@@ -125,8 +127,6 @@ struct Live<'a, I> {
     told: Option<(u32, Vec<String>)>,
     /// Answers to what the viewer sent, to go before anything else.
     notices: VecDeque<Message>,
-    /// Whether the owner asked to reopen the connections.
-    retry: bool,
     /// Frames that could not be compressed for the viewer.
     failures: u32,
 }
@@ -141,12 +141,18 @@ pub(super) async fn stream(
     gate: Gate,
 ) -> Flow<()> {
     let catalogs = CatalogFeed::new(setup.library, setup.audience, setup.session);
+    let requested = setup.overlay.handler().is_some();
     let opened = text(&ServerMessage::LiveOpened(LiveOpenedWire {
         protocol: PLAYBACK_PROTOCOL,
         lane: LaneInfo {
-            label: setup.label.to_owned(),
+            label: if requested {
+                setup.overlay.mode_name()
+            } else {
+                "Live"
+            }
+            .to_owned(),
             slot: LIVE_SLOT.to_owned(),
-            source: viewer.has_overlay().then_some(0),
+            source: requested.then_some(0),
             policy: setup.matching.as_ref().map(policy_wire),
         },
         lane_defaults: lane_defaults(setup.library),
@@ -168,11 +174,17 @@ pub(super) async fn stream(
         matching: setup.matching.unwrap_or_default(),
         told: None,
         notices: VecDeque::new(),
-        retry: false,
         failures: 0,
     };
     live.send(opened).await?;
-    live.ready().await?;
+    if requested && !live.viewer.has_overlay() {
+        let failed = LaneStatus::Failed(UserError::new(ErrorCode::NotBuilt, "Not built yet"));
+        let status = status_wire(failed, live.audience);
+        live.send(text(&ServerMessage::LaneStatus { lane: 0, status }))
+            .await?;
+    } else {
+        live.ready().await?;
+    }
     live.send(status).await?;
     live.pump().await
 }
@@ -191,7 +203,7 @@ impl<I: Incoming> Live<'_, I> {
                 match action {
                     api_types::live::LiveAction::Pause => self.viewer.pause(true),
                     api_types::live::LiveAction::Resume => self.viewer.pause(false),
-                    api_types::live::LiveAction::Retry => self.retry = true,
+                    api_types::live::LiveAction::Retry => self.viewer.retry(),
                 }
                 Ok(())
             }
@@ -215,8 +227,8 @@ impl<I: Incoming> Live<'_, I> {
                 self.viewer.set_policy(revision, self.matching, subscribed);
                 Ok(())
             }
-            Some(Ok(ClientMessage::Catalog { id })) => {
-                self.catalogs.ask(id);
+            Some(Ok(ClientMessage::Catalog { id, replace })) => {
+                self.catalogs.ask(id, replace.as_deref());
                 Ok(())
             }
             Some(Ok(
@@ -276,17 +288,28 @@ impl<I: Incoming> Live<'_, I> {
         Ok(())
     }
 
+    /// A follower has no pause of its own. Handle the switch even while waiting for the writer.
+    fn authority_changed(&mut self) -> Flow<()> {
+        if self.gate.is_revoked() {
+            return Err(End::Revoked);
+        }
+        if !self.gate.is_own() {
+            self.viewer.pause(false);
+        }
+        Ok(())
+    }
+
     /// Sends `message` once the outbox has room, while still hearing from the viewer and the backend.
-    async fn send(&mut self, message: Message) -> Flow<()> {
+    async fn send(&mut self, message: impl Into<Outgoing>) -> Flow<()> {
         loop {
             tokio::select! {
                 reserved = self.outbox.reserve() => {
-                    reserved.map_err(|_| End::Closed)?.send(Outgoing::from(message));
+                    reserved.map_err(|_| End::Closed)?.send(message.into());
                     return Ok(());
                 }
                 client = next_client(self.incoming) => self.apply(client)?,
                 () = stopped(self.closing) => return Err(End::Closed),
-                () = self.gate.revoked() => return Err(End::Revoked),
+                () = self.gate.changed() => self.authority_changed()?,
             }
         }
     }
@@ -374,9 +397,6 @@ impl<I: Incoming> Live<'_, I> {
                 self.send(notice).await?;
                 continue;
             }
-            if std::mem::take(&mut self.retry) {
-                self.viewer.retry();
-            }
             tokio::select! {
                 message = next_client(self.incoming) => self.apply(message)?,
                 update = self.viewer.next() => match update {
@@ -395,27 +415,15 @@ impl<I: Incoming> Live<'_, I> {
                     }
                     None => return Err(End::Closed),
                 },
-                // A follower is shown the stream as the presenter has it: a pause of its own ends.
-                () = self.gate.changed() => {
-                    if self.gate.is_revoked() {
-                        return Err(End::Revoked);
-                    }
-                    if !self.gate.is_own() {
-                        self.viewer.pause(false);
-                    }
-                }
-                message = self.catalogs.next() => self.send_outgoing(message).await?,
+                () = self.gate.changed() => self.authority_changed()?,
+                message = self.catalogs.next() => self.send(message).await?,
                 message = self.inspections.next() => {
                     // A live frame has no place on a timeline for the gate to judge.
-                    self.send_outgoing(Outgoing { frames: None, ..message }).await?;
+                    self.send(Outgoing { frames: None, ..message }).await?;
                 }
                 () = stopped(self.closing) => return Err(End::Closed),
             }
         }
-    }
-
-    async fn send_outgoing(&mut self, outgoing: Outgoing) -> Flow<()> {
-        self.send(outgoing.message).await
     }
 }
 

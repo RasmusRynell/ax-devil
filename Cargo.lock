@@ -1486,6 +1486,7 @@ dependencies = [
  "bytes",
  "ffmpeg-next",
  "foundation",
+ "same-file",
  "sha2 0.11.1",
  "tempfile",
  "tracing",

@@ -103,8 +103,41 @@ pub fn add_video(seq: u64) -> Value {
         "type": "addItems", "open": false, "items": [{"type": "Video", "path": path}]}}})
 }
 
+/// Adds a second video and closes the saved workspace. Wait until another backend can restore the edit.
+pub async fn leave_with_edit(owner: &mut Socket, folder: &Path) -> PathBuf {
+    owner.say(add_video(3)).await;
+    owner.say(json!({"type": "leave"})).await;
+    let unsaved = RecoveryFolder::new(folder.join("unsaved"));
+    eventually("the listed recovery copy of the second edit", || {
+        let entries = copies(folder);
+        let [copy] = entries.as_slice() else {
+            return false;
+        };
+        items_in(copy) == Some(2)
+            && newest_recent(folder).as_ref() == Some(copy)
+            && unsaved.claim(copy).is_ok()
+    })
+    .await;
+    newest_recent(folder).unwrap()
+}
+
 pub fn workspace(seq: u64, command: Value) -> Value {
     json!({"type": "command", "seq": seq, "cmd": {"type": "workspace", "command": command}})
+}
+
+/// Two Owners connected to the same workspace.
+pub async fn owners(address: &str) -> (Socket, Socket) {
+    let mut first = Socket::own(address, None).await;
+    let session = first.until("welcome", |m| m["type"] == "welcome").await["session"].clone();
+    let mut second = Socket::connect(address, "/api/session").await;
+    second.say(json!({
+        "type": "hello",
+        "auth": {"type": "attach", "session": session, "serverPassword": crate::common::LOCAL_KEY},
+        "cursors": {"show": true, "share": true}
+    })).await;
+    let seat = second.until("seat", |m| m["type"] == "seat").await;
+    assert_eq!(seat["access"], "owner");
+    (first, second)
 }
 
 /// The next Doc whose workspace satisfies `wanted`.

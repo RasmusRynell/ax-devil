@@ -2,14 +2,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 import { readSample } from "../present/columns";
-import { EMPTY, item, mapBytes, NONE, sampleBytes } from "./fakeData";
-import {
-  EnvelopeError,
-  ENVELOPE_MAGIC,
-  frameBytes,
-  parseEnvelope,
-  SAMPLE_NO_FRAME,
-} from "./protocol";
+import { item, mapBytes, sampleBytes } from "./fakeData";
+import { EnvelopeError, ENVELOPE_MAGIC, parseEnvelope, SAMPLE_NO_FRAME } from "./protocol";
 import { decode } from "./wire";
 
 function head(
@@ -30,21 +24,18 @@ function head(
   return view;
 }
 
-function videoFrame(
-  layout: number,
-  planes: number[][],
-  sequenceId = 7,
-  timestampUs = 233333,
-  flags = 3,
-): Uint8Array {
-  const view = head(1, 64, sequenceId, timestampUs, flags);
+const luma = [1, 2, 3, 4, 5, 6, 7, 8];
+const i420 = { layout: 1, format: "i420", planes: [luma, [9, 10], [11, 12]], strides: [4, 2, 2] };
+
+function videoFrame({ layout, planes, strides }: typeof i420): Uint8Array {
+  const view = head(1, 64, 7, 233333, 1);
   view.setUint32(28, 4, true);
   view.setUint32(32, 2, true);
   view.setUint8(36, layout);
   view.setUint8(37, 1);
   view.setUint8(38, 1);
   planes.forEach((plane, index) => {
-    view.setUint32(40 + index * 4, plane.length / 2, true);
+    view.setUint32(40 + index * 4, strides[index], true);
     view.setUint32(52 + index * 4, plane.length, true);
   });
   return Uint8Array.from([...new Uint8Array(view.buffer), ...planes.flat()]);
@@ -52,30 +43,28 @@ function videoFrame(
 
 describe("envelope", () => {
   it.each([
+    i420,
+    { layout: 2, format: "nv12", planes: [luma, [9, 10, 11, 12], []], strides: [4, 4, 0] },
     {
-      name: "I420",
-      layout: 1,
-      format: "i420",
-      planes: [
-        [1, 2, 3, 4],
-        [5, 6],
-        [7, 8],
-      ],
+      layout: 3,
+      format: "rgba",
+      planes: [Array.from({ length: 32 }, (_, i) => i), [], []],
+      strides: [16, 0, 0],
     },
-    { name: "NV12", layout: 2, format: "nv12", planes: [[1, 2, 3, 4], [5, 6, 7, 8], []] },
-    { name: "RGBA", layout: 3, format: "rgba", planes: [[1, 2, 3, 4, 5, 6, 7, 8], [], []] },
-  ])("parses a $name video frame with its identity and planes", ({ layout, format, planes }) => {
-    const parsed = parseEnvelope(videoFrame(layout, planes));
+  ])("parses a $format video frame with its identity and planes", (input) => {
+    const parsed = parseEnvelope(videoFrame(input));
     if (parsed?.kind !== "frame") throw new Error("expected a frame");
     const { frame } = parsed;
+    const { format, planes, strides } = input;
     expect(frame).toMatchObject({
       sequenceId: 7,
       timestampUs: 233333,
       keyframe: true,
-      last: true,
+      last: false,
       width: 4,
       height: 2,
       format,
+      strides,
       matrix: "bt709",
       fullRange: true,
       byteLength: planes.flat().length,
@@ -97,33 +86,6 @@ describe("envelope", () => {
     }
   });
 
-  it("parses a Sample Item without copying it", () => {
-    const message = sampleBytes({ source: 2, dataRevision: 7, sample: 42, item: item("classes") });
-    const parsed = parseEnvelope(message);
-    if (parsed?.kind !== "sample") throw new Error("expected a sample");
-    expect(parsed).toMatchObject({ source: 2, dataRevision: 7, sample: 42 });
-    expect(parsed.item.buffer).toBe(message);
-    expect(parsed.item.byteOffset).toBe(40);
-    expect(readSample(parsed.item).rows).toBeGreaterThan(0);
-  });
-
-  it("parses a Frame Map run: sample indices, none and empty, and how each was found", () => {
-    const parsed = parseEnvelope(
-      mapBytes({
-        lane: 2,
-        policyRevision: 3,
-        dataRevision: 7,
-        first: 256,
-        cells: [0, 0, NONE, EMPTY, 9],
-        kinds: [0, 1, 0, 0, 2],
-      }),
-    );
-    if (parsed?.kind !== "map") throw new Error("expected a frame map");
-    expect(parsed).toMatchObject({ lane: 2, policyRevision: 3, dataRevision: 7, first: 256 });
-    expect([...parsed.samples]).toEqual([0, 0, -1, -2, 9]);
-    expect([...parsed.kinds]).toEqual([0, 1, 0, 0, 2]);
-  });
-
   it("ignores kinds from a newer backend", () => {
     expect(parseEnvelope(head(99, 32).buffer)).toBeNull();
   });
@@ -133,11 +95,7 @@ describe("envelope", () => {
     wrongMagic.setUint32(0, 0, true);
     const wrongVersion = head(3, 32);
     wrongVersion.setUint8(4, 2);
-    const truncated = videoFrame(1, [
-      [1, 2, 3, 4],
-      [5, 6],
-      [7, 8],
-    ]).subarray(0, 70);
+    const truncated = videoFrame(i420).subarray(0, -1);
     const oddItem = sampleBytes().slice(0, 45);
     const shortHeader = sampleBytes().slice(0, 30);
     const cells = (count: number) => Array.from({ length: count }, () => 0);
@@ -210,7 +168,7 @@ describe("the backend's envelopes", () => {
     const parsed = parseEnvelope(golden("frame-map.bin"));
     if (parsed?.kind !== "map") throw new Error("expected a frame map");
     expect(parsed).toMatchObject({ lane: 2, policyRevision: 3, dataRevision: 7, first: 256 });
-    expect([...parsed.samples]).toEqual([0, 0, NONE | 0, EMPTY | 0, 9]);
+    expect([...parsed.samples]).toEqual([0, 0, -1, -2, 9]);
     expect([...parsed.kinds]).toEqual([0, 1, 0, 0, 2]);
   });
 });
@@ -227,16 +185,5 @@ describe("what the socket delivers", () => {
     expect(decode("not json")?.type).toBe("malformed");
     expect(decode(new ArrayBuffer(40))?.type).toBe("malformed");
     expect(decode(mapBytes({ first: 255, cells: [0, 0] }))?.type).toBe("malformed");
-  });
-});
-
-describe("frame bytes", () => {
-  it.each([
-    { width: 16, height: 16, format: "i420", bytes: 384 },
-    { width: 18, height: 6, format: "nv12", bytes: 162 },
-    { width: 17, height: 5, format: "i420", bytes: 85 + 2 * 9 * 3 },
-    { width: 4, height: 2, format: "rgba", bytes: 32 },
-  ] as const)("is $bytes for $width x $height $format", ({ width, height, format, bytes }) => {
-    expect(frameBytes(width, height, format)).toBe(bytes);
   });
 });

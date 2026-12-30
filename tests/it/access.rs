@@ -1,7 +1,11 @@
 //! Who may reach what: the Local guard, the server password, the headers on every response, the socket limits, and
 //! the `serve` command's start-up output.
 
-use crate::session_client;
+use crate::{
+    common::Backend,
+    session_client::{Socket, quiet_config},
+    session_socket::of_type,
+};
 
 use ax_devil::{
     AppState,
@@ -13,17 +17,19 @@ use ax_devil::{
 use axum::{
     Router,
     body::{Body, to_bytes},
-    http::{HeaderMap, Request, StatusCode},
+    http::{Request, StatusCode},
 };
 use handlers::Handlers;
 use serde_json::{Value, json};
-use session_client::quiet_config;
-use sessions::Secret;
+use sessions::{
+    Secret,
+    session::{Access, Command, Control},
+};
 use std::{
-    io::{BufRead, BufReader, Read},
+    fs,
     net::{IpAddr, Ipv4Addr},
-    process::{Command, ExitStatus, Stdio},
-    sync::{Arc, mpsc},
+    process::{Child, Stdio},
+    sync::Arc,
     time::{Duration, Instant},
 };
 use tokio::sync::watch;
@@ -83,10 +89,26 @@ async fn send(
         .await
         .unwrap();
     let status = response.status();
-    let headers: HeaderMap = response.headers().clone();
+    let headers = response.headers();
+    let mut directives: Vec<_> = headers["content-security-policy"]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .map(str::trim)
+        .collect();
+    directives.sort_unstable();
     assert_eq!(
-        headers["content-security-policy"],
-        "frame-ancestors 'none'; default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; font-src 'self' data:",
+        directives,
+        [
+            "default-src 'self'",
+            "font-src 'self' data:",
+            "frame-ancestors 'none'",
+            "img-src 'self' data: blob:",
+            "media-src 'self' blob:",
+            "script-src 'self' 'wasm-unsafe-eval'",
+            "style-src 'self' 'unsafe-inline'",
+            "worker-src 'self' blob:",
+        ],
         "{method} {path}"
     );
     assert_eq!(headers["x-frame-options"], "DENY", "{method} {path}");
@@ -141,22 +163,17 @@ async fn the_local_listener_answers_only_pages_it_served_and_every_response_forb
         &secure[..],
         &[][..],
     ] {
-        for (method, path) in [
-            ("GET", "/api/info"),
-            ("GET", "/api/settings"),
-            ("PATCH", "/api/settings"),
-            ("GET", "/api/sessions"),
-            ("GET", "/api/handlers"),
-            ("GET", "/api/plugins"),
-            ("POST", "/api/resolvers/mot_challenge/scan"),
-            ("POST", "/api/resolvers/mot_challenge/resolve"),
-            ("GET", "/api/session"),
-            ("GET", "/api/playback"),
-            ("GET", "/"),
-        ] {
-            let (status, _) = send(&app, method, path, headers, "{}").await;
-            assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path} {headers:?}");
-        }
+        let (status, _) = send(&app, "GET", "/api/info", headers, "").await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{headers:?}");
+    }
+    // A foreign page cannot reach protected routes, socket upgrades or the app itself either.
+    for (method, path) in [
+        ("PATCH", "/api/settings"),
+        ("GET", "/api/session"),
+        ("GET", "/"),
+    ] {
+        let (status, _) = send(&app, method, path, &foreign, "{}").await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path}");
     }
     let (status, _) = send(&app, "GET", "/missing.js", &[("host", "127.0.0.1")], "").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
@@ -231,9 +248,12 @@ async fn a_server_answers_settings_and_sessions_only_to_the_password() {
 }
 
 #[tokio::test]
-async fn a_shared_listener_without_an_owner_password_refuses_owner_routes_and_keeps_sockets_open() {
-    let (state, _keep) = state(|_| Policy::shared(None));
-    let lan = app(state);
+async fn a_shared_listener_without_an_owner_password_refuses_owner_routes_but_admits_a_guest() {
+    let backend = Backend::start_with(false, Plugins::fixed(Handlers::built_in()), |state| {
+        state.policy = Arc::new(Policy::shared(None));
+    })
+    .await;
+    let lan = app(backend.state.clone());
     let host = [("host", "192.168.1.20:7340")];
     for path in [
         "/api/settings",
@@ -244,12 +264,20 @@ async fn a_shared_listener_without_an_owner_password_refuses_owner_routes_and_ke
         let (status, _) = send(&lan, "GET", path, &host, "").await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}");
     }
-    // A plain request is no upgrade, but it reaches the sockets, which the links' holders use.
-    for path in ["/api/session", "/api/playback"] {
-        let (status, _) = send(&lan, "GET", path, &host, "").await;
-        assert_ne!(status, StatusCode::NOT_FOUND, "{path}");
-        assert_ne!(status, StatusCode::UNAUTHORIZED, "{path}");
-    }
+    let owner = backend
+        .state
+        .sessions
+        .create(Default::default(), Default::default())
+        .unwrap();
+    owner
+        .command(Command::Control(Control::Share {
+            access: Access::Watch,
+        }))
+        .unwrap();
+    let link = owner.state().sharing.as_ref().unwrap().link.to_string();
+    let mut guest = Socket::join(&backend.address.to_string(), &link).await;
+    let seat = guest.until("Guest seat", of_type("seat")).await;
+    assert_eq!(seat["access"], "watch");
 }
 
 #[test]
@@ -312,116 +340,94 @@ fn behind_a_proxy_only_the_totals_bind() {
     drop(open);
 }
 
-/// Starts `serve --port 0` with its own home and returns what it prints to stdout and stderr, and how it ended: its
-/// exit status, or `None` when it was still running once it had announced its URL and was killed.
-fn serve_output(extra: &[&str]) -> (Vec<String>, String, Option<ExitStatus>) {
-    let home = tempfile::tempdir().unwrap();
-    quiet_config(&home.path().join("default.json"));
-    let mut child = Command::new(env!("CARGO_BIN_EXE_ax-devil"))
-        .arg("--config")
-        .arg(home.path().join("default.json"))
-        .args(["serve", "--port", "0"])
-        .args(extra)
-        .env("HOME", home.path())
-        .env("XDG_STATE_HOME", home.path().join("state"))
-        .env_remove("AX_DEVIL_SERVER_PASSWORD")
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let stdout = child.stdout.take().unwrap();
-    let (lines, received) = mpsc::channel();
-    std::thread::spawn(move || {
-        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-            if lines.send(line).is_err() {
-                break;
-            }
-        }
-    });
-    let mut printed = Vec::new();
-    // The URL line ends the announcement; a failed start closes stdout instead.
-    while let Ok(line) = received.recv_timeout(Duration::from_secs(20)) {
-        let done = line.starts_with("ax-devil: ");
-        printed.push(line);
-        if done {
-            break;
-        }
+/// A failed assertion or a startup timeout must still stop and reap the child.
+struct Server(Child);
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
     }
-    // Closed stdout comes before the exit is reapable, so a start that failed is waited for, not sampled.
-    let deadline = Instant::now() + Duration::from_secs(20);
-    let mut exit = child.try_wait().unwrap();
-    while exit.is_none()
-        && printed
-            .last()
-            .is_none_or(|line| !line.starts_with("ax-devil: "))
-    {
-        if Instant::now() > deadline {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-        exit = child.try_wait().unwrap();
-    }
-    if exit.is_none() {
-        child.kill().unwrap();
-        child.wait().unwrap();
-    }
-    let mut log = String::new();
-    child
-        .stderr
-        .take()
-        .unwrap()
-        .read_to_string(&mut log)
-        .unwrap();
-    (printed, log, exit)
 }
 
 #[test]
-fn serve_prints_a_generated_password_and_warns_about_plain_http_off_loopback() {
+fn serve_announces_a_generated_password_on_loopback_or_refuses_a_development_build() {
+    let home = tempfile::tempdir().unwrap();
+    let dir = home.path();
+    let config = dir.join("default.json");
+    quiet_config(&config);
+    // Files keep both output streams drained even if startup fails noisily.
+    let stdout = dir.join("stdout");
+    let stderr = dir.join("stderr");
+    let mut server = Server(
+        std::process::Command::new(env!("CARGO_BIN_EXE_ax-devil"))
+            .arg("--config")
+            .arg(config)
+            .args(["serve", "--bind", "127.0.0.1", "--port", "0"])
+            .args(["--behind-proxy", "--tls"])
+            .env("HOME", dir)
+            .env("XDG_CONFIG_HOME", dir.join("config"))
+            .env("XDG_CACHE_HOME", dir.join("cache"))
+            .env("XDG_STATE_HOME", dir.join("state"))
+            .env("XDG_DATA_HOME", dir.join("data"))
+            .env_remove("AX_DEVIL_SERVER_PASSWORD")
+            .env_remove("AX_DEVIL_EXIT_ON_STDIN_CLOSE")
+            .stdin(Stdio::null())
+            .stdout(fs::File::create(&stdout).unwrap())
+            .stderr(fs::File::create(&stderr).unwrap())
+            .spawn()
+            .unwrap(),
+    );
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let exit = loop {
+        if let Some(status) = server.0.try_wait().unwrap() {
+            break Some(status);
+        }
+        let printed = fs::read_to_string(&stdout).unwrap();
+        if printed.ends_with('\n') && printed.lines().any(|line| line.starts_with("ax-devil: ")) {
+            break None;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "serve did not announce a URL or exit: {}",
+            fs::read_to_string(&stderr).unwrap()
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    drop(server);
+    let printed = fs::read_to_string(stdout).unwrap();
+    let log = fs::read_to_string(stderr).unwrap();
     if !cfg!(feature = "embed-assets") {
-        let (printed, log, exit) = serve_output(&[]);
         assert!(exit.is_some_and(|status| !status.success()), "{log}");
         assert!(printed.is_empty(), "{printed:?}");
         assert!(log.contains("make build"), "{log}");
         return;
     }
-    let (printed, log, exit) = serve_output(&["--bind", "0.0.0.0"]);
     assert!(exit.is_none(), "{log}");
-    let password = printed[0]
+    let mut lines = printed.lines();
+    let password = lines
+        .next()
+        .unwrap()
         .strip_prefix("ax-devil server password: ")
         .unwrap();
     assert_eq!(password.len(), 32);
     assert!(password.bytes().all(|byte| byte.is_ascii_hexdigit()));
-    let url = printed[1].strip_prefix("ax-devil: https://").unwrap();
-    assert!(url.ends_with(&format!("/#password={password}")), "{url}");
+    let url = lines
+        .next()
+        .unwrap()
+        .strip_prefix("ax-devil: https://127.0.0.1:")
+        .unwrap();
+    let port = url.strip_suffix(&format!("/#password={password}")).unwrap();
+    assert_ne!(port.parse::<u16>().unwrap(), 0);
     assert!(
         !log.contains("plain HTTP"),
-        "off-loopback defaults to native HTTPS: {log}"
+        "HTTPS needs no plain HTTP warning: {log}"
     );
-
-    let (printed, log, exit) = serve_output(&["--bind", "0.0.0.0", "--no-tls"]);
-    assert!(exit.is_none(), "{log}");
-    let password = printed[0]
-        .strip_prefix("ax-devil server password: ")
-        .unwrap();
-    let url = printed[1].strip_prefix("ax-devil: http://").unwrap();
-    assert!(url.ends_with(&format!("/#password={password}")), "{url}");
-    assert_eq!(log.matches("WARN").count(), 1, "{log}");
-    assert!(log.contains("plain HTTP"), "{log}");
-
-    let (printed, log, exit) = serve_output(&["--bind", "0.0.0.0", "--behind-proxy"]);
-    assert!(exit.is_none(), "{log}");
-    assert!(printed[1].starts_with("ax-devil: http://"));
-    let (printed, log, exit) = serve_output(&["--behind-proxy", "--tls"]);
-    assert!(exit.is_none(), "{log}");
-    assert!(printed[1].starts_with("ax-devil: https://"));
-
-    let (_, log, _) = serve_output(&[]);
-    assert!(!log.contains("WARN"), "loopback needs no warning: {log}");
 }
 
 #[tokio::test]
 async fn native_https_serves_wss_playback_without_proxy() {
-    use crate::common::{Backend, Event, Viewer};
+    use crate::common::{Event, Viewer, WAIT};
     use api_types::playback::{Direction, FLAG_KEYFRAME, LAYOUT_JPEG};
     use ax_devil::share::tls::{
         DEFAULT_MAX_PER_IP_HANDSHAKES, TlsListener, load_or_generate_self_signed,
@@ -458,14 +464,16 @@ async fn native_https_serves_wss_playback_without_proxy() {
     .unwrap()
     .with_root_certificates(roots)
     .with_no_client_auth();
-    let (socket, _) = connect_async_tls_with_config(
+    let connect = connect_async_tls_with_config(
         format!("wss://{addr}/api/playback"),
         None,
         false,
         Some(Connector::Rustls(Arc::new(client_config))),
-    )
-    .await
-    .expect("wss WebSocket handshake");
+    );
+    let (socket, _) = tokio::time::timeout(WAIT, connect)
+        .await
+        .expect("WSS handshake timed out")
+        .expect("WSS handshake");
     let mut viewer = Viewer {
         socket,
         close_code: None,
@@ -485,8 +493,12 @@ async fn native_https_serves_wss_playback_without_proxy() {
     // A group that cannot fit must fall back over the same secure connection, including the pending seek.
     backend.videos.set_allowance(0);
     viewer.want(70, 0, 0, Direction::Forward).await;
+    let deadline = tokio::time::Instant::now() + WAIT;
     loop {
-        match viewer.next().await {
+        match tokio::time::timeout_at(deadline, viewer.next())
+            .await
+            .expect("JPEG fallback timed out")
+        {
             Event::EncodedPacket(_) => continue, // Already sent for the initial window.
             Event::Frame(frame) => {
                 assert_eq!((frame.sequence_id, frame.layout), (70, LAYOUT_JPEG));

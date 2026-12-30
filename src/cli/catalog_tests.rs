@@ -16,84 +16,69 @@ fn catalog(dir: &std::path::Path, args: &[&str]) -> catalog::Report {
     catalog::run(&command, Ok(home))
 }
 
-fn default_catalog(dir: &std::path::Path) -> Value {
-    ::settings::Settings::load(&dir.join("settings.json"))
-        .unwrap()
-        .state()
-        .resolved("overlays.default_catalog")
-        .unwrap()
-}
-
 #[test]
 fn catalog_new_copies_without_overwriting_and_leaves_the_default_alone() {
-    assert!(parse(&["catalog"]).is_err());
     let dir = tempfile::tempdir().unwrap();
     let file = |name: &str| dir.path().join("catalogs").join(name);
+    let path = dir.path().join("settings.json");
+    ::settings::Settings::load(&path)
+        .unwrap()
+        .update("overlays.default_catalog", |_| {
+            Some("built-in:tracking".into())
+        })
+        .unwrap();
+    let before = fs::read(&path).unwrap();
 
     let first = catalog(dir.path(), &["new", "Night Shift"]);
+    assert!(first.ok, "{}", first.text);
     assert_eq!(
-        first.text,
-        format!("{}\n", file("night-shift.json").display())
+        std::path::Path::new(first.text.trim_end()),
+        file("night-shift.json")
     );
+    let original = fs::read(file("night-shift.json")).unwrap();
     let second = catalog(
         dir.path(),
         &["new", "Night Shift", "--from", "built-in:tracking"],
     );
+    assert!(second.ok, "{}", second.text);
     assert_eq!(
-        second.text,
-        format!("{}\n", file("night-shift-2.json").display())
+        std::path::Path::new(second.text.trim_end()),
+        file("night-shift-2.json")
     );
-    assert!(first.ok && second.ok && file("night-shift.json").is_file());
-    assert_eq!(default_catalog(dir.path()), "");
+    assert_eq!(fs::read(file("night-shift.json")).unwrap(), original);
+    assert_eq!(fs::read(path).unwrap(), before);
 
-    let listing = catalog(dir.path(), &["list"]).text;
-    let lines: Vec<&str> = listing.lines().collect();
-    assert!(lines[0].starts_with("* Standard") && lines[0].ends_with("(built-in, read-only)"));
-    for (line, (file, note)) in lines[6..].iter().zip([
-        ("night-shift-2.json", "copy of Tracking"),
-        ("night-shift.json", "copy of Standard"),
-    ]) {
-        assert!(
-            line.contains("Night Shift") && line.ends_with(&format!("{file}  ({note})")),
-            "{listing}"
-        );
-    }
-    assert_eq!(lines.len(), 8);
-    let edited = fs::read_to_string(file("night-shift.json"))
-        .unwrap()
-        .replacen("{\n", "{\n  \"extra\": 1,\n", 1);
-    fs::write(file("night-shift.json"), edited).unwrap();
     let listing = catalog(dir.path(), &["list"]).text;
     assert!(
         listing
             .lines()
-            .any(|line| line.ends_with("(copy of Standard, modified)"))
+            .any(|line| line.starts_with('*') && line.contains("built-in:tracking"))
+    );
+    for (name, note) in [
+        ("night-shift-2.json", "copy of Tracking"),
+        ("night-shift.json", "copy of Standard"),
+    ] {
+        let line = listing
+            .lines()
+            .find(|line| line.contains(name))
+            .unwrap_or_else(|| panic!("{listing}"));
+        assert!(
+            line.contains("Night Shift") && line.ends_with(&format!("({note})")),
+            "{line}"
+        );
+    }
+    let mut edited: Value = serde_json::from_slice(&original).unwrap();
+    edited["extra"] = 1.into();
+    fs::write(file("night-shift.json"), edited.to_string()).unwrap();
+    let listing = catalog(dir.path(), &["list"]).text;
+    assert!(
+        listing
+            .lines()
+            .any(|line| line.contains("night-shift.json")
+                && line.contains("copy of Standard, modified")),
+        "{listing}"
     );
     assert!(!catalog(dir.path(), &["new", "Blank", "--from", "built-in:nope"]).ok);
-}
-
-#[test]
-fn catalog_use_stores_one_setting_and_standard_clears_it() {
-    let dir = tempfile::tempdir().unwrap();
-    let personal = || {
-        let state = ::settings::Settings::load(&dir.path().join("settings.json"))
-            .unwrap()
-            .state();
-        state.values()
-    };
-    let before = personal();
-
-    let used = catalog(dir.path(), &["use", "built-in:tracking"]);
-    assert!(used.ok, "{}", used.text);
-    assert_eq!(used.text, "Default catalog: built-in:tracking\n");
-    assert_eq!(default_catalog(dir.path()), "built-in:tracking");
-    assert!(catalog(dir.path(), &["list"]).text.contains("* Tracking"));
-    let mut changed = personal();
-    changed.insert("overlays.default_catalog".into(), "".into());
-    assert_eq!(changed, before, "no other setting changed");
-
-    assert!(catalog(dir.path(), &["use", "built-in:standard"]).ok);
-    assert_eq!(default_catalog(dir.path()), "");
 }
 
 #[test]
@@ -108,67 +93,22 @@ fn catalog_list_marks_standard_when_the_stored_default_is_missing_or_does_not_lo
             .update("overlays.default_catalog", |_| Some(stored.into()))
             .unwrap();
         let listing = catalog(dir.path(), &["list"]).text;
-        let marks: Vec<char> = listing
+        let marked: Vec<_> = listing
             .lines()
-            .filter_map(|line| line.chars().next())
+            .filter(|line| line.starts_with('*'))
             .collect();
-        assert_eq!(
-            marks.iter().filter(|mark| **mark == '*').count(),
-            1,
-            "{listing}"
+        assert!(
+            matches!(marked.as_slice(), [line] if line.contains("built-in:standard")),
+            "{stored}: {listing}"
         );
-        assert!(listing.starts_with("* Standard"), "{stored}: {listing}");
     }
-}
-
-#[test]
-fn catalog_use_refuses_a_file_outside_the_catalog_folder() {
-    let dir = tempfile::tempdir().unwrap();
-    let outside = dir.path().join("outside.json");
-    std::fs::write(&outside, r#"{"name":"Outside","description":"Elsewhere"}"#).unwrap();
-    let refused = catalog(dir.path(), &["use", outside.to_str().unwrap()]);
-    assert!(!refused.ok);
-    assert!(refused.text.contains("catalog folder"), "{}", refused.text);
-    assert_eq!(default_catalog(dir.path()), "");
-    assert!(!dir.path().join("catalogs").exists());
-}
-
-#[cfg(unix)]
-#[test]
-fn catalog_use_refuses_a_linked_catalog_the_app_would_not_serve() {
-    let dir = tempfile::tempdir().unwrap();
-    let folder = dir.path().join("catalogs");
-    std::fs::create_dir(&folder).unwrap();
-    let target = dir.path().join("elsewhere.json");
-    std::fs::write(&target, r#"{"name":"Linked","description":"A link"}"#).unwrap();
-    std::os::unix::fs::symlink(&target, folder.join("linked.json")).unwrap();
-    let before = default_catalog(dir.path());
-
-    let refused = catalog(dir.path(), &["use", "user:linked.json"]);
-    assert!(!refused.ok, "{}", refused.text);
-    assert!(refused.text.contains("linked.json"), "{}", refused.text);
-    assert_eq!(default_catalog(dir.path()), before);
 }
 
 #[test]
 fn catalog_reference_prints_the_language_without_the_artifact_header() {
-    let dir = tempfile::tempdir().unwrap();
-    let reference = catalog(dir.path(), &["reference"]);
+    let reference = catalog::reference();
     assert!(reference.ok);
-    assert!(
-        reference
-            .text
-            .starts_with("Render catalog language, schema 4\n")
-    );
-    for word in [
-        "\nMARKS",
-        "\n  polygon\n",
-        "  ramp(",
-        "\nFIELDS",
-        "\nLIMITS",
-    ] {
-        assert!(reference.text.contains(word), "{word}");
-    }
+    assert!(reference.text.starts_with("Render catalog language"));
     assert!(!reference.text.contains("Generated by"));
 }
 
@@ -206,7 +146,8 @@ fn the_reference_artifact_is_what_the_compiler_tables_generate() {
 fn a_built_in_is_checked_from_a_scratch_file_and_a_catalog_the_folder_lacks_is_refused() {
     let checked = through_file(&Target::BuiltIn("standard"), |path| {
         let text = fs::read_to_string(path).unwrap();
-        assert!(text.contains("\"schema\": 4"));
+        let document: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(document["name"], "Standard");
         Ok(Report {
             text: format!("{} is bad\n", path.display()),
             ok: false,

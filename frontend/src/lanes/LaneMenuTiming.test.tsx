@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { DEFAULT_SETTINGS } from "../client/fakeSettings";
-import type { MatchBasis } from "../generated/api";
 import { pickOption } from "../kit/dropdownTest";
 import { LANE_SETTINGS } from "./fakeOpened";
 import { box, READY, setup, tab } from "./laneMenuRig";
@@ -35,7 +34,7 @@ describe("lane menu timing", () => {
     expect(group.textContent).toContain(
       "Overlay: 300 of 334 on a frame (90%, exact 173, tol 30 ms)",
     );
-    expect(screen.getByText("Ends 19.1 s before the video").className).toContain("text-caution");
+    expect(group.textContent).toContain("Ends 19.1 s before the video");
   });
 
   it("a frame-matched lane's alignment shows its sequence count, with no exact count or end gap, and a half rounds to even", () => {
@@ -59,75 +58,36 @@ describe("lane menu timing", () => {
     expect(group.textContent).not.toMatch(/exact|tol|Ends/);
   });
 
-  it("switches sticky on, and sets its timeout and opacity when the field is left", () => {
-    const { onChange, state, show } = setup();
+  it("keeps the edited timeout through opacity, expiry and sticky changes", () => {
+    const { onChange, save } = setup();
     tab("Timing");
-    fireEvent.click(screen.getByRole("switch", { name: "Sticky" }));
-    expect(onChange).toHaveBeenLastCalledWith({
-      sticky: { ...state.settings.sticky, enabled: true },
-    });
-    const sticky = { enabled: true, timeout_ms: 2050, opacity: 1 };
-    show({ settings: { ...state.settings, sticky } });
-    const timeout = screen.getByRole("spinbutton", { name: "Timeout (ms)" });
-    fireEvent.change(timeout, { target: { value: "500" } });
+    const toggle = () => fireEvent.click(screen.getByRole("switch", { name: "Sticky" }));
+    const timeout = () => screen.getByRole("spinbutton", { name: "Timeout (ms)" });
+    const opacity = () => screen.getByRole("slider", { name: "Reused overlay opacity" });
+    toggle();
+    fireEvent.change(timeout(), { target: { value: "500" } });
     expect(onChange).toHaveBeenCalledTimes(1);
-    fireEvent.blur(timeout);
-    expect(onChange).toHaveBeenLastCalledWith({
-      sticky: { ...sticky, timeout_ms: 500 },
-      kept_timeout_ms: 500,
-    });
-    const opacity = screen.getByRole("slider", { name: "Reused overlay opacity" });
-    fireEvent.change(opacity, { target: { value: "0.4" } });
-    expect(onChange).toHaveBeenLastCalledWith({ sticky: { ...sticky, opacity: 0.4 } });
-  });
-
-  it("unchecking expiry keeps the timeout, disabled, and checking it again restores it", () => {
-    const sticky = { enabled: true, timeout_ms: 700, opacity: 1 };
-    const { onChange, state, show } = setup({
-      settings: { ...LANE_SETTINGS, sticky, kept_timeout_ms: 700 },
-    });
-    tab("Timing");
-    const timeout = screen.getByRole("spinbutton", { name: "Timeout (ms)" }) as HTMLInputElement;
-    expect(timeout.step).toBe("1");
-    expect(
-      (screen.getByRole("slider", { name: "Reused overlay opacity" }) as HTMLInputElement).step,
-    ).toBe("0.05");
+    fireEvent.blur(timeout());
+    fireEvent.change(opacity(), { target: { value: "0.4" } });
     fireEvent.click(box("Expire after (ms)"));
-    const unlimited = { ...state.settings, sticky: { ...sticky, timeout_ms: null } };
-    expect(onChange).toHaveBeenLastCalledWith({
-      sticky: unlimited.sticky,
-      kept_timeout_ms: 700,
-    });
-    const kept = { ...unlimited, kept_timeout_ms: 700 };
-    show({ settings: kept });
-    expect(timeout.disabled).toBe(true);
-    expect(timeout.value).toBe("700");
-    cleanup();
-    const reopened = setup({ settings: kept });
+    tab("Filter");
     tab("Timing");
-    expect(
-      (screen.getByRole("spinbutton", { name: "Timeout (ms)" }) as HTMLInputElement).value,
-    ).toBe("700");
+    expect(timeout()).toHaveProperty("disabled", true);
+    expect(timeout()).toHaveProperty("value", "500");
     fireEvent.click(box("Expire after (ms)"));
-    expect(reopened.onChange).toHaveBeenLastCalledWith({ sticky, kept_timeout_ms: 700 });
-    reopened.show({ settings: { ...kept, sticky: { ...sticky, enabled: false } } });
-    expect(box("Expire after (ms)").disabled).toBe(true);
-    expect(
-      (screen.getByRole("spinbutton", { name: "Timeout (ms)" }) as HTMLInputElement).disabled,
-    ).toBe(true);
-    expect(
-      (screen.getByRole("slider", { name: "Reused overlay opacity" }) as HTMLInputElement).disabled,
-    ).toBe(true);
-  });
-
-  it("saves the lane's sticky settings as the Personal default, and says so when they already are", () => {
-    const sticky = { enabled: false, timeout_ms: null, opacity: 0.4 };
-    const { save } = setup({ settings: { ...LANE_SETTINGS, sticky } });
-    tab("Timing");
+    expect(timeout()).toHaveProperty("disabled", false);
     fireEvent.click(screen.getByRole("button", { name: "Make default" }));
-    expect(save).toHaveBeenCalledWith({ set: { "overlays.default_sticky": sticky } });
-    cleanup();
-    const saved = DEFAULT_SETTINGS.values["overlays.default_sticky"] as typeof sticky;
+    expect(save).toHaveBeenCalledWith({
+      set: { "overlays.default_sticky": { enabled: true, timeout_ms: 500, opacity: 0.4 } },
+    });
+    toggle();
+    expect(box("Expire after (ms)").disabled).toBe(true);
+    expect(timeout()).toHaveProperty("disabled", true);
+    expect(opacity()).toHaveProperty("disabled", true);
+  });
+
+  it("shows when sticky settings already match the Personal default", () => {
+    const saved = DEFAULT_SETTINGS.values["overlays.default_sticky"] as typeof LANE_SETTINGS.sticky;
     setup({ settings: { ...LANE_SETTINGS, sticky: saved } });
     tab("Timing");
     expect(screen.getByText("Default for new views")).toBeTruthy();
@@ -153,50 +113,26 @@ describe("lane menu timing", () => {
     });
   });
 
-  it("switching from Exact back to Previous restores the tolerance the lane had", () => {
-    const exact = { ...LANE_SETTINGS, basis: "Time" as const, tolerance_ms: null };
-    const timed = { ...READY, bases: ["Time"] as MatchBasis[], default_basis: "Time" as const };
-    const { onChange } = setup({ settings: { ...exact, kept_tolerance_ms: 80 } }, timed);
-    tab("Timing");
-    expect(screen.queryByRole("spinbutton", { name: "Within (ms)" })).toBeNull();
-    pickOption(screen.getByRole("combobox", { name: "Sync" }), "Previous");
-    expect(onChange).toHaveBeenLastCalledWith({ tolerance_ms: 80 });
-  });
-
-  it("offers a basis only when the file offers two, and sync, savable as the default, only under time", () => {
-    setup();
-    tab("Timing");
-    expect(screen.queryByRole("combobox", { name: "Match by" })).toBeNull();
-    expect(screen.queryByRole("combobox", { name: "Sync" })).toBeNull();
-    cleanup();
-    const both = {
-      ...READY,
-      bases: ["Frame", "Time"] as MatchBasis[],
-      default_basis: "Frame" as const,
-    };
-    const { onChange } = setup({}, both);
+  it("restores and saves the edited tolerance after switching to Exact and back", () => {
+    const { save } = setup({}, { ...READY, bases: ["Frame", "Time"] });
     tab("Timing");
     expect(screen.queryByRole("combobox", { name: "Sync" })).toBeNull();
     pickOption(screen.getByRole("combobox", { name: "Match by" }), "Time");
-    expect(onChange).toHaveBeenLastCalledWith({ basis: "Time" });
-    cleanup();
-    const timed = setup({ settings: { ...LANE_SETTINGS, basis: "Time", tolerance_ms: 80 } }, both);
-    tab("Timing");
-    pickOption(screen.getByRole("combobox", { name: "Sync" }), "Exact");
-    expect(timed.onChange).toHaveBeenLastCalledWith({ tolerance_ms: null });
     const previous = screen.getByRole("spinbutton", { name: "Within (ms)" });
     fireEvent.change(previous, { target: { value: "120" } });
     fireEvent.blur(previous);
-    expect(timed.onChange).toHaveBeenLastCalledWith({
-      tolerance_ms: 120,
-      kept_tolerance_ms: 120,
-    });
+    pickOption(screen.getByRole("combobox", { name: "Sync" }), "Exact");
+    expect(screen.queryByRole("spinbutton", { name: "Within (ms)" })).toBeNull();
+    pickOption(screen.getByRole("combobox", { name: "Sync" }), "Previous");
+    expect(screen.getByRole("spinbutton", { name: "Within (ms)" })).toHaveProperty("value", "120");
     const sync = screen.getByRole("group", { name: "Sync" });
     fireEvent.click(within(sync).getByRole("button", { name: "Make default" }));
-    expect(timed.save).toHaveBeenCalledWith({
-      set: { "overlays.default_sync": { tolerance_ms: 80 } },
+    expect(save).toHaveBeenCalledWith({
+      set: { "overlays.default_sync": { tolerance_ms: 120 } },
     });
-    cleanup();
+  });
+
+  it("omits time sync when a frame-only file inherits a time preference", () => {
     setup({ settings: { ...LANE_SETTINGS, basis: "Time" } });
     tab("Timing");
     expect(screen.queryByRole("combobox", { name: "Match by" })).toBeNull();

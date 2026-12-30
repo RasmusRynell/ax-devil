@@ -4,6 +4,7 @@ const { spawn } = require("node:child_process");
 const events = require("node:events");
 const fs = require("node:fs");
 const net = require("node:net");
+const { spawnOwned } = require("./child.cjs");
 const { localPassword } = require("../desktop/local-owner.cjs");
 const { STARTUP_TIMEOUT_MS, PROBE_TIMEOUT_MS } = require("./dev.cjs");
 // Allow for the initial port probe, startup and the last polling interval of each service.
@@ -48,23 +49,51 @@ function diagnostics(output) {
   return output.replace(/#password=\S*/g, "#password=[redacted]");
 }
 
-// A Windows desktop belongs to a disposable runner. The web supervisor needs only loopback.
 const windows = process.platform === "win32";
+// Cleanup has its own deadline even when the probe already exhausted its exit wait. A killed
+// supervisor closes its POSIX leaders' IPC. On Windows the console helper owns the whole tree.
+async function cleanup(child, interrupt) {
+  const running = () => child.pid && child.exitCode === null && child.signalCode === null;
+  const wait = (ms) => events.once(child, "exit", { signal: AbortSignal.timeout(ms) });
+  try {
+    if (running() && interrupt) {
+      interrupt();
+      try {
+        await wait(windows ? 12000 : 5000);
+      } catch (error) {
+        if (error.name !== "AbortError") throw error;
+      }
+    }
+  } finally {
+    // A descendant can inherit the output handles and keep Node waiting after the direct exit.
+    for (const stream of child.stdio) stream?.destroy();
+    if (running()) {
+      child.kill("SIGKILL");
+      await wait(3000);
+    }
+  }
+}
+
+// A Windows desktop belongs to a disposable runner. The web supervisor needs only loopback.
 const modes = windows && process.env.GITHUB_ACTIONS === "true" ? ["web", "desktop"] : ["web"];
 for (const mode of modes) {
   const limit = mode === "desktop" ? 2 * START_LIMIT_MS : START_LIMIT_MS;
   void test(
     `${mode} supervisor starts a debug backend and stops the full service tree`,
-    { timeout: limit + 20000 },
+    { timeout: limit + 30000 },
     async (t) => {
       const [port, uiPort] = await freePorts();
       const command = [process.execPath, "scripts/dev.cjs", mode];
       if (windows) command.unshift("python3", "scripts/windows-ctrl-c.py");
-      const child = spawn(command[0], command.slice(1), {
+      const launch = windows ? spawnOwned : spawn;
+      const child = launch(command[0], command.slice(1), {
         env: { ...process.env, PORT: String(port), UI_PORT: String(uiPort) },
         stdio: [windows ? "pipe" : "ignore", "pipe", "pipe"],
+        windowsTree: windows,
+        windowsHide: true,
       });
       const interrupt = () => (windows ? child.stdin.end() : child.kill("SIGINT"));
+      let interrupted = false;
       let output = "";
       child.stdout.on("data", (chunk) => {
         output += chunk;
@@ -128,13 +157,17 @@ for (const mode of modes) {
           assert.equal(proxy.pid, backend.pid);
         } else {
           const privateLink = new URL(output.match(/Website: (\S+)/)[1]);
+          assert.equal(privateLink.origin, `http://127.0.0.1:${uiPort}`);
           const password = new URLSearchParams(privateLink.hash.slice(1)).get("password");
           const signed = await fetch(`${privateLink.origin}/api/info`, {
             headers: { Authorization: `Bearer ${password}` },
+            redirect: "error",
+            signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
           });
           assert.equal((await signed.json()).owner, true);
         }
         interrupt();
+        interrupted = true;
         assert.deepEqual(await exited, [0, null], diagnostics(output));
         await waitFor(async () => !(await listening(port)) && !(await listening(uiPort)));
         assert.throws(
@@ -143,28 +176,35 @@ for (const mode of modes) {
           "the backend released its key",
         );
       } finally {
-        if (child.exitCode === null && child.signalCode === null) {
-          interrupt();
-          await exited;
-        }
+        await cleanup(child, interrupted ? undefined : interrupt);
       }
     },
   );
 }
 
 void posixTest(
-  "terminal SIGHUP and SIGTERM stop the fake owned service and preserve the reused frontend",
+  "the supervisor distinguishes terminal or desktop shutdown from service loss and preserves a reused frontend",
   { timeout: 10000 },
   async () => {
     const os = require("node:os");
     const path = require("node:path");
     const http = require("node:http");
     const { apiVersion } = require("../desktop/generated/api-version.json");
-    for (const signal of ["SIGHUP", "SIGTERM"]) {
+    for (const action of ["SIGHUP", "SIGTERM", "desktop", "exit", "crash"]) {
+      const desktop = action === "desktop";
+      const terminal = action.startsWith("SIG");
       const folder = fs.mkdtempSync(path.join(os.tmpdir(), "dev-signal-"));
       const [port, uiPort] = await freePorts();
       const pidFile = path.join(folder, "pid");
       const stoppedFile = path.join(folder, "stopped");
+      const launchFile = path.join(folder, "launch");
+      if (desktop)
+        fs.writeFileSync(
+          path.join(folder, "pnpm"),
+          `#!${process.execPath}
+          require("node:fs").writeFileSync(${JSON.stringify(launchFile)}, process.argv.slice(2).join(" "));`,
+          { mode: 0o755 },
+        );
       const service = path.join(folder, "service");
       const keys = path.join(folder, "ax-devil", "local");
       fs.mkdirSync(keys, { recursive: true });
@@ -176,7 +216,14 @@ void posixTest(
         service,
         `#!${process.execPath}
       const fs = require('node:fs');
-      const server = require('node:http').createServer((_, res) => res.end(JSON.stringify({ app: 'ax-devil', api: ${JSON.stringify(apiVersion)}, development: true, pid: process.pid })));
+      const server = require('node:http').createServer((req, res) => {
+        if (req.url === '/exit' || req.url === '/crash') {
+          res.end();
+          server.close(() => req.url === '/crash' ? process.kill(process.pid, 'SIGTERM') : process.exit(0));
+          return;
+        }
+        res.end(JSON.stringify({ app: 'ax-devil', api: ${JSON.stringify(apiVersion)}, development: true, pid: process.pid }));
+      });
       server.listen(process.env.PORT, '127.0.0.1', () => fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)));
       process.on('SIGINT', () => { fs.writeFileSync(${JSON.stringify(stoppedFile)}, 'SIGINT'); server.close(() => process.exit(0)); });
     `,
@@ -196,9 +243,10 @@ void posixTest(
       });
       frontend.listen(uiPort, "127.0.0.1");
       await events.once(frontend, "listening");
-      const child = spawn(process.execPath, ["scripts/dev.cjs", "web"], {
+      const child = spawn(process.execPath, ["scripts/dev.cjs", desktop ? "desktop" : "web"], {
         env: {
           ...process.env,
+          PATH: folder, // Never fall back to the real pnpm if the stub is missing.
           XDG_STATE_HOME: folder,
           PORT: String(port),
           UI_PORT: String(uiPort),
@@ -216,22 +264,30 @@ void posixTest(
         output = `${output}${chunk}`;
       });
       try {
-        await waitFor(() => {
-          assert.equal(child.exitCode, null, diagnostics(output));
-          return output.includes("Website:");
-        }, 4000);
-        child.kill(signal);
-        assert.deepEqual(await exited, [0, null], diagnostics(output));
-        assert.equal(fs.readFileSync(stoppedFile, "utf8"), "SIGINT");
+        if (!desktop) {
+          await waitFor(() => {
+            assert.equal(child.exitCode, null, diagnostics(output));
+            return output.includes("Website:");
+          }, 4000);
+          if (terminal) child.kill(action);
+          else
+            await fetch(`http://127.0.0.1:${port}/${action}`, {
+              signal: AbortSignal.timeout(1000),
+            });
+        }
+        const clean = desktop || terminal;
+        assert.deepEqual(await exited, [clean ? 0 : 1, null], diagnostics(output));
+        if (desktop) assert.equal(fs.readFileSync(launchFile, "utf8"), "--dir desktop start");
+        if (clean) assert.equal(fs.readFileSync(stoppedFile, "utf8"), "SIGINT");
         assert.equal(await listening(port), false);
         assert.equal(await listening(uiPort), true);
       } finally {
-        if (child.exitCode === null && child.signalCode === null) {
-          child.kill("SIGTERM");
-          await exited;
+        try {
+          await cleanup(child);
+        } finally {
+          await new Promise((resolve) => frontend.close(resolve));
+          fs.rmSync(folder, { recursive: true, force: true });
         }
-        await new Promise((resolve) => frontend.close(resolve));
-        fs.rmSync(folder, { recursive: true, force: true });
       }
     }
   },

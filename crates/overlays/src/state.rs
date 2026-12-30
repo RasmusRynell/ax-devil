@@ -352,7 +352,9 @@ impl State {
         let Some(slot) = self.sources.get_mut(source) else {
             return;
         };
-        if slot.data_revision != data_revision
+        // A seek can fill the queue from cache during an encode. The worker will revisit it by current rank.
+        if slot.ready.len() >= READY_PER_SOURCE
+            || slot.data_revision != data_revision
             || !slot.window.contains_key(&sample)
             || slot.sent.contains_key(&sample)
             || slot.evicting.contains_key(&sample)

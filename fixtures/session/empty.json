@@ -78,6 +78,76 @@
         }
       }
     },
+    "plugin-reload": {
+      "guest": {
+        "pluginFrontends": [
+          {
+            "id": "demo",
+            "settings": {
+              "mode": "a"
+            },
+            "url": "/plugins/tok2/entry.js"
+          }
+        ],
+        "workspace": {
+          "bookmarks": [],
+          "epoch": 0,
+          "file": null,
+          "items": [],
+          "modified": false,
+          "name": null,
+          "recovered": false,
+          "rows": []
+        }
+      },
+      "owner": {
+        "workspace": {
+          "bookmarks": [],
+          "epoch": 0,
+          "file": null,
+          "items": [],
+          "modified": false,
+          "name": null,
+          "recovered": false,
+          "rows": []
+        }
+      }
+    },
+    "plugin-views": {
+      "guest": {
+        "pluginFrontends": [
+          {
+            "id": "demo",
+            "settings": {
+              "mode": "a"
+            },
+            "url": "/plugins/tok1/entry.js"
+          }
+        ],
+        "workspace": {
+          "bookmarks": [],
+          "epoch": 0,
+          "file": null,
+          "items": [],
+          "modified": false,
+          "name": null,
+          "recovered": false,
+          "rows": []
+        }
+      },
+      "owner": {
+        "workspace": {
+          "bookmarks": [],
+          "epoch": 0,
+          "file": null,
+          "items": [],
+          "modified": false,
+          "name": null,
+          "recovered": false,
+          "rows": []
+        }
+      }
+    },
     "recovered": {
       "guest": {
         "workspace": {
@@ -198,6 +268,7 @@
     {
       "command": {
         "command": {
+          "epoch": 1,
           "type": "keep"
         },
         "type": "workspace"
@@ -208,6 +279,7 @@
     {
       "command": {
         "command": {
+          "epoch": 1,
           "type": "discard"
         },
         "type": "workspace"

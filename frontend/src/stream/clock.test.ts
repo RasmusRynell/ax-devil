@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vite-plus/test";
-import { PlaybackClock, clampSpeed, followFrame, steppedSpeed, type ClockIntent } from "./clock";
+import { PlaybackClock, clampSpeed, steppedSpeed, type ClockIntent } from "./clock";
 import { FrameBuffer } from "./FrameBuffer";
 
 type Frame = { byteLength: number };
@@ -25,7 +25,7 @@ function setup(
   return { clock, buffer, time, tick, load };
 }
 
-describe("clock (B26)", () => {
+describe("clock", () => {
   it("presents every frame of an on-time play and finishes on the last", () => {
     const { clock, tick } = setup();
     clock.play();
@@ -36,7 +36,7 @@ describe("clock (B26)", () => {
     expect(clock.playing).toBe(false);
   });
 
-  it("skips to the frame due now when late, and renders only that one (B31)", () => {
+  it("skips to the frame due now when late, and renders only that one", () => {
     const { clock, tick } = setup();
     clock.play();
     expect(tick()).toBe(0);
@@ -132,7 +132,7 @@ describe("clock (B26)", () => {
   });
 });
 
-describe("clock position (B27, B28)", () => {
+describe("clock position", () => {
   it("restarts at 0 when played from the last frame", () => {
     const { clock, tick } = setup();
     clock.seek(9);
@@ -277,29 +277,20 @@ describe("clock and frames that failed to decode", () => {
   });
 });
 
-describe("followFrame", () => {
-  const times = Float64Array.from({ length: 10 }, (_, id) => id * 40_000);
-  const intent = (patch: Partial<ClockIntent>): ClockIntent => ({
+describe("following a presenter", () => {
+  const intent: ClockIntent = {
     frame: 2,
     playing: true,
     speedCenti: 100,
     atUs: 1_000_000,
-    ...patch,
-  });
+  };
 
-  it("anchors a paused follower on the requested frame, however late it is", () => {
-    expect(followFrame(times, intent({ playing: false }), 9_000_000)).toBe(2);
-  });
-
-  it("skips to the frame due now, at the intent's speed", () => {
-    expect(followFrame(times, intent({}), 1_000_000)).toBe(2);
-    expect(followFrame(times, intent({}), 1_130_000)).toBe(5);
-    expect(followFrame(times, intent({ speedCenti: 200 }), 1_130_000)).toBe(8);
-  });
-
-  it("stays inside the video at both ends", () => {
-    expect(followFrame(times, intent({}), 60_000_000)).toBe(9);
-    expect(followFrame(times, intent({ frame: 50, playing: false }), 0)).toBe(9);
-    expect(followFrame(times, intent({ frame: 0 }), 0)).toBe(0);
+  it("stops at the end instead of restarting when joining late, and takes a newer pause", () => {
+    const { clock, tick } = setup();
+    clock.followFrame(intent, 60_000_000);
+    expect(tick()).toBe(9);
+    expect(clock.playing).toBe(false);
+    clock.followFrame({ ...intent, playing: false }, 61_000_000);
+    expect(tick(1000)).toBe(2);
   });
 });

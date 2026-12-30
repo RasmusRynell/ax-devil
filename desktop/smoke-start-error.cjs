@@ -24,6 +24,7 @@ module.exports.run = async ({ window }) => {
       JSON.stringify({
         version: 1,
         settings: {
+          "scan.on_startup": false,
           "storage.cache_dir": `relative/${"long-folder-name-".repeat(12)}`,
           "camera.password": "MUST-NOT-REACH-DIALOG",
         },

@@ -92,7 +92,6 @@ export interface RunSpec {
 /** A mark with every expression compiled. Absent fields use the mark's defaults. */
 export interface MarkSpec {
   readonly type: MarkName;
-  readonly layer: number;
   /** Position among all marks of the catalog, for counting skipped marks. */
   readonly index: number;
   readonly pointer: string;
@@ -109,7 +108,6 @@ export interface MarkSpec {
 
 /** An ordered group of marks drawn for each entity, or each relation. */
 export interface LayerSpec {
-  readonly index: number;
   readonly feature: Feature | null;
   readonly relations: boolean;
   readonly when: Scalar | null;

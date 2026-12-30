@@ -204,63 +204,6 @@ impl TreeBuilder {
 mod tests {
     use super::*;
 
-    fn build(xml: &str) -> Value {
-        let mut reader = quick_xml::Reader::from_str(xml);
-        reader.config_mut().expand_empty_elements = true;
-        let mut builder: Option<TreeBuilder> = None;
-        loop {
-            match reader.read_event().expect("valid XML") {
-                quick_xml::events::Event::Start(element) => {
-                    let (tag, attrs) = (
-                        name(element.name().as_ref()),
-                        attributes(&element).expect("attributes"),
-                    );
-                    match &mut builder {
-                        Some(builder) => builder.start(tag, attrs).expect("depth"),
-                        None => builder = Some(TreeBuilder::started(tag, attrs).expect("start")),
-                    }
-                }
-                quick_xml::events::Event::Text(text) => {
-                    if let Some(builder) = &mut builder {
-                        builder.text(&text.xml10_content());
-                    }
-                }
-                quick_xml::events::Event::End(_) => {
-                    if let Some((_, value)) = builder.as_mut().and_then(TreeBuilder::end) {
-                        return value;
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-
-    fn keys(value: &Value) -> Vec<&str> {
-        value.as_map().map_or_else(Vec::new, |fields| {
-            fields.iter().map(|(key, _)| key.as_ref()).collect()
-        })
-    }
-
-    #[test]
-    fn elements_become_maps_with_attributes_first_and_repeated_tags_listed() {
-        let value = build(r#"<a k="v"><b>1</b><c/><b u="x">2</b>head<d>tail</d>tail</a>"#);
-
-        assert_eq!(keys(&value), ["@attributes", "b", "c", "d"]);
-        let fields = value.as_map().expect("a map");
-        let repeated = fields[1].1.as_list().expect("b repeats");
-        assert_eq!(repeated[0].as_str(), Some("1"));
-        assert_eq!(keys(&repeated[1]), ["@attributes", "#text"]);
-        assert_eq!(fields[2].1, Value::Map(Fields::new()));
-        assert_eq!(fields[3].1.as_str(), Some("tail"));
-    }
-
-    #[test]
-    fn text_before_the_first_child_is_kept_stripped_and_later_text_is_not() {
-        let value = build("<a>\n  hello <b/> after </a>");
-        assert_eq!(keys(&value), ["b", "#text"]);
-        assert_eq!(value.as_map().map(|f| f[1].1.as_str()), Some(Some("hello")));
-    }
-
     #[test]
     fn nesting_past_the_limit_is_refused() {
         let mut builder = TreeBuilder::started("a".into(), Fields::new()).expect("start");

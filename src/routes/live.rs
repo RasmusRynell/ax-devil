@@ -10,14 +10,22 @@ use crate::{AppState, Failure, session::live::defaults};
 use api_types::{
     Audience, ErrorParams, ErrorWire,
     live::{
-        LiveConnection, LiveOptics, LiveReason, LiveResolutions, ResolutionsRequest, SourcesAnswer,
-        SourcesOverlay, SourcesRequest,
+        LiveConnection, LiveItemRef, LiveOptics, LiveReason, LiveResolutions, ResolutionsRequest,
+        SourcesAnswer, SourcesOverlay, SourcesRequest,
     },
     project,
 };
 use axum::{Json, extract::State, http::StatusCode};
 use foundation::{CancelToken, ErrorCode, Interrupt, UserError};
+use sessions::session::HeldItem;
 use workspace::{Content, Environment, ResolvedCamera, Secret, Source, intake};
+
+/// Resolves an Owner's reference only in the session that sent the camera question.
+pub(super) fn saved_stream(state: &AppState, stream: &LiveItemRef) -> Option<HeldItem> {
+    state
+        .sessions
+        .find_item_in(stream.session.parse().ok()?, stream.item)
+}
 
 /// A camera that did not answer, or answered no: its reason is a code the client words, never the device's text.
 fn camera_failed(reason: LiveReason) -> Failure {
@@ -57,10 +65,14 @@ fn camera(state: &AppState, connection: LiveConnection) -> Result<ResolvedCamera
             Json(project(error, Audience::HOST)),
         )
     };
-    if let Some(held) = like.and_then(|item| state.sessions.find_item(item))
-        && let Source::Live(saved) = &held.item.recipe.source
-    {
-        new.copy_login(saved, &defaults, intake::LoginUse::Discovery)
+    if let Some(like) = like {
+        let Some(Source::Live(saved)) =
+            saved_stream(state, &like).map(|held| held.item.recipe.source)
+        else {
+            let (status, error) = super::not_found("live stream");
+            return Err(super::refuse(Audience::HOST, status, &error));
+        };
+        new.copy_login(&saved, &defaults, intake::LoginUse::Discovery)
             .map_err(|error| invalid(&error))?;
     }
     // A login sent as empty was cleared on purpose, as when an edited stream is saved: no configured one replaces it.
@@ -181,25 +193,23 @@ pub(super) async fn sources(
 
 #[cfg(test)]
 mod tests {
-    use super::{AppState, camera as resolve, defaults};
-    use crate::{
-        access::Policy,
-        plugins::Plugins,
-        test_support::{TestApp, json},
-    };
-    use api_types::live::LiveConnection;
+    use super::{camera as resolve, defaults};
+    use crate::test_support::{TestApp, json};
+    use api_types::live::{LiveConnection, LiveItemRef};
     use axum::{
         body::Body,
         http::{Request, StatusCode},
     };
     use handlers::Handlers;
     use serde_json::{Value, json};
-    use sessions::{CursorOptions, session::Command};
-    use std::sync::Arc;
+    use sessions::{
+        CursorOptions,
+        session::{Command, Handle},
+    };
     use std::time::Duration;
     use tokio::{io::AsyncReadExt, net::TcpListener, time::timeout};
     use workspace::store::DocCommand;
-    use workspace::{Secret, intake};
+    use workspace::{Secret, Source, intake};
 
     fn post(uri: &str, body: &Value) -> Request<Body> {
         Request::builder()
@@ -296,118 +306,107 @@ mod tests {
         }
     }
 
-    /// Another stream of a camera asks the camera with that stream's saved login, for the person at this machine and
-    /// the same camera only. The configured password is also the person at this machine's: another principal asks
-    /// with none, whatever host it names.
     #[tokio::test]
-    async fn a_question_like_a_saved_stream_uses_its_login_for_the_owner_and_the_same_camera_only()
-    {
-        let folder = tempfile::tempdir().unwrap();
-        let settings = settings::Settings::load(&folder.path().join("default.json")).unwrap();
-        let cache = folder.path().join("cache");
-        let videos = crate::video_cache::start(&settings, &cache);
-        let (_stop, stopping) = tokio::sync::watch::channel(false);
-        let state = AppState::new(
-            Arc::new(settings),
-            Policy::Local(sessions::Secret::generate()),
-            videos,
-            stopping,
-            Plugins::fixed(Handlers::built_in()),
-            &cache,
-        );
+    async fn a_question_like_a_saved_stream_uses_the_login_of_that_session_and_camera() {
+        let test = TestApp::new();
+        let state = &test.state;
         state
             .settings
             .update("camera.password", |_| Some("CONFIGURED-PASSWORD".into()))
             .unwrap();
         let configured = defaults(&state.settings.state());
-        let saved = intake::live(
-            intake::NewLive {
-                host: Some("cam.local".into()),
-                username: Some("root".into()),
-                password: Some(Secret::new("SAVED-PASSWORD")),
-                ..intake::NewLive::default()
-            },
-            &configured,
-            &Handlers::built_in(),
-        )
-        .unwrap();
-        let like = saved.id;
-        let by_reference = intake::live(
-            intake::NewLive {
-                host: Some("ref.local".into()),
-                username: Some("root".into()),
-                password: Some(Secret::new("$PATH")),
-                ..intake::NewLive::default()
-            },
-            &configured,
-            &Handlers::built_in(),
-        )
-        .unwrap();
-        let like_reference = by_reference.id;
-        let session = state
-            .sessions
-            .create(CursorOptions::default(), Default::default())
-            .unwrap();
-        session
-            .command(Command::Content(DocCommand::AddItems {
-                items: vec![saved, by_reference],
-                open: false,
-            }))
-            .unwrap();
-
-        let password = |host: &str, like| {
+        let stream = |host: &str, password: &str| {
+            intake::live(
+                intake::NewLive {
+                    host: Some(host.into()),
+                    username: Some("root".into()),
+                    password: Some(Secret::new(password)),
+                    ..intake::NewLive::default()
+                },
+                &configured,
+                &Handlers::built_in(),
+            )
+            .unwrap()
+        };
+        let open = |items| {
+            let session = state
+                .sessions
+                .create(CursorOptions::default(), Default::default())
+                .unwrap();
+            session
+                .command(Command::Content(DocCommand::AddItems {
+                    items,
+                    open: false,
+                }))
+                .unwrap();
+            session
+        };
+        // Open the same saved workspace in two windows, then give one copy a different password.
+        let saved = stream("cam.local", "SAVED-PASSWORD");
+        let by_reference = stream("ref.local", "$PATH");
+        let mut copy = saved.clone();
+        let Source::Live(recipe) = &mut copy.recipe.source else {
+            unreachable!()
+        };
+        recipe.password = Secret::new("SECOND-PASSWORD");
+        let id = saved.id;
+        let reference = by_reference.id;
+        let first = open(vec![saved, by_reference]);
+        let second = open(vec![copy]);
+        let in_session = |session: &Handle, item| LiveItemRef {
+            session: session.session().to_string(),
+            item,
+        };
+        let password = |host: &str, like, password| {
             let connection = LiveConnection {
                 host: Some(host.into()),
+                password,
                 like,
                 ..LiveConnection::default()
             };
-            resolve(&state, connection)
+            resolve(state, connection)
                 .unwrap()
                 .login
                 .map(|login| login.password.expose().to_owned())
         };
-        let default = password("cam.local", None);
+        let like = Some(in_session(&first, id));
+        let default = password("cam.local", None, None);
         assert_eq!(default.as_deref(), Some("CONFIGURED-PASSWORD"));
         assert_eq!(
-            password("cam.local", Some(like)).as_deref(),
+            password("cam.local", like.clone(), None).as_deref(),
             Some("SAVED-PASSWORD")
         );
-        assert_eq!(password("other.local", Some(like)), default);
-        // An edit sends a cleared password as empty: the saved literal it was never sent comes back, but the
-        // configured one never replaces it.
-        let cleared = |host: &str, like| {
-            let connection = LiveConnection {
-                host: Some(host.into()),
-                password: Some(Secret::default()),
-                like,
-                ..LiveConnection::default()
-            };
-            resolve(&state, connection)
-                .unwrap()
-                .login
-                .map(|login| login.password.expose().to_owned())
-        };
         assert_eq!(
-            cleared("cam.local", Some(like)).as_deref(),
+            password("cam.local", Some(in_session(&second, id)), None).as_deref(),
+            Some("SECOND-PASSWORD")
+        );
+        assert_eq!(password("other.local", like.clone(), None), default);
+        // An empty edit keeps a saved literal on the same host, but must never reapply defaults or references.
+        let cleared = Some(Secret::default());
+        assert_eq!(
+            password("cam.local", like.clone(), cleared.clone()).as_deref(),
             Some("SAVED-PASSWORD")
         );
-        assert_eq!(cleared("other.local", Some(like)).unwrap_or_default(), "");
-        // A saved reference comes back for another stream of that camera (no password given), but not over a
-        // password an edit cleared.
-        let reference = |given: Option<Secret>| {
-            let connection = LiveConnection {
-                host: Some("ref.local".into()),
-                password: given,
-                like: Some(like_reference),
-                ..LiveConnection::default()
-            };
-            resolve(&state, connection)
-                .unwrap()
-                .login
-                .map(|login| login.password.expose().to_owned())
+        assert_eq!(
+            password("other.local", like, cleared.clone()).unwrap_or_default(),
+            ""
+        );
+        let like = Some(in_session(&first, reference));
+        assert_eq!(
+            password("ref.local", like.clone(), None),
+            Some(std::env::var("PATH").unwrap())
+        );
+        assert_eq!(password("ref.local", like, cleared).unwrap_or_default(), "");
+
+        let missing = LiveConnection {
+            host: Some("ref.local".into()),
+            like: Some(in_session(&second, reference)),
+            ..LiveConnection::default()
         };
-        assert_eq!(reference(None), Some(std::env::var("PATH").unwrap()));
-        assert_eq!(reference(Some(Secret::default())).unwrap_or_default(), "");
+        assert!(matches!(
+            resolve(state, missing),
+            Err((StatusCode::NOT_FOUND, _))
+        ));
     }
 
     #[tokio::test]
@@ -415,23 +414,27 @@ mod tests {
         let test = TestApp::new();
         let camera_end = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = camera_end.local_addr().unwrap().port();
-        let silent = tokio::spawn(async move {
-            let (mut connection, _) = camera_end.accept().await.unwrap();
-            let mut buffer = [0; 4096];
-            // The question arrives, and the camera says nothing until the client hangs up.
-            while connection.read(&mut buffer).await.unwrap() > 0 {}
-        });
-
         let asked = test.send(post(
             "/api/live/resolutions",
             &json!({ "connection": camera(port) }),
         ));
-        assert!(timeout(Duration::from_millis(300), asked).await.is_err());
-
-        timeout(Duration::from_secs(10), silent)
-            .await
-            .expect("the connection closed with the request")
-            .unwrap();
+        let receive = async {
+            let (mut socket, _) = camera_end.accept().await.unwrap();
+            socket.read_u8().await.unwrap();
+            socket
+        };
+        // Drop the route future only once the silent camera has received the question.
+        let mut connection = tokio::select! {
+            _ = asked => panic!("the camera did not answer"),
+            socket = timeout(Duration::from_secs(3), receive) => socket.expect("no camera request"),
+        };
+        timeout(
+            Duration::from_secs(2),
+            connection.read_to_end(&mut Vec::new()),
+        )
+        .await
+        .expect("the camera connection outlived its request")
+        .unwrap();
     }
 
     /// `PATH` stands for any variable: a reference reads the environment.

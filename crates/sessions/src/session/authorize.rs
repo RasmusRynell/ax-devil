@@ -56,6 +56,8 @@ pub enum Refusal {
     AlreadySharing,
     /// The Content is not open, not resolved, or not at the generation asked for.
     ContentUnavailable,
+    /// A lane in the edited playlist shares a name or slot with a derived lane.
+    LaneNameConflict,
     /// The seat or the Session holds as many streams as it may.
     TooManyStreams,
     /// The ticket is unknown, expired, used, or bound to something that no longer exists.
@@ -77,6 +79,7 @@ impl fmt::Display for Refusal {
             Self::NotSharing => "the session is not shared",
             Self::AlreadySharing => "the session is already shared",
             Self::ContentUnavailable => "that content is not open",
+            Self::LaneNameConflict => "a playlist lane and a derived lane share a name or ID",
             Self::TooManyStreams => "too many streams",
             Self::BadTicket => "that ticket is not valid",
             Self::Link => "that link is no longer valid",

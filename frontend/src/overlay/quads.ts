@@ -4,7 +4,8 @@
  *
  * A quad's ten 4-byte fields: x, y (top-left before padding), w, h, radius and stroke (atlas u, v for glyphs),
  * dash period (0 solid), kind, fill and pen (premultiplied RGBA bytes). Only lines rotate: they use the radius and
- * stroke fields for their unit axis and the unused pen for their dash phase. Quads hold the
+ * stroke fields for their unit axis and the unused pen for their dash phase. Triangles store their three
+ * corners in the first six fields and twice the signed area in the dash field. Quads hold the
  * shape itself; the vertex shader pads shape quads by `PAD` on every side for the edge antialiasing, glyphs not.
  */
 
@@ -16,7 +17,7 @@ export const PAD = 1;
 export const DASH_PERIOD = 6;
 
 /** What a quad draws, read by the fragment shader. */
-export const Kind = { rect: 0, ellipse: 1, line: 2, glyph: 3, roundLine: 4 } as const;
+export const Kind = { rect: 0, ellipse: 1, line: 2, glyph: 3, roundLine: 4, triangle: 5 } as const;
 /** One of `Kind`. */
 export type Kind = (typeof Kind)[keyof typeof Kind];
 
@@ -47,11 +48,6 @@ export class QuadWriter {
 
   clear(): void {
     this.#length = 0;
-  }
-
-  /** Drops the quads written after the first `count`. */
-  truncate(count: number): void {
-    this.#length = Math.min(this.#length, count * QUAD_FLOATS);
   }
 
   push(
@@ -274,7 +270,5 @@ export function path(
  * the filled edge may move in.
  */
 export const FILL_VERTEX_FLOATS = 6;
-/** Floats before a fill block's vertices: the corner count, the premultiplied RGBA word and the measure. */
-export const FILL_HEADER_FLOATS = 3;
-/** A triangle carries the same fill header, three (x, y, dx, dy) corners and their three inset limits. */
-export const TRIANGLE_FLOATS = FILL_HEADER_FLOATS + 15;
+/** Before the vertices: corner count, premultiplied RGBA, thickness and number of preceding quads. */
+export const FILL_HEADER_FLOATS = 4;

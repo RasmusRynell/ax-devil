@@ -249,23 +249,22 @@ impl Manifest {
         for field in &mut lenient.fields {
             field.required = false;
         }
+        let kept = self.settings.compatible_overrides(raw);
+        if kept.len() != raw.len() {
+            tracing::warn!(
+                "Plugin '{}': ignoring incompatible stored settings",
+                self.id
+            );
+        }
         lenient
-            .validate(raw)
-            .or_else(|error| {
-                tracing::warn!(
-                    "Plugin '{}': stored settings ignored: {}",
-                    self.id,
-                    error.reason
-                );
-                lenient.validate(&Settings::new())
-            })
+            .validate(&kept)
             .map_err(|error| ManifestError::new("settings", error.reason))
     }
 
     /// What to store of `values` the user gave for the plugin's settings: refused when they do not fit the form, and
     /// otherwise only what the form declares and the user set. A default is not stored, so a changed default reaches
     /// whoever never chose a value.
-    pub fn stored_settings(&self, values: Settings) -> Result<Settings, UserError> {
+    pub(crate) fn stored_settings(&self, values: Settings) -> Result<Settings, UserError> {
         self.settings.validate(&values).map_err(|error| {
             let invalid = UserError::new(ErrorCode::PluginInvalid, error.reason);
             match error.location {

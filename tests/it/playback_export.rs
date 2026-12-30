@@ -9,6 +9,7 @@ use api_types::playback::{
     ExportRequestWire, ExportStateWire, IngestWire, LaneStatusWire, ServerMessage,
 };
 use ax_devil::{exports::ExportService, plugins::Plugins};
+use catalogs::{CatalogId, Library};
 use common::{
     Backend, Viewer, WAIT,
     export_kit::{files, finished, serve_lanes, state_of, until},
@@ -22,10 +23,7 @@ use handler_api::{
 };
 use handlers::Handlers;
 use media::{FrameIndex, VideoInput};
-use scene::{
-    BoundingBox, Coverage, Entity, EntityId, FilterPolicy, Geometry, MatchBasis, Observation,
-    Scene, SceneTime, TimeSlice,
-};
+use scene::{Coverage, FilterPolicy, MatchBasis, Scene, SceneTime, TimeSlice};
 use sessions::{
     CursorOptions,
     session::{Access, Command, Control, Reply},
@@ -36,13 +34,14 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicUsize, Ordering},
         mpsc,
     },
     time::Duration,
 };
+use tokio::sync::oneshot;
 
-/// Reads a `.gate` file as two samples, then keeps reading until the test drops its sender.
+/// Publishes samples until the test drops its sender.
 struct Gate(Mutex<mpsc::Receiver<()>>, Spec);
 
 impl Gate {
@@ -88,24 +87,18 @@ impl Decoder for Gate {
             coverage: Coverage::Sparse,
             metadata: Vec::new(),
         });
-        // The store publishes at most every 250 ms, so the first samples take that long to become readable.
-        std::thread::sleep(Duration::from_millis(260));
-        for key in 0..2 {
-            let time = SceneTime::Frame(key);
-            let mut entity = Entity::new(EntityId::from(key));
-            let shape = BoundingBox::new(0.1, 0.1, 0.2, 0.2).expect("a box");
-            entity.push_observation(Observation::new(time, Geometry::Box(shape)));
-            let scene = Scene::new(TimeSlice::at(time))
-                .with_entities(vec![entity])
-                .expect("one clock");
-            let _ = sink.sample(scene, OnEqualKey::Merge);
-        }
         let release = self.0.lock().expect("release lock");
-        while !matches!(
-            release.recv_timeout(Duration::from_millis(20)),
-            Err(mpsc::RecvTimeoutError::Disconnected)
-        ) {
+        for key in 0.. {
             cancel.check()?;
+            let scene = Scene::new(TimeSlice::at(SceneTime::Frame(key)));
+            if sink.sample(scene, OnEqualKey::Merge).is_break()
+                || !matches!(
+                    release.recv_timeout(Duration::from_millis(20)),
+                    Err(mpsc::RecvTimeoutError::Timeout)
+                )
+            {
+                break;
+            }
         }
         Ok(DecodeSummary {
             warnings: Vec::new(),
@@ -125,15 +118,20 @@ const MP4: ExportFormatWire = ExportFormatWire::Mp4 {
 #[derive(Default)]
 struct Renders {
     made: AtomicUsize,
-    /// The first picture waits until the test lets it go.
-    hold: AtomicBool,
-    waiting: AtomicBool,
+    pause: Mutex<Option<Pause>>,
     setups: Mutex<Vec<RenderSetup>>,
+}
+
+/// Wait for the first picture and hold it until the test releases it or unwinds.
+struct Pause {
+    started: oneshot::Sender<CancelToken>,
+    release: mpsc::Receiver<()>,
 }
 
 /// Draws flat grey at the size of the video.
 struct Grey {
     renders: Arc<Renders>,
+    cancel: CancelToken,
     output: Output,
     submitted: VecDeque<u64>,
 }
@@ -151,9 +149,9 @@ impl Renderer for Grey {
     }
 
     fn receive(&mut self) -> Result<Pixels, UserError> {
-        self.renders.waiting.store(true, Ordering::SeqCst);
-        while self.renders.hold.load(Ordering::SeqCst) {
-            std::thread::sleep(Duration::from_millis(2));
+        if let Some(pause) = self.renders.pause.lock().unwrap().take() {
+            let _ = pause.started.send(self.cancel.clone());
+            let _ = pause.release.recv_timeout(WAIT);
         }
         let (w, h) = (64, 48);
         Ok(Pixels {
@@ -169,21 +167,23 @@ impl Renderer for Grey {
 }
 
 async fn backend(renders: &Arc<Renders>) -> Backend {
-    backend_reading(renders, Handlers::built_in()).await
+    backend_reading(renders, Handlers::built_in(), Library::built_in()).await
 }
 
-async fn backend_reading(renders: &Arc<Renders>, handlers: Handlers) -> Backend {
+async fn backend_reading(renders: &Arc<Renders>, handlers: Handlers, catalogs: Library) -> Backend {
     let renders = Arc::clone(renders);
-    let exports = ExportService::with_renderer(Arc::new(move |_| {
+    let exports = ExportService::with_renderer(Arc::new(move |cancel| {
         renders.made.fetch_add(1, Ordering::SeqCst);
         Ok(Box::new(Grey {
             renders: Arc::clone(&renders),
+            cancel: cancel.clone(),
             output: Output::I420,
             submitted: VecDeque::new(),
         }))
     }));
     Backend::start_with(false, Plugins::fixed(handlers), |state| {
-        state.exports = Arc::new(exports)
+        state.catalogs = Arc::new(catalogs);
+        state.exports = Arc::new(exports);
     })
     .await
 }
@@ -205,10 +205,15 @@ async fn holding_a_lane_over(
     let mut viewer = backend.viewer().await;
     viewer.open(&added.ticket(), None).await;
     viewer.opened().await;
-    let [served] = &serve_lanes(&mut viewer, false, &[(0, CATALOG)]).await[..] else {
+    let lane = serve_lane(&mut viewer).await;
+    (viewer, lane, added)
+}
+
+async fn serve_lane(viewer: &mut Viewer) -> ExportLaneWire {
+    let [served] = &serve_lanes(viewer, false, &[(0, CATALOG)]).await[..] else {
         unreachable!("one lane")
     };
-    let lane = ExportLaneWire {
+    ExportLaneWire {
         lane: 0,
         catalog: CatalogRefWire {
             id: CATALOG.into(),
@@ -225,8 +230,7 @@ async fn holding_a_lane_over(
         },
         policy_revision: 1,
         data_revision: Some(served.data),
-    };
-    (viewer, lane, added)
+    }
 }
 
 fn export(job: u32, lane: ExportLaneWire, last: u64, path: &Path) -> ClientMessage {
@@ -244,8 +248,14 @@ fn export(job: u32, lane: ExportLaneWire, last: u64, path: &Path) -> ClientMessa
 async fn an_owner_exports_what_it_holds_and_a_request_that_differs_from_it_is_refused_before_anything_starts()
  {
     let renders = Arc::new(Renders::default());
-    let backend = backend(&renders).await;
-    let (mut viewer, lane, _added) = holding_a_lane(&backend).await;
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("night.json");
+    let original =
+        r#"{"schema":4,"name":"Night","description":"","vars":{},"rules":[],"layers":[]}"#;
+    fs::write(&file, original).unwrap();
+    let library = Library::with_folder(folder.path().to_path_buf());
+    let backend = backend_reading(&renders, Handlers::built_in(), library.clone()).await;
+    let (mut viewer, mut lane, _added) = holding_a_lane(&backend).await;
     let out = tempfile::tempdir().unwrap();
     let path = out.path().join("clip.mp4");
 
@@ -270,6 +280,33 @@ async fn an_owner_exports_what_it_holds_and_a_request_that_differs_from_it_is_re
     }
     assert_eq!(renders.made.load(Ordering::SeqCst), 0, "nothing started");
 
+    // Both documents reached this viewer. It is still drawing the first because the second cannot compile.
+    let id = CatalogId::User("night.json".into());
+    viewer
+        .send(&ClientMessage::Catalog {
+            id: id.to_string(),
+            replace: None,
+        })
+        .await;
+    let delivered = |message| match message {
+        ServerMessage::Catalog {
+            id,
+            revision,
+            document: Some(text),
+            ..
+        } => Some((CatalogRefWire { id, revision }, text)),
+        _ => None,
+    };
+    let (good, served) = until(&mut viewer, delivered).await;
+    assert_eq!(served, original);
+    let broken = r#"{"schema":4,"name":"Night","layers":null}"#;
+    fs::write(&file, broken).unwrap();
+    library.reread(&id);
+    let (newer, served) = until(&mut viewer, delivered).await;
+    assert_eq!(served, broken);
+    assert_eq!(newer.id, good.id);
+    assert!(newer.revision > good.revision);
+    lane.catalog = good;
     viewer.send(&export(5, lane, 2, &path)).await;
     let (progress, ended) = finished(&mut viewer, 5).await;
     assert_eq!(ended, ExportStateWire::Done);
@@ -288,10 +325,7 @@ async fn an_owner_exports_what_it_holds_and_a_request_that_differs_from_it_is_re
         panic!("one export, one setup");
     };
     assert_eq!(setup.lanes[0].source, Some(0), "the lane draws its file");
-    assert!(
-        setup.lanes[0].catalog.contains("\"layers\""),
-        "the served text"
-    );
+    assert_eq!(setup.lanes[0].catalog, original);
 }
 
 #[tokio::test]
@@ -299,7 +333,7 @@ async fn an_export_waits_for_a_lane_that_is_still_being_read_to_finish() {
     let (release, released) = mpsc::channel::<()>();
     let gate = Handlers::built_in().with_decoders([Arc::new(Gate::new(released)) as _]);
     let renders = Arc::new(Renders::default());
-    let backend = backend_reading(&renders, gate).await;
+    let backend = backend_reading(&renders, gate, Library::built_in()).await;
     let slow = backend.folder.path().join("slow.gate");
     fs::write(&slow, "rows\n").unwrap();
     let (mut viewer, lane, _added) = holding_a_lane_over(&backend, slow).await;
@@ -330,7 +364,7 @@ async fn an_export_waits_for_a_lane_that_is_still_being_read_to_finish() {
 async fn a_watcher_may_not_export() {
     let renders = Arc::new(Renders::default());
     let backend = backend(&renders).await;
-    let (_owner, lane, added) = holding_a_lane(&backend).await;
+    let (_owner, _lane, added) = holding_a_lane(&backend).await;
     added
         .owner
         .command(Command::Control(Control::Share {
@@ -350,6 +384,7 @@ async fn a_watcher_may_not_export() {
     let mut watcher = backend.viewer().await;
     watcher.open(&ticket.to_string(), None).await;
     watcher.opened().await;
+    let lane = serve_lane(&mut watcher).await;
     let out = tempfile::tempdir().unwrap();
 
     watcher
@@ -366,29 +401,30 @@ async fn a_watcher_may_not_export() {
 
 #[tokio::test]
 async fn closing_the_socket_cancels_the_export_and_removes_its_temporary_file() {
-    let renders = Arc::new(Renders::default());
-    renders.hold.store(true, Ordering::SeqCst);
+    let (started, waiting) = oneshot::channel();
+    let (resume, release) = mpsc::channel();
+    let renders = Arc::new(Renders {
+        pause: Mutex::new(Some(Pause { started, release })),
+        ..Renders::default()
+    });
     let backend = backend(&renders).await;
     let (mut viewer, lane, _added) = holding_a_lane(&backend).await;
     let out = tempfile::tempdir().unwrap();
     viewer
         .send(&export(1, lane, 40, &out.path().join("clip.mp4")))
         .await;
-    tokio::time::timeout(WAIT, async {
-        while !renders.waiting.load(Ordering::SeqCst) {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    })
-    .await
-    .expect("the export reaches its first picture");
+    let cancel = tokio::time::timeout(WAIT, waiting)
+        .await
+        .expect("the export reaches its first picture")
+        .unwrap();
     assert_eq!(files(out.path()).len(), 1, "the temporary file exists");
 
     drop(viewer);
-    // The viewer's decode threads end after its export was cancelled, so the picture may go now.
-    backend.wait_for_workers(0).await;
-    renders.hold.store(false, Ordering::SeqCst);
-
     tokio::time::timeout(WAIT, async {
+        while !cancel.is_cancelled() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        drop(resume);
         while !files(out.path()).is_empty() {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }

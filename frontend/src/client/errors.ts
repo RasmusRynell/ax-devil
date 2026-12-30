@@ -39,6 +39,8 @@ export const REFUSALS: Record<RefusalCode, string> = {
   NotSharing: "The session is not shared.",
   AlreadySharing: "The session is already shared.",
   ContentUnavailable: "That video is not open.",
+  LaneNameConflict:
+    "A playlist lane and a derived lane share a name or ID. Select different entries or add the playlist as a new item.",
   TooManyStreams: "Too many videos are open.",
   BadTicket: "The backend refused to open that video.",
   Link: "That link is no longer valid.",

@@ -1,7 +1,6 @@
 //! The one place that turns what the user chose into workspace items. Dialogs, the command line and drops all
 //! come through here, so they accept and refuse the same input.
 
-use crate::credentials::Environment;
 use crate::item::{
     OverlayRecipe, PlaylistRecipe, Recipe, Source, VideoRecipe, WorkspaceItem, absolute_paths,
     check_settings, decoder_options, not_installed,
@@ -228,22 +227,8 @@ pub fn playlist(
     })
 }
 
-/// `item` labelled `label`: the one rule for naming an item the user named. An empty label, or exactly
-/// the item's current default name, clears the label so the default shows. The default is read
-/// in `env`, the environment of whoever names the item: a live stream on a `$NAME` host has the variable's value for
-/// its default (the host as typed under a literal environment), or `Live stream` while that is unset or no plain host.
-/// Only this clears a label; everywhere else an empty label is the one sign of an unnamed item.
-pub fn with_label(item: WorkspaceItem, label: Option<&str>, env: &Environment) -> WorkspaceItem {
-    let default = WorkspaceItem {
-        label: String::new(),
-        ..item.clone()
-    }
-    .display_name_in(env);
-    with_label_as(item, label, &default)
-}
-
-/// [`with_label`] against the default name `default` the namer is allowed to know: what its own view of the unnamed
-/// item is called, so that clearing a label tells it nothing it could not read.
+/// Names `item` with `label`. An absent label or one matching the sender's own view of the default name clears
+/// the stored label, so that clearing a label tells the sender nothing they could not read.
 pub fn with_label_as(item: WorkspaceItem, label: Option<&str>, default: &str) -> WorkspaceItem {
     let unnamed = WorkspaceItem {
         label: String::new(),

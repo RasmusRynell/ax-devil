@@ -27,18 +27,23 @@ async fn the_scan_at_launch_signs_in_with_the_saved_logins_as_the_settings_say()
             &path,
             format!(
                 r#"{{"version": 1, "settings": {{"scan.on_startup": {on}, "scan.sign_in": {sign_in},
-                "scan.logins": [{{"user": "root", "password": "first"}}, {{"user": "root", "password": "second"}}]}}}}"#
+                "scan.logins": [
+                    {{"user": "root", "password": "$PATH"}},
+                    {{"user": "root", "password": "$ecret!"}},
+                    {{"user": "viewer", "password": "$AX_DEVIL_TEST_UNSET_SCAN_PASSWORD"}}
+                ]}}}}"#
             ),
         )
         .unwrap();
         settings::Settings::load(&path).unwrap().state()
     };
     scan_on_startup(&network, &state(true, true));
-    let both = vec![
-        ("root".to_owned(), "first".to_owned()),
-        ("root".to_owned(), "second".to_owned()),
+    let logins = vec![
+        ("root".to_owned(), std::env::var("PATH").unwrap()),
+        ("root".to_owned(), "$ecret!".to_owned()),
+        ("viewer".to_owned(), String::new()),
     ];
-    assert_eq!(next(&mut requests).await, Some((ScanLoad::Startup, both)));
+    assert_eq!(next(&mut requests).await, Some((ScanLoad::Startup, logins)));
     scan_on_startup(&network, &state(true, false));
     assert_eq!(
         next(&mut requests).await,
@@ -77,16 +82,6 @@ fn the_saved_range_is_scanned_as_the_variable_it_names_holds_it() {
     };
     assert!(!refused.reason.contains("$PATH"), "{}", refused.reason);
     assert_eq!(refused.location, Some(Location::field("scan.range")));
-}
-
-#[test]
-fn only_a_whole_name_reference_in_a_scan_login_expands() {
-    let lookup = |name: &str| (name == "AX_DEVIL_TARGET_PASS").then(|| "pw".to_owned());
-    assert_eq!(expand("$AX_DEVIL_TARGET_PASS", lookup), "pw");
-    assert_eq!(expand("$UNSET", lookup), "");
-    for literal in ["$1A", "$A-B", "$ecret!", "$"] {
-        assert_eq!(expand(literal, lookup), literal);
-    }
 }
 
 fn found_signed_in(index: usize) -> Found {

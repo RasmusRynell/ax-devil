@@ -114,21 +114,8 @@ async fn unsaved_work_survives_the_window_and_one_window_holds_a_copy_at_a_time(
     assert!(copies(folder.path()).is_empty());
     assert_eq!(newest_recent(folder.path()), Some(saved.clone()));
 
-    // Leaving with an unsaved edit keeps a copy of it.
-    owner.say(add_video(3)).await;
-    owner.say(json!({"type": "leave"})).await;
-    // Whole, listed, and let go of by the ended session, so the next backend can take it.
-    let unsaved = RecoveryFolder::new(folder.path().join("unsaved"));
-    eventually("the copy of the second edit", || {
-        let copy = copies(folder.path()).pop();
-        copy.as_deref().and_then(items_in) == Some(2)
-            && newest_recent(folder.path()) == copy
-            && copy.is_some_and(|copy| unsaved.claim(&copy).is_ok())
-    })
-    .await;
-
     // The next backend starts from that copy, still modified and offered Keep or Discard.
-    let copy = copies(folder.path()).remove(0);
+    let copy = leave_with_edit(&mut owner, folder.path()).await;
     let address = backend(folder.path(), Some(Launch::Restore)).await;
     let mut window = Socket::own(&address, None).await;
     let restored = doc(&mut window, |ws| ws["recovered"] == true).await;
@@ -204,7 +191,12 @@ async fn unsaved_work_survives_the_window_and_one_window_holds_a_copy_at_a_time(
     assert_eq!(items_in(&copy), Some(2));
 
     // Discard goes back to the saved file and deletes the copy, before it is acknowledged.
-    window.say(workspace(1, json!({"type": "discard"}))).await;
+    window
+        .say(workspace(
+            1,
+            json!({"type": "discard", "epoch": restored["epoch"]}),
+        ))
+        .await;
     let (outcome, reopened) = settle(&mut window, 1, |ws| ws["recovered"] == false).await;
     assert_eq!(outcome, json!({"status": "ok"}));
     assert_eq!(reopened["items"].as_array().unwrap().len(), 1);
@@ -246,22 +238,7 @@ async fn recovery_failure_does_not_prevent_replacement() {
         let target = folder.path().join(format!("other{SUFFIX}"));
         workspace_files::save(&workspace::Workspace::default(), &target).unwrap();
         let address = backend(folder.path(), None).await;
-        let mut owner = Socket::own(&address, None).await;
-        let session = owner
-            .until("welcome message", |message| message["type"] == "welcome")
-            .await["session"]
-            .clone();
-        let mut second = Socket::connect(&address, "/api/session").await;
-        second
-            .say(
-                json!({"type": "hello", "auth": {"type": "attach", "session": session, "serverPassword": crate::common::LOCAL_KEY},
-            "cursors": {"show": true, "share": true}}),
-            )
-            .await;
-        let seat = second
-            .until("seat message", |message| message["type"] == "seat")
-            .await;
-        assert_eq!(seat["access"], "owner");
+        let (mut owner, mut second) = owners(&address).await;
         for (seq, command) in [
             (2, json!({"type": "new"})),
             (4, json!({"type": "open", "path": target})),
@@ -299,7 +276,8 @@ async fn recovery_failure_does_not_prevent_replacement() {
 #[tokio::test]
 async fn save_as_replaces_another_file_only_when_allowed() {
     let folder = tempfile::tempdir().unwrap();
-    let other = folder.path().join(format!("other{SUFFIX}"));
+    // Both Save As dialogs preserve the spelling of an existing suffix.
+    let other = folder.path().join("other.AX-Devil.Workspace");
     std::fs::write(&other, "someone else's").unwrap();
     let address = backend(folder.path(), None).await;
     let mut owner = Socket::own(&address, None).await;
@@ -404,7 +382,7 @@ async fn a_launch_handed_to_the_running_backend_starts_the_next_window() {
     window.say(workspace(1, save)).await;
     assert_eq!(ack(&mut window, 1).await, json!({"status": "ok"}));
     let open = HandOff::of(&Launch::Open {
-        path: saved,
+        path: saved.clone(),
         workspace: None,
     })
     .unwrap();
@@ -416,14 +394,20 @@ async fn a_launch_handed_to_the_running_backend_starts_the_next_window() {
     .await;
     let mut next = Socket::own(&address, None).await;
     let opened = doc(&mut next, |ws| {
-        ws["items"].as_array().is_some_and(|i| i.len() == 1)
+        ws["items"][0]["resolution"]["status"] == "Resolved"
     })
     .await;
+    assert_eq!(opened["file"], json!(saved));
+    assert_eq!(opened["items"][0]["id"], started["items"][0]["id"]);
     assert_eq!(opened["modified"], false);
     next.say(add_video(1)).await;
-    assert_eq!(ack(&mut next, 1).await, json!({"status": "ok"}));
-    assert_eq!(
-        session_client::get(&address, "/api/favorites", crate::common::LOCAL_KEY).await,
-        json!([])
-    );
+    let (outcome, _) = settle(&mut next, 1, |ws| {
+        ws["items"].as_array().map(Vec::len) == Some(2)
+    })
+    .await;
+    assert_eq!(outcome, json!({"status": "ok"}));
+    // Saving the original window still writes just its one item.
+    window.say(workspace(2, json!({"type": "save"}))).await;
+    assert_eq!(ack(&mut window, 2).await["status"], "ok");
+    assert_eq!(items_in(&saved), Some(1));
 }

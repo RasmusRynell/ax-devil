@@ -6,6 +6,15 @@ use foundation::{CancelToken, ErrorCode, Interrupt};
 use handlers::Handlers;
 use std::path::Path;
 
+/// Applies a command the store should accept. Refusal tests use the fallible store call directly.
+#[track_caller]
+pub(super) fn apply(
+    state: &WorkspaceState,
+    command: DocCommand,
+) -> (WorkspaceState, Vec<ResolveJob>) {
+    super::apply(state, command).unwrap()
+}
+
 pub(super) fn item(path: &Path) -> WorkspaceItem {
     crate::intake::video(path, &[], &Handlers::built_in()).unwrap()
 }

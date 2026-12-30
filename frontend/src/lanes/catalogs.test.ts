@@ -36,12 +36,10 @@ describe("catalogs", () => {
       let reply!: (response: Response) => void;
       vi.stubGlobal(
         "fetch",
-        vi.fn(
-          () =>
-            new Promise<Response>((resolve) => {
-              reply = resolve;
-            }),
-        ),
+        () =>
+          new Promise<Response>((resolve) => {
+            reply = resolve;
+          }),
       );
       const pending = catalogs.validate(id, () => true);
       if (httpFirst) {
@@ -81,11 +79,15 @@ describe("catalogs", () => {
       catalogs.receive(id, 8, catalogDocument("tracking"));
       expect(catalogs.compiledRevision(id)).toBe(8);
       expect(catalogs.get(id)).toMatchObject({ catalog: { name: "Tracking" } });
+      const deleted = catalogs.validate(id, () => true);
+      catalogs.receive(id, 10, null);
+      reply(Response.json({ revision: 9, document: catalogDocument() }));
+      await expect(deleted).rejects.toThrow(`There is no catalog ${id}`);
+      expect(catalogs.compiledRevision(id)).toBe(8);
     }
   });
 
-  it("retains the drawing but reports withdrawal after the last Owner lend, then accepts restoration", async () => {
-    vi.stubGlobal("window", { sessionStorage: { getItem: () => null } });
+  it("retains the drawing but reports withdrawal after the last Owner lend, then accepts restoration", () => {
     const { catalogs } = held();
     const lanes = new LaneCatalogs(catalogs, () => "built-in:standard");
     const id = feed.initial.id;
@@ -97,26 +99,12 @@ describe("catalogs", () => {
     expect(drawing).toBeDefined();
     receive(feed.oneOwner);
     expect(lanes.resolve(0, id).problem).toBeUndefined();
-    let reply!: (response: Response) => void;
-    vi.stubGlobal(
-      "fetch",
-      () =>
-        new Promise<Response>((resolve) => {
-          reply = resolve;
-        }),
-    );
-    const pending = catalogs.validate(id, () => true);
-    const rejected = expect(pending).rejects.toThrow(`There is no catalog ${id}`);
     receive(feed.withdrawn);
     expect(lanes.resolve(0, id)).toEqual({
       catalog: drawing,
       pending: false,
       problem: `There is no catalog ${id}`,
     });
-    // A pre-withdrawal HTTP reply cannot restore availability.
-    reply(Response.json(feed.initial));
-    await rejected;
-    expect(lanes.resolve(0, id).problem).toBe(`There is no catalog ${id}`);
     receive(feed.restored);
     expect(lanes.resolve(0, id).problem).toBeUndefined();
     expect(catalogs.compiledRevision(id)).toBe(feed.initial.revision);
@@ -145,24 +133,17 @@ describe("catalogs", () => {
       problem: "The file is larger than 1 MiB",
     });
 
-    catalogs.receive("user:a.json", 5, catalogDocument(), null);
-    const mended = catalogs.get("user:a.json");
-    expect(mended.state === "ready" && mended.problem).toBeUndefined();
-  });
-
-  it("keeps the last compile when a document is hostile instead of throwing", () => {
-    const { catalogs } = held();
-    catalogs.get("user:a.json");
-    catalogs.receive("user:a.json", 1, catalogDocument(), null);
-    const good = catalogs.get("user:a.json");
-    if (good.state !== "ready" || !good.catalog) throw new Error("no compile");
+    // An excessively nested condition also reports a diagnostic and leaves the drawing in place.
     const document = JSON.parse(catalogDocument());
     document.rules = [{ when: `${"(".repeat(1000)}true${")".repeat(1000)}`, set: {} }];
-    expect(catalogs.receive("user:a.json", 2, JSON.stringify(document), null)).toBe(true);
+    catalogs.receive("user:a.json", 5, JSON.stringify(document));
     expect(catalogs.get("user:a.json")).toMatchObject({
       catalog: good.catalog,
       problem: expect.stringContaining("/rules/0/when"),
     });
+    catalogs.receive("user:a.json", 6, catalogDocument());
+    const mended = catalogs.get("user:a.json");
+    expect(mended.state === "ready" && mended.problem).toBeUndefined();
   });
 
   it("keeps the revision it draws and exports from when the listing says the catalog is gone or failing", () => {
@@ -178,19 +159,45 @@ describe("catalogs", () => {
     expect(catalogs.compiledRevision(listed.id)).toBe(3);
   });
 
-  it("asks again for every catalog it holds when a connection opens, and lists what the backend offers", () => {
+  it("keeps drawing across reconnects but exports only after the new feed confirms a valid document", () => {
+    const { catalogs } = held();
+    const id = "user:night.json";
+    catalogs.get(id);
+    catalogs.receive(id, 4, catalogDocument("classic"));
+    catalogs.open([]);
+    expect(catalogs.get(id)).toMatchObject({ catalog: { name: "Classic" } });
+    expect(catalogs.compiledRevision(id)).toBeUndefined();
+    catalogs.receive(id, 4, catalogDocument("classic"));
+    expect(catalogs.compiledRevision(id)).toBe(4);
+    catalogs.open([]);
+    catalogs.receive(id, 4, BROKEN);
+    expect(catalogs.get(id)).toMatchObject({
+      catalog: { name: "Classic" },
+      problem: expect.any(String),
+    });
+    expect(catalogs.compiledRevision(id)).toBeUndefined();
+    catalogs.receive(id, 5, catalogDocument("tracking"));
+    expect(catalogs.compiledRevision(id)).toBe(5);
+  });
+
+  it("keeps the fallback loading across a full selection change and returns its slot after delivery", () => {
     const { asked, catalogs } = held();
-    catalogs.get("built-in:standard");
-    catalogs.get("user:a.json");
-    catalogs.receive("built-in:standard", 1, catalogDocument(), null);
-    const listing = [{ id: "built-in:standard", name: "Standard", description: "" }];
-    catalogs.open(listing);
-    expect(asked).toEqual(["built-in:standard", "user:a.json", "built-in:standard", "user:a.json"]);
-    expect(catalogs.listing).toBe(listing);
-    // The answer that repeats what it holds does not compile again.
-    expect(catalogs.receive("built-in:standard", 1, catalogDocument(), null)).toBe(false);
-    const pushed = [...listing, { id: "user:a.json", name: "A", description: "" }];
-    catalogs.list(pushed);
-    expect(catalogs.listing).toBe(pushed);
+    let ids = Array.from({ length: 64 }, (_, n) => `user:${n}.json`);
+    const fallback = "built-in:standard";
+    const follow = () => catalogs.follow(ids, ids, fallback);
+    follow();
+    catalogs.get(fallback);
+    follow();
+    expect(asked).toEqual([...ids, fallback]);
+    // All 64 selections change while the initial fallback request is still in the server's queue.
+    ids = ids.map((_, n) => `user:new-${n}.json`);
+    follow();
+    expect(asked.at(-1)).toBe(fallback);
+    catalogs.receive(fallback, 1, catalogDocument());
+    follow();
+    catalogs.receive(ids[0], 2, null);
+    follow();
+    expect(catalogs.get(fallback)).toMatchObject({ catalog: { name: "Standard" } });
+    expect(asked.slice(65)).toEqual([...ids, fallback, ids[0]]);
   });
 });

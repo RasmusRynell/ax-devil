@@ -7,7 +7,7 @@ use std::{
 };
 
 use foundation::UserError;
-use scene::{Fields, Scene, Value};
+use scene::{EntityId, Fields, Operation, Scene, Value};
 
 /// A generation's readers share each miss, but never hold the cache lock over a read or encode.
 pub(crate) struct SharedCache<V>(Mutex<Shared<V>>);
@@ -134,12 +134,13 @@ impl<V: Clone> Lru<V> {
     }
 }
 
-/// An estimate of the memory a Scene holds: the sizes of its values plus the text and lists they own. It leans high
-/// (no allocator slack is subtracted) so the cache stays under its budget.
+/// An estimate of the memory a Scene holds: the sizes of its values plus the text and lists they own.
+/// Each reference to a shared id counts its full allocation.
 pub(crate) fn footprint(scene: &Scene) -> usize {
     let mut bytes = size_of::<Scene>() + fields(scene.debug()) + fields(scene.values());
     for entity in scene.entities() {
-        bytes += size_of::<scene::Entity>() + entity.id().as_str().len() + 16;
+        bytes += size_of::<scene::Entity>() + id_bytes(entity.id());
+        bytes += entity.end_reason.as_ref().map_or(0, |reason| reason.len());
         bytes += entity
             .images
             .iter()
@@ -163,8 +164,25 @@ pub(crate) fn footprint(scene: &Scene) -> usize {
         }
     }
     bytes += size_of_val(scene.events());
-    bytes += scene.relations().len() * (size_of::<scene::EntityRelation>() + 32);
+    for event in scene.events() {
+        bytes += event.involved_entity_ids().map(id_bytes).sum::<usize>();
+        bytes += match &event.operation {
+            Operation::Note { text } => text.len(),
+            Operation::Merge { sources, .. } => size_of_val(sources.as_slice()),
+            Operation::Split { targets, .. } => size_of_val(targets.as_slice()),
+            Operation::Delete { .. } | Operation::Rename { .. } => 0,
+        };
+    }
+    bytes += size_of_val(scene.relations());
+    for relation in scene.relations() {
+        bytes += relation.kind().len() + id_bytes(relation.source()) + id_bytes(relation.target());
+    }
     bytes
+}
+
+fn id_bytes(id: &EntityId) -> usize {
+    // Text plus the strong and weak reference counts of the Arc.
+    id.as_str().len() + 2 * size_of::<usize>()
 }
 
 fn fields(fields: &Fields) -> usize {

@@ -3,8 +3,11 @@
 use std::ops::ControlFlow;
 
 use foundation::{CancelToken, Interrupt, Warning};
-use handler_api::{DecodeSummary, Header, OnEqualKey, SceneSink, Settings};
-use scene::{Classification, Entity, Geometry, Scene, SceneTime, Score, Value};
+use handler_api::{
+    DecodeError, DecodeSummary, Header, Input, OnEqualKey, Record, SceneSink, Settings,
+};
+use scene::{Geometry, Scene, SceneTime, Score};
+use serde_json::Value as Json;
 
 use crate::common;
 
@@ -23,32 +26,18 @@ fn decode_with(text: &str, options: &Settings) -> (Vec<Scene>, DecodeSummary) {
         options,
         &CancelToken::new(),
     );
-    let summary = match result {
-        Ok(summary) => summary,
-        Err(Interrupt::Failed(error)) => panic!("decode failed: {error}"),
-        Err(Interrupt::Cancelled) => panic!("decode was cancelled"),
-    };
-    (scenes, summary)
+    (scenes, result.expect("valid MOT file"))
 }
 
 fn decode(text: &str) -> (Vec<Scene>, DecodeSummary) {
     decode_with(text, &options(1920, 1080))
 }
 
-fn entity<'a>(scene: &'a Scene, id: &str) -> &'a Entity {
-    scene
-        .entities()
+fn warning_lines(reasons: &[String]) -> Vec<&str> {
+    reasons
         .iter()
-        .find(|entity| entity.id() == id)
-        .unwrap_or_else(|| panic!("no entity {id}"))
-}
-
-fn first_class(entity: &Entity) -> &Classification {
-    &entity.observations()[0].classifications[0]
-}
-
-fn attribute<'a>(class: &'a Classification, name: &str) -> Option<&'a Value> {
-    class.attribute(name)
+        .map(|reason| reason.split_once(':').unwrap().0)
+        .collect()
 }
 
 fn near(actual: f64, expected: f64) {
@@ -77,12 +66,10 @@ fn rows_are_grouped_into_ascending_frames_and_unsupported_rows_skipped() {
     };
     assert_eq!(warning.problem, "Skipped 4 of 7 rows");
     assert!(warning.more_reasons);
-    let lines: Vec<_> = warning
-        .reasons
-        .iter()
-        .map(|reason| reason.split(':').next().unwrap_or(""))
-        .collect();
-    assert_eq!(lines, ["line 4", "line 5", "line 7"]);
+    assert_eq!(
+        warning_lines(&warning.reasons),
+        ["line 4", "line 5", "line 7"]
+    );
 }
 
 #[test]
@@ -108,7 +95,7 @@ fn boxes_are_normalized_by_the_image_size_options() {
     for width in [640, 1280] {
         let (scenes, summary) = decode_with(text, &options(width, 480));
         assert!(summary.warnings.is_empty());
-        let observation = &entity(&scenes[0], "2").observations()[0];
+        let observation = &scenes[0].entity("2").unwrap().observations()[0];
         let Geometry::Box(bounds) = &observation.geometry else {
             panic!("MOT boxes are boxes");
         };
@@ -138,44 +125,55 @@ fn the_image_size_is_a_required_option() {
     assert!(form.validate(&options(640, 480)).is_ok());
 }
 
-#[test]
-fn ground_truth_has_class_visibility_and_mark_but_no_score_or_confidence() {
-    let (scenes, _) = decode("1,2,32,24,64,48,0,7,0.25\n");
-    let class = first_class(entity(&scenes[0], "2"));
-
-    assert_eq!(class.class_type, "static_person");
-    assert_eq!((class.score, class.confidence), (None, None));
-    assert_eq!(attribute(class, "gt_mark"), Some(&Value::Int(0)));
-    assert_eq!(
-        attribute(class, "visibility_ratio"),
-        Some(&Value::Float(0.25))
-    );
-    assert_eq!(attribute(class, "source"), Some(&Value::Str("gt".into())));
+fn box_coordinates(document: &mut Json) -> impl Iterator<Item = &mut Json> {
+    document["scenes"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .flat_map(|scene| scene["entities"].as_array_mut().unwrap())
+        .flat_map(|entity| entity["observations"].as_array_mut().unwrap())
+        .flat_map(|observation| observation["geometry"]["box"].as_array_mut().unwrap())
 }
 
 #[test]
-fn untracked_detections_are_separate_entities_and_scores_are_never_confidences() {
-    let text = "1,-1,992.1,463.1,68.6,184.1,2.3092,-1,-1,-1\n\
-                1,-1,767.4,462.1,45.4,125.1,-0.5,-1,-1,-1\n\
-                1,-1,608.9,467.8,42.9,95,0.9\n";
-    let (scenes, _) = decode(text);
+fn ground_truth_and_detections_match_the_reference_scenes_and_skipped_lines() {
+    for (input, reference, warnings) in [
+        (
+            include_str!("../../../../fixtures/oracle/mot/gt.txt"),
+            include_str!("../../../../fixtures/oracle/mot/gt.scenes.json"),
+            include_str!("../../../../fixtures/oracle/mot/gt.warning.json"),
+        ),
+        (
+            include_str!("../../../../fixtures/oracle/mot/det.txt"),
+            include_str!("../../../../fixtures/oracle/mot/det.scenes.json"),
+            include_str!("../../../../fixtures/oracle/mot/det.warning.json"),
+        ),
+    ] {
+        let (scenes, summary) = decode_with(input, &options(640, 480));
+        let mut actual = scene::serial::to_json(&scenes);
+        let mut expected: Json = serde_json::from_str(reference).unwrap();
+        // Only box arithmetic may differ in the last bits. Compare everything else exactly.
+        for (got, want) in box_coordinates(&mut actual).zip(box_coordinates(&mut expected)) {
+            near(got.as_f64().unwrap(), want.as_f64().unwrap());
+            *got = want.clone();
+        }
+        assert_eq!(actual["scenes"], expected["scenes"]);
+        let [warning] = &summary.warnings[..] else {
+            panic!("expected one skipped-row warning")
+        };
+        let expected: Json = serde_json::from_str(warnings).unwrap();
+        let reasons: Vec<String> = serde_json::from_value(expected["reasons"].clone()).unwrap();
+        assert_eq!(warning.problem, expected["problem"]);
+        assert_eq!(warning.more_reasons, expected["more_reasons"]);
+        assert_eq!(warning_lines(&warning.reasons), warning_lines(&reasons));
+    }
+}
 
-    let entities = scenes[0].entities();
-    assert_eq!(entities.len(), 3);
-    let classes: Vec<_> = entities.iter().map(first_class).collect();
-    assert_eq!(
-        classes
-            .iter()
-            .map(|c| c.score.map(Score::value))
-            .collect::<Vec<_>>(),
-        [Some(2.3092), Some(-0.5), Some(0.9)]
-    );
-    assert!(
-        classes
-            .iter()
-            .all(|c| c.confidence.is_none() && c.class_type == "person")
-    );
-    assert_eq!(entities[1].id(), "untracked:0:1");
+#[test]
+fn a_detection_keeps_its_negative_score() {
+    let (scenes, _) = decode("1,-1,767.4,462.1,45.4,125.1,-0.5,-1,-1,-1\n");
+    let class = &scenes[0].entities()[0].observations()[0].classifications[0];
+    assert_eq!(class.score.map(Score::value), Some(-0.5));
 }
 
 #[test]
@@ -183,39 +181,64 @@ fn a_track_seen_twice_in_a_frame_is_one_entity() {
     let (scenes, _) = decode("3,5,0,0,10,10,0.5\n3,5,20,0,10,10,0.6\n3,6,0,0,10,10,0.5\n");
 
     assert_eq!(scenes[0].entities().len(), 2);
-    assert_eq!(entity(&scenes[0], "5").observations().len(), 2);
+    assert_eq!(scenes[0].entity("5").unwrap().observations().len(), 2);
 }
 
 #[test]
 fn every_class_id_can_be_hidden_by_exactly_one_filter() {
-    let (_, summary) = decode("");
-    for class_id in (1..=13).chain([99]) {
-        let (scenes, _) = decode(&format!("1,1,0,0,64,48,1,{class_id},1.0\n"));
-        let names = [first_class(&scenes[0].entities()[0]).class_type.to_string()];
-        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    for (class_id, expected) in [
+        (1, "show_person"),
+        (2, "show_person_on_vehicle"),
+        (3, "show_car"),
+        (4, "show_bicycle"),
+        (5, "show_motorcycle"),
+        (6, "show_vehicle"),
+        (7, "show_static_person"),
+        (8, "show_distractor"),
+        (9, "show_occluder"),
+        (10, "show_occluder_on_ground"),
+        (11, "show_occluder_full"),
+        (12, "show_reflection"),
+        (13, "show_crowd"),
+        (99, "show_unmapped"),
+        (i64::MIN, "show_unmapped"),
+    ] {
+        let (scenes, summary) = decode(&format!("1,1,0,0,64,48,1,{class_id},1.0\n"));
+        let class = &scenes[0].entities()[0].observations()[0].classifications[0].class_type;
         let hiding: Vec<_> = summary
             .filter
             .options
             .iter()
-            .filter(|option| option.rule.matches(names.iter().copied()))
-            .map(|option| option.id.to_string())
+            .filter(|option| option.rule.matches([class.as_str()]))
+            .map(|option| option.id.as_ref())
             .collect();
-        assert_eq!(hiding.len(), 1, "class {class_id}: {hiding:?}");
+        assert_eq!(hiding, [expected], "class {class_id}");
     }
 }
 
 #[test]
-fn a_cancelled_token_stops_the_decode() {
-    let token = CancelToken::new();
-    token.cancel();
-    let text = "1,1,0,0,1,1,1\n".repeat(5000);
-    let (_, result) = common::run(
+fn cancellation_as_the_document_arrives_stops_decoding_before_output() {
+    struct CancelOnRead<'a>(common::Memory<'a>);
+    impl Input for CancelOnRead<'_> {
+        fn next(
+            &mut self,
+            cancel: &CancelToken,
+        ) -> Result<Option<Record<'_>>, Interrupt<DecodeError>> {
+            let record = self.0.next(cancel)?;
+            cancel.cancel();
+            Ok(record)
+        }
+    }
+
+    let text = format!("1,1,0,0,1,1,1\n{}", "2,1,0,0,1,1,1\n".repeat(5000));
+    let (gave, result) = common::run_input(
         &*common::decoder("MOT_FILE"),
-        text.as_bytes(),
+        &mut CancelOnRead(common::Memory(vec![(0, text.as_bytes())])),
         &options(1920, 1080),
-        &token,
+        &CancelToken::new(),
     );
     assert!(matches!(result, Err(Interrupt::Cancelled)));
+    assert!(gave.scenes.is_empty());
 }
 
 #[test]

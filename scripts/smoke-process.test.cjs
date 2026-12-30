@@ -5,7 +5,16 @@ const os = require("node:os");
 const path = require("node:path");
 const events = require("node:events");
 const { PassThrough } = require("node:stream");
-const { test, posixTest } = require("./test-platform.cjs").platformTests();
+const {
+  platformTests,
+  alive,
+  waitFor,
+  gone,
+  holdWhilePresent,
+  retainOutput,
+  stopFixture,
+} = require("./test-platform.cjs");
+const { test, posixTest } = platformTests();
 const { passed } = require("./smoke-verdict.cjs");
 const { supervise } = require("./smoke-process.cjs");
 const { observe, spawnOwned } = require("./child.cjs");
@@ -18,31 +27,6 @@ const bounded = (promise) =>
       t.unref();
     }),
   ]);
-const alive = (pid) => {
-  try {
-    // A reparented zombie has stopped and cannot receive signals or hold descriptors.
-    if (
-      process.platform === "linux" &&
-      fs.readFileSync(`/proc/${pid}/stat`, "utf8").split(") ")[1].startsWith("Z")
-    )
-      return false;
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    if (["ENOENT", "ESRCH"].includes(error.code)) return false;
-    throw error;
-  }
-};
-async function waitFor(check) {
-  const deadline = Date.now() + 3000;
-  while (!check()) {
-    if (Date.now() >= deadline) throw new Error("probe timed out");
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
-async function gone(pid) {
-  await waitFor(() => !alive(pid));
-}
 async function stopChild(child) {
   if (!child || child.exitCode !== null || child.signalCode !== null) return;
   const exited = events.once(child, "exit");
@@ -50,18 +34,25 @@ async function stopChild(child) {
   await bounded(exited);
 }
 
-function audit(folder) {
+function audit(folder, crashLeaderWith) {
   const log = path.join(folder, "signals");
   const preload = path.join(folder, "audit.cjs");
   fs.writeFileSync(
     preload,
     `
     const fs = require('node:fs');
+    const info = ${JSON.stringify(crashLeaderWith)};
+    // Let the fixture's leader exit itself once its command has published both IDs.
+    if (info && process.send) setInterval(() => {
+      if (fs.existsSync(info) && JSON.parse(fs.readFileSync(info, "utf8")).leader === process.pid)
+        process.exit(1);
+    }, 10).unref();
     const kill = process.kill.bind(process);
-    const alive = (pid) => { try { return kill(pid, 0); } catch (error) { if (error.code === 'ESRCH') return false; throw error; } };
-    const log = (target, signal) => fs.appendFileSync(${JSON.stringify(log)}, \`\${JSON.stringify({ target, signal, caller: process.pid, leaderAlive: alive(target < 0 ? -target : process.pid) })}\\n\`);
+    const log = (target, signal) => fs.appendFileSync(${JSON.stringify(log)}, \`\${JSON.stringify({ target, signal, caller: process.pid })}\\n\`);
     process.kill = (target, signal) => {
       if (signal !== 0) log(target, signal);
+      // Only a live group leader may signal its own group. Block unsafe attempts before the OS sees them.
+      if (target <= 0 && target !== -process.pid) return false;
       return kill(target, signal);
     };
     const proto = require('node:child_process').ChildProcess.prototype;
@@ -70,7 +61,7 @@ function audit(folder) {
   `,
   );
   return {
-    env: { ...process.env, NODE_OPTIONS: `--require=${preload}` },
+    env: { ...process.env, NODE_OPTIONS: `--require=${JSON.stringify(preload)}` },
     read: () =>
       fs.existsSync(log)
         ? fs
@@ -83,84 +74,53 @@ function audit(folder) {
 }
 function assertSafe(signals) {
   for (const entry of signals) {
-    if (entry.target < 0)
+    if (entry.target <= 0)
       assert.equal(
         entry.target,
         -entry.caller,
         `group signal must originate from its live leader: ${JSON.stringify(entry)}`,
       );
-    assert.equal(
-      entry.leaderAlive,
-      true,
-      `group leader must not be retired: ${JSON.stringify(entry)}`,
-    );
   }
 }
 void posixTest(
-  "normal completion audits the launcher too and rejects a post-exit group-signal mutant",
+  "the launcher requires both PASS and a clean exit and never signals a retired group",
   { timeout: 10000 },
   async () => {
-    for (const broken of [false, true]) {
+    for (const [reported, code, expected] of [
+      [true, 0, 0],
+      [true, 23, 1],
+      [false, 0, 1],
+    ]) {
       const folder = fs.mkdtempSync(path.join(os.tmpdir(), "launcher-audit-"));
       const signals = audit(folder);
-      let launcher;
-      try {
-        const scripts = path.join(folder, "scripts");
-        const desktop = path.join(folder, "desktop");
-        fs.mkdirSync(scripts);
-        fs.mkdirSync(desktop);
-        for (const file of ["child.cjs", "smoke-budget.cjs"])
-          fs.copyFileSync(path.join(__dirname, "..", "desktop", file), path.join(desktop, file));
-        for (const file of [
-          "smoke-process.cjs",
-          "child.cjs",
-          "group-leader.cjs",
-          "smoke-verdict.cjs",
-        ]) {
-          let source = fs.readFileSync(path.join(__dirname, file), "utf8");
-          if (broken && file === "smoke-process.cjs") {
-            const guard = '    child.on("exit", () => {\n      if (finished) return;';
-            assert.ok(source.includes(guard), "mutation must reach the normal exit callback");
-            source = source.replace(guard, `${guard}\n      process.kill(-child.pid, "SIGKILL");`);
-          }
-          fs.writeFileSync(path.join(scripts, file), source);
-        }
-        launcher = spawn(
+      const launcher = spawn(
+        process.execPath,
+        [
+          require.resolve("./smoke-process.cjs"),
+          "2",
+          path.join(folder, "result"),
+          "normal-completion",
           process.execPath,
-          [
-            path.join(scripts, "smoke-process.cjs"),
-            "2",
-            path.join(folder, "result"),
-            "normal-completion",
-            process.execPath,
-            "-e",
-            'require("node:fs").writeFileSync(process.env.AX_DEVIL_SMOKE_RESULT, "PASS")',
-          ],
-          { env: signals.env, stdio: ["ignore", "pipe", "pipe"] },
-        );
-        launcher.stdout.resume();
-        launcher.stderr.resume();
+          "-e",
+          `if (${reported}) require("node:fs").writeFileSync(process.env.AX_DEVIL_SMOKE_RESULT, "PASS");
+           process.exitCode = ${code};`,
+        ],
+        { env: signals.env, stdio: ["ignore", "ignore", "pipe"] },
+      );
+      try {
+        let diagnostic = "";
+        launcher.stderr.on("data", (chunk) => {
+          diagnostic = `${diagnostic}${chunk}`;
+        });
         const outcome = await bounded(events.once(launcher, "close"));
+        assert.deepEqual(outcome, [expected, null], diagnostic);
+        if (code !== 0) assert.match(diagnostic, /exit 23 after PASS/);
         const entries = signals.read();
-        if (broken) {
-          assert.ok(
-            entries.some(
-              (entry) => entry.caller === launcher.pid && entry.target < 0 && !entry.leaderAlive,
-            ),
-            "mutant must expose a launcher signal to a retired leader",
-          );
-          assert.throws(
-            () => assertSafe(entries),
-            /group signal must originate|group leader must not be retired/,
-          );
-        } else {
-          assert.deepEqual(outcome, [0, null]);
-          assert.ok(
-            entries.some((entry) => entry.target < 0),
-            "the live leader cleanup must be audited",
-          );
-          assertSafe(entries);
-        }
+        assert.ok(
+          entries.some((entry) => entry.target < 0),
+          "the audit must see group cleanup",
+        );
+        assertSafe(entries);
       } finally {
         await stopChild(launcher);
         fs.rmSync(folder, { recursive: true, force: true });
@@ -176,58 +136,46 @@ for (const escaped of [false, true])
     async () => {
       const folder = fs.mkdtempSync(path.join(os.tmpdir(), "smoke-owner-"));
       const result = path.join(folder, "result");
-      const release = path.join(folder, "release");
       const pidFile = path.join(folder, "pid");
       const signals = audit(folder);
-      let descendant;
       let wrapper;
       try {
-        const verdict = supervise(
-          process.execPath,
-          [
-            "-e",
-            `
-        const fs = require('node:fs');
-        const c = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: ${escaped}, stdio: ['ignore', 1, 2] });
-        fs.watch(${JSON.stringify(folder)}, () => { if (fs.existsSync(${JSON.stringify(release)})) process.exit(0); });
-        fs.writeFileSync(${JSON.stringify(pidFile)}, String(c.pid));
-      `,
-          ],
-          result,
-          {
-            group: "survivor-probe",
-            limitMs: 2500,
-            exitGraceMs: 100,
-            spawner(command, args, options) {
-              wrapper = spawnOwned(command, args, {
-                ...options,
-                env: { ...options.env, NODE_OPTIONS: signals.env.NODE_OPTIONS },
-              });
-              return wrapper;
+        const outcome = await bounded(
+          supervise(
+            process.execPath,
+            [
+              "-e",
+              `${retainOutput(pidFile, escaped)}
+               require("node:fs").writeFileSync(process.env.AX_DEVIL_SMOKE_RESULT, "PASS");`,
+            ],
+            result,
+            {
+              group: "survivor-probe",
+              limitMs: 2500,
+              exitGraceMs: 100,
+              spawner(command, args, options) {
+                wrapper = spawnOwned(command, args, {
+                  ...options,
+                  env: { ...options.env, NODE_OPTIONS: signals.env.NODE_OPTIONS },
+                });
+                return wrapper;
+              },
             },
-          },
+          ),
         );
-        await waitFor(() => fs.existsSync(pidFile));
-        descendant = Number(fs.readFileSync(pidFile, "utf8"));
-        fs.writeFileSync(result, "PASS");
-        fs.writeFileSync(release, "go");
-        const outcome = await bounded(verdict);
+        const descendant = Number(fs.readFileSync(pidFile, "utf8"));
         assertSafe(signals.read());
         if (escaped) {
           assert.equal(outcome.ok, false);
           assert.match(outcome.reason, /survivor-probe.*escaped-session survivor/);
           assert.equal(alive(descendant), true);
-          const before = signals.read();
-          assert.equal(wrapper.kill("SIGKILL"), false);
-          assert.deepEqual(signals.read(), before, "no delayed group signal after completion");
         } else {
           assert.equal(outcome.ok, true, outcome.reason);
           await gone(descendant);
         }
       } finally {
         await stopChild(wrapper);
-        if (descendant && alive(descendant)) process.kill(descendant, "SIGKILL");
-        if (descendant) await gone(descendant);
+        await stopFixture(pidFile);
         fs.rmSync(folder, { recursive: true, force: true });
       }
     },
@@ -249,7 +197,7 @@ void posixTest(
             "-e",
             mode === "signal"
               ? "process.kill(process.pid, 'SIGTERM')"
-              : `process.on("SIGINT", () => {}); require("node:fs").writeFileSync(${JSON.stringify(ready)}, "ready"); setInterval(() => {}, 1000)`,
+              : `process.on("SIGINT", () => {}); require("node:fs").writeFileSync(${JSON.stringify(ready)}, "ready"); setTimeout(() => {}, 10000)`,
           ],
           { env: signals.env, stdio: "pipe" },
         );
@@ -271,6 +219,16 @@ void posixTest(
   },
 );
 
+function heldCommand(info) {
+  return `
+    const fs = require("node:fs");
+    const pending = ${JSON.stringify(`${info}.tmp`)};
+    fs.writeFileSync(pending, JSON.stringify({ leader: process.ppid, command: process.pid }));
+    fs.renameSync(pending, ${JSON.stringify(info)});
+    ${holdWhilePresent(info)}
+  `;
+}
+
 void posixTest(
   "launcher death disconnects IPC and removes the leader and its command",
   { timeout: 5000 },
@@ -287,7 +245,7 @@ void posixTest(
           "-e",
           `
       const { spawnOwned } = require(${JSON.stringify(require.resolve("./child.cjs"))});
-      const child = spawnOwned(process.execPath, ['-e', 'require("node:fs").writeFileSync(${JSON.stringify(info)}, JSON.stringify({ leader: process.ppid, command: process.pid })); setInterval(() => {}, 1000)'], { env: process.env, stdio: 'pipe' });
+      const child = spawnOwned(process.execPath, ['-e', ${JSON.stringify(heldCommand(info))}], { env: process.env, stdio: 'pipe' });
       child.on('error', () => {});
     `,
         ],
@@ -302,13 +260,9 @@ void posixTest(
       await gone(ids.command);
       assertSafe(signals.read());
     } finally {
-      if (launcher && launcher.exitCode === null && launcher.signalCode === null)
-        launcher.kill("SIGKILL");
-      if (ids)
-        for (const pid of Object.values(ids)) {
-          if (alive(pid)) process.kill(pid, "SIGKILL");
-          await gone(pid);
-        }
+      await stopChild(launcher);
+      fs.rmSync(info, { force: true });
+      if (ids) await Promise.all(Object.values(ids).map(gone));
       fs.rmSync(folder, { recursive: true, force: true });
     }
   },
@@ -320,7 +274,7 @@ void posixTest(
   async () => {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), "leader-failure-"));
     const info = path.join(folder, "info");
-    const signals = audit(folder);
+    const signals = audit(folder, info);
     let launcher;
     let ids;
     try {
@@ -333,10 +287,7 @@ void posixTest(
           "owner-failure",
           process.execPath,
           "-e",
-          `
-      require('node:fs').writeFileSync(${JSON.stringify(info)}, JSON.stringify({ leader: process.ppid, command: process.pid }));
-      setInterval(() => {}, 1000);
-    `,
+          heldCommand(info),
         ],
         { env: signals.env, stdio: ["ignore", "pipe", "pipe"] },
       );
@@ -350,18 +301,14 @@ void posixTest(
       });
       await waitFor(() => fs.existsSync(info));
       ids = JSON.parse(fs.readFileSync(info, "utf8"));
-      process.kill(ids.leader, "SIGKILL");
       assert.deepEqual(await bounded(exited), [1, null], output);
       assert.match(output, /cleanup was not confirmed and descendants may remain/);
       assert.equal(alive(ids.command), true);
       assert.deepEqual(signals.read(), [], "a dead leader's numeric group is never targeted");
     } finally {
-      if (ids) {
-        if (alive(ids.command)) process.kill(ids.command, "SIGKILL");
-        await gone(ids.command);
-        await gone(ids.leader);
-      }
       await stopChild(launcher);
+      fs.rmSync(info, { force: true });
+      if (ids) await Promise.all(Object.values(ids).map(gone));
       fs.rmSync(folder, { recursive: true, force: true });
     }
   },
@@ -384,57 +331,35 @@ function fake() {
   return child;
 }
 void test(
-  "deadline is permanent even when its interrupt produces PASS and exit zero",
+  "deadline and forced shutdown fail even with PASS and exit zero",
   { timeout: 3000 },
   async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), "smoke-deadline-"));
-    try {
-      const result = path.join(folder, "result");
+    t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+    for (const reported of [false, true]) {
+      const result = path.join(folder, reported ? "early" : "late");
       const child = fake();
       const signals = [];
       child.kill = (signal) => {
         signals.push(signal);
         if (signal === "SIGTERM") {
-          fs.writeFileSync(result, "PASS");
+          if (!reported) fs.writeFileSync(result, "PASS");
           child.end();
         }
       };
-      const verdict = supervise("fake", [], result, { limitMs: 50, spawner: () => child });
-      t.mock.timers.tick(50);
-      assert.equal((await verdict).ok, false);
+      const verdict = supervise("fake", [], result, {
+        limitMs: reported ? 60000 : 50,
+        spawner: () => child,
+      });
+      if (reported) fs.writeFileSync(result, "PASS");
+      t.mock.timers.tick(1000);
       t.mock.timers.tick(20000);
+      const outcome = await verdict;
+      assert.equal(outcome.ok, false);
+      if (reported) assert.match(outcome.reason, /forced stopping/);
       assert.deepEqual(signals, ["SIGTERM"]);
-    } finally {
-      fs.rmSync(folder, { recursive: true, force: true });
     }
-  },
-);
-void test(
-  "stop twice interrupts and escalates once; early exit and spawn failure settle",
-  { timeout: 3000 },
-  async (t) => {
-    t.mock.timers.enable({ apis: ["setTimeout"] });
-    const child = fake();
-    const signals = [];
-    child.kill = (signal) => {
-      signals.push(signal);
-      if (signal === "SIGKILL") child.end();
-    };
-    const owner = observe(child);
-    const first = owner.stop();
-    assert.equal(owner.stop(), first);
-    t.mock.timers.tick(3000);
-    await first;
-    assert.deepEqual(signals, ["SIGINT", "SIGKILL"]);
-    await owner.stop();
-    const early = fake();
-    early.exitCode = 0;
-    await observe(early).stop();
-    const failed = fake();
-    const observed = observe(failed);
-    failed.emit("error", new Error("spawn failed"));
-    await observed.stop();
   },
 );
 void test("missing executable fails without waiting for pipes", { timeout: 3000 }, async () => {
@@ -461,46 +386,88 @@ void test("verdict requires PASS and neither expired nor stopped on every platfo
 });
 
 void posixTest(
-  "Bash run_group rejects PASS followed by forced stopping",
-  { timeout: 5000 },
-  async () => {
-    const source = fs.readFileSync(path.join(__dirname, "smoke-packaged.sh"), "utf8");
-    const functions = source.slice(
-      source.indexOf("# Signals only"),
-      source.indexOf("# Every group runs"),
+  "a native smoke profile disables startup discovery and clears camera defaults",
+  {},
+  (t) => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), "packaged-profile-"));
+    t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+    const probe = spawnSync(
+      "bash",
+      [
+        "-euc",
+        `
+      source scripts/smoke-group.sh
+      os=mac; profiles="$1"; logs="$1"; run=(unused); flags=(--smoke-test)
+      export AX_DEVIL_TARGET_ADDR=fixture AX_DEVIL_MQTT_BROKER_ADDR=fixture
+      node() {
+        [[ "$XDG_CONFIG_HOME" == "$logs/"* ]] || return 1
+        [[ -z \${AX_DEVIL_TARGET_ADDR:-} && -z \${AX_DEVIL_MQTT_BROKER_ADDR:-} ]] || return 1
+        cat "$XDG_CONFIG_HOME/ax-devil/settings.json"
+      }
+      run_group probe live 1
+      # A failed profile setup must not launch again under the previous group's home.
+      profiles="$1/missing"
+      if run_group broken live 1; then exit 1; fi
+      `,
+        "probe",
+        folder,
+      ],
+      { timeout: 3000, encoding: "utf8", cwd: path.join(__dirname, "..") },
     );
-    const folder = fs.mkdtempSync(path.join(os.tmpdir(), "packaged-predicate-"));
-    try {
+    assert.equal(probe.status, 0, probe.stderr);
+    assert.equal(JSON.parse(probe.stdout).settings["scan.on_startup"], false);
+  },
+);
+
+for (const mapping of ["4000000000", "missing", "invalid"])
+  void posixTest(
+    `Bash rejects a stalled PASS with Windows PID mapping ${mapping}`,
+    { timeout: 5000 },
+    (t) => {
+      const folder = fs.mkdtempSync(path.join(os.tmpdir(), "packaged-predicate-"));
+      t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
       const probe = spawnSync(
         "bash",
         [
           "-c",
           `
-      ${functions}
-      os=win; stop_seconds=10; logs="$1"; run=(bash -c 'echo $$ > "$1/pid"; echo PASS > "$AX_DEVIL_SMOKE_RESULT"; read -r _ < "$1/hold"' bash "$1"); flags=()
+      source scripts/smoke-group.sh || exit 2
+      os=win; stop_seconds=0; logs="$1"; mapping="$2"; flags=(); run=(fixture)
       native() { echo "$1"; }; fresh_home() { :; }
-      export AX_DEVIL_SMOKE_RESULT
-      mkfifo "$1/hold"
       sleep() { /bin/sleep 0.02; }
-      taskkill() { kill -KILL -- "-$pid"; }
+      fixture() {
+        echo PASS > "$AX_DEVIL_SMOKE_RESULT"
+        local deadline=$((SECONDS + 3))
+        while [[ ! -e "$logs/release" && $SECONDS -lt $deadline ]]; do sleep; done
+        [[ -e "$logs/release" ]]
+      }
+      winpid() { [[ $1 == "$pid" && $mapping != missing ]] && echo "$mapping"; }
+      taskkill() { printf '%s\\n' "$@" >> "$logs/calls"; }
       run_group probe probe 100
+      result=$?
+      : > "$logs/release"
+      wait "$pid" || exit 2
+      exit "$result"
     `,
           "probe",
           folder,
+          mapping,
         ],
         { timeout: 3000, encoding: "utf8", cwd: path.join(__dirname, "..") },
       );
       assert.equal(probe.status, 1, `${probe.stdout}${probe.stderr}`);
-      assert.match(probe.stdout, /required forced stopping/);
-      await gone(Number(fs.readFileSync(path.join(folder, "pid"), "utf8")));
-    } finally {
-      const pidFile = path.join(folder, "pid");
-      if (fs.existsSync(pidFile)) {
-        const pid = Number(fs.readFileSync(pidFile, "utf8"));
-        if (alive(pid)) process.kill(pid, "SIGKILL");
-        await gone(pid);
+      const calls = path.join(folder, "calls");
+      if (mapping === "4000000000") {
+        assert.match(probe.stdout, /required forced stopping/);
+        assert.deepEqual(fs.readFileSync(calls, "utf8").trim().split("\n"), [
+          "//F",
+          "//T",
+          "//PID",
+          mapping,
+        ]);
+      } else {
+        assert.match(probe.stdout, /cleanup could not be confirmed/);
+        assert.equal(fs.existsSync(calls), false, "an MSYS job ID must never reach taskkill");
       }
-      fs.rmSync(folder, { recursive: true, force: true });
-    }
-  },
-);
+    },
+  );

@@ -19,6 +19,10 @@ export class AtlasText implements TextSource {
     return this.atlas.generation;
   }
 
+  get overflowed(): boolean {
+    return this.atlas.overflowed;
+  }
+
   get dropOverflow(): boolean {
     return this.atlas.dropOverflow;
   }
