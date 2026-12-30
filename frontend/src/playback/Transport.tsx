@@ -29,6 +29,8 @@ export interface TransportTools {
 }
 
 const BUTTON = "size-row rounded-control";
+const TRANSPORT_FIELD =
+  "border border-canvas-line enabled:hover:border-on-canvas-muted enabled:hover:bg-canvas-hover";
 // Space and Enter activate the focused button, not the shell's play-pause.
 const BUTTON_KEYS = ownKeys(new Set([" ", "Enter"]));
 
@@ -202,7 +204,7 @@ function SpeedPicker({
               <Icon name="chevron-down" />
             </>
           }
-          className="justify-center gap-xs border border-canvas-line px-s hover:border-on-canvas-muted @max-compact:px-xs"
+          className={`${TRANSPORT_FIELD} justify-center gap-xs px-s @max-compact:px-xs`}
         >
           {(close) => (
             <div className="flex flex-col gap-s">
@@ -268,7 +270,7 @@ function FrameField({
         else if (event.key === "Escape") setDraft(null);
       }}
       style={{ "--chars": Math.max(3, String(last).length) } as CSSProperties}
-      className="chars-wide h-row w-0 rounded-control border border-transparent bg-transparent px-xs text-right font-mono text-on-canvas tabular-nums enabled:border-on-canvas-muted enabled:bg-canvas-hover enabled:hover:border-on-canvas focus:border-canvas-accent focus:outline-none disabled:text-on-canvas"
+      className={`${TRANSPORT_FIELD} chars-wide h-row w-0 rounded-control bg-transparent px-xs text-right font-mono text-on-canvas tabular-nums focus-ring-inset disabled:border-transparent`}
     />
   );
 }

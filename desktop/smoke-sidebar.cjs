@@ -1,6 +1,6 @@
 // The smoke test's sidebar scenario: same-named videos get a detail line the search matches, the sidebar's edge drags
 // within its limits, the width survives hiding and showing, and a drag to nothing hides the sidebar. Screenshots in both
-// themes at normal zoom and at 200%.
+// themes at normal zoom and at 150%.
 const { pressShortcut } = require("./shortcut-input.cjs");
 const fit = require("./fit.cjs");
 const assert = require("node:assert/strict");
@@ -23,7 +23,6 @@ const {
 } = require("./smoke-kit.cjs");
 
 const FIXTURE = path.join(SMOKE_ROOT, "fixtures/video/long_gop_h264.mp4");
-const DIVIDER = "document.querySelector('[role=separator][aria-label=\"Resize sidebar\"]')";
 const SIDEBAR = "document.querySelector('aside[aria-label=Sidebar]')";
 
 module.exports.run = async ({ window }) => {
@@ -43,10 +42,10 @@ module.exports.run = async ({ window }) => {
   const rows = "[...document.querySelectorAll('[aria-label=Sidebar] [role=treeitem]')]";
   const clips = `${rows}.filter((r) => r.textContent.startsWith('clip.mp4'))`;
   const width = () => js(`${SIDEBAR}?.getBoundingClientRect().width ?? 0`);
-  // A real drag of the divider by `dx` CSS pixels.
+  // Start on the visible edge, where the panel and video meet.
   const drag = async (dx) => {
     const { x, y } = await js(
-      `(() => { const r = ${DIVIDER}.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`,
+      `(() => { const r = ${SIDEBAR}.getBoundingClientRect(); return { x: r.right, y: r.top + r.height / 2 }; })()`,
     );
     await moveTo(window, x, y);
     const zoom = window.webContents.getZoomFactor();
@@ -89,8 +88,13 @@ module.exports.run = async ({ window }) => {
         );
         await wait(`${dialogButton("Add")}?.matches(':enabled:not([aria-disabled=true])')`);
         await js(`${dialogButton("Add")}.click()`);
-        await wait(
-          `!document.querySelector('dialog') && ${clips}.length === ${site === "north" ? 1 : 2}`,
+        const count = site === "north" ? 1 : 2;
+        await wait(`!document.querySelector('dialog') && ${clips}.length === ${count}`);
+        await wait(`document.querySelectorAll('main [data-lane]').length === ${count}`);
+        assert.equal(
+          await js("document.querySelectorAll('main [data-lane][aria-current=true]').length"),
+          1,
+          "Exactly one picture is current with either one or two panes",
         );
         if (site === "north") {
           await wait("document.querySelector('[aria-label^=\"Pin:\"]')");

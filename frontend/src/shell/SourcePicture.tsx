@@ -89,7 +89,7 @@ export function SourcePicture({
         aria-label={name}
         aria-current={pane?.active}
         aria-disabled={waiting || undefined}
-        className={`relative flex w-full min-w-0 cursor-pointer flex-col overflow-hidden rounded-control text-left focus-ring ${pane?.active ? "after:pointer-events-none after:absolute after:inset-0 after:rounded-control after:border-edge after:border-accent" : ""}`}
+        className="relative flex w-full min-w-0 cursor-pointer flex-col overflow-hidden rounded-control text-left focus-ring picture-edge"
         onClick={(event) => {
           if (!waiting) onShow(event.ctrlKey || event.metaKey);
         }}
@@ -122,9 +122,9 @@ export function SourcePicture({
             <span
               role="img"
               aria-label="Pinned"
-              className="absolute top-s left-s rounded-control bg-canvas-scrim p-s"
+              className="pointer-events-none absolute top-s left-s flex size-icon items-center justify-center rounded-control bg-canvas-scrim p-xs"
             >
-              <Icon name="pin-filled" />
+              <Icon name="pin-filled" className="size-full!" />
             </span>
           )}
           {info.warnings.length > 0 && (

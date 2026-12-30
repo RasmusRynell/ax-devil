@@ -168,8 +168,8 @@ export function Pane({
           event.preventDefault();
           onMenu(event.clientX, event.clientY);
         }}
-        className={`@container/header flex h-bar shrink-0 items-center gap-xs border-b-edge px-xs text-aside ${
-          active ? "border-accent bg-surface text-fg" : "border-line bg-panel text-muted"
+        className={`@container/header flex h-header shrink-0 items-center gap-xs border-b border-line px-xs text-aside ${
+          active ? "bg-surface text-fg" : "bg-panel text-muted"
         }`}
       >
         <div ref={setNavigation} className="peer flex min-w-0 flex-1 items-center empty:hidden" />

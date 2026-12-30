@@ -36,7 +36,7 @@ function measure(panel: HTMLElement | null, dock: Dock): Measured {
  * The divider on the inner edge of the panel that holds it (the media tools, docked right; the sidebar, `left`), a
  * separator that drags and takes arrow keys. `onResize` gets every width on the way and `final` once it is chosen; a
  * drag that ends below half the panel's least width calls `onClose` instead. Home and End go to the least and the
- * most. The divider sits inside the panel's edge; `className` adds to its classes.
+ * most. The sidebar's hairline sits on its border and accepts a drag from either side of it.
  */
 export function PanelDivider({
   label,
@@ -125,7 +125,11 @@ export function PanelDivider({
       onPointerUp={end}
       onPointerCancel={end}
       onLostPointerCapture={end}
-      className={`absolute inset-y-0 ${dock === "right" ? "left-0" : "right-0"} z-10 w-s cursor-col-resize hover:bg-line-strong focus-ring ${className}`}
+      className={`absolute inset-y-0 z-10 cursor-col-resize focus-ring ${
+        dock === "right"
+          ? "left-0 w-s hover:bg-line-strong"
+          : "-right-hairline w-hairline touch-none hover:bg-accent active:bg-accent after:absolute after:inset-y-0 after:-inset-x-s"
+      } ${className}`}
     />
   );
 }

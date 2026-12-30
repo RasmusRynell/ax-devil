@@ -234,7 +234,8 @@ export function FrameDisplay({
             data-chrome-idle=""
             className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${tools ? "@max-tools:hidden" : ""}`}
           >
-            <div data-popover-bounds="" className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
+            {/* The first row has the same gap above it for the active picture as the rows below. */}
+            <div data-popover-bounds="" className="relative mt-xs min-h-0 min-w-0 flex-1">
               <ContextMenu
                 className="absolute inset-0"
                 entries={() => {

@@ -59,7 +59,7 @@ describe("Resizing the sidebar", () => {
     expect(width()).toContain("200px");
   });
 
-  it("keeps a dragged width through hiding and showing the sidebar", async () => {
+  it("keeps the chosen width through hiding the sidebar, including dragging it closed", async () => {
     const { rerender } = render(page(true));
     await act(async () => {});
     fireEvent.pointerDown(divider(), { pointerId: 1, clientX: 300 });
@@ -71,11 +71,7 @@ describe("Resizing the sidebar", () => {
     expect(screen.queryByRole("complementary")).toBeNull();
     rerender(page(true));
     expect(width()).toContain("400px");
-  });
 
-  it("hides the sidebar when a drag ends well below the least width, and keeps the last width", async () => {
-    const { rerender } = render(page(true));
-    await act(async () => {});
     fireEvent.pointerDown(divider(), { pointerId: 1, clientX: 300 });
     fireEvent.pointerMove(divider(), { pointerId: 1, clientX: 250, buttons: 1 });
     fireEvent.pointerMove(divider(), { pointerId: 1, clientX: 50, buttons: 1 });
@@ -83,7 +79,8 @@ describe("Resizing the sidebar", () => {
     fireEvent.pointerUp(divider(), { pointerId: 1, clientX: 50 });
     expect(screen.getByLabelText("open").textContent).toBe("false");
 
+    rerender(page(false));
     rerender(page(true));
-    expect(width()).toContain("200px");
+    expect(width()).toContain("400px");
   });
 });

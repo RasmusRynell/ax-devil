@@ -1,4 +1,4 @@
-import { useEffect, type CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { BookmarksView } from "../bookmarks/BookmarksView";
 import type { SidebarView } from "../generated/api";
 import { SegmentedControl } from "../kit/Chips";
@@ -43,7 +43,9 @@ export function Sidebar({
   onRun: (id: string) => void;
   onAddLive: (seed: AddSeed) => void;
 }) {
-  const [width, setWidth] = useKept<number | null>("sidebar:width", null);
+  // A drag through the minimum to close the panel never commits that intermediate width.
+  const [savedWidth, saveWidth] = useKept<number | null>("sidebar:width", null);
+  const [width, setWidth] = useState(savedWidth);
   const [last, setLast] = useKept<Mode>("sources:mode", "offline");
   const [, setSidebar] = useView("sidebar");
   const canView = useCan("view");
@@ -68,7 +70,10 @@ export function Sidebar({
         label="Resize sidebar"
         dock="left"
         className="max-sm:hidden"
-        onResize={setWidth}
+        onResize={(next, final) => {
+          setWidth(next);
+          if (final) saveWidth(next);
+        }}
         onClose={() => setSidebar((shown) => ({ ...shown, open: false }))}
       />
       <nav

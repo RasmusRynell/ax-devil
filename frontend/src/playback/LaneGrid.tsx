@@ -3,6 +3,7 @@ import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { choicesOf } from "../export/lanes";
 import type { Hidden } from "../viewer/hidden";
 import type { LaneDisplay, Picked, Selection, Viewport } from "../lanes/contract";
+import { PaneActiveContext } from "../viewer/actions";
 import { PaneHeader } from "../viewer/PaneHeader";
 import { OverlayHeader, PictureName } from "./OverlayHeader";
 import { InfoHud } from "./InfoHud";
@@ -136,6 +137,7 @@ export function LaneGrid({
   const { owner } = useAccess();
   const shown = useMemo(() => shownLanes(lanes, hidden, entry), [lanes, hidden, entry]);
   const header = useContext(PaneHeader);
+  const active = useContext(PaneActiveContext);
   const local = !header || only !== null;
   const current = selected ?? shown[0] ?? null;
   const space = local || !row.height ? Infinity : header.width / row.height;
@@ -295,8 +297,9 @@ export function LaneGrid({
           key={lanes[index].label}
           role="group"
           aria-label={caption(index)}
+          aria-current={(active && current === index) || undefined}
           data-lane={index}
-          className={`pointer-events-none absolute flex flex-col items-start overflow-hidden ${cells.length > 1 && current === index ? "ring-(length:--stroke-edge) ring-inset ring-accent" : ""}`}
+          className="pointer-events-none absolute flex flex-col items-start overflow-hidden picture-edge"
           style={{ left: cell.x, top: cell.y, width: cell.width, height: cell.height }}
         >
           {cells.length > 1 && !grouped && (
