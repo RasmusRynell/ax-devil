@@ -106,6 +106,7 @@ export function RecordingReel({
             key={key}
             data-span={key}
             data-index={start + at}
+            className="flow-root"
             onKeyDown={(event) => keyDown(event, row, start + at)}
           >
             {part.kind === "group" ? (

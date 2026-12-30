@@ -21,10 +21,11 @@ module.exports.run = async ({ window }) => {
   await wait(`${add}?.matches(':enabled:not([aria-disabled=true])')`);
   await js(`${add}.click()`);
   await wait(`!document.querySelector('dialog') && ${ROW}`);
+  const outside = () => input("move", 1200, 950);
   const hover = () =>
     withUnfocused(window, async () => {
       await focus(window);
-      await input("move", 1200, 950);
+      await outside();
       const at = await point(window, ROW);
       await input("move", at.x, at.y);
       await wait(CARD);
@@ -36,7 +37,9 @@ module.exports.run = async ({ window }) => {
   ]) {
     await hover();
     await js(`${action}.click()`);
-    await wait(`!${CARD}`);
+    await wait(`!${ROW} && !${CARD}`);
+    // Rebuilding the row under a stationary pointer can trigger a fresh pointerenter.
+    await outside();
     await showSources(window, "List");
     await wait(ROW);
     assert.equal(
