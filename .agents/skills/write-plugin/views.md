@@ -1,22 +1,13 @@
 # Frontend Modules And Commands
 
-A plugin can ship an in-process ES module via `"frontend"` in `ax-devil-plugin.json`, and/or declare `"command"` handlers in `"handlers"`.
+Start from the tested [manifest](../../../fixtures/plugins/derived-demo/ax-devil-plugin.json) and
+[ES module](../../../fixtures/plugins/derived-demo/frontend/index.js). The command's `runs` names a task in
+the same manifest. A frontend-only plugin can omit `program` and use `"handlers": []`. Keep `manifest: 2` and
+`protocol: 3` even for a view with no backend.
 
-```json
-{
-  "id": "my-plugin",
-  "name": "My plugin",
-  "version": "1.0.0",
-  "frontend": "frontend/index.js",
-  "handlers": [
-    {"kind": "command", "id": "export_coco", "title": "Export COCO", "on": "lane", "shortcut": "Ctrl+Alt+E", "runs": "coco"}
-  ]
-}
-```
-
-- `"frontend"` is a relative path inside the plugin directory (`.js` or `.mjs`, no `..` or absolute paths).
-- Files under the frontend entry's parent directory are served at `/plugins/{token}/...` (so `ctx.assetUrl("style.css")` resolves relative to that directory, and backend scripts outside it are not served). When [sharing allows plugin views](../../../docs/architecture/access.md#sessions-and-seats), handle a read-only Guest context too.
-- A plugin with `"frontend"` does not need `"program"` unless it also declares backend handlers (`decoder`, `playlist_resolver`, `task`).
+Put the `frontend` entry (`.js` or `.mjs`) in a dedicated subfolder. Its parent directory is served to the
+page, so keep private files elsewhere. Use `ctx.assetUrl("style.css")` for assets there. Handle a read-only
+Guest context when [sharing allows plugin views](../../../docs/architecture/access.md#sessions-and-seats).
 
 ## Module Lifecycle
 
@@ -44,9 +35,13 @@ export function activate(ctx) {
 
 ## `PluginContext` Surface
 
-The exact contract lives in `frontend/src/plugins/types.ts`. Top-level namespaces:
+[Frontend API 1](../../../frontend/src/plugins/types.ts) is versioned by `ctx.apiVersion`, independently of
+the process protocol. Check optional capabilities before using them. For example, `ctx.viewer.front()?.seek?.(7)`
+can seek a recording when permitted. The same viewer interface is available on a video mount. Its snapshot
+expires on close, entry change or disposal. Subscribe again when the target changes.
 
-- Identity & lifecycle: `pluginId`, `assetUrl(relPath)`, `signal`, `onDispose(fn)`
-- `ui.mount(slot, def)`: `"sidebar"`, `"main"`, `"video"` (overlay over each video viewer), `"ambient"` (full-window layer)
-- `styles`: `addSheet(css)`, `setTokens(tokens)` (auto-restored on dispose)
-- `commands`, `settings`, `state`, `theme`, `workspace`, `viewer`, `tasks`, `files`
+Use `workspace.listSources()` to find open viewers. Bind `watchScenes` to a specific `{ viewer, item, entry, slot }`.
+The callback receives that target and an empty list when it closes. Pass the entry to snapshot requests if several
+are open. `onPlayhead` follows the active viewer's presented picture and reports `null` when none is shown.
+
+Use a local handler id for your own `tasks.run` and `viewer.setLane`, or a qualified id to address another plugin.

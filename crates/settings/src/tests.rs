@@ -375,6 +375,13 @@ fn every_released_settings_file_still_loads() {
 
         let settings = Settings::load(&path).unwrap_or_else(|error| panic!("{name}: {error}"));
         let state = settings.state();
+        if name == "v1.json" {
+            assert_eq!(state.values()["playback.video_cache"], 512);
+            assert_eq!(
+                state.shortcuts(shortcuts::COMMANDS)["save-workspace"].as_deref(),
+                Some("Ctrl+Alt+S")
+            );
+        }
         let again = Patch {
             set: state.values.clone(),
             shortcuts_set: state.shortcuts(shortcuts::COMMANDS),

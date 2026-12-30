@@ -12,7 +12,7 @@ resolvers: installed plugins extend `list-handlers`, `--handler-type`, and `play
 
 1. **Probe what is installed.** Run `ax-devil list-handlers` to list all built-in and plugin overlay decoders
    (`--handler-type`) and playlist resolvers (`playlist <resolver>`). Check the bottom of its output for plugins that
-   failed to load; run `ax-devil plugins list` for details if an expected handler is missing.
+   failed to load. Use provider-qualified ids in scripts so another plugin can reuse the short name.
 2. **Inspect the user's data and choose the narrowest subcommand** (in priority order):
    - Saved `.ax-devil.workspace` file → `ax-devil open <FILE>`
    - Folder matching an installed playlist resolver (dataset, simulator output, paired video/overlay folders) →
@@ -58,11 +58,11 @@ resolvers: installed plugins extend `list-handlers`, `--handler-type`, and `play
 # Single video with explicit decoders and a per-overlay option
 ax-devil local \
   --video /path/to/clip.mp4 \
-  --overlay /path/to/frames.jsonl --handler-type ADF_V1_FRAME \
-  --overlay /path/to/tracks.txt --handler-type MOT_FILE --overlay-option width=1920 --overlay-option height=1080
+  --overlay /path/to/frames.jsonl --handler-type builtin.ADF_V1_FRAME \
+  --overlay /path/to/tracks.txt --handler-type builtin.MOT_FILE --overlay-option width=1920 --overlay-option height=1080
 
 # Paired folders via a built-in playlist resolver (run `ax-devil playlist <resolver> --help` for plugin resolvers)
-ax-devil playlist folder_pair /path/to/videos /path/to/overlays --handler-type ADF_V1_FRAME
+ax-devil playlist builtin.folder_pair /path/to/videos /path/to/overlays --handler-type builtin.ADF_V1_FRAME
 
 # Live camera stream (omit credentials to use saved settings defaults)
 ax-devil live --host 192.0.2.10 --overlay rtsp
