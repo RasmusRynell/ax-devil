@@ -60,8 +60,8 @@ and the rest of the rules: [invariants](invariants.md).
   state, what the window shows of its content: the client owns it and publishes it.
 - Work that discovers files, reads disk, validates, compiles, builds indexes, opens sources or creates shared caches
   belongs behind the owning runtime boundary, never in UI construction.
-- Pixels inside rendered frames (catalogs, sheets, export burn-ins) follow the frame, not the design tokens or theme
-  (UI tokens, zoom and the near-black video surface: [write-ui skill](../../.agents/skills/write-ui/SKILL.md)).
+- The [UI theme](../../.agents/skills/write-ui/SKILL.md) applies around the picture. Pixels inside rendered frames
+  (catalogs, sheets, export burn-ins) are independent of it.
 - Components that own runtime resources have an explicit cleanup contract, and their owner calls it.
 - The UI never blocks on file, network, decode, compile or index work, and never waits by nesting its event loop.
   Finite work runs as cancellable tasks owned by a scope that closes when its owner cleans up; a cancelled task

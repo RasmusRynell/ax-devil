@@ -79,9 +79,6 @@ export function OpenPanes({ pictures, searching }: { pictures: Pictures; searchi
   const { session, opened, active, menu, focus, close } = pictures;
   if (!opened.length) return null;
   const expanded = searching ? peek : !folded;
-  const mixed =
-    opened.some(({ row }) => row.itemKind === "live") &&
-    opened.some(({ row }) => row.itemKind !== "live");
   return (
     <section aria-label="Open">
       <SourceHeading
@@ -99,7 +96,7 @@ export function OpenPanes({ pictures, searching }: { pictures: Pictures; searchi
             session={session}
             onShow={() => focus(id)}
             onMenu={menu.forPane(id)}
-            pane={{ id, active: id === active, pinned, mixed, onClose: close && (() => close(id)) }}
+            pane={{ id, active: id === active, pinned, onClose: close && (() => close(id)) }}
           />
         ))}
     </section>

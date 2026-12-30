@@ -63,7 +63,7 @@ export function TransportBar({
   return (
     <div
       data-transport-bar=""
-      className="@container shrink-0 border-t border-canvas-line bg-canvas text-on-canvas"
+      className="@container video-dock shrink-0 border-t border-canvas-line bg-video-field text-on-canvas"
     >
       {alert && (
         <div className="w-full px-s">
@@ -81,7 +81,7 @@ export function TransportBar({
         role="toolbar"
         aria-label={label}
         data-keeps-chrome="transport"
-        className="flex min-w-0 flex-wrap items-center px-xs @frame-label:gap-x-xs @frame-label:px-s @deck:gap-s @deck:px-m @deck:py-xs"
+        className="flex min-w-0 flex-wrap items-center px-xs @transport-wide:gap-x-xs @transport-wide:px-s @deck:gap-s @deck:px-m @deck:py-xs"
       >
         <div className="flex max-w-full flex-wrap items-center gap-xs">
           <IconButton
@@ -396,9 +396,6 @@ export function Transport({
       right={
         <>
           <span className="inline-flex min-w-0 items-center gap-xs whitespace-nowrap @max-compact:text-small">
-            <span className="hidden pr-xs text-aside text-on-canvas-muted @frame-label:inline">
-              Frame
-            </span>
             <FrameField
               shown={frame}
               last={last}
@@ -416,7 +413,7 @@ export function Transport({
           <output
             aria-label="Time"
             style={{ "--chars": timecode(view.durationUs).length } as CSSProperties}
-            className="chars-wide border border-transparent px-xs text-right font-mono text-on-canvas-muted tabular-nums @frame-label:mx-s @max-deck:text-small"
+            className="chars-wide border border-transparent px-xs text-right font-mono text-on-canvas-muted tabular-nums @transport-wide:mx-s @max-deck:text-small"
           >
             {timeUs === undefined ? "…" : timecode(timeUs)}
           </output>

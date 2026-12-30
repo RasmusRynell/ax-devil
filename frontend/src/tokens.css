@@ -49,7 +49,7 @@
   --color-kind-video: light-dark(#526477, #a8b3bf);
   --color-kind-playlist: light-dark(#6f45c2, #b18cf0);
   --color-kind-lane: light-dark(#607080, #8f9aa6);
-  /* The video surface and the controls over it look the same in both themes: near-black with white controls. */
+  /* Controls drawn over the footage always sit on a dark scrim. */
   --color-canvas: #0e0f10;
   --color-on-canvas: #ffffff;
   --color-on-canvas-muted: #dfe4ec;
@@ -58,11 +58,15 @@
   --color-canvas-line: #ffffff2e;
   --color-canvas-chip: #0e0f10e6; /* the hover chip's scrim: the canvas at alpha 230 */
   --color-canvas-chip-line: #ffffff28; /* and its border: white at alpha 40 */
-  --color-canvas-cached: #ffffff2d; /* the frames the backend holds decoded, on the seek bar */
+  --color-canvas-cached: light-dark(#26344530, #ffffff2d); /* decoded frames on the seek bar */
   --color-canvas-accent: #3994bc;
   --color-on-canvas-success: #5fc27e;
   --color-on-canvas-caution: #f5c451;
   --color-on-canvas-danger: #ff8a80;
+  /* The space around pictures and the docked controls follow the window theme. */
+  --color-video-field: light-dark(#ffffff, var(--color-canvas));
+  --color-video-fg: light-dark(var(--color-fg), var(--color-on-canvas));
+  --color-video-muted: light-dark(var(--color-muted), var(--color-on-canvas-muted));
   /* The dot of the hover chip: one per class, picked by the class name, so a class keeps its color in every session. */
   --color-category-0: #6ea8f7;
   --color-category-1: #e0a35c;
@@ -177,7 +181,7 @@
   --container-tools: 40ch; /* Below this, Media tools takes the whole viewer. */
   --container-compact: 24ch;
   --container-clock: 34ch;
-  --container-frame-label: 48ch; /* Room for the caption alongside the frame field and time. */
+  --container-transport-wide: 48ch; /* Room to space out the playback controls. */
   --container-deck: 68ch;
   --container-hub: 72ch;
   --container-transport: 36ch;
@@ -286,7 +290,19 @@
   min-width: 0;
 }
 
-/* The seek bar over video: a slim rounded track filled to --seek-fill (0 to 1) in the accent, with a thumb that
+/* The dock reuses the on-canvas controls on a solid, themed background. */
+@utility video-dock {
+  --color-on-canvas: var(--color-video-fg);
+  --color-on-canvas-muted: var(--color-video-muted);
+  --color-canvas-hover: light-dark(var(--color-hover), #ffffff24);
+  --color-canvas-line: light-dark(var(--color-line), #ffffff2e);
+  --color-canvas-accent: light-dark(var(--color-accent), #3994bc);
+  --color-on-canvas-success: var(--color-success);
+  --color-on-canvas-caution: light-dark(var(--color-caution), #f5c451);
+  --color-on-canvas-danger: light-dark(var(--color-danger), #ff8a80);
+}
+
+/* The seek bar below video: a slim rounded track filled to --seek-fill (0 to 1) in the accent, with a thumb that
    appears on hover and keyboard focus. The thumb travels inset by half its width, so the fill follows its center. */
 @utility seek-bar {
   display: block;

@@ -1,7 +1,7 @@
 /**
  * Draws decoded frames on a canvas with WebGL2. Planar and semi-planar YUV frames are converted to RGB in a shader
  * from the matrix and range in the frame header; RGBA frames are drawn as they are. The canvas holds one cell per
- * lane: the frame is uploaded once and drawn into every cell, fitted keeping its aspect on a near-black field and
+ * lane: the frame is uploaded once and drawn into every cell, fitted keeping its aspect on the viewer's field and
  * zoomed and panned by the viewer's viewport, and each lane's marks are laid out for its picture and painted over it
  * on the same context. What was drawn also answers where things are: the picture of each cell, the object under a
  * point, the outlines of selected and hovered objects. The export page draws with a fixed device pixel ratio and has
@@ -49,10 +49,10 @@ export class RendererUnavailable extends Error {
 }
 
 /** A color as GL components, 0 to 1. */
-export type Field = { red: number; green: number; blue: number };
+export type Field = { red: number; green: number; blue: number; alpha: number };
 
-/** The viewer's field behind and between the pictures: the canvas token's near-black, `--color-canvas` (#0e0f10). */
-const FIELD: Field = { red: 0x0e / 255, green: 0x0f / 255, blue: 0x10 / 255 };
+/** Let the themed surface show through between pictures, even when playback is paused. */
+const FIELD: Field = { red: 0, green: 0, blue: 0, alpha: 0 };
 
 /** The part of `picture` inside `cell`, in the picture's CSS pixels; null when all of it is, so nothing is culled. */
 function onScreen(picture: CellRect, cell: CellRect, dpr: number): Region | null {
@@ -200,8 +200,8 @@ export class VideoRenderer {
     const gl = this.#gl;
     const { width: canvasWidth, height: canvasHeight } = this.#canvas;
     gl.viewport(0, 0, canvasWidth, canvasHeight);
-    const { red, green, blue } = this.#field;
-    gl.clearColor(red, green, blue, 1);
+    const { red, green, blue, alpha } = this.#field;
+    gl.clearColor(red, green, blue, alpha);
     gl.clearStencil(0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
     this.#placed = [];

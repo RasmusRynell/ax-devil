@@ -46,7 +46,7 @@ export function SourcePicture({
   session: string | null;
   onShow: (side: boolean) => void;
   onMenu: ShowMenu;
-  pane?: { id: number; active: boolean; pinned: boolean; mixed: boolean; onClose?: () => void };
+  pane?: { id: number; active: boolean; pinned: boolean; onClose?: () => void };
   match?: ReactNode;
 }) {
   const { info } = row;
@@ -101,7 +101,7 @@ export function SourcePicture({
           }
         }}
       >
-        <span className="relative flex aspect-video w-full flex-col items-center justify-center overflow-hidden rounded-control bg-canvas text-small text-on-canvas">
+        <span className="relative flex aspect-video w-full flex-col items-center justify-center overflow-hidden rounded-control bg-video-field text-small text-on-canvas">
           {src ? (
             <img
               draggable={false}
@@ -110,7 +110,7 @@ export function SourcePicture({
               className="absolute inset-0 size-full object-contain"
             />
           ) : (
-            <span className="flex w-full flex-col items-center gap-xs px-m text-on-canvas-muted">
+            <span className="flex w-full flex-col items-center gap-xs px-m text-video-muted">
               <Icon name={unavailable ? "triangle-alert" : live ? "video" : "square-play"} />
               {placeholder && <span>{placeholder}</span>}
               {(placeholder || !url) && (
@@ -118,14 +118,13 @@ export function SourcePicture({
               )}
             </span>
           )}
-          {pane && (pane.pinned || pane.mixed) && (
-            <span className="absolute top-s left-s flex items-center gap-xs rounded-control bg-canvas-scrim px-s py-xs">
-              {pane.pinned && (
-                <span role="img" aria-label="Pinned">
-                  <Icon name="pin-filled" />
-                </span>
-              )}
-              {pane.mixed && (live ? "Live" : "Offline")}
+          {pane?.pinned && (
+            <span
+              role="img"
+              aria-label="Pinned"
+              className="absolute top-s left-s rounded-control bg-canvas-scrim p-s"
+            >
+              <Icon name="pin-filled" />
             </span>
           )}
           {info.warnings.length > 0 && (

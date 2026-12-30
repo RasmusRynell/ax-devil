@@ -220,7 +220,7 @@ export function FrameDisplay({
       ref={pane}
       tabIndex={-1}
       data-popover-bounds=""
-      className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-canvas text-on-canvas outline-none @container"
+      className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-video-field text-video-fg outline-none @container"
       onKeyDown={(event) => {
         // An Escape a popup closed is spent, and in fullscreen Escape only leaves it.
         const plain = !event.ctrlKey && !event.altKey && !event.metaKey;

@@ -333,7 +333,7 @@ export function LaneGrid({
         )}
       </OverlayHeader>
       {allHidden(lanes, shown) && (
-        <p role="status" className="m-auto text-on-canvas-muted">
+        <p role="status" className="m-auto text-video-muted">
           All lanes are hidden
         </p>
       )}

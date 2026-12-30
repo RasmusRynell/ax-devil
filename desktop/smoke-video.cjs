@@ -26,8 +26,8 @@ const { transport } = require("./smoke-transport.cjs");
 
 const FIXTURE = path.join(SMOKE_ROOT, "fixtures/video/long_gop_h264.mp4");
 const SHOWN = `Number.parseInt(document.querySelector("input[aria-label=Frame]")?.value ?? "")`;
-/** A pixel this bright is the picture: the field around it is near-black. */
-const LIT = 40;
+/** Frame 12 is grey, clear of the dark and light fields on either side. */
+const CONTRAST = 40;
 
 /**
  * Pauses a video that just opened and steps back to its first frame: an ordinary open starts playing once that frame is
@@ -307,13 +307,13 @@ module.exports.run = async ({ window }) => {
   }
   const grey = brightness(shot, middle.x, middle.y);
   assert.ok(black < 16, `Frame 0 of the video is black, got ${black}`);
-  assert.ok(grey > 40, `Frame 12 must be a visible grey, got ${grey}: the canvas is still black`);
+  const isGrey = (level) => level > CONTRAST && level < 255 - CONTRAST;
+  assert.ok(isGrey(grey), `Frame 12 must be a visible grey, got ${grey}`);
 
   // The pointer anchor lies over the picture itself, not over the bars the canvas keeps around it.
   const edge = (from, to, at) => {
-    const lit = (value) => brightness(shot, ...at(value)) > LIT;
     let value = from;
-    while (value !== to && !lit(value)) value += Math.sign(to - from);
+    while (value !== to && !isGrey(brightness(shot, ...at(value)))) value += Math.sign(to - from);
     return value;
   };
   const left = edge(Math.floor(canvas.left), Math.ceil(canvas.right), (x) => [x, middle.y]);

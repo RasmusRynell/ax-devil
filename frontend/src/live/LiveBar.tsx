@@ -151,7 +151,7 @@ export function LiveBar({
 export function NoPicture({ video }: { video: LiveFeedStatus }) {
   const [state, why] = placeholderLines(video);
   return (
-    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-m p-xl text-center text-on-canvas-muted">
+    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-m p-xl text-center text-video-muted">
       <p className="m-0">{state}</p>
       <p className="m-0">{why}</p>
     </div>

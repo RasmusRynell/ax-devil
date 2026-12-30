@@ -21,16 +21,10 @@ export function Status({
       <div role="alert" className="m-auto flex max-w-full flex-col gap-s p-xl text-center">
         <p className="m-0 font-semibold break-words">{reasonOf(view.failure)}</p>
         {view.failure.location && (
-          <p className="m-0 text-small break-all text-on-canvas-muted">{view.failure.location}</p>
+          <p className="m-0 text-small break-all text-video-muted">{view.failure.location}</p>
         )}
         {onDismiss && (
-          <IconButton
-            icon="x"
-            label="Dismiss"
-            onCanvas
-            onClick={onDismiss}
-            className="self-center"
-          />
+          <IconButton icon="x" label="Dismiss" onClick={onDismiss} className="self-center" />
         )}
       </div>
     );

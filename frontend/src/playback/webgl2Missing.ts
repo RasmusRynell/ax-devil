@@ -1,6 +1,6 @@
 /** Context attributes the video renderer requires from WebGL2, shared with the startup probe. */
 export const WEBGL2_OPTIONS: WebGLContextAttributes = {
-  alpha: false,
+  alpha: true,
   antialias: false,
   stencil: true,
   powerPreference: "high-performance",
