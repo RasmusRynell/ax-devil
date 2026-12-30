@@ -106,7 +106,7 @@ impl Default for Behaviour {
 pub struct Seen {
     pub method: String,
     pub uri: String,
-    pub authorization: Option<String>,
+    pub authorised: bool,
 }
 
 struct Shared {
@@ -282,12 +282,6 @@ async fn serve(socket: TcpStream, shared: Arc<Shared>, index: usize, addr: Socke
     let mut streaming = tokio::task::JoinSet::new();
     let mut nonce = NONCE;
     while let Some(request) = read_request(&mut reader).await {
-        let authorization = request.headers.get("authorization").cloned();
-        shared.seen.lock().expect("lock").push(Seen {
-            method: request.method.clone(),
-            uri: request.uri.clone(),
-            authorization: authorization.clone(),
-        });
         let cseq = request.headers.get("cseq").cloned().unwrap_or_default();
         let base = format!("rtsp://{addr}/axis-media/media.amp");
         let reply = |status: &str, headers: &str, body: &str| {
@@ -300,7 +294,7 @@ async fn serve(socket: TcpStream, shared: Arc<Shared>, index: usize, addr: Socke
         };
         let authorised = !shared.behaviour.login
             || (!shared.behaviour.refuse_later || index == 0)
-                && authorization.as_deref().is_some_and(|header| {
+                && request.headers.get("authorization").is_some_and(|header| {
                     digest::verify(
                         header,
                         Algorithm::Md5,
@@ -309,6 +303,11 @@ async fn serve(socket: TcpStream, shared: Arc<Shared>, index: usize, addr: Socke
                         (&request.method, &request.uri),
                     )
                 });
+        shared.seen.lock().expect("lock").push(Seen {
+            method: request.method.clone(),
+            uri: request.uri.clone(),
+            authorised,
+        });
         let answer = if !authorised {
             reply(
                 "401 Unauthorized",

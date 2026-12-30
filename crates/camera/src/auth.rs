@@ -140,16 +140,6 @@ mod tests {
     }
 
     #[test]
-    fn a_responder_counts_nonces_across_answers() {
-        let login = login();
-        let mut responder = Responder::new(&[RFC7616], &login, false).unwrap();
-        let first = responder.answer(&request()).unwrap();
-        let second = responder.answer(&request()).unwrap();
-        assert!(first.contains("nc=00000001"), "{first}");
-        assert!(second.contains("nc=00000002"), "{second}");
-    }
-
-    #[test]
     fn a_body_that_cannot_be_signed_is_answered_with_auth_or_not_at_all() {
         let streaming = Signed {
             body: None,

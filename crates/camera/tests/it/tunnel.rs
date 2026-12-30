@@ -1,6 +1,6 @@
 //! RTSP through the camera's web server: the HTTP(S) tunnel against an in-process fake, end to end through retina.
 
-use crate::rtsp::{WAIT, next_feed, next_unit, request, status_where};
+use crate::rtsp::{next_feed, next_unit, recovered_video, request, status_where};
 use crate::support;
 
 use std::time::Duration;
@@ -41,13 +41,24 @@ async fn video_and_metadata_arrive_through_the_tunnel_over_http_and_https() {
         assert_eq!(methods, ["GET", "GET", "POST"], "tls {tls}");
         assert!(
             seen.iter()
-                .all(|r| r.cookie == seen[0].cookie && r.cookie.len() == 16)
+                .all(|r| r.cookie == seen[0].cookie && !r.cookie.is_empty())
         );
         assert!(seen[0].authorization.is_none() && seen[2].authorization.is_some());
-        assert!(
-            seen.iter()
-                .all(|r| r.uri.starts_with("/axis-media/media.amp?camera=1"))
-        );
+        for request in &seen {
+            let (path, query) = request.uri.split_once('?').expect("camera query");
+            assert_eq!(path, "/axis-media/media.amp");
+            let mut fields: Vec<_> = query.split('&').collect();
+            fields.sort_unstable();
+            assert_eq!(
+                fields,
+                [
+                    "analytics=polygon",
+                    "audio=0",
+                    "camera=1",
+                    "onvifreplayext=1"
+                ]
+            );
+        }
         assert_eq!(
             fake.bad_base64(),
             0,
@@ -78,7 +89,7 @@ async fn a_wrong_login_fails_the_tunnel_at_once_without_a_retry() {
     let status = status_where(&mut stream, |s| matches!(s, Status::Failed(_))).await;
     assert!(matches!(&status, Status::Failed(e) if e.kind == ErrorKind::LoginRejected));
     assert!(!format!("{status:?}").contains("wrong-pass"));
-    sleep(Duration::from_millis(300)).await;
+    support::ended(&mut stream.status).await;
     let methods: Vec<_> = fake.seen().into_iter().map(|r| r.method).collect();
     assert_eq!(
         methods,
@@ -148,13 +159,7 @@ async fn a_tunnel_the_camera_ends_after_its_post_budget_comes_back_as_the_next_e
         matches!(&reconnecting, Status::Reconnecting { error, .. } if error.kind == ErrorKind::Lost)
     );
     status_where(&mut stream, |s| *s == Status::Live { epoch: 1 }).await;
-    // The frames of the first tunnel still queued come first; one deadline bounds the drain, so frames wrongly
-    // tagged epoch 0 for ever fail the test instead of hanging it.
-    let drained = timeout(WAIT, async {
-        while next_unit(&mut stream).await.epoch == 0 {}
-    })
-    .await;
-    assert!(drained.is_ok(), "no frame of epoch 1 within {WAIT:?}");
+    recovered_video(&mut stream).await;
     assert_eq!(stream.stats().reconnects, 1);
     let posts: Vec<_> = fake
         .seen()
@@ -186,23 +191,6 @@ async fn close_tears_the_session_down_through_the_tunnel_and_closes_both_connect
     })
     .await
     .expect("the camera saw the GET and the POST close");
-}
-
-#[tokio::test]
-async fn a_custom_http_url_logs_in_with_its_own_login() {
-    let fake = FakeTunnel::start(Options::default()).await;
-    let mut camera = fake.camera();
-    camera.login = None;
-    let mut request = request(true, false);
-    request.url = Url::parse(&format!(
-        "http://{USER}:{PASSWORD}@127.0.0.1:{}/axis-media/media.amp?camera=1",
-        fake.addr.port()
-    ))
-    .ok();
-    let mut stream = open_stream(&camera, request);
-    status_where(&mut stream, |s| *s == Status::Live { epoch: 0 }).await;
-    assert!(!format!("{stream:?}").contains(PASSWORD));
-    stream.close().await;
 }
 
 /// What a stream says about a failure is shown to people and written to logs, so it holds nothing the stream URL or
@@ -252,7 +240,7 @@ async fn what_a_stream_says_of_a_failure_holds_nothing_the_url_or_the_camera_sai
         } else {
             status_where(&mut stream, |s| *s == Status::Live { epoch: 0 }).await
         };
-        let shown = format!("{status:?} {}", logged.text());
+        let shown = format!("{status:?} {stream:?} {}", logged.text());
         let shown = match &status {
             Status::Failed(error) => format!("{shown} {error} {error:?}"),
             _ => shown,

@@ -48,13 +48,13 @@ depend on it (`scripts/check-architecture.cjs`). Feature `fake` adds `CameraErro
   and reuses or creates a publisher; `close` (or a terminal failure) removes only a publisher it created and restores
   the saved state, and the status changes after that. The lease is held across broker reconnects. A record is kept
   until its undo succeeded; if the camera cannot be restored the status is `Failed` and says what may remain.
-  A data source the camera does not offer fails the lease as `NotFound` before the camera is touched, and the log says
+  A missing data source fails the lease as `SourceUnavailable` before the camera is touched, and the log says
   which sources it offers instead. Acquisition is never cut short by a close, so `close` may take a few camera timeouts. A camera has one MQTT client,
   so a second `open_mqtt` for it in the same process fails with `ErrorKind::Busy`. A dropped `LiveMessages` logs a
-  warning, as it cannot clean up. A camera whose MQTT client already has a password is refused untouched
-  (`ErrorKind::Unrestorable`): the camera reports it masked, so it could not be put back. A config with this crate's
-  own client id, or the `ax-devil/temp/` one of the Python `ax-devil-mqtt` it replaces, is a leftover of an
-  interrupted run: it is taken over and left inactive. Nothing on the camera tells a leftover from a live lease in
+  warning, as it cannot clean up. Unreadable state or a masked password leaves the camera untouched
+  (`ErrorKind::Unrestorable`) because the client could not be restored. Only generated IDs (`ax-devil-` plus 16
+  lowercase hex digits or Python's `ax-devil/temp/` plus 8) mark an interrupted run. The lease takes over those
+  clients and leaves them inactive. Nothing on the camera tells a leftover from a live lease in
   another process, so `Busy` holds only within one process: two processes (say the app and `probe mqtt`) on one camera
   stop each other's analytics. Broker refusals are typed from rumqttc's `ConnectReturnCode`.
 - DataHub (`open_datahub`, `Device::datahub_topics`): a session token from `wssession.cgi` through `Device`'s login

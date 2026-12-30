@@ -3,7 +3,6 @@
 
 use crate::support;
 
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use camera::{
@@ -38,7 +37,7 @@ fn wrong_password(mut camera: Camera) -> Camera {
 }
 
 #[tokio::test]
-async fn exactly_the_chosen_topic_and_channel_is_subscribed_and_a_quiet_topic_is_not_an_error() {
+async fn exactly_the_chosen_topic_and_channel_is_subscribed() {
     let fake = FakeDataHub::start().await;
     let mut live = open_datahub(&fake.camera(), "chosen", 7);
     assert_eq!(
@@ -55,9 +54,6 @@ async fn exactly_the_chosen_topic_and_channel_is_subscribed_and_a_quiet_topic_is
     );
     assert_eq!(sample.payload.as_ref(), br#"{"connection":0}"#);
 
-    // The topic stays quiet: still live, not failed or reconnecting.
-    tokio::time::sleep(Duration::from_millis(400)).await;
-    assert_eq!(*live.status.borrow(), Status::Live { epoch: 0 });
     let subscriptions = fake.seen(|seen| seen.subscriptions.clone());
     assert_eq!(
         subscriptions,
@@ -69,57 +65,35 @@ async fn exactly_the_chosen_topic_and_channel_is_subscribed_and_a_quiet_topic_is
     live.close().await;
 }
 
-/// How often the first-sample warning is logged by a live connection that behaves `first` and then goes quiet for
-/// 20 s (on a paused clock, once the connection is up).
-async fn first_sample_warnings(first: After) -> usize {
-    let logged = Arc::new(Mutex::new(Vec::new()));
-    let writer = Arc::clone(&logged);
-    let _logging = tracing::subscriber::set_default(
-        tracing_subscriber::fmt()
-            .with_ansi(false)
-            .with_writer(move || Captured(Arc::clone(&writer)))
-            .finish(),
-    );
-    let fake = FakeDataHub::with(Behaviour {
-        first,
-        ..Behaviour::default()
-    })
-    .await;
-    let mut live = open_datahub(&fake.camera(), "chosen", 7);
-    status_where(&mut live, |s| matches!(s, Status::Live { .. })).await;
-    if matches!(first, After::Idle) {
-        next_item(&mut live).await;
-    }
-    tokio::time::pause();
-    tokio::time::sleep(Duration::from_secs(20)).await;
-    assert_eq!(*live.status.borrow(), Status::Live { epoch: 0 });
-    live.close().await;
-    let text = String::from_utf8(logged.lock().expect("lock").clone()).expect("UTF-8");
-    text.matches("No DataHub samples received for topic 'chosen' on channel 7.")
-        .count()
-}
-
 #[tokio::test]
-async fn a_topic_without_a_sample_for_ten_seconds_is_logged_once() {
-    assert_eq!(first_sample_warnings(After::Quiet).await, 1);
-}
-
-#[tokio::test]
-async fn a_topic_with_a_sample_in_time_is_not_logged() {
-    assert_eq!(first_sample_warnings(After::Idle).await, 0);
-}
-
-/// Where the log of a test goes.
-struct Captured(Arc<Mutex<Vec<u8>>>);
-
-impl std::io::Write for Captured {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().expect("lock").extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
+async fn a_quiet_topic_stays_live_and_warns_once_after_ten_seconds_without_a_first_sample() {
+    for (first, warnings) in [(After::Quiet, 1), (After::Idle, 0)] {
+        let (_logging, logged) = support::log::capture();
+        let fake = FakeDataHub::with(Behaviour {
+            first,
+            ..Behaviour::default()
+        })
+        .await;
+        let mut live = open_datahub(&fake.camera(), "chosen", 7);
+        status_where(&mut live, |s| matches!(s, Status::Live { .. })).await;
+        if matches!(first, After::Idle) {
+            next_item(&mut live).await;
+        }
+        tokio::time::pause();
+        for (seconds, expected) in [(9, 0), (2, warnings), (10, warnings)] {
+            tokio::time::sleep(Duration::from_secs(seconds)).await;
+            assert_eq!(*live.status.borrow(), Status::Live { epoch: 0 });
+            let log = logged.text();
+            let count = log
+                .lines()
+                .filter(|line| {
+                    line.contains("WARN") && line.contains("chosen") && line.contains("channel 7")
+                })
+                .count();
+            assert_eq!(count, expected, "{log}");
+        }
+        tokio::time::resume();
+        live.close().await;
     }
 }
 
@@ -208,41 +182,24 @@ async fn a_redirect_ends_the_subscription() {
 }
 
 #[tokio::test]
-async fn a_protocol_failure_ends_the_subscription_without_a_retry() {
-    let fake = FakeDataHub::with(Behaviour {
-        first: After::Garbage,
-        later: After::Garbage,
-        ..Behaviour::default()
-    })
-    .await;
-    let mut live = open_datahub(&fake.camera(), TOPIC, 1);
-    let Status::Failed(error) = status_where(&mut live, |s| matches!(s, Status::Failed(_))).await
-    else {
-        unreachable!()
-    };
-    assert!(!error.kind.retryable(), "{error}");
-    tokio::time::sleep(Duration::from_millis(600)).await;
-    assert_eq!(fake.seen(|seen| seen.upgrades), 1);
-    live.close().await;
-}
-
-#[tokio::test]
-async fn an_oversized_message_ends_the_subscription_without_a_retry() {
-    let fake = FakeDataHub::with(Behaviour {
-        first: After::Huge,
-        later: After::Huge,
-        ..Behaviour::default()
-    })
-    .await;
-    let mut live = open_datahub(&fake.camera(), TOPIC, 1);
-    let Status::Failed(error) = status_where(&mut live, |s| matches!(s, Status::Failed(_))).await
-    else {
-        unreachable!()
-    };
-    assert_eq!(error.kind, ErrorKind::Unsupported, "{error}");
-    tokio::time::sleep(Duration::from_millis(600)).await;
-    assert_eq!(fake.seen(|seen| seen.upgrades), 1);
-    live.close().await;
+async fn invalid_json_or_an_oversized_sample_ends_the_subscription_without_a_retry() {
+    for first in [After::Garbage, After::Huge] {
+        let fake = FakeDataHub::with(Behaviour {
+            first,
+            ..Behaviour::default()
+        })
+        .await;
+        let mut live = open_datahub(&fake.camera(), TOPIC, 1);
+        let Status::Failed(error) =
+            status_where(&mut live, |s| matches!(s, Status::Failed(_))).await
+        else {
+            unreachable!()
+        };
+        assert_eq!(error.kind, ErrorKind::Unsupported, "{error}");
+        support::ended(&mut live.status).await;
+        assert_eq!(fake.seen(|seen| seen.upgrades), 1);
+        live.close().await;
+    }
 }
 
 #[tokio::test]
