@@ -54,29 +54,23 @@ fn a_decoder_seeks_only_to_a_later_group_and_otherwise_reads_on() {
 
 #[test]
 fn each_group_is_decoded_once_per_pass_under_a_small_budget() {
-    let mut fx = Fixture::new(120, 10, 24);
-    let session = fx.session();
-    for playhead in 0..120 {
-        session.want(want(playhead, 19, 4, Forward));
-        fx.drain();
+    for (direction, ahead, behind) in [(Forward, 19, 4), (Backward, 3, 20)] {
+        let mut fx = Fixture::new(120, 10, 24);
+        let session = fx.session();
+        for step in 0..120 {
+            let playhead = if direction == Forward {
+                step
+            } else {
+                119 - step
+            };
+            session.want(want(playhead, ahead, behind, direction));
+            fx.drain();
+        }
+        let mut decoded = fx.log.decoded();
+        decoded.sort_unstable();
+        assert_eq!(decoded, (0..120).collect::<Vec<_>>(), "{direction:?} pass");
+        assert!(sorted_unique(&fx.log.seeks()));
     }
-    assert!(
-        sorted_unique(&fx.log.decoded()),
-        "forward pass decoded a frame twice"
-    );
-    assert!(sorted_unique(&fx.log.seeks()));
-
-    let mut fx = Fixture::new(120, 10, 24);
-    let session = fx.session();
-    for playhead in (0..120).rev() {
-        session.want(want(playhead, 3, 20, Backward));
-        fx.drain();
-    }
-    assert!(
-        sorted_unique(&fx.log.decoded()),
-        "backward pass decoded a frame twice"
-    );
-    assert!(sorted_unique(&fx.log.seeks()));
 }
 
 #[test]

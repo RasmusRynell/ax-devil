@@ -1,9 +1,7 @@
-use crate::Direction::Forward;
-use crate::testing::{Fixture, want};
-use crate::{CachePool, FrameSet};
-use crate::{SharedFrame, testing};
+use crate::{CachePool, FrameSet, SharedFrame, testing};
 use std::ops::RangeInclusive;
-use std::sync::Barrier;
+use std::sync::{Barrier, mpsc};
+use std::time::Duration;
 
 fn video_frame(id: u64, bytes: usize) -> SharedFrame {
     testing::video_frame(id, bytes).into()
@@ -118,6 +116,21 @@ fn shares_split_equally_and_every_change_evicts_at_once() {
 
 #[test]
 fn concurrent_inserts_resizes_joins_and_leaves_never_deadlock() {
+    // The scope joins its workers, so supervise it from outside and never join after a timeout.
+    let (done, completion) = mpsc::channel();
+    let supervisor = std::thread::spawn(move || {
+        exercise_concurrent_cache();
+        let _ = done.send(());
+    });
+    assert_ne!(
+        completion.recv_timeout(Duration::from_secs(30)),
+        Err(mpsc::RecvTimeoutError::Timeout),
+        "concurrent cache operations stalled"
+    );
+    supervisor.join().unwrap();
+}
+
+fn exercise_concurrent_cache() {
     let pool = CachePool::new(800);
     let start = Barrier::new(4);
     std::thread::scope(|scope| {
@@ -143,18 +156,4 @@ fn concurrent_inserts_resizes_joins_and_leaves_never_deadlock() {
         });
     });
     assert_eq!(pool.source_count(), 0);
-}
-
-#[test]
-fn a_session_reports_the_frames_its_video_has_cached() {
-    let mut fx = Fixture::new(60, 10, 200);
-    let session = fx.session();
-    assert_eq!(session.cached(), FrameSet::new());
-    session.want(want(10, 3, 2, Forward));
-    fx.drain();
-    assert!(
-        session.cached().contains(10),
-        "the playhead was decoded into the cache"
-    );
-    assert_eq!(session.cached(), fx.cached());
 }

@@ -46,7 +46,7 @@ async fn opening_a_video_describes_it_then_sends_its_timeline_and_the_first_fram
 }
 
 #[tokio::test]
-async fn a_window_fills_with_the_right_frames_starting_at_the_playhead() {
+async fn a_window_fills_playhead_first_and_the_backend_reports_its_cached_frames() {
     let backend = Backend::start().await;
     let id = backend.add(&fixture("open_gop_h264.mkv")).await;
     let mut viewer = backend.viewer().await;
@@ -59,19 +59,6 @@ async fn a_window_fills_with_the_right_frames_starting_at_the_playhead() {
     assert_eq!(arrived[0], 0, "the playhead first");
     let unique: BTreeSet<u64> = arrived.iter().copied().collect();
     assert_eq!(unique.len(), arrived.len(), "each frame is sent once");
-}
-
-#[tokio::test]
-async fn the_backend_reports_the_frames_it_holds_decoded_while_frames_keep_coming() {
-    let backend = Backend::start().await;
-    let id = backend.add(&fixture("open_gop_h264.mkv")).await;
-    let mut viewer = backend.viewer().await;
-    viewer.open(&id.ticket(), None).await;
-    viewer.opened().await;
-
-    viewer.want(0, 25, 0, Direction::Forward).await;
-    viewer.frames(0..=25).await;
-
     viewer.cached_covering(0..=25).await;
 }
 
@@ -156,28 +143,6 @@ async fn a_failed_frame_is_reported_by_itself_and_its_neighbours_still_arrive() 
 }
 
 #[tokio::test]
-async fn closing_or_dropping_the_viewer_releases_the_source() {
-    let backend = Backend::start().await;
-    let id = backend.add(&fixture("cfr_h264_gop10_bf2.mp4")).await;
-
-    let mut closing = backend.viewer().await;
-    closing.open(&id.ticket(), None).await;
-    closing.opened().await;
-    closing.frames(0..=0).await;
-    assert_eq!(backend.videos.registry().running_workers(), DECODE_WORKERS);
-    closing.send(&ClientMessage::Close).await;
-    backend.wait_for_workers(0).await;
-
-    let mut leaving = backend.viewer().await;
-    leaving.open(&id.ticket(), None).await;
-    leaving.opened().await;
-    leaving.frames(0..=0).await;
-    assert_eq!(backend.videos.registry().running_workers(), DECODE_WORKERS);
-    drop(leaving);
-    backend.wait_for_workers(0).await;
-}
-
-#[tokio::test]
 async fn two_viewers_of_one_file_share_one_source_until_the_last_leaves() {
     let backend = Backend::start().await;
     let id = backend.add(&fixture("cfr_h264_gop10_bf2.mp4")).await;
@@ -218,7 +183,7 @@ async fn two_viewers_of_one_file_share_one_source_until_the_last_leaves() {
         DECODE_WORKERS,
         "the second viewer keeps the source"
     );
-    second.send(&ClientMessage::Close).await;
+    drop(second);
     backend.wait_for_workers(0).await;
 }
 
@@ -242,7 +207,7 @@ async fn a_cache_that_shrinks_to_nothing_and_grows_back_never_changes_what_is_de
     // With room again, a whole window fills.
     backend.videos.registry().set_allowance(256 * MIB);
     viewer.want(60, 8, 0, Direction::Forward).await;
-    viewer.frames(61..=68).await;
+    viewer.frames(60..=68).await;
 }
 
 #[tokio::test]

@@ -1,7 +1,7 @@
 //! Frame windows around a playhead. The send window is the viewer's own; the prefetch window is the backend's.
 
 use crate::{Direction, SourceSpec, Want};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 
 fn to_u64(n: usize) -> u64 {
@@ -46,21 +46,13 @@ pub(crate) fn send_window(want: &Want, last: u64) -> RangeInclusive<u64> {
         ..=playhead.saturating_add(u64::from(want.ahead)).min(last)
 }
 
-/// The frames to decode and hold for each want. The send window is scaled to the cache budget, keeping its
-/// ahead/behind split; the budget is shared equally by distinct window shapes (identical wants share the same cached
-/// frames), so synced viewers do not collapse each other's prefetch window.
+/// Divide the cache equally among the distinct windows from [`coalesce_wants`], keeping each ahead/behind split.
 pub(crate) fn prefetch_windows(
     spec: &SourceSpec,
     wants: &[Want],
     budget_frames: usize,
 ) -> Vec<RangeInclusive<u64>> {
-    let distinct = if wants.len() <= 1 {
-        1
-    } else {
-        let shapes: HashSet<WantShape> = wants.iter().map(want_shape).collect();
-        shapes.len().max(1)
-    };
-    let each = to_u64((budget_frames / distinct).max(1));
+    let each = to_u64((budget_frames / wants.len().max(1)).max(1));
     wants
         .iter()
         .map(|want| prefetch_window(spec, want, each))

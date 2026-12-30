@@ -9,8 +9,8 @@ it("tells size, frame rate and length, leaving out what the video does not decla
     "640×480 · 29.97 fps · 1:01:01",
   );
   // A one-frame video has no length of its own: its frame lasts a period.
-  expect(videoDetails({ ...described, frame_count: 1, duration_us: 0 })).toBe(
-    "640×480 · 25 fps · 0:00",
+  expect(videoDetails({ ...described, fps: 1, frame_count: 1, duration_us: 0 })).toBe(
+    "640×480 · 1 fps · 0:01",
   );
   expect(videoDetails({ ...described, fps: null })).toBe("640×480");
 });

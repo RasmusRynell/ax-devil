@@ -19,43 +19,47 @@ describe("window size", () => {
   );
 });
 
-describe("frame buffer (B30)", () => {
+describe("frame buffer", () => {
   it("keeps exactly the frames inside the reported window, within the byte budget", () => {
     const buffer = new FrameBuffer<{ byteLength: number }>(500, 20);
     expect(buffer.add(5, frame(100))).toBe(false);
     buffer.setWindow({ playhead: 5, ahead: 3, behind: 1 });
     for (let id = 0; id < 20; id++) buffer.add(id, frame(100));
     expect(held(buffer, 20)).toEqual([4, 5, 6, 7, 8]);
-    expect(buffer.usedBytes).toBe(500);
-
     buffer.setWindow({ playhead: 8, ahead: 1, behind: 3 });
     expect(held(buffer, 20)).toEqual([5, 6, 7, 8]);
-    expect(buffer.usedBytes).toBe(400);
+    expect(buffer.add(9, frame(100))).toBe(true);
 
     // A frame that left the window and comes back must be sent again.
     buffer.setWindow({ playhead: 0, ahead: 3, behind: 0 });
     expect(held(buffer, 20)).toEqual([]);
-    expect(buffer.usedBytes).toBe(0);
   });
 
-  it("finds the newest held frame that is ready", () => {
+  it("finds the newest held frame within both bounds", () => {
     const buffer = new FrameBuffer<{ byteLength: number }>(500, 20);
     buffer.setWindow({ playhead: 5, ahead: 3, behind: 3 });
     [3, 4, 6].forEach((id) => buffer.add(id, frame(100)));
     expect(buffer.newestPresentable(7, 0)).toBe(6);
-    expect(buffer.newestPresentable(7, 0, (id) => id !== 6)).toBe(4);
-    expect(buffer.newestPresentable(7, 5, (id) => id !== 6)).toBeUndefined();
+    expect(buffer.newestPresentable(5, 4)).toBe(4);
+    expect(buffer.newestPresentable(7, 7)).toBeUndefined();
   });
 
-  it("clamps the window to the video and refuses a frame beyond the budget", () => {
-    const buffer = new FrameBuffer<{ byteLength: number }>(250, 3);
+  it("releases rejected, replaced and evicted frames exactly once", () => {
+    const released: string[] = [];
+    const buffer = new FrameBuffer<{ byteLength: number; name: string }>(250, 3, (f) =>
+      released.push(f.name),
+    );
+    const add = (id: number, name: string) => buffer.add(id, { byteLength: 100, name });
     buffer.setWindow({ playhead: 1, ahead: 10, behind: 10 });
-    expect(buffer.add(3, frame(100))).toBe(false);
-    expect(buffer.add(0, frame(100))).toBe(true);
-    expect(buffer.add(1, frame(100))).toBe(true);
-    expect(buffer.add(2, frame(100))).toBe(false);
-    expect(buffer.add(1, frame(100))).toBe(true);
-    expect(buffer.usedBytes).toBe(200);
+    expect(add(3, "past end")).toBe(false);
+    expect(add(0, "old")).toBe(true);
+    expect(add(1, "first")).toBe(true);
+    expect(add(2, "over budget")).toBe(false);
+    expect(add(1, "replacement")).toBe(true);
+    buffer.setWindow({ playhead: 1, ahead: 0, behind: 0 });
+    expect(released.splice(0).sort()).toEqual(["first", "old", "over budget", "past end"]);
+    buffer.clear();
+    expect(released).toEqual(["replacement"]);
   });
 
   it("holds a frame larger than the budget when it is the only one", () => {

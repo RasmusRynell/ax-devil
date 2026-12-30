@@ -13,6 +13,7 @@ mod authority;
 mod cache;
 mod decoder;
 mod frames;
+mod parked;
 mod plan;
 mod registry;
 mod session;

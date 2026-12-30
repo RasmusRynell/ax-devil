@@ -112,9 +112,7 @@ export class LiveSession implements LaneDisplay {
   pause(): void {
     if (this.#parts.paused || this.#parts.status !== "ready") return;
     this.#parts.paused = true;
-    this.#queued.forEach(releaseFrame);
-    this.#queued = [];
-    this.#overdue = false;
+    this.#discardQueued();
     this.#link.send({ type: "Live", action: "pause" });
     this.#publish();
   }
@@ -307,6 +305,8 @@ export class LiveSession implements LaneDisplay {
 
   /** The stream opened: the lane opens (a plain one when there is no overlay) and the maps start empty. */
   #open({ lane, lane_defaults, catalogs }: LiveOpenedWire): void {
+    // A replacement socket can reuse frame numbers before its first event arrives.
+    if (this.#parts.status === "reconnecting") this.events.newRun();
     this.#opened = true;
     this.#data.reopen(
       { lanes: [lane], lane_defaults, catalogs },
@@ -370,6 +370,8 @@ export class LiveSession implements LaneDisplay {
     this.#overdue = false;
     this.#cancelLate?.();
     this.#cancelLate = undefined;
+    // A newer frame awaiting its map still needs a deadline even if nothing else arrives.
+    if (this.#queued.length) this.#wait();
     releaseFrame(this.#presented);
     this.#presented = frame;
     this.#data.window(frame.sequenceId, NEVER);
@@ -417,9 +419,8 @@ export class LiveSession implements LaneDisplay {
     this.#publish();
   }
 
-  /** Stops the display loop and drops the picture and everything held; the Events list stays. */
-  #release(): void {
-    this.#opened = false;
+  /** The display refresh and overlay deadline belong to the pictures waiting to be drawn. */
+  #discardQueued(): void {
     this.#cancelFrame?.();
     this.#cancelFrame = undefined;
     this.#cancelLate?.();
@@ -427,6 +428,12 @@ export class LiveSession implements LaneDisplay {
     this.#overdue = false;
     this.#queued.forEach(releaseFrame);
     this.#queued = [];
+  }
+
+  /** Stops the display loop and drops the picture and everything held; the Events list stays. */
+  #release(): void {
+    this.#opened = false;
+    this.#discardQueued();
     releaseFrame(this.#presented);
     this.#presented = undefined;
     this.#held = [];

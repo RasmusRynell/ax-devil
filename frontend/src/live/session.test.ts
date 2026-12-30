@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { CommandRefused, REFUSALS } from "../client/errors";
 import type { LiveFeedStatus, LiveOpenedWire } from "../generated/api";
 import type { LaneFrame } from "../lanes/contract";
@@ -8,22 +8,22 @@ import { LANE_DEFAULTS } from "../lanes/fakeOpened";
 import { videoFrame } from "../playback/fakePlayback";
 import { PLAYBACK_PROTOCOL, type ClientMessage, type ServerMessage } from "../stream/protocol";
 import { decode, type Incoming } from "../stream/wire";
-import { EVENT_LOG_CAP } from "./eventLog";
 import { LiveSession } from "./session";
 
 const OVERLAY: LiveOpenedWire["lane"] = { label: "Objects", slot: "overlay", source: 0 };
 const PLAIN: LiveOpenedWire["lane"] = { label: "Camera", slot: "camera", source: null };
 
 /** A live session against a fake socket, a fake display refresh and fake timers. */
-async function setup(lane = OVERLAY) {
+function rig(lane = OVERLAY) {
   const sent: ClientMessage[] = [];
   const refreshes: (() => void)[] = [];
-  const timers: { run: () => void; ms: number }[] = [];
+  const timers: (() => void)[] = [];
   const drawn: { sequenceId: number; lane: LaneFrame | undefined }[] = [];
   let deliver: (incoming: Incoming) => void = () => {};
   let connections = 0;
+  const ticket = vi.fn(async () => "ticket");
   const session = new LiveSession({
-    ticket: async () => "ticket",
+    ticket,
     release: () => {},
     connect: (onIncoming) => {
       connections++;
@@ -34,8 +34,7 @@ async function setup(lane = OVERLAY) {
       refreshes.push(callback);
       return () => void refreshes.splice(refreshes.indexOf(callback) >>> 0, 1);
     },
-    after: (run, ms) => {
-      const timer = { run, ms };
+    after: (timer) => {
       timers.push(timer);
       return () => void timers.splice(timers.indexOf(timer) >>> 0, 1);
     },
@@ -44,6 +43,11 @@ async function setup(lane = OVERLAY) {
     present: (frame, lanes) => drawn.push({ sequenceId: frame.sequenceId, lane: lanes[0] }),
   });
   const say = (message: ServerMessage) => deliver({ type: "message", message });
+  const binary = (bytes: ArrayBuffer) => {
+    const incoming = decode(bytes);
+    if (incoming?.type !== "envelope") throw new Error("Expected an overlay envelope");
+    deliver(incoming);
+  };
   const server = {
     say,
     open: () =>
@@ -82,29 +86,23 @@ async function setup(lane = OVERLAY) {
         problem: null,
       });
     },
-    frame: (id: number) =>
-      deliver({ type: "envelope", envelope: { kind: "frame", frame: videoFrame(id) } }),
-    /** A Sample Item, then the cell that gives it to `frame`. */
-    sample: (index: number, frame: number) => {
-      for (const bytes of [
-        sampleBytes({ sample: index }),
-        mapBytes({ first: frame, cells: [index] }),
-      ]) {
-        const incoming = decode(bytes);
-        if (incoming && incoming.type !== "jpeg" && incoming.type !== "encoded") deliver(incoming);
-      }
+    frame: (id: number, bitmap?: ImageBitmap) => {
+      const frame = { ...videoFrame(id), bitmap };
+      deliver({ type: "envelope", envelope: { kind: "frame", frame } });
     },
-    events: (count: number, label = "Rename 1 → 2") =>
+    sample: (sample: number) => binary(sampleBytes({ sample })),
+    map: (first: number, sample: number) => binary(mapBytes({ first, cells: [sample] })),
+    events: (count: number) =>
       say({
         type: "LiveEvents",
         frame: 1,
         samples: [
           {
             time_us: 1_700_000_000_000_000,
-            events: Array.from({ length: count }, () => ({
+            events: Array.from({ length: count }, (_, i) => ({
               kind: "rename" as const,
-              label,
-              entities: ["1", "2"],
+              label: `Rename ${i} → ${i + 1}`,
+              entities: [String(i), String(i + 1)],
             })),
           },
         ],
@@ -113,20 +111,37 @@ async function setup(lane = OVERLAY) {
   };
   /** One display refresh. */
   const refresh = () => refreshes.splice(0).forEach((callback) => callback());
-  session.start();
-  await new Promise<void>((resolve) => setTimeout(resolve, 0));
-  server.open();
-  return { session, server, sent, drawn, refresh, timers, connections: () => connections };
+  const expire = () => timers.splice(0).forEach((run) => run());
+  return { session, server, sent, drawn, refresh, expire, ticket, connections: () => connections };
+}
+
+async function setup(lane = OVERLAY) {
+  const live = rig(lane);
+  live.session.start();
+  await Promise.resolve();
+  live.server.open();
+  return live;
 }
 
 const live = (sent: ClientMessage[]) => sent.filter((message) => message.type === "Live");
 
 describe("live session", () => {
-  it("connects only when started, opens with a ticket and ends with Close", async () => {
-    const { session, sent } = await setup();
+  it("connects only when started and releases a waiting picture on close", async () => {
+    const { session, server, sent, ticket, refresh, expire, drawn } = rig();
+    expect(ticket).not.toHaveBeenCalled();
+    session.start();
+    await Promise.resolve();
     expect(sent[0]).toMatchObject({ type: "Open", ticket: "ticket" });
-    expect(session.getSnapshot().status).toBe("ready");
+    server.open();
+    server.ready();
+    const close = vi.fn();
+    server.frame(1, { close, height: 1, width: 1 });
+    refresh();
     session.close();
+    expire();
+    refresh();
+    expect(close).toHaveBeenCalledOnce();
+    expect(drawn).toEqual([]);
     expect(sent.at(-1)).toEqual({ type: "Close" });
   });
 
@@ -150,35 +165,41 @@ describe("live session", () => {
     expect(view.behind).toBe(true);
   });
 
-  it("draws a frame once its overlay data has arrived, and without it when that is late", async () => {
-    const { server, refresh, drawn, timers } = await setup();
+  it("gives a resumed frame its own wait for the overlay and draws without it after the deadline", async () => {
+    const { session, server, refresh, drawn, expire } = await setup();
     server.ready();
     server.frame(1);
     refresh();
-    // The lane waits for the cell of frame 1: nothing is drawn yet.
-    expect(drawn).toEqual([]);
-    server.sample(0, 1);
-    refresh();
-    expect(drawn.map(({ sequenceId, lane }) => [sequenceId, lane !== undefined])).toEqual([
-      [1, true],
-    ]);
+    session.pause();
+    expire();
+    session.resume();
+
+    // The deadline for discarded frame 1 must not make frame 2 skip its map.
+    server.sample(0);
     server.frame(2);
     refresh();
-    expect(drawn).toHaveLength(1);
-    // Nothing comes for frame 2: after a moment it is shown as it is, which is how a silent overlay never freezes the video.
-    timers.splice(0).forEach(({ run }) => run());
+    expect(drawn).toEqual([]);
+    server.map(2, 0);
     refresh();
-    expect(drawn.map(({ sequenceId, lane }) => [sequenceId, lane !== undefined])).toEqual([
-      [1, true],
-      [2, false],
-    ]);
+    expect(drawn[0]).toMatchObject({ sequenceId: 2, lane: { sample: 0 } });
+
+    // A newer frame is already waiting when the next mapped frame draws.
+    server.frame(3);
+    server.map(3, 0);
+    server.frame(4);
+    refresh();
+    expect(drawn.map(({ sequenceId }) => sequenceId)).toEqual([2, 3]);
+    expire();
+    refresh();
+    expect(drawn[2]).toEqual({ sequenceId: 4, lane: undefined });
   });
 
   it("keeps paused filter and catalog redraws usable after timing changes", async () => {
     const { session, server, refresh, drawn } = await setup();
     server.ready();
-    server.sample(0, 20);
+    server.sample(0);
     server.frame(20);
+    server.map(20, 0);
     refresh();
     const original = drawn.at(-1)!.lane!;
     session.pause();
@@ -211,15 +232,14 @@ describe("live session", () => {
   it("keeps the newest entries of the Events list, counts what it dropped and marks gaps", async () => {
     const { session, server } = await setup();
     // Nothing shows the list, and it records all the same.
-    server.events(EVENT_LOG_CAP - 1);
+    server.events(1_002);
     server.say({ type: "LiveGap", time_us: 1_700_000_000_500_000 });
-    expect(session.events.getSnapshot().dropped).toBe(0);
-    server.events(3, "Merge 3 → 4");
     const { entries, dropped } = session.events.getSnapshot();
-    expect(entries).toHaveLength(EVENT_LOG_CAP);
-    expect(dropped).toBe(3);
-    expect(entries.filter((entry) => entry.kind === "gap")).toHaveLength(1);
-    expect(entries.at(-1)).toMatchObject({ kind: "rename", label: "Merge 3 → 4" });
+    expect(dropped).toBeGreaterThan(0);
+    expect(entries.length + dropped).toBe(1_003);
+    expect(entries[0].label).toBe(`Rename ${dropped} → ${dropped + 1}`);
+    expect(entries.at(-2)?.label).toBe("Rename 1001 → 1002");
+    expect(entries.at(-1)?.kind).toBe("gap");
   });
 
   it("pauses without dropping events or the connection, and resumes from the next frame", async () => {
@@ -243,19 +263,13 @@ describe("live session", () => {
     expect(session.getSnapshot().paused).toBe(false);
   });
 
-  it("asks the backend to retry, and a resume that follows no pause sends nothing", async () => {
-    const { session, sent } = await setup();
-    session.retry();
-    expect(live(sent)).toEqual([{ type: "Live", action: "retry" }]);
-    session.resume();
-    expect(live(sent)).toHaveLength(1);
-  });
-
   it("shows recovered frames after a retry that follows a pause", async () => {
-    const { session, server, refresh, drawn } = await setup(PLAIN);
+    const { session, server, sent, refresh, drawn } = await setup(PLAIN);
     session.pause();
     session.retry();
     expect(session.getSnapshot().paused).toBe(false);
+    session.resume();
+    expect(live(sent).map(({ action }) => action)).toEqual(["pause", "retry"]);
     server.frame(2);
     refresh();
     expect(drawn.map(({ sequenceId }) => sequenceId)).toEqual([2]);
@@ -273,43 +287,39 @@ describe("live session", () => {
   });
 
   it("reopens a lost socket with the Events list kept, and ends for good when access is withdrawn", async () => {
-    const { session, server, timers, connections } = await setup();
+    const { session, server, refresh, expire, connections } = await setup();
+    server.frame(1);
     server.events(2);
+    refresh();
     server.drop();
     expect(session.getSnapshot().status).toBe("reconnecting");
-    timers.splice(0).forEach(({ run }) => run());
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expire();
+    await Promise.resolve();
     expect(connections()).toBe(2);
     server.open();
-    expect(session.getSnapshot().status).toBe("ready");
-    expect(session.events.getSnapshot().entries).toHaveLength(2);
+    server.frame(1);
+    refresh();
+    // The re-opened stream can show the same frame number before sending any events.
+    expect(session.getSnapshot().shown?.sequenceId).toBe(1);
+    const { entries, generation } = session.events.getSnapshot();
+    expect(entries).toHaveLength(2);
+    expect(entries[0].generation).toBeLessThan(generation);
     server.drop(4403);
+    expire();
+    await Promise.resolve();
     expect(session.getSnapshot().status).toBe("failed");
+    expect(connections()).toBe(2);
   });
 
   it("fails without retrying when the backend refuses a ticket", async () => {
-    const timers: { run: () => void; ms: number }[] = [];
-    let connections = 0;
-    const session = new LiveSession({
-      ticket: async () => {
-        throw new CommandRefused("NotAllowed");
-      },
-      release: () => {},
-      connect: () => {
-        connections++;
-        return { send: () => {}, close: () => {} };
-      },
-      frame: () => () => {},
-      after: (run, ms) => {
-        timers.push({ run, ms });
-        return () => {};
-      },
-    });
+    const { session, ticket, expire, connections } = rig();
+    ticket.mockRejectedValueOnce(new CommandRefused("NotAllowed"));
     session.start();
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    await Promise.resolve();
+    expire();
+    await Promise.resolve();
     expect(session.getSnapshot().status).toBe("failed");
     expect(session.getSnapshot().failure?.reason).toBe(REFUSALS.NotAllowed);
-    expect(timers).toHaveLength(0);
-    expect(connections).toBe(0);
+    expect(connections()).toBe(0);
   });
 });
