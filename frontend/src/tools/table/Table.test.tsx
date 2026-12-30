@@ -138,7 +138,8 @@ describe("Table", () => {
     const fallback = vi.fn(() => true);
     Object.defineProperty(document, "execCommand", { value: fallback, configurable: true });
     try {
-      const { unmount } = render(table("copy", 3));
+      const { unmount } = render(table("objects", 1));
+      render(table("events", 2, [rowAt(1), rowAt(2)]));
       const buttons = screen.getAllByTitle("Copy row");
       for (const button of buttons) fireEvent.click(button);
       await act(async () => writes[2].finish());
@@ -154,6 +155,11 @@ describe("Table", () => {
       unmount();
       await act(async () => writes[3].refuse());
       expect(fallback).not.toHaveBeenCalled();
+
+      fireEvent.click(buttons[1]);
+      await act(async () => writes[4].refuse());
+      expect(fallback).toHaveBeenCalledExactlyOnceWith("copy");
+      expect(screen.getByText("Copied").closest('[role="option"]')?.textContent).toContain("row-1");
     } finally {
       Reflect.deleteProperty(document, "execCommand");
     }

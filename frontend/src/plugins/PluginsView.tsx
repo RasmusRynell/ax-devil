@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useAccess } from "../client/access";
 import { chooseFolder, usePickPath } from "../client/pickPath";
 import { ask } from "../client/ask";
+import { writeClipboard } from "../client/clipboard";
 import { reasonOf } from "../client/errors";
 import type {
   ContributionRow,
@@ -33,7 +34,6 @@ import {
   settingsOf,
   textOf,
 } from "../resolvers/fields";
-import { writeClipboard } from "../tools/table/clipboard";
 import type { Settings } from "../resolvers/scan";
 import { usePluginListing } from "./listing";
 import { usePluginRegistry } from "./registry";

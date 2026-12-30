@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ask } from "../client/ask";
+import { writeNativeClipboard } from "../client/clipboard";
 import { Button } from "../kit/Button";
 import { Dialog } from "../kit/Dialog";
 
@@ -17,7 +18,7 @@ const MAX_HELD = 10;
 /** Puts `text` on the clipboard when the page may; otherwise the details stay selectable on screen. */
 async function copy(text: string): Promise<void> {
   try {
-    await navigator.clipboard.writeText(text);
+    await writeNativeClipboard(text);
   } catch {
     // An insecure origin has no clipboard. Failing here must not raise another error dialog.
   }

@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { useAccess } from "../client/access";
+import { writeClipboard } from "../client/clipboard";
 import type { LiveConnection, NewLiveWire } from "../generated/api";
 import { camerasOf, type AddSeed } from "../live/cameras";
 import { useLoginChecks } from "../live/checks";
@@ -17,7 +18,6 @@ import {
 import { useStreamStatuses } from "../live/streamState";
 import { useSettings } from "../client/settings";
 import { useCan, useCommand, useDoc, useSessionId } from "../session/session";
-import { writeClipboard } from "../tools/table/clipboard";
 import { useShow, useShownItems } from "../viewer/useViewers";
 import { CameraInspector } from "./CameraInspector";
 import { useItemDialogs } from "./ItemDialogs";

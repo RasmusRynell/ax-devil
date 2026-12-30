@@ -10,7 +10,7 @@ import {
 } from "../generated/api";
 import { InspectionPins } from "./inspectionPins";
 import type { FieldId } from "./fields";
-import { writeClipboard } from "../tools/table/clipboard";
+import { writeClipboard } from "../client/clipboard";
 import { keyOf, sampleAt, shownAt, sameInspection } from "./inspectionSummary";
 import type { InspectionView, LaneFrame, Selection, Summary } from "../lanes/contract";
 import type { ClientMessage, FieldWire, InspectionWire, ServerMessage } from "../stream/protocol";
@@ -411,14 +411,14 @@ export class Inspections {
     void writeClipboard(
       () => copy.value,
       () => serial === this.#serial,
-    ).then((written) => {
+    ).then((result) => {
       if (serial !== this.#serial) return;
       this.#writing = false;
       this.#writingCopy = null;
-      this.#copied = written;
+      this.#copied = result === "copied";
       // A fresh click can grant clipboard permission after a long transfer, including an HTTP watcher.
-      this.#copy = written ? null : copy;
-      this.#error = written ? null : "Could not copy the value";
+      this.#copy = result === "refused" ? copy : null;
+      this.#error = this.#copy ? "Could not copy the value" : null;
       this.#notify();
     });
   }

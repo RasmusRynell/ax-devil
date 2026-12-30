@@ -11,13 +11,13 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
+import { writeClipboard } from "../../client/clipboard";
 import { ContextMenu } from "../../kit/ContextMenu";
 import { Icon } from "../../kit/Icon";
 import type { MenuEntry } from "../../kit/Menu";
 import { MiddleElided } from "../../kit/MiddleElided";
 import { useRowWindow } from "../../kit/useRowWindow";
 import { categoryDot } from "../category";
-import { writeClipboard } from "./clipboard";
 import { KINDS, rowText, type Column, type SortOf } from "./columns";
 import { useLineFollow, type Follow } from "./lineFollow";
 import { useColumns } from "./useColumns";
@@ -325,7 +325,7 @@ export function Table<Row>({
     const mark = { key };
     latestCopy.current = mark;
     const current = () => latestCopy.current === mark;
-    if ((await writeClipboard(text, current)) && current()) setCopied(mark);
+    if ((await writeClipboard(text, current)) === "copied" && current()) setCopied(mark);
   }, []);
   const copyRow = useCallback(
     (index: number) => {
