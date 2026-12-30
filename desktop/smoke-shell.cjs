@@ -60,7 +60,7 @@ module.exports.run = async ({ window }) => {
   // focus but the page, no dialog is open and the window has the keyboard; a frame later the shell's key handler,
   // which follows the render, is in place.
   await wait(
-    `document.querySelector('[data-cursor-id="sidebar:open-workspace"]:not(:disabled)') &&
+    `document.querySelector('[data-cursor-id="row:open-workspace"]:not(:disabled)') &&
       document.activeElement === document.body && !document.querySelector('dialog[open]') && document.hasFocus()`,
   );
   await frames({ js });
@@ -86,7 +86,7 @@ module.exports.run = async ({ window }) => {
   assert.notEqual(backgrounds.light, backgrounds.dark, "The window must follow the theme");
 
   // The workspace is named from its title: typing is sent as it goes, Escape takes the text back, Enter keeps it.
-  const title = "document.querySelector('[aria-label=Sidebar] h2')";
+  const title = "document.querySelector('[data-cursor-id=\"title:workspace\"]')";
   const editTitle = async (text) => {
     await click(`${title}.querySelector('button')`);
     await fillInput(window, `${title}.querySelector('input')`, text, { byCharacter: true });
@@ -189,7 +189,7 @@ module.exports.run = async ({ window }) => {
         `The page must fit the 960x600 window at ${zoom * 100}% zoom, sidebar ${sidebar}`,
       );
       if (zoom > 1 || sidebar === "open") await shoot(`layout-${sidebar}-${theme}${suffix}.webp`);
-      await click("document.querySelector('[aria-label=Workspace]')");
+      await click("document.querySelector('header [aria-label=Sidebar]')");
       await frame();
     }
     await click("document.querySelector('[aria-label=Sessions]')");
@@ -230,7 +230,7 @@ module.exports.run = async ({ window }) => {
       await click(`${button("Stop sharing")}`);
       await wait(button("Start sharing"));
     }
-    await click("document.querySelector('[aria-label=Workspace]')");
+    await click("document.querySelector('nav [aria-label=Sources]')");
     if (!(await js("Boolean(document.querySelector('[role=menu]'))")))
       await click(
         "[...document.querySelectorAll('[data-top]')].find((b) => b.textContent === 'View')",

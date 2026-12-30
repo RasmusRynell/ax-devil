@@ -10,7 +10,7 @@ import { useWindowMaximized } from "../client/windowBridge";
 
 const titleTarget = (target: EventTarget) =>
   target instanceof Element
-    ? target.closest<HTMLElement>('[data-cursor-id="title:drag"], [data-cursor-id="title:name"]')
+    ? target.closest<HTMLElement>('[data-cursor-id^="title:drag"], [data-cursor-id="title:name"]')
     : null;
 
 /** Linux's maximized-title restore gesture; normal windows keep Electron's native drag region. */

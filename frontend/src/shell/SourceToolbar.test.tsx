@@ -2,7 +2,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { HandlersInfo } from "../generated/api";
 import { SessionProvider } from "../session/session";
-import { OfflineAdd } from "./OfflineAdd";
+import { SourceToolbar } from "./SourceToolbar";
 import { installFakeSession } from "./shellHarness";
 
 const HANDLERS: HandlersInfo = {
@@ -32,30 +32,27 @@ installFakeSession({
     ),
 });
 
-it("offers a single video, then the resolvers in order; a resolver opens Add Playlist with it chosen", async () => {
-  const onRun = vi.fn();
+it("offers the resolver descriptions and opens Add Playlist with the chosen one", async () => {
   render(
     <SessionProvider>
-      <OfflineAdd onRun={onRun} />
+      <SourceToolbar
+        orders={[["workspace", "Workspace order"]]}
+        order="workspace"
+        query=""
+        onOrder={() => {}}
+        onQuery={() => {}}
+        filters={[]}
+        checked={[]}
+        filtered={false}
+        onFilter={() => {}}
+      />
     </SessionProvider>,
   );
-  await screen.findByRole("button", { name: "Folder Pair" });
-  expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual([
-    "Single video",
-    "Folder Pair",
-    "MOT Challenge",
-  ]);
-  expect(screen.getByRole("button", { name: "Folder Pair" }).title).toBe(
-    "Pairs videos with overlays.",
-  );
-  expect(screen.getByRole("button", { name: "MOT Challenge" }).title).toBe(
-    "Reads sequences.\nFrom Acme Tracks.",
-  );
-
-  fireEvent.click(screen.getByRole("button", { name: "Single video" }));
-  expect(onRun).toHaveBeenCalledWith("add-video");
-
-  fireEvent.click(screen.getByRole("button", { name: "MOT Challenge" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Add source" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Playlist resolvers" }));
+  const resolver = screen.getByRole("menuitem", { name: "MOT Challenge" });
+  expect(resolver.title).toBe("Reads sequences.\nFrom Acme Tracks.");
+  fireEvent.click(resolver);
   const source = (await screen.findByLabelText("Playlist source")) as HTMLInputElement;
   expect(source.value).toBe("MOT Challenge");
 });

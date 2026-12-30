@@ -35,7 +35,7 @@ module.exports.run = async ({ window }) =>
         `[...document.querySelectorAll('${BOOKMARKS} button[data-cursor-id^="bookmark:"]')].map((b) => b.textContent)`,
       );
     const [row] = await rows();
-    assert.match(row, /^Frame 12.*frame 12 · Note$/, "M must mark the frame on screen");
+    assert.match(row, /^Frame 12\d+:\d\d\.\d\d · Note$/, "M must mark the frame on screen");
     assert.equal(await js(SHOWN), 12, "Marking must leave the viewer where it was");
 
     // A click on the bookmark shows its frame again, paused.
@@ -96,8 +96,8 @@ module.exports.run = async ({ window }) =>
       await saveScreenshot(window, `bookmarks-${shown}${zoom === 1 ? "" : "-150"}.webp`);
     }
     await setView(window, [1100, 720], 1);
-    // The scenarios after this one start from the Workspace view.
-    await js("document.querySelector('[aria-label=Workspace]').click()");
+    // The scenarios after this one start from the recording list.
+    await js("document.querySelector('nav [aria-label=Sources]').click()");
     await wait(
       "document.querySelector('aside[aria-label=Sidebar] [aria-label=\"Workspace items\"]')",
     );

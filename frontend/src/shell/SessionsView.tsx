@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ButtonHTMLAttributes } from "react";
+import { useEffect, useId, useState, type ReactNode, type ButtonHTMLAttributes } from "react";
 import { useAccess } from "../client/access";
 import { ask } from "../client/ask";
 import { reasonOf } from "../client/errors";
@@ -89,7 +89,9 @@ function CopyableLink({
   label,
   copyLabel,
   cursorId,
+  children,
 }: {
+  children?: ReactNode;
   link: string | null;
   problem: string | null;
   fallback: string;
@@ -104,31 +106,36 @@ function CopyableLink({
     return () => clearTimeout(timer);
   }, [copied]);
   return (
-    <>
+    <div className="@container flex min-w-0 flex-col gap-xs">
+      <div className="flex flex-wrap items-center gap-s">
+        <span className="mr-auto text-aside font-medium">{label}</span>
+        <Button
+          size="small"
+          icon={copied ? "check" : "copy"}
+          label={copyLabel}
+          data-cursor-id={cursorId}
+          aria-describedby={link ? undefined : "no-join-link"}
+          disabled={!link}
+          onClick={() => {
+            if (link) void copy(link).then(setCopied);
+          }}
+        />
+        {children}
+      </div>
       {link ? (
         <input
           readOnly
           aria-label={label}
           value={link}
           onFocus={(event) => event.currentTarget.select()}
-          className={`${FIELD} min-w-0 flex-1`}
+          className={`${FIELD} min-w-0 w-full text-small`}
         />
       ) : (
         <span id="no-join-link" className="min-w-0 flex-1 break-words text-muted">
           {problem ?? fallback}
         </span>
       )}
-      <Button
-        icon={copied ? "check" : "copy"}
-        label={copyLabel}
-        data-cursor-id={cursorId}
-        aria-describedby={link ? undefined : "no-join-link"}
-        disabled={!link}
-        onClick={() => {
-          if (link) void copy(link).then(setCopied);
-        }}
-      />
-    </>
+    </div>
   );
 }
 
@@ -174,15 +181,14 @@ function RemoteAccessPanel({
         </div>
       )}
       {remote.link && (
-        <div className={ROW}>
-          <CopyableLink
-            link={remote.link}
-            problem={null}
-            fallback=""
-            label="Remote access link"
-            copyLabel="Copy remote access link"
-            cursorId="sessions:remote-copy"
-          />
+        <CopyableLink
+          link={remote.link}
+          problem={null}
+          fallback=""
+          label="Remote access link"
+          copyLabel="Copy remote access link"
+          cursorId="sessions:remote-copy"
+        >
           {remote.controllable && !remote.configured && (
             <Button
               icon="rotate-cw"
@@ -192,7 +198,7 @@ function RemoteAccessPanel({
               onClick={() => void update("regenerate")}
             />
           )}
-        </div>
+        </CopyableLink>
       )}
       {remote.problem && (
         <div className="px-m">
@@ -250,7 +256,6 @@ export function SessionsView() {
           <>
             {(granted || !unshared) && (
               <section aria-label="Session" className="flex flex-col gap-xs">
-                {!hasRemote && <SectionCaption heading="Session" count={participantCount} />}
                 {unshared && (
                   <Action
                     icon="users"
@@ -276,15 +281,14 @@ export function SessionsView() {
                 )}
                 {owner && (
                   <>
-                    <div className={ROW}>
-                      <CopyableLink
-                        link={link}
-                        problem={session?.linkProblem ?? null}
-                        fallback={NO_LINK}
-                        label="Join link"
-                        copyLabel="Copy join link"
-                        cursorId="sessions:copy"
-                      />
+                    <CopyableLink
+                      link={link}
+                      problem={session?.linkProblem ?? null}
+                      fallback={NO_LINK}
+                      label="Join link"
+                      copyLabel="Copy join link"
+                      cursorId="sessions:copy"
+                    >
                       {link && (
                         <Button
                           icon="rotate-cw"
@@ -293,23 +297,27 @@ export function SessionsView() {
                           onClick={() => void control({ type: "regenerateLink" })}
                         />
                       )}
+                    </CopyableLink>
+                    <div className="my-s flex flex-col gap-s">
+                      <Checkbox
+                        leading
+                        label="Let guests explore on their own"
+                        checked={sharing !== null && sharing !== "watch"}
+                        onChange={(explore) =>
+                          void control({ type: "setAccess", access: explore ? "explore" : "watch" })
+                        }
+                        data-cursor-id="sessions:explore"
+                        className="min-h-row text-aside"
+                      />
+                      <Checkbox
+                        leading
+                        label="Let guests view plugins"
+                        checked={pluginViews}
+                        onChange={(enabled) => void control({ type: "setPluginViews", enabled })}
+                        data-cursor-id="sessions:plugins"
+                        className="min-h-row text-aside"
+                      />
                     </div>
-                    <Checkbox
-                      label="Let guests explore on their own"
-                      checked={sharing !== null && sharing !== "watch"}
-                      onChange={(explore) =>
-                        void control({ type: "setAccess", access: explore ? "explore" : "watch" })
-                      }
-                      data-cursor-id="sessions:explore"
-                      className="min-h-row px-m"
-                    />
-                    <Checkbox
-                      label="Let guests view plugins"
-                      checked={pluginViews}
-                      onChange={(enabled) => void control({ type: "setPluginViews", enabled })}
-                      data-cursor-id="sessions:plugins"
-                      className="min-h-row px-m"
-                    />
                   </>
                 )}
                 {!unshared && (
@@ -373,8 +381,13 @@ export function SessionsView() {
                           entries={copyEntries(other.link ?? null, other.linkProblem ?? null)}
                           onSelect={() => copyLink(other.link ?? null)}
                         >
-                          <div data-cursor-id={`session:${other.id}`} className={ROW}>
-                            <span className="min-w-0 flex-1 truncate">{name}</span>
+                          <div
+                            data-cursor-id={`session:${other.id}`}
+                            className="flex min-h-row flex-wrap items-center gap-s py-xs"
+                          >
+                            <span className="min-w-title-least flex-auto truncate" title={name}>
+                              {name}
+                            </span>
                             <span
                               className="flex items-center gap-s text-muted"
                               title="Participants"

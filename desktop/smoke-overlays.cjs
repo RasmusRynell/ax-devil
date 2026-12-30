@@ -64,7 +64,7 @@ module.exports.overlays = async (window, { setTheme }) => {
   };
 
   // The sidebar is closed: at 150% zoom a window of this size is narrow enough for it to fill the window.
-  await js("document.querySelector('[aria-label=Workspace]').click()");
+  await js("document.querySelector('header [aria-label=Sidebar]').click()");
   await away();
 
   // (a) The app theme does not touch the marks: the picture's pixels are the same in light and dark. The name tag is

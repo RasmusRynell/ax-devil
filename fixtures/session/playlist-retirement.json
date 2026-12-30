@@ -1016,7 +1016,7 @@
       },
       "sidebar": {
         "open": true,
-        "view": "workspace"
+        "view": "offline"
       },
       "viewers": {
         "1": {
@@ -1056,7 +1056,7 @@
       },
       "sidebar": {
         "open": true,
-        "view": "workspace"
+        "view": "offline"
       },
       "viewers": {}
     },
@@ -1072,7 +1072,7 @@
       },
       "sidebar": {
         "open": true,
-        "view": "workspace"
+        "view": "offline"
       },
       "viewers": {
         "1": {
@@ -1101,7 +1101,7 @@
       },
       "sidebar": {
         "open": true,
-        "view": "workspace"
+        "view": "offline"
       },
       "viewers": {}
     },
@@ -1126,7 +1126,7 @@
       },
       "sidebar": {
         "open": true,
-        "view": "workspace"
+        "view": "offline"
       },
       "viewers": {
         "1": {
@@ -1170,7 +1170,7 @@
       },
       "sidebar": {
         "open": true,
-        "view": "workspace"
+        "view": "offline"
       },
       "viewers": {
         "2": {

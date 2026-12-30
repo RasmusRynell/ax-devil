@@ -158,6 +158,8 @@ describe("video viewer objects", () => {
       { label: "GT", slot: "GT", source: 1 },
     ];
     const { props, show } = await mount(lanes);
+    fireEvent.click(screen.getByRole("button", { name: "Choose overlays" }));
+    fireEvent.click(screen.getByRole("button", { name: "GT" }));
     fireEvent.click(screen.getByRole("button", { name: "GT: lane fullscreen" }));
     expect(props().cells?.map(({ lane }) => lane)).toEqual([1]);
     show({ entryId: s.ids["list/B"], lanes });

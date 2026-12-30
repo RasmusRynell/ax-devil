@@ -19,19 +19,13 @@ use workspace::{Content, ContentId, Entry, ItemId};
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
 pub enum SidebarView {
-    /// The whole Workspace.
+    /// Offline videos and playlists.
     #[default]
-    Workspace,
-    /// The Owner's saved launches.
-    Favorites,
+    Offline,
     /// Live streams.
     Live,
-    /// Offline videos.
-    Offline,
     /// Bookmarks.
     Bookmarks,
-    /// Plugins.
-    Plugins,
     /// The session this client is in, and the sessions it can watch.
     Sessions,
     /// A plugin's view, named `<plugin id>.<view id>`. A Guest has them only while sharing allows plugin views.
@@ -190,14 +184,12 @@ pub struct View {
 }
 
 impl View {
-    /// Guests see the Workspace instead of Favorites or a disallowed plugin sidebar.
+    /// Guests see offline sources instead of a disallowed plugin sidebar.
     pub fn for_guest(mut self, plugin_views: bool) -> Self {
-        if self.sidebar.view == SidebarView::Favorites
-            || (!plugin_views && matches!(self.sidebar.view, SidebarView::Plugin { .. }))
-        {
-            self.sidebar.view = SidebarView::Workspace;
-        }
         if !plugin_views {
+            if matches!(self.sidebar.view, SidebarView::Plugin { .. }) {
+                self.sidebar.view = SidebarView::default();
+            }
             self.layout = self
                 .layout
                 .and_then(|layout| layout.retain(&|leaf| matches!(leaf, Leaf::Viewer(_))));

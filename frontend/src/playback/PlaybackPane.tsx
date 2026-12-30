@@ -25,6 +25,7 @@ export function Playback({
   hidden,
   canChange,
   onHideLane,
+  onShowLane,
   onCompareLane,
 }: {
   stream: PlaybackStream;
@@ -37,6 +38,7 @@ export function Playback({
   hidden: Hidden;
   canChange: boolean;
   onHideLane?: (label: string) => void;
+  onShowLane?: (label: string) => void;
   onCompareLane?: React.ComponentProps<typeof FrameDisplay>["onCompareLane"];
 }) {
   const view = useSyncExternalStore(stream.subscribe, stream.getSnapshot);
@@ -118,6 +120,7 @@ export function Playback({
       hidden={hidden}
       info={info}
       onHideLane={onHideLane}
+      onShowLane={onShowLane}
       onCompareLane={onCompareLane}
       onExport={allowed.host ? exportLane : undefined}
       snapshots={snapshots}

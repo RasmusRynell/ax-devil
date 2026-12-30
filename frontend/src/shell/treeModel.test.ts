@@ -8,7 +8,7 @@ const tree = treeOf(KINDS.doc().workspace);
 
 describe("sections", () => {
   const ALL = ["live", "videos", "playlists", "other"] as const;
-  const sections = sectionsOf(tree, new Set(), ALL, "workspace");
+  const sections = sectionsOf(tree, ALL, "workspace");
   const section = (id: string) => sections.find((one) => one.id === id);
 
   it("lists the nonempty sections in a fixed order, each item's rows with it in the saved order", () => {
@@ -23,7 +23,6 @@ describe("sections", () => {
     expect(
       sectionsOf(
         tree.filter(({ item }) => item === ids.w),
-        new Set(),
         ALL,
         "workspace",
       ).map(({ id }) => id),
@@ -37,17 +36,11 @@ describe("sections", () => {
     expect(filteredOut(section("videos")?.rows ?? [], false, "")).toBe(0);
   });
 
-  it("marks Live only while one of its streams is", () => {
-    expect(section("live")?.mark).toBe("muted");
-    expect(
-      sectionsOf(tree, new Set([ids.cam]), ALL, "workspace").find(({ id }) => id === "live")?.mark,
-    ).toBe("live");
-  });
-
   it("lists only the sections asked for", () => {
-    expect(
-      sectionsOf(tree, new Set(), ["videos", "playlists"], "workspace").map(({ id }) => id),
-    ).toEqual(["videos", "playlists"]);
+    expect(sectionsOf(tree, ["videos", "playlists"], "workspace").map(({ id }) => id)).toEqual([
+      "videos",
+      "playlists",
+    ]);
   });
 });
 
@@ -140,7 +133,7 @@ describe("search", () => {
 
   it("sorts top-level rows by name with what is inside them, equal names keeping the saved order", () => {
     const names = (order: Order) =>
-      sectionsOf(sorted, new Set(), ["playlists"], order)[0].rows.map(({ info }) => info.label);
+      sectionsOf(sorted, ["playlists"], order)[0].rows.map(({ info }) => info.label);
     expect(names("workspace")).toEqual([
       "b",
       "1",
@@ -209,9 +202,7 @@ describe("search", () => {
 
   it("sorts top-level rows by location, ignoring case, with rows that have none last in the saved order", () => {
     const places = treeOf(scenario("tree-locations").doc().workspace);
-    const order = sectionsOf(places, new Set(), ["videos"], "location")[0].rows.map(
-      ({ info }) => info.label,
-    );
+    const order = sectionsOf(places, ["videos"], "location")[0].rows.map(({ info }) => info.label);
     expect(order).toEqual([
       "a.mp4",
       "B.mp4",

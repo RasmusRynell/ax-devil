@@ -22,6 +22,9 @@ import funnel from "../../../assets/icons/funnel.svg";
 import gripVertical from "../../../assets/icons/grip-vertical.svg";
 import info from "../../../assets/icons/info.svg";
 import layers from "../../../assets/icons/layers.svg";
+import grid from "../../../assets/icons/grid-2x2.svg";
+import panelLeft from "../../../assets/icons/panel-left.svg";
+import pencil from "../../../assets/icons/pencil.svg";
 import layoutList from "../../../assets/icons/layout-list.svg";
 import listVideo from "../../../assets/icons/list-video.svg";
 import maximize from "../../../assets/icons/maximize.svg";
@@ -83,7 +86,10 @@ export const ICONS = {
   "grip-vertical": gripVertical,
   info,
   layers,
+  "grid-2x2": grid,
   "layout-list": layoutList,
+  "panel-left": panelLeft,
+  pencil,
   "list-video": listVideo,
   maximize,
   minimize,

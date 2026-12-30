@@ -1,8 +1,10 @@
 import { useAccess } from "../client/access";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { choicesOf } from "../export/lanes";
 import type { Hidden } from "../viewer/hidden";
 import type { LaneDisplay, Picked, Selection, Viewport } from "../lanes/contract";
+import { PaneHeader } from "../viewer/PaneHeader";
+import { OverlayHeader, PictureName } from "./OverlayHeader";
 import { InfoHud } from "./InfoHud";
 import { LaneChip } from "../lanes/LaneChip";
 import { LaneViewsContext } from "../lanes/LaneMenu";
@@ -34,7 +36,7 @@ function useSize() {
 }
 
 /**
- * The picture in a grid of lane cells, each with its out-of-frame header (and the info HUD, when asked for). Lanes
+ * The picture in a grid of lane cells, with one set of controls for the selected picture. Lanes
  * the user hid leave the grid and stop being sent. With `only` the grid lays out that lane alone and the others keep
  * being sent, so they play on out of sight.
  */
@@ -51,6 +53,9 @@ export function LaneGrid({
   info = false,
   live = false,
   onHide,
+  onShow,
+  selected,
+  onChoose,
   onFullscreen,
   onContextLane,
   onExport,
@@ -86,6 +91,9 @@ export function LaneGrid({
   live?: boolean;
   /** Hides a lane by its label; absent for a seat that may not change the workspace. */
   onHide?: (label: string) => void;
+  onShow?: (label: string) => void;
+  selected?: number | null;
+  onChoose?: (index: number) => void;
   onFullscreen?: (lane: number) => void;
   onContextLane?: (lane: number) => void;
   /** Exports one lane, which each lane's menu then offers; absent where nothing is exported (a live viewer). */
@@ -127,12 +135,80 @@ export function LaneGrid({
     );
   const { owner } = useAccess();
   const shown = useMemo(() => shownLanes(lanes, hidden, entry), [lanes, hidden, entry]);
-  const single = lanes[shown[0]];
-  const hideName = !laneNames || info || (shown.length === 1 && single.label === title);
-  const noHeader = shown.length === 1 && hideName && single.source === null;
-  const header = noHeader ? 0 : row.height;
+  const header = useContext(PaneHeader);
+  const local = !header || only !== null;
+  const current = selected ?? shown[0] ?? null;
+  const space = local || !row.height ? Infinity : header.width / row.height;
+  const names = laneNames && !info;
+  const grouped =
+    names &&
+    only === null &&
+    ((shown.length === 2 && space >= 20) || (shown.length === 3 && space >= 30));
+  const caption = (index: number) => comparisons?.get(lanes[index].label) ?? lanes[index].label;
+  // A plain video is already named by the pane. Its file name can differ from the workspace label.
+  const alias =
+    current !== null &&
+    ((lanes.length === 1 && lanes[current].source === null) ||
+      [title, name, header?.title].includes(caption(current)));
+  const choose = (index: number) => onChoose?.(index);
+  const picture = (index: number) => (
+    <PictureName
+      key={lanes[index].label}
+      lane={lanes[index]}
+      name={caption(index)}
+      showName={names}
+      active={current === index}
+      onCanvas={!grouped || local}
+      difference={diff?.controls(index)?.active}
+      onChoose={() => choose(index)}
+    />
+  );
+  const controls = (index: number) => (
+    <LaneViewsContext
+      value={
+        bound && videoViews.length > 0
+          ? {
+              views: videoViews,
+              shown: new Set(viewsOn(lanes[index].label).map((plugin) => plugin.fullId)),
+              toggle: (name) => toggleLayer(`${lanes[index].label}|${name}`),
+            }
+          : null
+      }
+    >
+      <DiffContext value={diff?.controls(index) ?? null}>
+        <LaneChip
+          lane={lanes[index]}
+          name={comparisons?.get(lanes[index].label)}
+          catalogs={view.catalogs}
+          cadence={view.cadence}
+          hideName
+          onCanvas={local}
+          live={live}
+          stage={{ position: shown.indexOf(index) + 1, count: shown.length }}
+          onChange={(change) => stream.setLane(index, change)}
+          onApplyAll={
+            lanes.filter((lane) => lane.source !== null).length > 1
+              ? () => void stream.applyToAll(index, owner)
+              : undefined
+          }
+          onReload={() => stream.reloadCatalog(index)}
+          onDismissCatalogAction={() => stream.dismissCatalogAction(index)}
+          onHide={onHide && (() => onHide(lanes[index].label))}
+          fullscreen={only !== null}
+          onFullscreen={onFullscreen ? () => onFullscreen(index) : undefined}
+          onExport={
+            onExport && {
+              run: () => onExport(index),
+              waits: !!choicesOf(lanes).find((choice) => choice.lane === index)?.cold,
+            }
+          }
+        />
+      </DiffContext>
+    </LaneViewsContext>
+  );
+  // Drawing, picking, outlines, plugin layers and remote pointers all use the full cell.
   const aspect = view.width > 0 && view.height > 0 ? view.width / view.height : undefined;
-  const slots = useMemo(
+  const cells = useMemo(
     () =>
       layoutLanes(
         only !== null && shown.includes(only) ? [only] : shown,
@@ -140,22 +216,12 @@ export function LaneGrid({
         size.height,
         LANE_GAP,
         aspect,
-        header,
       ),
-    [shown, only, size, aspect, header],
-  );
-  // Inset once, before device-pixel conversion. Drawing, picking, outlines, plugins and remote pointers share these cells.
-  const cells = useMemo(
-    () =>
-      slots.map(({ lane, rect }) => {
-        const inset = Math.min(header, rect.height);
-        return { lane, rect: { ...rect, y: rect.y + inset, height: rect.height - inset } };
-      }),
-    [slots, header],
+    [shown, only, size, aspect],
   );
   const laneOf = (event: { clientX: number; clientY: number }) => {
     const at = (box.current as HTMLDivElement).getBoundingClientRect();
-    return laneAt(slots, event.clientX - at.left, event.clientY - at.top);
+    return laneAt(cells, event.clientX - at.left, event.clientY - at.top);
   };
   useEffect(() => {
     lanes.forEach((lane, index) => {
@@ -224,60 +290,18 @@ export function LaneGrid({
             </div>
           ));
         })}
-      {slots.map(({ lane: index, rect: cell }) => (
+      {cells.map(({ lane: index, rect: cell }) => (
         <div
           key={lanes[index].label}
-          className={`pointer-events-none absolute flex flex-col items-start overflow-hidden ${slots.length > 1 ? "ring-1 ring-inset ring-canvas-line/50" : ""}`}
+          role="group"
+          aria-label={caption(index)}
+          data-lane={index}
+          className={`pointer-events-none absolute flex flex-col items-start overflow-hidden ${cells.length > 1 && current === index ? "ring-(length:--stroke-edge) ring-inset ring-accent" : ""}`}
           style={{ left: cell.x, top: cell.y, width: cell.width, height: cell.height }}
         >
-          <div
-            data-lane-header={index}
-            className="pointer-events-auto w-full shrink-0 overflow-hidden"
-            style={{ height: Math.min(header, cell.height) }}
-            onPointerDown={(event) => event.stopPropagation()}
-            onContextMenu={() => onContextLane?.(index)}
-          >
-            <LaneViewsContext
-              value={
-                bound && videoViews.length > 0
-                  ? {
-                      views: videoViews,
-                      shown: new Set(viewsOn(lanes[index].label).map((plugin) => plugin.fullId)),
-                      toggle: (name) => toggleLayer(`${lanes[index].label}|${name}`),
-                    }
-                  : null
-              }
-            >
-              <DiffContext value={diff?.controls(index) ?? null}>
-                <LaneChip
-                  lane={lanes[index]}
-                  name={comparisons?.get(lanes[index].label)}
-                  catalogs={view.catalogs}
-                  cadence={view.cadence}
-                  hideName={hideName}
-                  live={live}
-                  stage={{ position: shown.indexOf(index) + 1, count: shown.length }}
-                  onChange={(change) => stream.setLane(index, change)}
-                  onApplyAll={
-                    lanes.filter((lane) => lane.source !== null).length > 1
-                      ? () => void stream.applyToAll(index, owner)
-                      : undefined
-                  }
-                  onReload={() => stream.reloadCatalog(index)}
-                  onDismissCatalogAction={() => stream.dismissCatalogAction(index)}
-                  onHide={onHide && (() => onHide(lanes[index].label))}
-                  fullscreen={only !== null}
-                  onFullscreen={onFullscreen && !noHeader ? () => onFullscreen(index) : undefined}
-                  onExport={
-                    onExport && {
-                      run: () => onExport(index),
-                      waits: !!choicesOf(lanes).find((choice) => choice.lane === index)?.cold,
-                    }
-                  }
-                />
-              </DiffContext>
-            </LaneViewsContext>
-          </div>
+          {cells.length > 1 && !grouped && (
+            <div className="flex max-w-full p-s">{picture(index)}</div>
+          )}
           {info && (
             <div className="flex min-h-0 max-w-full flex-col p-inset">
               <InfoHud stream={stream} view={view} lane={index} />
@@ -285,6 +309,29 @@ export function LaneGrid({
           )}
         </div>
       ))}
+      <OverlayHeader
+        lanes={lanes}
+        shown={shown}
+        selected={current}
+        space={space}
+        names={names && !alias}
+        grouped={grouped}
+        caption={caption}
+        picture={picture}
+        local={local}
+        fullscreen={only !== null}
+        onHide={onHide}
+        onShow={onShow}
+        onChoose={choose}
+        onContextLane={onContextLane}
+        difference={current !== null && diff?.controls(current)?.active}
+      >
+        {current !== null && (
+          <div key={lanes[current].label} className="min-w-0">
+            {controls(current)}
+          </div>
+        )}
+      </OverlayHeader>
       {allHidden(lanes, shown) && (
         <p role="status" className="m-auto text-on-canvas-muted">
           All lanes are hidden

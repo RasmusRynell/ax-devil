@@ -16,16 +16,13 @@ function page(shown: boolean) {
     <SessionProvider>
       <KeptStateProvider>
         <Open />
-        <div>
-          <nav aria-label="Activity" />
-          {shown && <Sidebar view="plugins" onRun={() => {}} onAddLive={() => {}} />}
-        </div>
+        <div>{shown && <Sidebar view="offline" onRun={() => {}} onAddLive={() => {}} />}</div>
       </KeptStateProvider>
     </SessionProvider>
   );
 }
 
-// A 1000-wide row with a 40-wide activity strip, so the sidebar may take 480, and its content needs 200.
+// A 1000-wide row so the sidebar may take 500, and its content needs 200.
 installFakeSession({
   beforeEach: () => {
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
@@ -34,7 +31,7 @@ installFakeSession({
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (
       this: HTMLElement,
     ) {
-      return { ASIDE: 300, NAV: 40 }[this.tagName] ?? 1000;
+      return { ASIDE: 300 }[this.tagName] ?? 1000;
     });
     Element.prototype.setPointerCapture = vi.fn();
     // jsdom has no pointer events; a mouse event carries the position.
@@ -51,13 +48,13 @@ describe("Resizing the sidebar", () => {
   const divider = () => screen.getByRole("separator", { name: "Resize sidebar" });
   const width = () => (screen.getByRole("complementary") as HTMLElement).style.cssText;
 
-  it("stays between what its view needs and half the space beside the activity bar", async () => {
+  it("stays between what its view needs and half the window", async () => {
     render(page(true));
     await act(async () => {});
     expect(divider().getAttribute("aria-valuemin")).toBe("200");
-    expect(divider().getAttribute("aria-valuemax")).toBe("480");
+    expect(divider().getAttribute("aria-valuemax")).toBe("500");
     fireEvent.keyDown(divider(), { key: "End" });
-    expect(width()).toContain("480px");
+    expect(width()).toContain("500px");
     fireEvent.keyDown(divider(), { key: "Home" });
     expect(width()).toContain("200px");
   });

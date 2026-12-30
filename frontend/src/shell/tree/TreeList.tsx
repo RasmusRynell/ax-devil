@@ -38,6 +38,8 @@ export type RowButton = {
   disabled: boolean;
   /** A borderless icon, not a bordered button. */
   plain?: boolean;
+  /** Show the label in place of its icon. */
+  text?: boolean;
   /** Drawn only while the pointer is over the row or the keyboard is on it. */
   faint?: boolean;
 };
@@ -54,6 +56,8 @@ export type RowLook = {
   aside?: string;
   /** Muted text under the label. */
   detail: string;
+  /** Optional status at the end of the detail, beside a camera address. */
+  detailEnd?: string;
   detailWarning?: boolean;
   /** More muted lines under the detail. */
   lines?: readonly string[];
@@ -92,6 +96,8 @@ const halt = (event: SyntheticEvent) => event.stopPropagation();
 
 interface Props<S> {
   label: string;
+  /** Camera lists put metadata below the name and leave no empty icon columns. */
+  compact?: boolean;
   /** Makes the ids of the rows unique among the trees of the page. */
   prefix: string;
   rows: readonly Placed<S>[];
@@ -184,15 +190,26 @@ export function TreeList<S>(props: Props<S>) {
   };
 
   /** A line of muted text under a row's first line, starting where its label does. */
-  const lineOf = (text: string, spoken: boolean, warning = false) => (
+  const lineOf = (
+    text: string,
+    spoken: boolean,
+    columns: number,
+    warning = false,
+    end?: string,
+  ) => (
     <div key={text} className="flex gap-s">
-      {Array.from({ length: 2 }, (_, column) => (
+      {Array.from({ length: columns }, (_, column) => (
         <span key={column} aria-hidden className="size-icon shrink-0" />
       ))}
       {spoken && <span className="sr-only">, </span>}
       <span className={`min-w-0 truncate text-small ${warning ? "text-caution" : "text-muted"}`}>
         {text}
       </span>
+      {end && (
+        <span className="ml-auto max-w-1/2 shrink-0 truncate text-small text-muted" title={end}>
+          {end}
+        </span>
+      )}
     </div>
   );
 
@@ -212,12 +229,13 @@ export function TreeList<S>(props: Props<S>) {
         }}
         // The rows left out stand in as padding, which only their measured heights can give.
         style={{ paddingTop: before, paddingBottom: after }}
-        className="group/tree flex flex-col focus:outline-none"
+        className="group/tree relative flex flex-col focus:outline-none"
       >
         {rows.slice(start, end).map((placed, offset) => {
           const { key, level, expanded, position, siblings, can } = placed;
           const shown = placed.look;
           const index = start + offset;
+          const columns = props.compact ? Number(expanded !== null) : 2;
           const isCurrent = index === at;
           const fold = () => onFold(placed, expanded === true);
           const chevron = expanded !== null && (
@@ -261,7 +279,7 @@ export function TreeList<S>(props: Props<S>) {
                 picture.enter(shown.picture ?? null, event.clientX, event.clientY)
               }
               onPointerLeave={picture.leave}
-              style={indentOf(level)}
+              style={props.compact && level === 1 ? undefined : indentOf(level)}
               className={`group/row flex min-h-row shrink-0 cursor-pointer flex-col justify-center border-l-edge pr-m hover:bg-hover ${shown.dim ? "text-muted" : "text-fg"} ${shown.open ? (shown.openAncestor ? "border-accent/40" : "border-accent bg-accent/15 font-medium") : "border-transparent"} ${
                 isCurrent
                   ? "bg-hover group-focus-visible/tree:outline-(length:--stroke-focus) group-focus-visible/tree:-outline-offset-(--stroke-focus) group-focus-visible/tree:outline-accent"
@@ -281,13 +299,15 @@ export function TreeList<S>(props: Props<S>) {
                     {chevron}
                   </span>
                 ) : (
-                  <span aria-hidden className="size-icon shrink-0" />
+                  !props.compact && <span aria-hidden className="size-icon shrink-0" />
                 )}
-                <Icon name={shown.mark.icon} className={shown.mark.className} />
+                {(!props.compact || shown.mark.className !== MARK_COLOR.muted) && (
+                  <Icon name={shown.mark.icon} className={shown.mark.className} />
+                )}
                 {shown.tag && <Chip>{shown.tag}</Chip>}
                 <span
                   dir={shown.keepEnd ? "rtl" : undefined}
-                  className="min-w-title-least flex-auto truncate text-left"
+                  className={`${props.compact ? "min-w-0" : "min-w-title-least"} flex-auto truncate text-left`}
                 >
                   {shown.keepEnd ? <bdi>{shown.label}</bdi> : shown.label}
                 </span>
@@ -311,16 +331,34 @@ export function TreeList<S>(props: Props<S>) {
                     </Popover>
                   </span>
                 ) : null}
-                {shown.buttons.map(({ id, icon, label: name, disabled, plain, faint }) => {
+                {shown.buttons.map(({ id, icon, label: name, disabled, plain, faint, text }) => {
                   const press = (event: SyntheticEvent) => {
                     event.stopPropagation();
-                    props.onButton(placed, id);
+                    if (id === "menu") {
+                      const at = event.currentTarget.getBoundingClientRect();
+                      onMenu(placed, at.left, at.bottom, ref.current);
+                    } else props.onButton(placed, id);
                   };
+                  if (text)
+                    return (
+                      <Button
+                        key={id}
+                        size="small"
+                        tabIndex={-1}
+                        data-cursor-id={`action:${key}`}
+                        disabled={disabled}
+                        onClick={press}
+                        onDoubleClick={halt}
+                      >
+                        {name}
+                      </Button>
+                    );
                   return plain ? (
                     <IconButton
                       key={id}
                       icon={icon}
                       label={name}
+                      data-cursor-id={`action:${key}:${id}`}
                       tabIndex={-1}
                       disabled={disabled}
                       onClick={press}
@@ -347,15 +385,18 @@ export function TreeList<S>(props: Props<S>) {
                 })}
                 {Array.from(
                   {
-                    length: trailing - shown.buttons.length - (shown.warnings?.length ? 1 : 0),
+                    length: props.compact
+                      ? 0
+                      : trailing - shown.buttons.length - (shown.warnings?.length ? 1 : 0),
                   },
                   (_, slot) => (
                     <span key={slot} aria-hidden className="square-row shrink-0" />
                   ),
                 )}
               </div>
-              {shown.detail && lineOf(shown.detail, true, shown.detailWarning)}
-              {shown.lines?.map((line) => lineOf(line, false))}
+              {shown.detail &&
+                lineOf(shown.detail, true, columns, shown.detailWarning, shown.detailEnd)}
+              {shown.lines?.map((line) => lineOf(line, false, columns))}
             </div>
           );
         })}

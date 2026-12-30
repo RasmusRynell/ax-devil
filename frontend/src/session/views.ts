@@ -3,7 +3,7 @@ import type { Can, View } from "../generated/api";
 
 /** What the window shows before anyone has chosen anything. */
 export const EMPTY_VIEW: View = {
-  sidebar: { view: "workspace", open: true },
+  sidebar: { view: "offline", open: true },
   viewers: {},
   overlays: { objectDetails: true, laneNames: true },
 };

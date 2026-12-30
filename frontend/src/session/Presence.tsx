@@ -107,7 +107,6 @@ export function Presence({ scopes }: { scopes: Scopes }) {
     cursorOptions.show,
     cursors,
     scopes.titleBar,
-    scopes.activityBar,
     scopes.sidebar,
     scopes.main,
     measureTick,

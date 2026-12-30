@@ -120,7 +120,7 @@ module.exports.run = async () => {
           await setTheme(window, theme);
           await shoot(`inspection-${theme}.webp`);
         }
-        await js("document.querySelector('[aria-label=Workspace]').click()");
+        await js("document.querySelector('header [aria-label=Sidebar]').click()");
         for (const zoom of [1, 1.5]) {
           await setView(window, [960, 600], zoom);
           for (const theme of ["light", "dark"]) {
@@ -218,7 +218,7 @@ module.exports.run = async () => {
           await setTheme(window, theme);
           await shot(window, `inspection-raw-${theme}.webp`);
         }
-        await js("document.querySelector('[aria-label=Workspace]').click()");
+        await js("document.querySelector('header [aria-label=Sidebar]').click()");
         await setView(window, [960, 600], 1.5);
         await js(
           `document.querySelector('${INSPECTOR} [aria-label="Copy Raw"]').scrollIntoView({block: "center"})`,

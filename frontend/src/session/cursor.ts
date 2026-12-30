@@ -5,7 +5,7 @@ export type Scopes = Partial<Record<CursorRegion, string>>;
 
 /** The longest element id or scope the wire carries. */
 const NAME_MAX = 64;
-const REGIONS: readonly CursorRegion[] = ["titleBar", "activityBar", "sidebar", "main"];
+const REGIONS: readonly CursorRegion[] = ["titleBar", "sidebar", "main"];
 
 const clamp = (value: number) => Math.min(1, Math.max(0, value));
 const sized = (rect: DOMRect) => rect.width > 0 && rect.height > 0;

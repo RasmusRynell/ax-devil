@@ -1,6 +1,5 @@
 import type { HiddenTarget, ItemKind, RowInfo, ViewerView, WorkspaceState } from "../generated/api";
 import { casefold, compareNames } from "../casefold";
-import type { CaptionMark } from "../kit/SectionCaption";
 import { comparisonNames } from "../lanes/comparisonNames";
 import type { StreamState, StreamStatus } from "../live/streamState";
 
@@ -202,9 +201,17 @@ export function treeOf(
   return tree;
 }
 
+/** One match rule for the visible tree and the context the search results show. */
+export function matchesRow(row: TreeRow, needle: string): boolean {
+  const { info } = row;
+  return casefold(`${row.comparison ?? info.label} ${info.detail} ${info.location ?? ""}`).includes(
+    needle,
+  );
+}
+
 /**
  * The keys of the rows `allowed` lets through that the search leaves in: all of them without a query, else those whose
- * label and detail line contain it (case and surrounding spaces ignored), with what is inside a match and what a match
+ * label, detail or location contains it (case and surrounding spaces ignored), with what is inside a match and what a match
  * is inside.
  * Folds play no part.
  */
@@ -218,10 +225,7 @@ export function shownKeys(
   if (needle !== "") {
     inMatch = new Set<string>();
     for (const row of rows) {
-      if (
-        (row.parent && inMatch.has(row.parent)) ||
-        casefold(`${row.comparison ?? row.info.label} ${row.info.detail}`).includes(needle)
-      )
+      if ((row.parent && inMatch.has(row.parent)) || matchesRow(row, needle))
         inMatch.add(row.info.key);
     }
   }
@@ -270,15 +274,15 @@ export function visibleRows(
   });
 }
 
-/** The sections of the Workspace view. */
+/** The sections of the workspace tree. */
 export type SectionId = "live" | "videos" | "playlists" | "other";
 
-/** The sections in the order they are listed, with the colour of the mark before each title. */
-export const SECTIONS: readonly { id: SectionId; title: string; mark: CaptionMark }[] = [
-  { id: "live", title: "Live", mark: "muted" },
-  { id: "videos", title: "Videos", mark: "video" },
-  { id: "playlists", title: "Playlists", mark: "playlist" },
-  { id: "other", title: "Other", mark: "caution" },
+/** The sections in their display order. */
+const SECTIONS: readonly { id: SectionId; title: string }[] = [
+  { id: "live", title: "Live" },
+  { id: "videos", title: "Videos" },
+  { id: "playlists", title: "Playlists" },
+  { id: "other", title: "Other" },
 ];
 
 /** The section an item of each kind is listed in; an item that could not be read is Other. */
@@ -289,11 +293,10 @@ export const SECTION_OF: Record<ItemKind, SectionId> = {
   unreadable: "other",
 };
 
-/** One section of the Workspace view: all its rows, hidden ones too, in the saved order. */
+/** One section of the workspace tree: all its rows, hidden ones too, in the saved order. */
 export type TreeSection = {
   id: SectionId;
   title: string;
-  mark: CaptionMark;
   rows: TreeRow[];
   /** How many items it lists, whatever the search or Show hidden leaves out. */
   count: number;
@@ -318,16 +321,14 @@ const COMPARE: Record<Order, (a: TreeRow, b: TreeRow) => number> = {
 
 /**
  * Groups the tree into the `listed` sections, in their fixed order, and leaves out those with no rows. Each section
- * orders its top-level rows (`order`), each moving with what is inside it. Live is marked as live only while a stream
- * of one of its items (`live`) is.
+ * orders its top-level rows (`order`), each moving with what is inside it.
  */
 export function sectionsOf(
   tree: readonly TreeRow[],
-  live: ReadonlySet<string>,
   listed: readonly SectionId[],
   order: Order,
 ): TreeSection[] {
-  return SECTIONS.filter(({ id }) => listed.includes(id)).flatMap(({ id, title, mark }) => {
+  return SECTIONS.filter(({ id }) => listed.includes(id)).flatMap(({ id, title }) => {
     const blocks: TreeRow[][] = [];
     for (const row of tree) {
       if (SECTION_OF[row.itemKind] !== id) continue;
@@ -335,24 +336,8 @@ export function sectionsOf(
       else blocks.at(-1)?.push(row);
     }
     const rows = blocks.sort(([a], [b]) => COMPARE[order](a, b)).flat();
-    return rows.length === 0
-      ? []
-      : [
-          {
-            id,
-            title,
-            mark: id === "live" && rows.some(({ item }) => live.has(item)) ? "live" : mark,
-            rows,
-            count: blocks.length,
-          },
-        ];
+    return rows.length === 0 ? [] : [{ id, title, rows, count: blocks.length }];
   });
-}
-
-/** How many top-level rows the `listed` sections hold, whatever is hidden. */
-export function listedCount(tree: readonly TreeRow[], listed: readonly SectionId[]): number {
-  return tree.filter(({ level, itemKind }) => level === 1 && listed.includes(SECTION_OF[itemKind]))
-    .length;
 }
 
 /** How many of `rows` Show hidden would add to the list of those the search leaves in: none while it is on. */

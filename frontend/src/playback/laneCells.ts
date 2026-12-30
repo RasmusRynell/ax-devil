@@ -29,7 +29,7 @@ export function columnsFor(count: number): number {
 
 /**
  * Picks the column count that maximizes the rendered picture area for `count` lanes of aspect ratio `aspect`
- * inside a `width` × `height` box with `gap` gutters (and optional `header` strip reserved per cell).
+ * inside a `width` × `height` box with `gap` gutters.
  * Prefers a zero-waste grid (no empty trailing cells) when its picture area is within 15% of the best padded grid.
  */
 export function columnsForFit(
@@ -38,7 +38,6 @@ export function columnsForFit(
   height: number,
   gap: number,
   aspect: number,
-  header = 0,
 ): number {
   if (count <= 1) return count;
   if (width <= 0 || height <= 0 || aspect <= 0) return columnsFor(count);
@@ -50,7 +49,7 @@ export function columnsForFit(
   for (let cols = 1; cols <= count; cols++) {
     const rows = Math.ceil(count / cols);
     const cellW = Math.max(0, (width - gap * (cols - 1)) / cols);
-    const cellH = Math.max(0, (height - gap * (rows - 1)) / rows - header);
+    const cellH = Math.max(0, (height - gap * (rows - 1)) / rows);
     const scale = Math.min(cellW / aspect, cellH);
     const area = scale > 0 ? scale * scale * aspect : 0;
     const waste = cols * rows - count;
@@ -83,11 +82,10 @@ export function layoutLanes(
   height: number,
   gap: number,
   aspect?: number,
-  header = 0,
 ): LaneCell[] {
   const columns =
     aspect && aspect > 0
-      ? columnsForFit(lanes.length, width, height, gap, aspect, header)
+      ? columnsForFit(lanes.length, width, height, gap, aspect)
       : columnsFor(lanes.length);
   if (columns === 0) return [];
   const rows = Math.ceil(lanes.length / columns);

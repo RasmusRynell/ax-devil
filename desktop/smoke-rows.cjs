@@ -12,6 +12,8 @@ const {
   saveScreenshot,
   setTheme,
   setView,
+  showSources,
+  toggleHiddenItems,
 } = require("./smoke-kit.cjs");
 
 module.exports.run = async ({ window }) =>
@@ -47,9 +49,7 @@ module.exports.run = async ({ window }) =>
 
     await fs.mkdir(SCREENSHOTS, { recursive: true });
     await setView(window, [1100, 720], 1);
-    await js(
-      "!document.querySelector('[aria-label=\"Workspace items\"], [data-cursor-id=\"sidebar:add-video\"]') && document.querySelector('[aria-label=Workspace]').click()",
-    );
+    await showSources(window, "List");
 
     // The MOT Challenge playlist, opened down to its lanes.
     await wait(`!!${row("MOT Challenge")}`);
@@ -65,7 +65,7 @@ module.exports.run = async ({ window }) =>
     await wait(`!!${button("Hide DPM")}`);
     await js(`${button("Hide DPM")}.click()`);
     await wait(`!${row("DPM")}`);
-    await js(`${button("Show hidden items")}.click()`);
+    await toggleHiddenItems(window);
     await wait(`!!${row("DPM")}`);
     for (const shown of ["light", "dark"]) {
       await setTheme(window, shown);
@@ -89,7 +89,7 @@ module.exports.run = async ({ window }) =>
     }
     await js(`${button("Unhide DPM")}.click()`);
     await wait(`!!${button("Hide DPM")}`);
-    await js(`${button("Show hidden items")}.click()`);
+    await toggleHiddenItems(window);
 
     // A live item: its row is marked with its stream's state.
     await js(
@@ -117,29 +117,32 @@ module.exports.run = async ({ window }) =>
     await wait(`${add}?.matches(':enabled:not([aria-disabled=true])')`);
     await js(`${add}.click()`);
     await wait("!document.querySelector('dialog')");
-    const live = "document.querySelector('[data-section=live] [role=treeitem]')";
-    await wait(`!!${live}`);
+    await showSources(window, "Live");
+    const camera = `document.querySelector('aside [role=treeitem][aria-level="1"]')`;
+    await wait(`!!${camera}`);
     await js(
-      `${live}.getAttribute('aria-expanded') === 'false' && ${live}.querySelector('span[aria-hidden]').click()`,
+      `${camera}.getAttribute('aria-expanded') === 'false' && ${camera}.querySelector('span[aria-hidden]').click()`,
     );
-    const lane = row("RTSP Embedded");
-    await wait(`!!${lane}`);
+    const live = `document.querySelector('aside [role=treeitem][aria-level="2"]')`;
+    await wait(`!!${live}`);
     for (const zoom of [1, 1.5]) {
       await setView(window, zoom === 1 ? [1100, 720] : [1500, 1500], zoom);
       for (const shown of ["light", "dark"]) {
         await setTheme(window, shown);
         await shoot(`rows-live-mark-${shown}-${zoom * 100}.webp`);
-        await menuAt(lane);
+        await menuAt(live);
         assert.deepEqual(
           await js(
             "[...document.querySelectorAll('[role=menu] [role=menuitem]')].map((m) => m.textContent)",
           ),
-          ["Information"],
+          ["Stop stream", "Information", "Edit", "Remove", "Copy address"],
         );
-        await js("document.querySelector('[role=menu] [role=menuitem]').click()");
+        await js(
+          "[...document.querySelectorAll('[role=menu] [role=menuitem]')].find((item) => item.textContent === 'Information').click()",
+        );
         await wait("document.querySelector('dialog[open] table')");
         assert.match(
-          await js("document.querySelector('dialog[open] table').textContent"),
+          await js("document.querySelector('dialog[open]').textContent"),
           /overlay sourceRTSP/,
         );
         await shoot(`rows-live-information-${shown}-${zoom * 100}.webp`);

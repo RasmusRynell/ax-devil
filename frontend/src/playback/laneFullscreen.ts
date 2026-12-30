@@ -14,6 +14,7 @@ export function useLaneFullscreen(
   lifetime?: object,
 ) {
   const [solo, setSolo] = useState<number | null>(null);
+  const [chosen, setChosen] = useState<number | null>(null);
   const aim = useRef<{ pointer: number | null; clicked: number | null; shown: readonly number[] }>({
     pointer: null,
     clicked: null,
@@ -24,12 +25,18 @@ export function useLaneFullscreen(
   });
 
   const point = useCallback((lane: number | null) => void (aim.current.pointer = lane), []);
-  const pick = useCallback((lane: number) => void (aim.current.clicked = lane), []);
-  /** Puts the keyboard on `lane` ahead of where the pointer last was, until the pointer moves or presses again. */
-  const focus = useCallback((lane: number) => {
-    aim.current.pointer = null;
+  const pick = useCallback((lane: number) => {
     aim.current.clicked = lane;
+    setChosen(lane);
   }, []);
+  /** Puts the keyboard on `lane` ahead of where the pointer last was, until the pointer moves or presses again. */
+  const focus = useCallback(
+    (lane: number) => {
+      aim.current.pointer = null;
+      pick(lane);
+    },
+    [pick],
+  );
   /** The lane the keyboard and the lane menu act on, or null while no lane is shown. */
   const target = useCallback((): number | null => {
     const { pointer, clicked, shown: lanes } = aim.current;
@@ -71,5 +78,7 @@ export function useLaneFullscreen(
     };
   }, [pane, lifetime]);
 
-  return { solo, point, pick, focus, target, toggle, leave };
+  const selection = solo ?? chosen;
+  const selected = selection !== null && shown.includes(selection) ? selection : (shown[0] ?? null);
+  return { solo, selected, point, pick, focus, target, toggle, leave };
 }

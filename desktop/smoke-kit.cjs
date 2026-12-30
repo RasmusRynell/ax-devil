@@ -64,8 +64,35 @@ const page = (window) => {
   return { js, wait };
 };
 
-// Opens the Add Video dialog from the File menu: the sidebar's start panel, with its own Add Video, is there only while
-// the workspace has no items.
+// Use the same entry points as a person, regardless of which view a preceding scenario left open.
+async function showSources(window, display) {
+  const { js, wait } = page(window);
+  await js("document.querySelector('header [aria-label=Sidebar][aria-pressed=false]')?.click()");
+  await wait("document.querySelector('nav [aria-label=Sources]')");
+  await js("document.querySelector('nav [aria-label=Sources][aria-pressed=false]')?.click()");
+  const mode = display === "Live" ? "live" : "offline";
+  const radio = `document.querySelector('aside input[type=radio][value=${mode}]')`;
+  await wait(radio);
+  await js(`${radio}.click()`);
+  await wait(`${radio}?.checked`);
+  if (display === "Live") return;
+  const button = `document.querySelector('aside [aria-label=${display}]')`;
+  await wait(button);
+  await js(`${button}.click()`);
+  await wait(`${button}?.ariaPressed === "true"`);
+}
+
+// Toggle hidden items in the current Sources list.
+async function toggleHiddenItems(window) {
+  const { js, wait } = page(window);
+  await js("document.querySelector('aside [aria-label=\"Sort and filter\"]').click()");
+  const option = `[...document.querySelectorAll('[role=menuitemcheckbox]')].find((item) => item.textContent === 'Show hidden items')`;
+  await wait(option);
+  await js(`${option}.click()`);
+  await wait("!document.querySelector('[role=menu]')");
+}
+
+// Open Add Video from File in both occupied and empty workspaces.
 async function openAddVideo(window) {
   const { js, wait } = page(window);
   await js(
@@ -168,28 +195,14 @@ async function goToFrame(window, target) {
   }
 }
 
-// The lane cells on screen, from the name tags the grid places at each cell's corner: each is the part of the grid
-// from its tag to the next tag across and down. The canvas's own box fills the grid and is not a tag.
+// Read the actual picture bounds, independent of whether the names fit beside the shared controls.
 const laneCells = (window) =>
-  page(window).js(`(() => {
-    const grid = document.querySelector('canvas').parentElement.parentElement;
-    const tags = [...grid.querySelectorAll(':scope > div.absolute:not(.inset-0)')].map((tag) => ({
-      label: tag.querySelector('span').textContent,
-      ...tag.getBoundingClientRect().toJSON(),
-    }));
-    const end = grid.getBoundingClientRect();
-    const next = (values, value, limit) => Math.min(limit, ...values.filter((other) => other > value + 1));
-    return tags.map((tag) => ({
-      label: tag.label,
-      x: tag.left,
-      y: tag.top,
-      right: next(tags.map((other) => other.left), tag.left, end.right),
-      bottom: next(tags.map((other) => other.top), tag.top, end.bottom),
-    }));
-  })()`);
+  page(window).js(`[...document.querySelectorAll('main [data-lane]')].map((cell) => {
+    const { left, top, right, bottom } = cell.getBoundingClientRect();
+    return { label: cell.ariaLabel, x: left, y: top, right, bottom };
+  })`);
 
-// The lane cells once their name tags read `labels`. A tag says "Parsing overlay data (n/m): name" while the backend
-// reads the lane's file, which takes longer on a slow runner, so the labels are waited for rather than read at once.
+// Wait for the requested entry's pictures, which can arrive after its viewer.
 async function laneCellsLabelled(window, labels) {
   let seen = [];
   try {
@@ -338,6 +351,8 @@ const ownerFetch = `((path, init = {}) => fetch(path, {
 }))`;
 
 module.exports = {
+  toggleHiddenItems,
+  showSources,
   ownerFetch,
   begin,
   removeTemp,

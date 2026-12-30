@@ -32,7 +32,7 @@ export function Welcome({ recents, onRun }: StartProps) {
       className={`@container m-auto w-full p-l short:p-s ${recents.length ? "max-w-welcome" : "max-w-popover"}`}
     >
       <div className="grid min-w-0 grid-cols-1 gap-l short:grid-cols-2 short:gap-s @hub:grid-cols-2 @hub:gap-xl">
-        <div className="min-w-0 rounded-popup border border-line bg-panel p-s short:row-span-2 short:p-0">
+        <div className="@container min-w-0 rounded-popup border border-line bg-panel p-s short:row-span-2 short:p-0">
           <RowList
             heading="Workspace"
             rows={OPEN.map(([id, icon, kind]) => ({
@@ -43,7 +43,7 @@ export function Welcome({ recents, onRun }: StartProps) {
             onSelect={onRun}
           />
         </div>
-        <div className="min-w-0 short:col-start-2 @hub:col-start-1">
+        <div className="@container min-w-0 short:col-start-2 @hub:col-start-1">
           <RowList
             heading="Configure"
             rows={CONFIGURE.map((id) => row(id, shortcuts, allowed[scopeOf(id)]))}

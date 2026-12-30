@@ -23,9 +23,10 @@ type Layout =
   | { kind: "separator" }
   | { kind: "action" | "check"; id: CommandId; viewer?: boolean }
   | { kind: "recents" }
+  | { kind: "favorites" }
   | { kind: "submenu"; label: string; items: readonly Layout[] };
 
-const SEPARATOR: Layout = { kind: "separator" };
+const SEPARATOR = { kind: "separator" } as const;
 const action = (id: CommandId): Layout => ({ kind: "action", id });
 const viewer = (id: CommandId): Layout => ({ kind: "action", id, viewer: true });
 const check = (id: CommandId): Layout => ({ kind: "check", id });
@@ -49,6 +50,7 @@ export const MENUS: readonly { label: string; items: readonly Layout[] }[] = [
       action("add-video"),
       action("add-live-stream"),
       action("add-playlist"),
+      { kind: "favorites" },
       SEPARATOR,
       action("keyboard-shortcuts"),
       action("settings"),
@@ -89,8 +91,6 @@ export const MENUS: readonly { label: string; items: readonly Layout[] }[] = [
       SEPARATOR,
       viewer("add-bookmark"),
       viewer("export-video"),
-      SEPARATOR,
-      action("plugins"),
     ],
   },
   { label: "Help", items: [action("quick-setup"), action("about")] },
@@ -101,6 +101,7 @@ export const isPluginCommand = (id: string): boolean => id.includes(".");
 
 /** The scope of the command `id`: a plugin's changes the workspace; an unknown built-in is a programming error. */
 export function scopeOf(id: string): Scope {
+  if (id === "favorites") return "host";
   if (isPluginCommand(id)) return "content";
   return command(id as CommandId).scope;
 }
@@ -145,6 +146,7 @@ export function menusFor(
   shortcuts: Shortcuts,
   recents: readonly RecentWorkspace[] = [],
   plugins: readonly CommandInfo[] = [],
+  views: readonly MenuEntry[] = [],
 ): { label: string; entries: MenuEntry[] }[] {
   const build = (items: readonly Layout[]): MenuEntry[] =>
     tidy(
@@ -153,6 +155,11 @@ export function menusFor(
         if (item.kind === "submenu") {
           const entries = build(item.items);
           return entries.length > 0 ? [{ kind: "submenu", label: item.label, items: entries }] : [];
+        }
+        if (item.kind === "favorites") {
+          return wired.has("favorites")
+            ? [{ kind: "action", id: "favorites", label: "Favorites", disabled: !allowed.host }]
+            : [];
         }
         if (item.kind === "recents") {
           if (!wired.has("open-workspace")) return [];
@@ -190,7 +197,13 @@ export function menusFor(
   // Plugins sits before Help, which stays last.
   menus.splice(-1, 0, {
     label: "Plugins",
-    entries: pluginEntries(plugins, shortcuts, allowed.content),
+    entries: tidy([
+      ...build([action("plugins")]).map((entry) => ({ ...entry, label: "Manage plugins" })),
+      SEPARATOR,
+      ...views,
+      SEPARATOR,
+      ...pluginEntries(plugins, shortcuts, allowed.content),
+    ]),
   });
   return menus.filter((menu) => menu.entries.length > 0);
 }

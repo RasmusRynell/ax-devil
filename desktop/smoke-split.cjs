@@ -36,7 +36,8 @@ module.exports.run = async ({ window }) =>
     };
     const sidebar = async (open) => {
       const shownNow = await js("Boolean(document.querySelector('aside[aria-label=Sidebar]'))");
-      if (shownNow !== open) await js("document.querySelector('[aria-label=Workspace]').click()");
+      if (shownNow !== open)
+        await js("document.querySelector('header [aria-label=Sidebar]').click()");
       await wait(`Boolean(document.querySelector('aside[aria-label=Sidebar]')) === ${open}`);
     };
     // The panes at the window minimum and 200% zoom, where the sidebar leaves the window to the panes.
@@ -73,7 +74,7 @@ module.exports.run = async ({ window }) =>
     await js(`${row}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, ctrlKey: true }))`);
     await wait(`${PANES}.length === 2`);
     const pins = () =>
-      js(`${PANES}.map((pane) => pane.querySelector('[draggable] button').ariaPressed)`);
+      js(`${PANES}.map((pane) => pane.querySelector('[data-cursor-id^="pane-pin:"]').ariaPressed)`);
     assert.deepEqual(await pins(), ["false", "true"]);
     const [first, second] = await js(BOXES);
     assert.ok(
@@ -198,6 +199,11 @@ module.exports.run = async ({ window }) =>
 
     // More panes than the smallest window holds at 150% scroll instead of squeezing: six panes in a row, the area
     // wider than the window, and the last pane's buttons within reach once it is scrolled to its end.
+    // Keep the source in view while Open grows beyond the height of the sidebar.
+    const openPanes = `document.querySelector('[data-cursor-id="sources:open"]')`;
+    await wait(`${openPanes}?.ariaExpanded === "true"`);
+    await js(`${openPanes}.click()`);
+    await wait(`${openPanes}?.ariaExpanded === "false"`);
     for (const count of [3, 4, 5, 6]) {
       await js(
         `${row}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, ctrlKey: true }))`,
@@ -221,6 +227,7 @@ module.exports.run = async ({ window }) =>
 
     // A window holds eight panes: Open to the Side from a header with all taken fails, and the header says so in its own
     // pane, above the viewer, until dismissed.
+    await wait(row);
     for (let count = 7; count <= 8; count++) {
       await js(
         `${row}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, ctrlKey: true }))`,
@@ -235,4 +242,5 @@ module.exports.run = async ({ window }) =>
       await wait(`${PANES}.length === ${open - 1}`);
     }
     assert.deepEqual(await pins(), ["false"]);
+    await js(`${openPanes}.click()`);
   });

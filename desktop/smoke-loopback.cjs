@@ -15,6 +15,7 @@ const {
   saveFailure,
   saveScreenshot,
   setTheme,
+  showSources,
   SMOKE_ROOT,
 } = require("./smoke-kit.cjs");
 const { inBackendWindow } = require("./smoke-twice.cjs");
@@ -112,6 +113,7 @@ module.exports.run = async () => {
               "document.querySelector('[aria-label=\"Other sessions\"] button').click()",
             );
             const { js, wait } = page(window);
+            await showSources(window, "Live");
             const row = `[...document.querySelectorAll('[role=treeitem]')].filter(r => r.textContent.includes('Loopback')).at(-1)`;
             const toolbar = `document.querySelector('[role=toolbar][aria-label=Live]')`;
             const hover = async () => {
@@ -154,7 +156,9 @@ module.exports.run = async () => {
               );
             };
             await wait(row);
-            await js(`${row}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+            const start = `document.querySelector('aside [aria-label="Start stream"]')`;
+            await wait(start);
+            await js(`${start}.click()`);
             await wait(`${toolbar}?.textContent.includes('Connecting')`);
             await hover();
             await shoot("connecting");
@@ -166,6 +170,9 @@ module.exports.run = async () => {
             await control("play");
             await wait(`${toolbar}?.textContent.includes('Live')`);
             await picture("red");
+            await wait(
+              "document.querySelector('aside section[aria-label=Open] img')?.naturalWidth > 0",
+            );
             await second.wait(`${toolbar}?.textContent.includes('Live')`);
             await hover();
             await picture("red", true);

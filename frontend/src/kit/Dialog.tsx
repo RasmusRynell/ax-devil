@@ -25,6 +25,8 @@ export function onModalCloseFocus(claim: ModalCloseFocusClaim): () => void {
 }
 
 interface FrameProps {
+  /** Use a plain body for tools with independent forms. */
+  asForm?: boolean;
   title: ReactNode;
   /** The body, between the title and the footer. */
   children: ReactNode;
@@ -43,6 +45,7 @@ interface FrameProps {
 
 /** The modal box shared by the kit's dialogs: opened on mount, titled, with a footer under the body. */
 export function DialogFrame({
+  asForm = true,
   title,
   children,
   footer,
@@ -53,6 +56,7 @@ export function DialogFrame({
   onClose,
 }: FrameProps) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const Body = asForm ? "form" : "div";
   const titleId = useId();
   const opener = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -98,7 +102,7 @@ export function DialogFrame({
       className="m-auto open:flex open:flex-col max-h-[calc(100%-2*var(--spacing-xl))] [@media(max-height:20rem)]:max-h-[calc(100%-2*var(--spacing-xs))] min-w-[min(20rem,100%)] max-w-full overflow-auto rounded-popup border border-line-strong bg-popup p-0 text-fg shadow-popup backdrop:bg-scrim backdrop:backdrop-blur-[1px]"
     >
       {/* The footer (the form's last child) sits at the bottom of a dialog taller than its content. */}
-      <form
+      <Body
         onSubmit={onSubmit}
         className="[&>:last-child]:mt-auto flex min-h-0 flex-1 flex-col gap-l p-xl [@media(max-height:20rem)]:gap-s [@media(max-height:20rem)]:p-m"
       >
@@ -110,7 +114,7 @@ export function DialogFrame({
         </div>
         {children}
         {footer}
-      </form>
+      </Body>
     </dialog>
   );
 }

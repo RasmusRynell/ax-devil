@@ -62,7 +62,11 @@ function stubPluginsFetch(response: Promise<PluginsInfo>) {
         json: async () => body,
       }));
     }
-    return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+    return Promise.resolve({
+      ok: true,
+      status: 200,
+      json: async () => (url.endsWith("/api/workspaces/recent") ? [] : {}),
+    });
   });
 }
 
@@ -95,13 +99,18 @@ it("runs a saved plugin action once and reports when the plugin disappears", asy
     ),
   );
   await renderShell();
-  fireEvent.click(await screen.findByRole("button", { name: "Favorites" }));
+  const favorites = async () => {
+    fireEvent.click(await screen.findByRole("menuitem", { name: "File" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Favorites" }));
+  };
+  await favorites();
   const row = await screen.findByRole("treeitem", { name: /Reset map/ });
   fireEvent.click(row, { detail: 1 });
   fireEvent.click(row, { detail: 2 });
   fireEvent.doubleClick(row);
   await act(async () => remove());
-  fireEvent.click(row);
+  await favorites();
+  fireEvent.click(await screen.findByRole("treeitem", { name: /Reset map/ }));
   await screen.findByText(/Plugin action unavailable/);
   expect(run).toHaveBeenCalledTimes(1);
 });
@@ -117,7 +126,8 @@ describe("main plugin pane", () => {
     const room = await renderShell({ save });
     act(() => room.show(videos, "a-open"));
 
-    fireEvent.click(await screen.findByRole("button", { name: "Room 3D Map" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Plugins" }));
+    fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "Room 3D Map" }));
     await screen.findByTestId("plugin-frame");
     expect(save).toHaveBeenCalledWith({ set: { "ui.main_plugin": "room-viewer.map" } });
     expect(mounts).toBe(1);

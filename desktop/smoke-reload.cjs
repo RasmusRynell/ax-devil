@@ -67,8 +67,8 @@ async function shoot(window, banner, name) {
     await setTheme(window, theme);
     await setView(window, size, zoom);
     // The sidebar fills the smallest window, so it is closed there.
-    if (zoom > 1 && (await js("!!document.querySelector('[aria-label=\"Workspace items\"]')")))
-      await js("document.querySelector('[aria-label=Workspace]').click()");
+    if (zoom > 1 && (await js("!!document.querySelector('aside[aria-label=Sidebar]')")))
+      await js("document.querySelector('header [aria-label=Sidebar]').click()");
     // Hidden behind the sidebar it would have no size, which fits anywhere.
     await wait(`${banner}?.getBoundingClientRect().width > 0`);
     await frames({ js });

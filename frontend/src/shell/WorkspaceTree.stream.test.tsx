@@ -40,7 +40,7 @@ it("keeps a seat without the content power from starting a live stream, saying s
   // Lobby and w.mp4 are shown, w.mp4 in front. Dock is open in the Doc with no viewer, and so is v.mp4.
   act(() =>
     room.publish({
-      sidebar: { view: "workspace", open: true },
+      sidebar: { view: "live", open: true },
       ...viewing(KINDS.ids.cam, KINDS.ids.w),
       active: 2,
     }),

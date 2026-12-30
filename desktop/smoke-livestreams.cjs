@@ -8,7 +8,14 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const fit = require("./fit.cjs");
-const { page, removeTemp, saveScreenshot, setTheme, setView } = require("./smoke-kit.cjs");
+const {
+  page,
+  removeTemp,
+  saveScreenshot,
+  setTheme,
+  setView,
+  showSources,
+} = require("./smoke-kit.cjs");
 const { inBackendWindow } = require("./smoke-twice.cjs");
 
 const BROKER = "198.51.100.2";
@@ -114,8 +121,12 @@ module.exports.run = async () => {
           return problems;
         }`;
         await setView(window, [1100, 720], 1);
-        await js("document.querySelector('nav [aria-label=Live][aria-pressed=false]')?.click()");
-        await wait("document.querySelector('nav [aria-label=Live][aria-pressed=true]')");
+        await showSources(window, "Live");
+        await wait(
+          "document.querySelectorAll('aside [role=treeitem][aria-level=\"1\"][aria-expanded=false]').length === 2",
+        );
+        await js(`[...document.querySelectorAll('aside [role=treeitem][aria-level="1"]')].forEach(row =>
+          row.querySelector('[aria-hidden]').click())`);
 
         // The stream opens on the broker as the reference expands, and on the host with its head otherwise. The page
         // as a whole is not fit-checked: the failed stream beside it ends its reason in an ellipsis, which that check
@@ -185,7 +196,9 @@ module.exports.run = async () => {
         await wait(
           "document.querySelector('[data-chrome-idle] [role=alert] p')?.textContent.includes('Available sources:')",
         );
-        await js("document.querySelector('nav [aria-label=Live][aria-pressed=true]')?.click()");
+        await js(
+          "document.querySelector('header [aria-label=Sidebar][aria-pressed=true]')?.click()",
+        );
         for (const zoom of [1, 1.5]) {
           await setView(window, [960, 600], zoom);
           for (const theme of ["light", "dark"]) {

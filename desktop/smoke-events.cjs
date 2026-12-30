@@ -152,7 +152,7 @@ module.exports.run = () =>
       );
 
       // The list and an event's page fit the smallest window at 150%.
-      await js("document.querySelector('[aria-label=Workspace]').click()");
+      await js("document.querySelector('header [aria-label=Sidebar]').click()");
       await setView(window, [960, 600], 1.5);
       await fits("The Events list must fit the 960x600 window at 150% zoom");
       assert.equal(

@@ -11,14 +11,21 @@ import { shortcutOf } from "../kit/shortcut";
 import type { Scopes } from "../session/cursor";
 import { Presence } from "../session/Presence";
 import { useSidebarOnReplace } from "../bookmarks/viewerLink";
-import { useAllowed, useCommand, useDoc, useOverlays, useView } from "../session/session";
+import {
+  useAllowed,
+  useCommand,
+  useDoc,
+  useOverlays,
+  useOwnerSeat,
+  useView,
+} from "../session/session";
 import { useSettings } from "../client/settings";
 import { NO_ACTIONS, ViewerActionsContext, type ViewerActions } from "../viewer/actions";
 import { MAX_PANES } from "../session/views";
 import { useFrontViewer, useViewers } from "../viewer/useViewers";
 import { SplitArea } from "./SplitArea";
 import { AboutDialog } from "./AboutDialog";
-import { ActivityBar } from "./ActivityBar";
+import { LibraryDialog } from "./LibraryDialog";
 import type { AddSeed } from "../live/cameras";
 import { AddLiveStreamDialog } from "./AddLiveStreamDialog";
 import { AddPlaylistDialog } from "./AddPlaylistDialog";
@@ -45,9 +52,9 @@ import {
   type RunAt,
 } from "../plugins/RunDialog";
 import { RevealLive, RevealShown } from "./RevealShown";
-import { LISTED_VIEWS, Sidebar } from "./Sidebar";
+import { Sidebar } from "./Sidebar";
 import { Welcome } from "./Welcome";
-import { viewId, viewOf, type ActivityItem } from "./views";
+import { viewId } from "./views";
 import { toggleAppFullscreen, useAppFullscreen } from "../client/windowBridge";
 import { OPEN_WORKSPACE, saveWorkspace, usePickPath } from "../client/pickPath";
 import { focusKeeps } from "./shortcutTarget";
@@ -63,6 +70,8 @@ const OVERLAY_CHECKS = {
 
 type Dialog =
   | "settings"
+  | "favorites"
+  | "plugins"
   | "restart"
   | "shortcuts"
   | "clear-cache"
@@ -102,7 +111,7 @@ function ShellOffers({
 }
 
 /**
- * The application layout: menu bar over the activity bar, sidebar and central area. What the window shows comes from
+ * The application layout: title bar over the sidebar and central area. What the window shows comes from
  * the session's view, so a Guest that follows the presenter shows the presenter's. `version` is the backend's.
  */
 function ShellBody({ version }: { version: string }) {
@@ -113,9 +122,8 @@ function ShellBody({ version }: { version: string }) {
   const allowed = useAllowed();
   const command = useCommand();
   const workspace = useDoc()?.workspace;
-  const recents = useRecents(
-    viewers.length === 0 || (sidebar.open && sidebar.view === "workspace"),
-  );
+  const recents = useRecents(viewers.length === 0);
+  const libraryOwner = useOwnerSeat();
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const [notice, setNotice] = useState<string | null>(null);
   const [graphicsError] = useState(() => probeWebgl2());
@@ -188,7 +196,8 @@ function ShellBody({ version }: { version: string }) {
     // A browser tab cannot close itself.
     ...(window.axDevilWindow && { exit: () => window.axDevilWindow?.close() }),
     settings: () => setDialog("settings"),
-    plugins: () => setSidebar({ view: "plugins", open: true }),
+    plugins: () => setDialog("plugins"),
+    ...(libraryOwner && { favorites: () => setDialog("favorites") }),
     ...(owner && { "keyboard-shortcuts": () => setDialog("shortcuts") }),
     ...(owner && { "quick-setup": () => setDialog("quick-setup") }),
     ...(owner && { "clear-cache": () => setDialog("clear-cache") }),
@@ -246,15 +255,6 @@ function ShellBody({ version }: { version: string }) {
       });
     else run(item.id);
   };
-  const activate = (item: ActivityItem) => {
-    if (item.opens === "command") run(item.id);
-    else if (item.opens === "main") {
-      if (main.activeIds.has(item.id) && !(sidebar.open && isNarrow())) main.close(item.id);
-      else openMainPlugin(item.id);
-    } else if (sidebar.open && viewId(sidebar.view) === item.id)
-      setSidebar({ ...sidebar, open: false });
-    else setSidebar({ view: viewOf(item), open: true });
-  };
   // What each region of this window shows, so a cursor lands by region only where the same thing is shown.
   const scopes: Scopes = {
     sidebar: viewId(sidebar.view),
@@ -287,7 +287,7 @@ function ShellBody({ version }: { version: string }) {
           !event.metaKey &&
           event.target === document.body &&
           sidebar.open &&
-          sidebar.view === "workspace" &&
+          sidebar.view === "offline" &&
           viewers.length === 0 &&
           !document.querySelector("dialog[open]")
         ) {
@@ -313,9 +313,7 @@ function ShellBody({ version }: { version: string }) {
 
   return (
     <KeptStateProvider>
-      {LISTED_VIEWS.map((view) => (
-        <RevealShown key={view} view={view} />
-      ))}
+      <RevealShown view="offline" />
       <RevealLive />
       <ShellOffers run={run} setViewerActions={setViewerActions}>
         <PluginHost />
@@ -334,6 +332,12 @@ function ShellBody({ version }: { version: string }) {
               ])
             }
             wired={new Set([...Object.keys(actions), ...Object.keys(viewerActions)])}
+            activeMain={main.activeIds}
+            onRun={run}
+            onMain={(id) => {
+              if (main.activeIds.has(id) && !(sidebar.open && isNarrow())) main.close(id);
+              else openMainPlugin(id);
+            }}
             onSelect={select}
             onStartSharing={startSharing}
           />
@@ -372,41 +376,17 @@ function ShellBody({ version }: { version: string }) {
             </Banner>
           )}
           <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
-            <ActivityBar
-              active={sidebar.open ? viewId(sidebar.view) : null}
-              activeMain={main.activeIds}
-              onSelect={activate}
-            />
             {sidebar.open && (
-              <LaunchPluginFavoriteContext value={runner.launchFavorite}>
-                <Sidebar
-                  view={sidebar.view}
-                  recents={recents}
-                  canAddBookmark={Boolean(find("add-bookmark"))}
-                  hideNarrow={
-                    sidebar.view === "workspace" &&
-                    (workspace?.items.length ?? 0) === 0 &&
-                    viewers.length === 0 &&
-                    main.views.length === 0
-                  }
-                  onRun={run}
-                  onAddLive={addLive}
-                />
-              </LaunchPluginFavoriteContext>
+              <Sidebar
+                view={sidebar.view}
+                canAddBookmark={Boolean(find("add-bookmark"))}
+                onRun={run}
+                onAddLive={addLive}
+              />
             )}
             <main
               data-cursor-region="main"
-              className={`flex min-h-0 min-w-0 flex-1 overflow-auto ${
-                sidebar.open &&
-                !(
-                  sidebar.view === "workspace" &&
-                  (workspace?.items.length ?? 0) === 0 &&
-                  viewers.length === 0 &&
-                  main.views.length === 0
-                )
-                  ? "max-sm:hidden"
-                  : ""
-              }`}
+              className={`flex min-h-0 min-w-0 flex-1 overflow-auto ${sidebar.open ? "max-sm:hidden" : ""}`}
             >
               {viewers.length > 0 || main.views.length > 0 ? (
                 <HoldAutoplay value={dialog === "first-run"}>
@@ -418,6 +398,11 @@ function ShellBody({ version }: { version: string }) {
             </main>
           </div>
           <Presence scopes={scopes} />
+          {(dialog === "plugins" || (dialog === "favorites" && libraryOwner)) && (
+            <LaunchPluginFavoriteContext value={runner.launchFavorite}>
+              <LibraryDialog library={dialog} onClose={closer(dialog)} />
+            </LaunchPluginFavoriteContext>
+          )}
           {dialog === "settings" && (
             <SettingsDialog
               onClose={closer("settings")}

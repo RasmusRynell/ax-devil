@@ -13,6 +13,7 @@ const CHECKED = {
   "lanes/LaneCatalogActions.tsx": "smoke-panels.cjs",
   "plugins/RunDialog.tsx": "smoke-plugins.cjs",
   "shell/InformationDialog.tsx": "smoke-items.cjs",
+  "shell/LibraryDialog.tsx": "smoke-sidebar.cjs",
   "shell/FavoritesView.tsx": "smoke-gallery.cjs",
   "shell/AboutDialog.tsx": "smoke-shell.cjs",
   "shell/AddLiveStreamDialog.tsx": "smoke-live.cjs",

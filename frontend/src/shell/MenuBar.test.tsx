@@ -1,11 +1,11 @@
 import { expect, it, vi } from "vite-plus/test";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { FakeSettings } from "../client/fakeSettings";
 import type { PluginsInfo } from "../generated/api";
 import { AccessContext } from "../client/access";
 import { PluginViewsProvider } from "../plugins/listing";
 import { SessionProvider } from "../session/session";
-import { ActivityBar } from "./ActivityBar";
+import { MenuBar } from "./MenuBar";
 import { installFakeSession } from "./shellHarness";
 
 installFakeSession();
@@ -26,17 +26,22 @@ it("flags Plugins with how many plugins failed to load", async () => {
       <FakeSettings>
         <SessionProvider>
           <PluginViewsProvider>
-            <ActivityBar active={null} onSelect={() => {}} />
+            <MenuBar
+              checked={new Set()}
+              wired={new Set(["plugins"])}
+              activeMain={new Set()}
+              onMain={() => {}}
+              onSelect={() => {}}
+            />
           </PluginViewsProvider>
         </SessionProvider>
       </FakeSettings>
     </AccessContext>,
   );
-  await screen.findByRole("button", { name: "Plugins: 2 failed to load" });
-  expect(screen.getByRole("button", { name: "Live" })).toBeTruthy();
+  await screen.findByRole("menuitem", { name: /Plugins.*2 failed to load/ });
 });
 
-it("lists main-area plugin mounts and reflects activeMain on aria-pressed", async () => {
+it("lists main-area plugin mounts and checks the ones open in the layout", async () => {
   const { pluginRegistry } = await import("../plugins/registry");
   const unregister = pluginRegistry.addMain("room-viewer", {
     id: "map",
@@ -55,20 +60,23 @@ it("lists main-area plugin mounts and reflects activeMain on aria-pressed", asyn
         <FakeSettings>
           <SessionProvider>
             <PluginViewsProvider>
-              <ActivityBar
-                active={null}
+              <MenuBar
+                checked={new Set()}
+                wired={new Set()}
+                onSelect={() => {}}
                 activeMain={new Set(["room-viewer.map"])}
-                onSelect={(item) => selected.push(`${item.opens}:${item.id}`)}
+                onMain={(id) => selected.push(id)}
               />
             </PluginViewsProvider>
           </SessionProvider>
         </FakeSettings>
       </AccessContext>,
     );
-    const button = await screen.findByRole("button", { name: "Room 3D Map" });
-    expect(button.getAttribute("aria-pressed")).toBe("true");
-    button.click();
-    expect(selected).toEqual(["main:room-viewer.map"]);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Plugins" }));
+    const button = screen.getByRole("menuitemcheckbox", { name: "Room 3D Map" });
+    expect(button.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(button);
+    expect(selected).toEqual(["room-viewer.map"]);
   } finally {
     unregister();
   }

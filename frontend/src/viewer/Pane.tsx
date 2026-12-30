@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode, type RefObject } from "react";
 import { IconButton } from "../kit/IconButton";
 import { HeaderDetailsContext, PaneActions } from "./actions";
+import { PaneHeader } from "./PaneHeader";
 import { dropLaneFocus } from "./laneFocus";
 import { dropSide, type PaneKey, type Rect, type Side } from "./layout";
 
@@ -77,6 +78,8 @@ export function Pane({
   const [hint, setHint] = useState<Side | null>(null);
   // What the viewer in the pane says about its content, beside the title.
   const [details, setDetails] = useState("");
+  const [navigation, setNavigation] = useState<HTMLDivElement | null>(null);
+  const [overlays, setOverlays] = useState<HTMLDivElement | null>(null);
   // Enters minus leaves: a drag moving between this pane's children leaves and enters them without leaving the pane.
   const over = useRef(0);
   const onButton = useRef(false);
@@ -113,10 +116,14 @@ export function Pane({
       aria-label={title}
       aria-current={active || undefined}
       data-cursor-id={`pane:${paneKey}`}
+      data-popover-bounds=""
       data-cursor-pane={isViewer ? paneKey : undefined}
       style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }}
       className="absolute flex min-h-0 min-w-0 flex-col overflow-hidden bg-surface"
-      onPointerDownCapture={() => !active && onActivate?.()}
+      onPointerDownCapture={(event) => {
+        onButton.current = (event.target as Element).closest("button, input, select") !== null;
+        if (!active) onActivate?.();
+      }}
       onFocusCapture={() => !active && onActivate?.()}
       onDragEnter={(event) => {
         if (!takes(event)) return;
@@ -146,9 +153,6 @@ export function Pane({
       <div
         draggable
         title={headerTitle}
-        onPointerDown={(event) => {
-          onButton.current = (event.target as Element).closest("button") !== null;
-        }}
         onDragStart={(event) => {
           // A press on a header button is a click, not the start of a drag.
           if (onButton.current) return event.preventDefault();
@@ -164,27 +168,31 @@ export function Pane({
           event.preventDefault();
           onMenu(event.clientX, event.clientY);
         }}
-        className={`flex h-row shrink-0 items-center border-b-edge ${
+        className={`@container/header flex h-bar shrink-0 items-center gap-xs border-b-edge px-xs text-aside ${
           active ? "border-accent bg-surface text-fg" : "border-line bg-panel text-muted"
         }`}
       >
-        {/* The details wrap below the title, out of the clipped row, when they do not fit beside it: the title wins. */}
-        <div className="flex h-row min-w-0 flex-1 flex-wrap content-start overflow-hidden">
-          <span className="flex h-row max-w-full items-center gap-s px-m">
-            {active && (
-              <span aria-hidden="true" className="size-s shrink-0 rounded-pill bg-accent" />
-            )}
-            <span className={`truncate ${pinned ? "font-semibold" : "italic"}`}>{title}</span>
+        <div ref={setNavigation} className="peer flex min-w-0 flex-1 items-center empty:hidden" />
+        <span
+          data-pane-title=""
+          className={`hidden min-w-0 flex-1 truncate px-s peer-empty:block ${pinned ? "font-semibold" : "italic"}`}
+        >
+          {title}
+        </span>
+        {details && (
+          <span
+            data-header-details=""
+            title={details}
+            className="hidden max-w-field truncate px-s text-small text-muted tabular-nums @deck/header:block"
+          >
+            {details}
           </span>
-          {details && (
-            <span
-              data-header-details=""
-              className="flex h-row shrink-0 items-center whitespace-nowrap pr-m text-muted"
-            >
-              {details}
-            </span>
-          )}
-        </div>
+        )}
+        <div
+          ref={setOverlays}
+          className="flex min-w-0 shrink-0 items-center empty:hidden @tools/header:max-w-1/2"
+        />
+        {onPin && <span aria-hidden className="mx-xs h-icon shrink-0 border-l border-line" />}
         {onPin && (
           <IconButton
             icon={pinned ? "pin-filled" : "pin"}
@@ -207,7 +215,9 @@ export function Pane({
         {notice}
         {isViewer ? (
           <HeaderDetailsContext.Provider value={setDetails}>
-            <PaneActions active={active}>{children}</PaneActions>
+            <PaneHeader value={{ navigation, overlays, title, pinned, width: rect.w }}>
+              <PaneActions active={active}>{children}</PaneActions>
+            </PaneHeader>
           </HeaderDetailsContext.Provider>
         ) : (
           children

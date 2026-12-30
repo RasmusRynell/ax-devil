@@ -1,5 +1,6 @@
 import { type CSSProperties, type ReactNode, useState } from "react";
 import { TextField } from "../kit/Fields";
+import { Icon } from "../kit/Icon";
 import { IconButton } from "../kit/IconButton";
 import { ownKeys } from "../kit/keys";
 import { Menu, type MenuEntry } from "../kit/Menu";
@@ -80,26 +81,28 @@ export function TransportBar({
         role="toolbar"
         aria-label={label}
         data-keeps-chrome="transport"
-        className={`flex min-w-0 flex-wrap items-center @compact:gap-x-xs @compact:px-s @deck:gap-s @deck:px-m @deck:py-xs ${rail ? "@deck:flex-nowrap" : ""}`}
+        className="flex min-w-0 flex-wrap items-center px-xs @frame-label:gap-x-xs @frame-label:px-s @deck:gap-s @deck:px-m @deck:py-xs"
       >
-        <IconButton
-          onCanvas
-          icon={play.playing ? "pause" : "play"}
-          label={play.playing ? "Pause" : "Play"}
-          data-cursor-id="transport:play"
-          disabled={play.disabled}
-          onClick={play.onToggle}
-          className={BUTTON}
-        />
-        {left}
+        <div className="flex max-w-full flex-wrap items-center gap-xs">
+          <IconButton
+            onCanvas
+            icon={play.playing ? "pause" : "play"}
+            label={play.playing ? "Pause" : "Play"}
+            data-cursor-id="transport:play"
+            disabled={play.disabled}
+            onClick={play.onToggle}
+            className={BUTTON}
+          />
+          {left}
+        </div>
         {rail && (
-          <div className="order-first min-w-0 basis-full @deck:order-none @deck:mx-s @deck:basis-0 @deck:flex-1">
+          <div className="order-first min-w-0 basis-full @hub:order-none @hub:mx-s @hub:min-w-title-least @hub:basis-0 @hub:flex-1">
             {rail}
           </div>
         )}
         <div
           aria-hidden="true"
-          className={rail ? "min-w-0 flex-1 @deck:hidden" : "min-w-0 flex-1"}
+          className={rail ? "min-w-0 flex-1 @hub:hidden" : "min-w-0 flex-1"}
         />
         {right}
         {tools?.warnings}
@@ -125,7 +128,7 @@ export function TransportBar({
         {tools && (
           <IconButton
             onCanvas
-            icon="layers"
+            icon="layout-list"
             label="Media tools"
             caption={
               <span className="hidden whitespace-nowrap text-aside @deck:inline">
@@ -181,17 +184,25 @@ function SpeedPicker({
   disabled: boolean;
   onChange: (speed: number) => void;
 }) {
-  const shown = <span className="px-s tabular-nums">{speed}×</span>;
+  const shown = <span className="truncate tabular-nums">{speed}×</span>;
   return (
-    <span data-cursor-id="transport:speed" className="hidden max-w-field @clock:flex">
+    <span
+      data-cursor-id="transport:speed"
+      className="flex min-w-0 max-w-field @max-deck:text-small"
+    >
       {disabled ? (
         <span className="flex h-row items-center text-on-canvas-muted">{shown}</span>
       ) : (
         <Popover
           onCanvas
           label="Speed"
-          trigger={shown}
-          className="border border-canvas-line/70 hover:border-on-canvas-muted"
+          trigger={
+            <>
+              {shown}
+              <Icon name="chevron-down" />
+            </>
+          }
+          className="justify-center gap-xs border border-canvas-line px-s hover:border-on-canvas-muted @max-compact:px-xs"
         >
           {(close) => (
             <div className="flex flex-col gap-s">
@@ -256,8 +267,8 @@ function FrameField({
         if (event.key === "Enter") event.currentTarget.blur();
         else if (event.key === "Escape") setDraft(null);
       }}
-      style={{ "--chars": String(last).length } as CSSProperties}
-      className="chars-wide h-row w-0 rounded-control border border-transparent bg-transparent px-xs text-right font-mono text-on-canvas tabular-nums enabled:border-canvas-line enabled:hover:border-on-canvas-muted focus:border-on-canvas focus:outline-none disabled:text-on-canvas"
+      style={{ "--chars": Math.max(3, String(last).length) } as CSSProperties}
+      className="chars-wide h-row w-0 rounded-control border border-transparent bg-transparent px-xs text-right font-mono text-on-canvas tabular-nums enabled:border-on-canvas-muted enabled:bg-canvas-hover enabled:hover:border-on-canvas focus:border-canvas-accent focus:outline-none disabled:text-on-canvas"
     />
   );
 }
@@ -317,7 +328,7 @@ export function Transport({
         )
       }
       rail={
-        <div className="relative h-row w-full @max-compact:hidden">
+        <div className="relative h-row w-full">
           <div className="absolute inset-x-0 top-1/2 h-s -translate-y-1/2 overflow-hidden rounded-pill bg-canvas-hover">
             {view.cached.map(([first, final]) => {
               const { from, span } = seekBand(first, final, view.frameCount);
@@ -385,6 +396,9 @@ export function Transport({
       right={
         <>
           <span className="inline-flex min-w-0 items-center gap-xs whitespace-nowrap @max-compact:text-small">
+            <span className="hidden pr-xs text-aside text-on-canvas-muted @frame-label:inline">
+              Frame
+            </span>
             <FrameField
               shown={frame}
               last={last}
@@ -402,7 +416,7 @@ export function Transport({
           <output
             aria-label="Time"
             style={{ "--chars": timecode(view.durationUs).length } as CSSProperties}
-            className="chars-wide ml-s hidden border border-transparent px-xs text-right font-mono text-on-canvas-muted tabular-nums @clock:block @deck:ml-m"
+            className="chars-wide border border-transparent px-xs text-right font-mono text-on-canvas-muted tabular-nums @frame-label:mx-s @max-deck:text-small"
           >
             {timeUs === undefined ? "…" : timecode(timeUs)}
           </output>
@@ -423,7 +437,7 @@ export function Transport({
               onClick={onBookmark}
               onKeyDown={BUTTON_KEYS}
               onKeyUp={BUTTON_KEYS}
-              className={`hidden @deck:inline-flex ${BUTTON} ${bookmarked ? "bg-canvas-accent/30 text-on-canvas-caution" : ""}`}
+              className={`${BUTTON} ${bookmarked ? "bg-canvas-accent/30 text-on-canvas-caution" : ""}`}
             />
           )}
         </>

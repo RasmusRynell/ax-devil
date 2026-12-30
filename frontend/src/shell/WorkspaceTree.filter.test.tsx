@@ -25,7 +25,8 @@ describe("hiding", () => {
     expect(screen.queryByRole("button", { name: /^Hide v.mp4/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Hide mot/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Hide bad/ })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Show hidden items" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sort and filter" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Show hidden items" }));
     fireEvent.click(screen.getByRole("button", { name: "Unhide B" }));
     await act(async () => {});
     expect(commands()).toEqual([
@@ -35,7 +36,8 @@ describe("hiding", () => {
 
   it("opens a hidden lane only through Unhide and open", async () => {
     await renderTree();
-    fireEvent.click(screen.getByRole("button", { name: "Show hidden items" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sort and filter" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Show hidden items" }));
     const lane = () => screen.getByRole("treeitem", { name: /^DPM/ });
     fireEvent.doubleClick(lane());
     await act(async () => {});
@@ -142,7 +144,7 @@ describe("Sort", () => {
   it("keeps the Name order when the workspace changes", async () => {
     const places = scenario("tree-locations");
     const room = await renderTree(places);
-    fireEvent.click(screen.getByRole("button", { name: "Sort" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sort and filter" }));
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Name" }));
     act(() => room.show(places, "added"));
     expect(topLevel()).toEqual([

@@ -18,7 +18,7 @@ export type Dock = "left" | "right";
 
 /**
  * The panel's width now and its room, read off the layout. Docked right, the video is the panel's previous sibling;
- * docked left, the activity strip is, and the panel takes at most half of the space beside it.
+ * docked left, the sidebar takes at most half the width of the window.
  */
 function measure(panel: HTMLElement | null, dock: Dock): Measured {
   if (!panel) return { now: 0, least: 0, most: 0 };
@@ -28,7 +28,7 @@ function measure(panel: HTMLElement | null, dock: Dock): Measured {
   const room =
     dock === "right"
       ? roomOf(now, before?.clientWidth ?? 0, least)
-      : halfOf((panel.parentElement?.clientWidth ?? 0) - (before?.clientWidth ?? 0), least);
+      : halfOf(panel.parentElement?.clientWidth ?? 0, least);
   return { now: Math.round(now), least: Math.round(room.least), most: Math.round(room.most) };
 }
 

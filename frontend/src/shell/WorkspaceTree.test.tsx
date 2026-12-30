@@ -83,8 +83,9 @@ describe("rows", () => {
 
   it("shows hidden rows dimmed, with their lanes, only with Show hidden", async () => {
     await renderTree();
-    expect(screen.getByRole("heading", { name: "Playlists, 1, 3 filtered out" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Show hidden items" }));
+    expect(screen.getByRole("heading", { name: "Playlists, 1, 3 hidden" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Sort and filter" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Show hidden items" }));
     expect(screen.getByRole("heading", { name: "Playlists, 1" })).toBeTruthy();
     expect(labels().slice(2)).toEqual(["mot", "A", "GT", "DPM, hidden", "B, hidden", "GT, hidden"]);
   });
@@ -177,7 +178,8 @@ describe("opening", () => {
       active: 2,
       viewers: { 2: { item: TREE.ids.mot, pinned: false, entry: TREE.ids["mot/A"] } },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Show hidden items" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sort and filter" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Show hidden items" }));
     fireEvent.doubleClick(screen.getByRole("treeitem", { name: /^B/ }));
     expect(shown()).toEqual({
       active: 3,

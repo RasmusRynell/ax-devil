@@ -253,7 +253,7 @@ function Row({
   );
 }
 
-/** The sidebar's Plugins view: the plugins that failed, are installed and ship with the app, and installing, updating and removing. */
+/** Manage plugins lists failed, installed and bundled plugins and offers install, update and removal. */
 export function PluginsView() {
   // `apply` shows a change's answer instead of any read still pending.
   const { value: info, error, apply, reload } = usePluginListing();

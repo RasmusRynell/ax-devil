@@ -19,8 +19,8 @@ export const kindName = (kind: BookmarkKind): string => NAMES.get(kind) ?? kind;
 export const labelOf = ({ note, frame }: BookmarkInfo): string => note || `Frame ${frame}`;
 
 /** What a bookmark's row says under its label: its time, frame and kind. */
-export const subtitleOf = ({ time_us, frame, kind }: BookmarkInfo): string =>
-  `${timecode(time_us)} · frame ${frame} · ${kindName(kind)}`;
+export const subtitleOf = ({ time_us, frame, kind, note }: BookmarkInfo): string =>
+  [timecode(time_us), note && `#${frame}`, kindName(kind)].filter(Boolean).join(" · ");
 
 /** A group's title: its item, then its entry for a playlist entry. */
 export const titleOf = ({ item_name, entry }: BookmarkGroupInfo): string =>

@@ -54,7 +54,7 @@ module.exports.run = async ({ window }) => {
     "[...document.querySelectorAll('[role=menuitem]')].find(b => b.textContent === 'Stop sharing')",
   );
   await driver.wait("!document.querySelector('header [aria-label=Session]')");
-  await driver.js("document.querySelector('[aria-label=Workspace]').click()");
+  await driver.js("document.querySelector('nav [aria-label=Sources]').click()");
   await click(window, "document.querySelector('[aria-label=Restore]')");
   await until(() => !window.isMaximized(), "native Restore button while maximized");
   await click(window, "document.querySelector('[aria-label=Maximize]')");

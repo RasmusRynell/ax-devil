@@ -54,10 +54,10 @@ describe("lane grid math", () => {
 
   it("chooses column count that maximizes fitted video area for the container and aspect ratio", () => {
     // 3 wide 16:9 lanes in a tall container fit much larger stacked (1 col) than 2x2; in a very wide strip, 3x1 wins.
-    expect(columnsForFit(3, 600, 900, 16 / 9, 2, 24)).toBe(1);
-    expect(columnsForFit(3, 1800, 360, 16 / 9, 2, 24)).toBe(3);
+    expect(columnsForFit(3, 600, 900, 2, 16 / 9)).toBe(1);
+    expect(columnsForFit(3, 1800, 360, 2, 16 / 9)).toBe(3);
     // In a widescreen viewport, 3x1 avoids an empty 4th quadrant when within 15% of 2x2 picture area.
-    expect(columnsForFit(3, 920, 530, 2, 4 / 3, 24)).toBe(3);
+    expect(columnsForFit(3, 920, 482, 2, 4 / 3)).toBe(3);
   });
 });
 
@@ -131,15 +131,17 @@ describe("lane grid", () => {
     expect(stream.setLane.mock.calls).toEqual([[1, { visible: true }]]);
   });
 
-  it("places each lane's header in an out-of-frame strip above the video instead of over the picture", () => {
-    mount(["GT"], "dpm-shown", {}, { width: 400, height: 300 });
-    const header = screen.getByText("GT").closest("[data-lane-header]") as HTMLElement;
-    expect(header).toBeTruthy();
-    expect(header.className).toContain("shrink-0");
-    expect(header.className).not.toContain("absolute");
+  it("offers a single selector for a comparison, with the selected picture identified", () => {
+    mount(["GT", "DPM"], "dpm-shown");
+    expect(screen.getAllByRole("button", { name: "Choose overlays" })).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Select GT", pressed: true })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Select DPM", pressed: false })).toBeTruthy();
   });
 
-  it("leaves out the name of a lane that is the only one shown and is named as the viewer", () => {
+  it("leaves a plain video or a repeated title out of the header unless comparing pictures", () => {
+    mount(["file.mp4"], "initial", {}, undefined, "Road test");
+    expect(screen.queryByText("file.mp4")).toBeNull();
+    cleanup();
     mount(["GT", "DPM"], "initial", {}, undefined, "GT");
     expect(screen.queryByText("GT")).toBeNull();
     cleanup();

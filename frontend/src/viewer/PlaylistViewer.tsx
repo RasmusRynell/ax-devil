@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { EntryInfo, PlaylistSpanInfo } from "../generated/api";
 import { Banner } from "../kit/Banner";
 import { Icon } from "../kit/Icon";
@@ -10,6 +10,7 @@ import { PlaylistSteps } from "../playback/playlistDifferences";
 import { useCan, useFollowing, useView } from "../session/session";
 import type { ViewerProps } from "../viewers";
 import { NO_ACTIONS, ViewerActionsContext, useViewerActions, type ViewerActions } from "./actions";
+import { HeaderSlot, PaneHeader } from "./PaneHeader";
 import { EntryViewer } from "./EntryViewer";
 import { keptVisibility, visibleSlots, type Hidden } from "./hidden";
 import { shownEntry } from "./shownEntry";
@@ -51,6 +52,7 @@ function playlistAt(playlists: readonly PlaylistSpanInfo[], at: number) {
  * on screen.
  */
 export function PlaylistViewer({ item, viewer, content }: ViewerProps<"Playlist">) {
+  const header = useContext(PaneHeader);
   const { entries, playlists } = content;
   const hidden = useHidden();
   const [viewers, setViewers] = useView("viewers");
@@ -139,74 +141,110 @@ export function PlaylistViewer({ item, viewer, content }: ViewerProps<"Playlist"
   const listed = within.filter((entry) => entry.id === current.id || !hidden.entry(entry.id));
   const visible = visibleSlots(current, override ?? hidden);
   const showMenu = within.length > 1 || !!kept;
-  const hide = (lane: string) => {
+  const back = (
+    <IconButton
+      icon="chevron-left"
+      label="Previous entry"
+      data-cursor-id="entry:previous"
+      disabled={!previous}
+      onClick={() => previous && choose(previous.id)}
+    />
+  );
+  const forward = (
+    <IconButton
+      icon="chevron-right"
+      label="Next entry"
+      data-cursor-id="entry:next"
+      disabled={!next}
+      onClick={() => next && choose(next.id)}
+    />
+  );
+  const changeVisibility = (lane: string, show: boolean) => {
     const slot = (current.slots ?? current.lanes)[current.lanes.indexOf(lane)];
-    keep((override && kept ? kept : visible).filter((value) => value !== slot));
+    const slots = override && kept ? kept : visible;
+    keep(show ? [...slots, slot] : slots.filter((value) => value !== slot));
   };
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {(showMenu || playlists.length > 1) && (
-        <div className="flex h-row shrink-0 items-center border-b border-line bg-panel">
-          {showMenu && (
+      <HeaderSlot slot="navigation">
+        <div
+          className="flex h-row min-w-0 flex-1 items-center"
+          title={`${label} · ${current.label} · ${index + 1} / ${within.length}`}
+        >
+          {label && label !== current.label && (
+            <span className="hidden max-w-1/4 truncate pl-s text-small text-muted @hub/header:inline">
+              {label}
+            </span>
+          )}
+          {showMenu ? (
             <>
-              <IconButton
-                icon="chevron-left"
-                label="Previous entry"
-                data-cursor-id="entry:previous"
-                disabled={!previous}
-                onClick={() => previous && choose(previous.id)}
-              />
+              <span className="shrink-0 @max-clock/header:hidden">{back}</span>
               <Popover
                 label={`Entry: ${current.label}`}
-                className="px-m"
+                className="gap-xs px-xs"
                 trigger={
                   <>
-                    <span className="truncate">{current.label}</span>
+                    <span
+                      className={`truncate ${header?.pinned === false ? "italic" : "font-semibold"}`}
+                    >
+                      {current.label}
+                    </span>
                     <Icon name="chevron-down" />
                   </>
                 }
               >
                 {(close) => (
-                  <Menu
-                    entries={[
-                      {
-                        kind: "check",
-                        id: "keep",
-                        label: "Keep lane selection",
-                        disabled: !canChoose || (!kept && !visible.length),
-                        tip: "Use these lanes across this playlist without changing saved choices",
-                      },
-                      { kind: "separator" },
-                      ...listed.map((entry) => ({
-                        kind: "check" as const,
-                        id: entry.id,
-                        label: entry.label,
-                      })),
-                    ]}
-                    checked={new Set(kept ? [current.id, "keep"] : [current.id])}
-                    onSelect={({ id }) => {
-                      close();
-                      if (id === "keep") keep(kept ? undefined : visible);
-                      else choose(id);
-                    }}
-                  />
+                  <>
+                    <div className="flex items-center justify-between @clock/header:hidden">
+                      {back}
+                      <span>
+                        {index + 1} / {within.length}
+                      </span>
+                      {forward}
+                    </div>
+                    <Menu
+                      entries={[
+                        {
+                          kind: "check",
+                          id: "keep",
+                          label: "Keep lane selection",
+                          disabled: !canChoose || (!kept && !visible.length),
+                          tip: "Use these lanes across this playlist without changing saved choices",
+                        },
+                        { kind: "separator" },
+                        ...listed.map((entry) => ({
+                          kind: "check" as const,
+                          id: entry.id,
+                          label: entry.label,
+                        })),
+                      ]}
+                      checked={new Set(kept ? [current.id, "keep"] : [current.id])}
+                      onSelect={({ id }) => {
+                        close();
+                        if (id === "keep") keep(kept ? undefined : visible);
+                        else choose(id);
+                      }}
+                    />
+                  </>
                 )}
               </Popover>
-              <IconButton
-                icon="chevron-right"
-                label="Next entry"
-                data-cursor-id="entry:next"
-                disabled={!next}
-                onClick={() => next && choose(next.id)}
-              />
-              <output aria-label="Entry" className="px-m text-muted tabular-nums">
+              <span className="shrink-0 @max-clock/header:hidden">{forward}</span>
+              <output
+                aria-label="Entry"
+                className="hidden shrink-0 px-xs text-small text-muted tabular-nums @clock/header:block"
+              >
                 {index + 1} / {within.length}
               </output>
             </>
+          ) : (
+            <span
+              className={`min-w-0 truncate px-s ${header?.pinned === false ? "italic" : "font-semibold"}`}
+            >
+              {current.label}
+            </span>
           )}
-          <span className="min-w-0 flex-1 truncate px-m text-muted">{label}</span>
         </div>
-      )}
+      </HeaderSlot>
       {kept && !override && (
         <Banner role="status">No matching lanes. Showing this entry’s usual lanes.</Banner>
       )}
@@ -222,7 +260,11 @@ export function PlaylistViewer({ item, viewer, content }: ViewerProps<"Playlist"
               kept
                 ? {
                     hidden: override ?? hidden,
-                    hide: canChoose && visible.length > 1 ? hide : undefined,
+                    hide:
+                      canChoose && visible.length > 1
+                        ? (lane) => changeVisibility(lane, false)
+                        : undefined,
+                    show: canChoose ? (lane) => changeVisibility(lane, true) : undefined,
                   }
                 : undefined
             }

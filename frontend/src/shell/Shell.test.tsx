@@ -36,6 +36,7 @@ describe("menu bar", () => {
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "File",
       "View",
+      "Plugins",
       "Help",
     ]);
     fireEvent.click(screen.getByRole("menuitem", { name: "File" }));
@@ -44,16 +45,15 @@ describe("menu bar", () => {
     );
   });
 
-  it("shows the Plugins view from the View menu, and the Settings button's tooltip names its key", async () => {
+  it("opens the plugin manager without changing sources, and the Settings button's tooltip names its key", async () => {
     await renderShell();
     expect(screen.getByRole("button", { name: "Settings" }).getAttribute("title")).toBe(
       "Settings (Ctrl+,)",
     );
-    const plugins = screen.getByRole("button", { name: "Plugins" });
-    expect(plugins.getAttribute("aria-pressed")).toBe("false");
-    fireEvent.click(screen.getByRole("menuitem", { name: "View" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Plugins" }));
-    expect(plugins.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Manage plugins" }));
+    expect(screen.getByRole("dialog", { name: "Manage plugins" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Sources", pressed: true })).toBeTruthy();
     // Selecting a command does not trap focus on the menu bar button (where Space would reopen the menu).
     expect(document.activeElement).not.toBe(screen.getByRole("menuitem", { name: "View" }));
   });
@@ -77,7 +77,7 @@ describe("menu bar", () => {
     expect(screen.getByRole("menu")).toBeTruthy();
     // Only the focused menu button is a Tab stop.
     expect(screen.getByRole("menuitem", { name: "View" }).getAttribute("tabindex")).toBe("-1");
-    act(() => screen.getByRole("button", { name: "Live" }).focus());
+    act(() => screen.getByRole("radio", { name: "Live" }).focus());
     expect(screen.queryByRole("menu")).toBeNull();
   });
 });
@@ -236,7 +236,7 @@ describe("diagnostics without a working clipboard", () => {
 });
 
 describe("sidebar", () => {
-  it("hides from the View menu and from the shortcut, and from the active view's button", async () => {
+  it("hides from the View menu and from the shortcut, and from the title bar", async () => {
     await renderShell();
     expect(screen.getByRole("complementary", { name: "Sidebar" })).toBeTruthy();
     fireEvent.click(screen.getByRole("menuitem", { name: "View" }));
@@ -244,10 +244,11 @@ describe("sidebar", () => {
     expect(screen.queryByRole("complementary")).toBeNull();
     fireEvent.keyDown(document, { key: "\\", ctrlKey: true });
     expect(screen.getByRole("complementary")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Workspace" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sidebar" }));
     expect(screen.queryByRole("complementary")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Live" }));
-    expect(screen.getAllByRole("heading", { name: "Live" })[0]).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Sidebar" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Live" }));
+    expect(screen.getByRole("radio", { name: "Live", checked: true })).toBeTruthy();
   });
 });
 
@@ -352,7 +353,7 @@ describe("a Guest", () => {
       JSON.stringify({ kind: "join", session: room.id, secret: room.secret }),
     );
     await showShell();
-    expect(screen.getAllByRole("heading", { name: "Live" })[0]).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Live", checked: true })).toBeTruthy();
     expect(screen.getByRole("group", { name: "a.mp4", current: true })).toBeTruthy();
     expect(
       (screen.getByRole("button", { name: "Close this pane" }) as HTMLButtonElement).disabled,
@@ -368,8 +369,7 @@ describe("a Guest", () => {
     );
     await showShell();
     expect(
-      document.querySelector<HTMLButtonElement>('[data-cursor-id="sidebar:open-workspace"]')
-        ?.disabled,
+      (screen.getByRole("button", { name: /Open Workspace/ }) as HTMLButtonElement).disabled,
     ).toBe(true);
     fireEvent.keyDown(document.body, { key: "Enter" });
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -380,7 +380,7 @@ describe("a Guest", () => {
     const room = FakeSocket.host(access);
     room.show(videos, "both-open");
     room.publish({
-      sidebar: { view: "workspace", open: true },
+      sidebar: { view: "offline", open: true },
       ...viewing(videos.ids.a, videos.ids.b),
     });
     window.sessionStorage.setItem(

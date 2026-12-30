@@ -46,4 +46,4 @@ element?: CursorElement, };
 /**
  * The part of the window a cursor position belongs to.
  */
-export type CursorRegion = "titleBar" | "activityBar" | "sidebar" | "main";
+export type CursorRegion = "titleBar" | "sidebar" | "main";

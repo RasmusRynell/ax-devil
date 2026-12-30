@@ -147,11 +147,10 @@
   --spacing-header: calc(var(--text-body) + 16px);
   --spacing-bar: calc(var(--text-body) + 18px);
   --spacing-segment: calc(var(--spacing-row) - 2 * (var(--spacing-xs) + var(--spacing-hairline)));
-  --spacing-activity: calc(var(--spacing-icon) * 2);
   --spacing-spinner: calc(
     var(--spacing-icon) * 1.8
   ); /* the loading indicator's arc, stroke included */
-  --spacing-sidebar: 44ch; /* the sidebar before the user drags it; wide enough for an IPv4 address, camera model and action without ellipsis */
+  --spacing-sidebar: 28ch; /* a single reel of pictures, with room for an address and actions */
   --spacing-sidebar-least: 24ch; /* the least a drag leaves it; dragged below half of this, it closes */
   --spacing-list-least: calc(
     4 * var(--spacing-row)
@@ -159,9 +158,12 @@
   --spacing-logins: calc(
     5 * var(--spacing-row) + 4 * var(--spacing-s)
   ); /* five login rows, more scroll */
-  --spacing-search-least: 12ch; /* the least the Live toolbar's search field keeps, so "Search" shows whole beside its icon buttons */
   --spacing-title-least: 6ch; /* the least a list row keeps of its title, which its aside gives way to */
   --spacing-welcome: 56ch;
+  --spacing-library: min(
+    60vh,
+    20 * var(--spacing-row)
+  ); /* Give virtual lists a viewport in the library dialogs. */
   --spacing-field: 24ch;
   --spacing-field-wide: 42ch; /* a field that holds a `$NAME` reference */
   --spacing-form: 80ch;
@@ -175,6 +177,7 @@
   --container-tools: 40ch; /* Below this, Media tools takes the whole viewer. */
   --container-compact: 24ch;
   --container-clock: 34ch;
+  --container-frame-label: 48ch; /* Room for the caption alongside the frame field and time. */
   --container-deck: 68ch;
   --container-hub: 72ch;
   --container-transport: 36ch;
@@ -216,6 +219,11 @@
     width: var(--spacing-row);
     height: var(--spacing-row);
   }
+}
+/* A reel's scroller should take as little width as possible from the pictures. */
+@utility source-scroll {
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 @utility focus-ring {
   &:focus-visible {

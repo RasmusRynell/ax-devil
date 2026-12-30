@@ -96,7 +96,7 @@ describe("workspace files", () => {
     await renderShell();
     expect(screen.queryByText("Recent workspaces")).toBeNull();
     // Another button keeps its own Enter; with nothing focused, Enter runs Open Workspace.
-    fireEvent.keyDown(screen.getByRole("button", { name: "Add Video" }), { key: "Enter" });
+    fireEvent.keyDown(screen.getByRole("button", { name: /^Add Video/ }), { key: "Enter" });
     expect(pick).not.toHaveBeenCalled();
     fireEvent.keyDown(document.body, { key: "Enter" });
     expect(pick).toHaveBeenCalled();

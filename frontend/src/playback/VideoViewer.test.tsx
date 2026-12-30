@@ -384,6 +384,8 @@ describe("video viewer", () => {
       const onLaneMatching = vi.fn();
       const sent = await mountLanes(undefined, onLaneMatching);
       answer(ready);
+      fireEvent.click(screen.getByRole("button", { name: "Select GT" }));
+      expect(screen.queryByRole("button", { name: "DPM: settings" })).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "GT: settings" }));
       const before = sent.length;
       fireEvent.click(screen.getByRole("tab", { name: "Filter" }));

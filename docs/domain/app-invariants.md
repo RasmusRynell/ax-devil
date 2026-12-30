@@ -49,10 +49,8 @@ and the rest of the rules: [invariants](invariants.md).
 
 ## Sidebar
 
-- The window is always in a Workspace; the activity bar has a Workspace zone and an app zone.
-- Workspace-zone views list Workspace content or offer ways to add to it. [Favorites](../usage.md#favorites)
-  belong to the backend, not the Workspace. Guests see the Workspace instead.
-- An app-zone view is about the application and never shows Workspace content.
+- The window is always in a Workspace. Its sources, bookmarks and the Session are shared views.
+- [Favorites](../usage.md#favorites) belong to the backend and are private to the Owner. Opening a dialog never changes the Presenter View.
 - A sidebar view adds nothing to the viewer area; opening content from it uses the Workspace's one open-content path.
 
 ## UI Lifecycle

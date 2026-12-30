@@ -34,7 +34,7 @@ const GROUPS = [
 it("names a bookmark by its text or its frame and says where it is under it", () => {
   expect(labelOf(mark("a", 75, "note"))).toBe("Frame 75");
   expect(labelOf(mark("a", 75, "note", "Blur"))).toBe("Blur");
-  expect(subtitleOf(mark("a", 75, "question"))).toBe("0:03.00 · frame 75 · Question");
+  expect(subtitleOf(mark("a", 75, "question", "Is it visible?"))).toBe("0:03.00 · #75 · Question");
   expect(countOf(GROUPS)).toBe(3);
 });
 

@@ -163,9 +163,7 @@ module.exports.run = async ({ window }) => {
   const goToFrame = (target) => kit.goToFrame(window, target);
   const showEntry = async (label, lanes) => {
     await wait(`document.querySelector('[aria-label="Entry: ${label}"]')`);
-    await wait(
-      `document.querySelectorAll('canvas')[0]?.parentElement.parentElement.querySelectorAll(':scope > div.absolute:not(.inset-0)').length === ${lanes}`,
-    );
+    await wait(`document.querySelectorAll('main [data-lane]').length === ${lanes}`);
     await wait(`${SHOWN} >= 0`);
     await pauseAtStart(window);
   };
@@ -243,20 +241,19 @@ module.exports.run = async ({ window }) => {
     })()`);
     await wait(`!!${menuItem(item)}`);
   };
+  const cell = (name) => `document.querySelector('[data-lane][aria-label="${name}"]')`;
   await js(`${button("Hide DPM")}.click()`);
-  await wait(`!${button("DPM: settings")}`);
+  await wait(`!${cell("DPM")}`);
   await context(`${button("GT: settings")}.closest('[data-lane-header]')`, "Show only this lane");
   for (const theme of ["light", "dark"]) {
     await setTheme(theme);
     await shoot(`lane-menu-${theme}.webp`);
   }
   await js(`${menuItem("Show only this lane")}.click()`);
-  await wait(
-    `!!${button("Unhide DPM")} && !!${button("Unhide FRCNN")} && !${button("FRCNN: settings")}`,
-  );
+  await wait(`!!${button("Unhide DPM")} && !!${button("Unhide FRCNN")} && !${cell("FRCNN")}`);
   await shoot("lane-only-dark.webp");
   await js(`${button("Unhide DPM")}.click()`);
-  await wait(`!!${button("DPM: settings")} && !!${button("GT: settings")}`);
+  await wait(`!!${cell("DPM")} && !!${cell("GT")}`);
   for (const [theme, zoom] of THEMES_AND_ZOOMS) {
     await setView(window, zoom === 1 ? [1100, 720] : [1800, 1200], zoom);
     await kit.moveTo(window, 8, 8);
@@ -272,18 +269,16 @@ module.exports.run = async ({ window }) => {
   await setView(window, [1100, 720], 1);
   await context(`${button("Hide GT")}.closest('[role=treeitem]')`, "Restore previous lanes");
   await js(`${menuItem("Restore previous lanes")}.click()`);
-  await wait(
-    `!${button("DPM: settings")} && !${button("Unhide DPM")} && !!${button("FRCNN: settings")}`,
-  );
-  await js(`${button("Show hidden items")}.click()`);
+  await wait(`!${cell("DPM")} && !${button("Unhide DPM")} && !!${cell("FRCNN")}`);
+  await kit.toggleHiddenItems(window);
   await wait(`!!${button("Unhide DPM")}`);
   await js(`${button("Unhide DPM")}.click()`);
-  await wait(`!!${button("DPM: settings")}`);
-  await js(`${button("Show hidden items")}.click()`);
+  await wait(`!!${cell("DPM")}`);
+  await kit.toggleHiddenItems(window);
 
   // The smallest window, at normal zoom and 200%, with the sidebar closed: the lanes still fit and still draw.
   await setView(window, [960, 600], 1);
-  await js("document.querySelector('[aria-label=Workspace]').click()");
+  await js("document.querySelector('header [aria-label=Sidebar]').click()");
   // MINI-01's selected detectors are absent from MINI-02. Its usual DET lane stays on screen.
   const entryMenu = `document.querySelector('[aria-label^="Entry: "]')`;
   const keep = `[...document.querySelectorAll('[role=menuitemcheckbox]')].find((b) => b.textContent === 'Keep lane selection')`;
@@ -291,10 +286,11 @@ module.exports.run = async ({ window }) => {
   await wait(`!!${keep}`);
   await js(`${keep}.click()`);
   // Hide now edits the temporary selection, not the workspace comparison.
+  await js(`${button("Select GT")}.click()`);
   await context(`${button("GT: settings")}.closest('[data-lane-header]')`, "Hide");
   assert.equal(await js(`!!${menuItem("Show only this lane")}`), false);
   await js(`${menuItem("Hide")}.click()`);
-  await wait(`!${button("GT: settings")}`);
+  await wait(`!${cell("GT")}`);
   await js("document.querySelector('[aria-label=\"Previous entry\"]').click()");
   await showEntry("MINI-02", 1);
   await wait("document.body.innerText.includes('No matching lanes')");
@@ -388,7 +384,7 @@ module.exports.run = async ({ window }) => {
       );
   }
   await setView(window, [1100, 720], 1);
-  await js("document.querySelector('[aria-label=Workspace]').click()");
+  await js("document.querySelector('header [aria-label=Sidebar]').click()");
 
   // The pointer, theme and zoom scenarios run on MINI-02's one lane, on frame 0.
   await js("document.querySelector('[aria-label=\"Previous entry\"]').click()");

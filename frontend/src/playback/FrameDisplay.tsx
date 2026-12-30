@@ -76,6 +76,7 @@ export function FrameDisplay({
   hidden = NOTHING_HIDDEN,
   info = false,
   onHideLane,
+  onShowLane,
   onCompareLane,
   onExport,
   snapshots,
@@ -96,6 +97,7 @@ export function FrameDisplay({
   hidden?: Hidden;
   info?: boolean;
   onHideLane?: (label: string) => void;
+  onShowLane?: (label: string) => void;
   onCompareLane?: (change: NonNullable<ReturnType<typeof comparisonCommand>>) => void;
   onExport?: (lane: number) => void;
   snapshots?: SnapshotSource;
@@ -288,6 +290,9 @@ export function FrameDisplay({
                   info={info}
                   live={live}
                   onHide={onHideLane}
+                  onShow={onShowLane}
+                  selected={fullscreen.selected}
+                  onChoose={focus}
                   onExport={onExport}
                   onPoint={fullscreen.point}
                   onPick={fullscreen.pick}

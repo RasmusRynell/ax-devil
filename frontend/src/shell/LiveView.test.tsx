@@ -37,19 +37,12 @@ const streams = scenario("streams");
 const fetched = vi.fn();
 let refuseScan = false;
 let loginRefused = false;
-// Holds the answer of the next scan request until the test releases it.
 let holdScan: Promise<void> | null = null;
-// The number of the scan the backend says it started.
 let startedScan = 1;
-// Whether the snapshot stream leaves out the snapshot it opens with.
 let withhold = false;
-// The open snapshot stream, for a test to push scans' snapshots into.
 let follow: ((snapshot: NetworkSnapshot) => void) | null = null;
-// Holds the opening of the next snapshot stream until the test releases it.
 let holdStream: Promise<void> | null = null;
-// The answers of the next scan requests, in order; later requests are answered by `startedScan`.
 let scanReplies: Promise<Response>[] = [];
-// Ends the open snapshot stream, as a backend going away does.
 let hangUp: () => void = () => {};
 
 beforeEach(() => {
@@ -315,6 +308,7 @@ describe("scanning", () => {
   it("takes the sign-in box for the scans it starts without saving it", async () => {
     const save = vi.fn(() => Promise.resolve(null));
     await renderView(undefined, undefined, { save });
+    fireEvent.click(await screen.findByRole("button", { name: "Sign-in" }));
     fireEvent.click(await screen.findByRole("checkbox", { name: /sign in to found cameras/ }));
     fireEvent.click(screen.getByRole("button", { name: "Rescan" }));
     expect(JSON.parse(scansStarted()[0][1] as string)).toEqual({ sign_in: false });
@@ -339,6 +333,7 @@ describe("scanning", () => {
       </AccessContext>
     );
     const { rerender } = render(page(true));
+    fireEvent.click(await screen.findByRole("button", { name: "Sign-in" }));
     const box = async () =>
       (await screen.findByRole("checkbox", {
         name: /sign in to found cameras/,
@@ -361,10 +356,11 @@ describe("scanning", () => {
 });
 
 describe("workspace streams", () => {
-  it("adds a stream of a new camera from the Live caption", async () => {
+  it("adds a stream of a new camera from the Live add menu", async () => {
     const added = vi.fn();
     await renderView(undefined, added);
-    fireEvent.click(await screen.findByRole("button", { name: "Add stream" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add source" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Add Live Stream" }));
     expect(added).toHaveBeenCalledWith({});
   });
 
@@ -397,12 +393,16 @@ describe("workspace streams", () => {
 describe("stream menu", () => {
   it("offers Information and Remove beside Start, and removes the item", async () => {
     await renderView("initial");
+    const tree = await screen.findByRole("tree", { name: "In workspace" });
+    act(() => tree.focus());
+    fireEvent.keyDown(tree, { key: "ArrowRight" });
     fireEvent.contextMenu(await screen.findByText("Video only"));
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "Start stream",
       "Information",
       "Edit",
       "Remove",
+      "Copy address",
     ]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Information" }));
     const dialog = await screen.findByRole("dialog");
@@ -467,8 +467,9 @@ describe("keyboard", () => {
 
   it("starts on the first row, opens with Enter and removes with Delete", async () => {
     await renderView("initial");
-    const tree = await focusTree("Added");
+    const tree = await focusTree("In workspace");
     expect(activeLabel(tree)).toContain("Lobby");
+    fireEvent.keyDown(tree, { key: "ArrowRight" });
     fireEvent.keyDown(tree, { key: "ArrowDown" });
     expect(activeLabel(tree)).toContain("Video only");
     fireEvent.keyDown(tree, { key: "Enter" });
@@ -481,7 +482,7 @@ describe("keyboard", () => {
 
   it("leaves Enter on a button inside a row to the button", async () => {
     await renderView("initial");
-    const tree = await focusTree("Added");
+    const tree = await focusTree("In workspace");
     fireEvent.keyDown(await screen.findByRole("button", { name: "Start stream" }), {
       key: "Enter",
     });
