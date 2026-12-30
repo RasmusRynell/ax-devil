@@ -60,10 +60,10 @@ module.exports.run = () =>
           return Math.abs(pane.getBoundingClientRect().width - area.clientWidth) <= 1;
         })()`);
         await wait(`(() => {
-          const headers = document.querySelectorAll('[data-lane-header]');
+          const lanes = document.querySelectorAll('[data-lane]');
           const cells = document.querySelectorAll('[data-cursor-id^="frame:"]');
           const end = document.querySelector('canvas[role=img]').getBoundingClientRect().right;
-          return headers.length === 2 && cells.length === headers.length && Math.abs(headers[headers.length - 1].getBoundingClientRect().right - end) <= 1;
+          return lanes.length === 2 && cells.length === lanes.length && Math.abs(lanes[lanes.length - 1].getBoundingClientRect().right - end) <= 1;
         })()`);
         return settled(
           window,
@@ -107,7 +107,7 @@ module.exports.run = () =>
 
       // The smallest window at normal zoom and at 200%, with the sidebar closed: the page fits, apart from the
       // values it cuts with an ellipsis on purpose (the id's middle, a long value's end).
-      await js("document.querySelector('[aria-label=Workspace]').click()");
+      await js("document.querySelector('header [aria-label=Sidebar]').click()");
       for (const zoom of [1, 1.5]) {
         await setView(window, [960, 600], zoom);
         await wait(`document.querySelector('${INSPECTOR} [aria-busy=false]')`);
@@ -128,7 +128,7 @@ module.exports.run = () =>
         if (zoom > 1) await inBothThemes("inspector-fields-200");
       }
       await setView(window, [1500, 720], 1);
-      await js("document.querySelector('[aria-label=Workspace]').click()");
+      await js("document.querySelector('header [aria-label=Sidebar]').click()");
 
       // The second lane's car has a picture, folded until its caption is opened.
       await js(`document.querySelector('${INSPECTOR} button[aria-label^=Back]').click()`);
@@ -152,7 +152,9 @@ module.exports.run = () =>
       // Back on frame 0 a class toggle hides the object: the page says so and keeps its fields out.
       await goToFrame(window, 0);
       await wait(`!document.querySelector('${INSPECTOR}').innerText.includes('Not in this frame')`);
-      await js("document.querySelectorAll('[aria-label$=\": settings\"]')[1].click()");
+      await js(
+        'document.querySelector(\'[data-lane-header="1"] button[aria-label$=": settings"]\').click()',
+      );
       await wait("document.querySelector('[role=dialog][aria-label$=\": settings\"]')");
       await js(
         `[...document.querySelectorAll('[role=dialog] [role=tab]')].find((tab) => tab.textContent === 'Filter').click()`,

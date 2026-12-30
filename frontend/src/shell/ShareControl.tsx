@@ -82,7 +82,8 @@ export function ShareControl({ onStartSharing }: { onStartSharing: () => void })
       {!owner && presenter && (
         <span
           data-cursor-id="share:presenter"
-          className="whitespace-nowrap text-muted max-md:hidden"
+          title={presenter.name}
+          className="max-w-field truncate text-muted max-lg:hidden"
         >
           Presenting: <span className="text-fg">{presenter.name}</span>
         </span>
@@ -90,12 +91,14 @@ export function ShareControl({ onStartSharing }: { onStartSharing: () => void })
       {!owner && mode === "exploring" && (
         <button
           type="button"
+          aria-label="Follow presenter"
+          title="Follow presenter"
           data-cursor-id="share:follow"
           className={QUIET}
           onClick={() => void follow().catch(() => undefined)}
         >
           <Icon name="eye" />
-          <span className="max-sm:sr-only">Follow presenter</span>
+          <span className="hidden md:inline">Follow presenter</span>
         </button>
       )}
       <div ref={boundary} className="relative">

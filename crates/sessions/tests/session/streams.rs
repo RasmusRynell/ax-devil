@@ -126,7 +126,7 @@ async fn a_presenter_view_change_keeps_the_stored_clock_and_a_new_intent_is_stam
     };
     let view = |intent: ClockIntent, open: bool| View {
         sidebar: Sidebar {
-            view: SidebarView::Workspace,
+            view: SidebarView::Offline,
             open,
         },
         viewers: [(
@@ -232,7 +232,7 @@ fn the_view_lane_keeps_the_latest_view_and_applies_at_most_sixty_a_second() {
 
     lane.offer(1, shows(SidebarView::Live));
     lane.offer(3, shows(SidebarView::Offline));
-    lane.offer(2, shows(SidebarView::Plugins));
+    lane.offer(2, shows(SidebarView::Bookmarks));
     let (seq, view) = lane.take(start).unwrap();
     assert_eq!(
         (seq, view),

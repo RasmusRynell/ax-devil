@@ -350,7 +350,7 @@ export function VideoCanvas({
     return (
       <div
         role="alert"
-        className="absolute inset-0 z-10 flex items-center justify-center overflow-auto bg-canvas p-xl"
+        className="absolute inset-0 z-10 flex items-center justify-center overflow-auto bg-video-field p-xl"
       >
         <div className="flex max-w-prose flex-col gap-m rounded-popup border-edge border-danger bg-popup p-xl text-fg shadow-float">
           <div className={`flex items-center gap-m font-semibold ${TONE.danger.text}`}>

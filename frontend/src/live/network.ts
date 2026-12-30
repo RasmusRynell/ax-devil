@@ -135,7 +135,7 @@ export function useNetwork(enabled: boolean): Network {
     : { snapshot: null, dropped: false, epoch: 0, connected: false };
 }
 
-/** What a refused scan shows in the header: a range the backend cannot scan, or a scan that could not start. */
+/** Shows why a scan was refused beside the IP range and Rescan controls. */
 export type ScanProblem = { text: "Invalid IP range" | "Scan failed"; reason: string };
 
 /**

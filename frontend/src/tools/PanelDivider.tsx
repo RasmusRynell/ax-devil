@@ -18,7 +18,7 @@ export type Dock = "left" | "right";
 
 /**
  * The panel's width now and its room, read off the layout. Docked right, the video is the panel's previous sibling;
- * docked left, the activity strip is, and the panel takes at most half of the space beside it.
+ * docked left, the sidebar takes at most half the width of the window.
  */
 function measure(panel: HTMLElement | null, dock: Dock): Measured {
   if (!panel) return { now: 0, least: 0, most: 0 };
@@ -28,7 +28,7 @@ function measure(panel: HTMLElement | null, dock: Dock): Measured {
   const room =
     dock === "right"
       ? roomOf(now, before?.clientWidth ?? 0, least)
-      : halfOf((panel.parentElement?.clientWidth ?? 0) - (before?.clientWidth ?? 0), least);
+      : halfOf(panel.parentElement?.clientWidth ?? 0, least);
   return { now: Math.round(now), least: Math.round(room.least), most: Math.round(room.most) };
 }
 
@@ -36,7 +36,7 @@ function measure(panel: HTMLElement | null, dock: Dock): Measured {
  * The divider on the inner edge of the panel that holds it (the media tools, docked right; the sidebar, `left`), a
  * separator that drags and takes arrow keys. `onResize` gets every width on the way and `final` once it is chosen; a
  * drag that ends below half the panel's least width calls `onClose` instead. Home and End go to the least and the
- * most. The divider sits inside the panel's edge; `className` adds to its classes.
+ * most. The sidebar's hairline sits on its border and accepts a drag from either side of it.
  */
 export function PanelDivider({
   label,
@@ -125,7 +125,11 @@ export function PanelDivider({
       onPointerUp={end}
       onPointerCancel={end}
       onLostPointerCapture={end}
-      className={`absolute inset-y-0 ${dock === "right" ? "left-0" : "right-0"} z-10 w-s cursor-col-resize hover:bg-line-strong focus-ring ${className}`}
+      className={`absolute inset-y-0 z-10 cursor-col-resize focus-ring ${
+        dock === "right"
+          ? "left-0 w-s hover:bg-line-strong"
+          : "-right-hairline w-hairline touch-none hover:bg-accent active:bg-accent after:absolute after:inset-y-0 after:-inset-x-s"
+      } ${className}`}
     />
   );
 }

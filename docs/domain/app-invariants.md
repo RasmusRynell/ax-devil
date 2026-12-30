@@ -49,10 +49,8 @@ and the rest of the rules: [invariants](invariants.md).
 
 ## Sidebar
 
-- The window is always in a Workspace; the activity bar has a Workspace zone and an app zone.
-- Workspace-zone views list Workspace content or offer ways to add to it. [Favorites](../usage.md#favorites)
-  belong to the backend, not the Workspace. Guests see the Workspace instead.
-- An app-zone view is about the application and never shows Workspace content.
+- The window is always in a Workspace. Its sources, bookmarks and the Session are shared views.
+- [Favorites](../usage.md#favorites) belong to the backend and are private to the Owner. Opening a dialog never changes the Presenter View.
 - A sidebar view adds nothing to the viewer area; opening content from it uses the Workspace's one open-content path.
 
 ## UI Lifecycle
@@ -62,8 +60,8 @@ and the rest of the rules: [invariants](invariants.md).
   state, what the window shows of its content: the client owns it and publishes it.
 - Work that discovers files, reads disk, validates, compiles, builds indexes, opens sources or creates shared caches
   belongs behind the owning runtime boundary, never in UI construction.
-- Pixels inside rendered frames (catalogs, sheets, export burn-ins) follow the frame, not the design tokens or theme
-  (UI tokens, zoom and the near-black video surface: [write-ui skill](../../.agents/skills/write-ui/SKILL.md)).
+- The [UI theme](../../.agents/skills/write-ui/SKILL.md) applies around the picture. Pixels inside rendered frames
+  (catalogs, sheets, export burn-ins) are independent of it.
 - Components that own runtime resources have an explicit cleanup contract, and their owner calls it.
 - The UI never blocks on file, network, decode, compile or index work, and never waits by nesting its event loop.
   Finite work runs as cancellable tasks owned by a scope that closes when its owner cleans up; a cancelled task

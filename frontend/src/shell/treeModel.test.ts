@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { scenario } from "../session/fakeScenario";
+import { recordings } from "./recordings";
 import { filteredOut, sectionsOf, tipOf, treeOf, visibleRows } from "./treeModel";
 
 const KINDS = scenario("tree-kinds");
@@ -8,7 +9,7 @@ const tree = treeOf(KINDS.doc().workspace);
 
 describe("sections", () => {
   const ALL = ["live", "videos", "playlists", "other"] as const;
-  const sections = sectionsOf(tree, new Set(), ALL, "workspace");
+  const sections = sectionsOf(tree, ALL, "workspace");
   const section = (id: string) => sections.find((one) => one.id === id);
 
   it("lists the nonempty sections in a fixed order, each item's rows with it in the saved order", () => {
@@ -23,7 +24,6 @@ describe("sections", () => {
     expect(
       sectionsOf(
         tree.filter(({ item }) => item === ids.w),
-        new Set(),
         ALL,
         "workspace",
       ).map(({ id }) => id),
@@ -37,11 +37,25 @@ describe("sections", () => {
     expect(filteredOut(section("videos")?.rows ?? [], false, "")).toBe(0);
   });
 
-  it("marks Live only while one of its streams is", () => {
-    expect(section("live")?.mark).toBe("muted");
-    expect(
-      sectionsOf(tree, new Set([ids.cam]), ALL, "workspace").find(({ id }) => id === "live")?.mark,
-    ).toBe("live");
+  it("lists only the sections asked for", () => {
+    expect(sectionsOf(tree, ["videos", "playlists"], "workspace").map(({ id }) => id)).toEqual([
+      "videos",
+      "playlists",
+    ]);
+  });
+
+  it("keeps a pending or failed playlist outside the preceding playlist's count and fold", () => {
+    const reveal = scenario("reveal");
+    const [pending, ...rest] = treeOf(reveal.doc("resolving").workspace);
+    const [failed] = treeOf(scenario("playlist-groups").doc("empty-refused").workspace);
+    const folded = new Set([reveal.ids["other/other"]]);
+    for (const item of [pending, failed]) {
+      const groups = sectionsOf([...rest, item], ["playlists"], "workspace");
+      expect(recordings(groups, new Set(), false, "", folded)).toMatchObject([
+        { kind: "group", count: 1 },
+        { kind: "recording", row: item },
+      ]);
+    }
   });
 });
 
@@ -133,8 +147,8 @@ describe("search", () => {
   });
 
   it("sorts top-level rows by name with what is inside them, equal names keeping the saved order", () => {
-    expect(sectionsOf(sorted, new Set(), ["playlists"], "workspace")[0].rows).toEqual(sorted);
-    const rows = sectionsOf(sorted, new Set(), ["playlists"], "name")[0].rows;
+    expect(sectionsOf(sorted, ["playlists"], "workspace")[0].rows).toEqual(sorted);
+    const rows = sectionsOf(sorted, ["playlists"], "name")[0].rows;
     expect(rows.filter(({ level }) => level === 1).map(({ info }) => info.label)).toEqual([
       "a",
       "b",
@@ -163,7 +177,7 @@ describe("search", () => {
 
   it("sorts top-level rows by location, ignoring case, with rows that have none last in the saved order", () => {
     const places = treeOf(scenario("tree-locations").doc().workspace);
-    const order = sectionsOf(places, new Set(), ["videos"], "location")[0].rows.map(({ info }) => [
+    const order = sectionsOf(places, ["videos"], "location")[0].rows.map(({ info }) => [
       info.label,
       info.detail,
     ]);

@@ -7,6 +7,11 @@ import { commands, labels, renderTree, shown, TREE, useTreeHarness } from "./Wor
 useTreeHarness();
 
 describe("hiding", () => {
+  function showHidden() {
+    fireEvent.click(screen.getByRole("button", { name: "Sort and filter" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Show hidden items" }));
+  }
+
   it("hides a lane and an entry from the row's button or its menu once the Doc changes", async () => {
     await renderTree();
     fireEvent.click(screen.getByRole("button", { name: "Hide GT" }));
@@ -27,7 +32,7 @@ describe("hiding", () => {
     expect(screen.queryByRole("button", { name: /^Hide v.mp4/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Hide mot/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Hide bad/ })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Show hidden items" }));
+    showHidden();
     fireEvent.click(screen.getByRole("button", { name: "Unhide B" }));
     await act(async () => {});
     expect(commands()).toEqual([
@@ -37,7 +42,7 @@ describe("hiding", () => {
 
   it("opens a hidden lane only through Unhide and open", async () => {
     await renderTree();
-    fireEvent.click(screen.getByRole("button", { name: "Show hidden items" }));
+    showHidden();
     const lane = () => screen.getByRole("treeitem", { name: /^DPM/ });
     fireEvent.doubleClick(lane());
     await act(async () => {});
@@ -69,7 +74,7 @@ describe("hiding", () => {
     expect(tree.getAttribute("aria-activedescendant")).toBe(playlist.id);
     expect(playlist.hasAttribute("aria-expanded")).toBe(false);
 
-    fireEvent.click(screen.getByRole("button", { name: "Show hidden items" }));
+    showHidden();
     fireEvent.click(playlist);
     fireEvent.keyDown(tree, { key: "ArrowLeft" });
     expect(playlist.getAttribute("aria-expanded")).toBe("false");
@@ -156,7 +161,7 @@ describe("Sort", () => {
   it("keeps the Name order when the workspace changes", async () => {
     const places = scenario("tree-locations");
     const room = await renderTree(places);
-    fireEvent.click(screen.getByRole("button", { name: "Sort" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sort and filter" }));
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Name" }));
     act(() => room.show(places, "added"));
     expect(topLevel()).toEqual([

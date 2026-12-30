@@ -58,8 +58,8 @@ A control that handles keys the shortcuts also use (Space, Enter, arrows) wraps 
   row high (`h-row`) with a visible keyboard-focus ring and a muted disabled state; standalone icon controls over video use `size-target` (24 px minimum). Never add `transition-colors` across `light-dark()` theme controls (live `color-scheme` switches animate out of sync with surfaces).
 - **Colour carries meaning, only:** accent marks chosen and checked controls, the current tab or row edge, a focused field and the primary action; active non-selected state (such as a filtered tab) uses a subtle corner indicator rather than tinting the whole tab background.
   Tones (`success`, `caution`, `danger`) mark status.
-  Kind colours mark video, playlist, live and lane, the same on icons and caption marks everywhere. Video controls
-  keep their white-on-scrim look; the canvas stays near-black in both themes.
+  Kind colours mark video, playlist, live and lane, the same on icons and caption marks everywhere. The field around
+  video is white in light mode and near-black in dark mode. Controls over footage stay white on a dark scrim.
 - **Bounded values use sliders.** Prefer `Slider` (single value, e.g. opacity) and `RangeSlider` (min/max range, e.g. score/confidence) over raw numeric min/max text inputs whenever bounds are known. Show `tabular-nums` readouts, and include compact domain endpoints (`0`/`1`) on `RangeSlider` where an open bound reads `Any`.
 - **Clear interactive affordances & active summaries.** Inline expandable help or disclosures use an accent trigger with `chevron-right` / `chevron-down`, never muted plain text. When a tab or header badge counts active overrides that may scroll below the fold, surface a compact `Active:` summary with a direct `Clear` action at the top of the panel.
 - **Terse copy.** No taglines, helper text or secondary labels; fix the layout instead. Icons, not glyphs (`×`, `⋯`);

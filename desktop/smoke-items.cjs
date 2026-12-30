@@ -18,6 +18,7 @@ const {
   setView,
   SMOKE_ROOT,
   toWebp,
+  showSources,
 } = require("./smoke-kit.cjs");
 
 const FIXTURE = path.join(SMOKE_ROOT, "fixtures/video/long_gop_h264.mp4");
@@ -49,9 +50,7 @@ module.exports.run = async ({ window }) => {
     try {
       await fs.mkdir(SCREENSHOTS, { recursive: true });
       await setView(window, [1100, 720], 1);
-      await js(
-        "!document.querySelector('[aria-label=\"Workspace items\"], [data-cursor-id=\"sidebar:add-video\"]') && document.querySelector('[aria-label=Workspace]').click()",
-      );
+      await showSources(window, "List");
       // A copy of the fixture is added by typing its path.
       {
         const name = "clip.mp4";

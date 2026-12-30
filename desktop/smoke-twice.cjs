@@ -21,6 +21,7 @@ const {
   saveScreenshot,
   setTheme,
   setView,
+  showSources,
 } = require("./smoke-kit.cjs");
 
 const VIDEO = path.join(SMOKE_ROOT, "fixtures/video/long_gop_h264.mp4");
@@ -123,13 +124,14 @@ module.exports.run = async () => {
       const { wait } = page(window);
       await wait(`${SHOWN} >= 0`);
       await goToFrame(window, 0);
+      await showSources(window, "List");
       await laneCellsLabelled(window, [`${stem} · baseline`, `${stem} (2) · candidate`]);
       await restoreTheme(async () => {
         for (const theme of ["light", "dark"]) {
           await setView(window, [1440, 900], 2);
           await setTheme(window, theme);
           await wait(`["baseline","candidate"].every(run =>
-            ["[role=treeitem]", "[data-lane-header]"].every(selector => {
+            ["[role=treeitem]", "button[aria-label^=Select][aria-pressed]"].every(selector => {
               const text = [...document.querySelectorAll(selector + " *")].find(el => el.firstChild?.nodeValue?.endsWith(run));
               if (!text) return false;
               const range = document.createRange();

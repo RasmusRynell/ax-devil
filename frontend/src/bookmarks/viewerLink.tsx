@@ -115,7 +115,7 @@ function seenEpoch(session: string): number {
 }
 
 /**
- * Chooses the sidebar view when a workspace replaces the one this window last saw in the same session: Workspace
+ * Chooses the sidebar view when a workspace replaces the one this window last saw in the same session: Offline
  * after a recovery, else Bookmarks when it has bookmarks. Epochs count per session, so a window that connects to
  * another session (a backend restart, Watch, a join link) sees its workspace as new at epoch 0. The workspace the
  * app opens at launch counts as a replacement; reloading the page does not, so it keeps the view the user chose.
@@ -143,7 +143,7 @@ export function useSidebarOnReplace() {
     }
     // A window that follows the presenter shows the presenter's sidebar; choosing one would make it explore.
     if (epoch === before || following) return;
-    const view = recovered ? "workspace" : marked ? "bookmarks" : null;
+    const view = recovered ? "offline" : marked ? "bookmarks" : null;
     if (view)
       setSidebar((shown) => (shown.view === view && shown.open ? shown : { view, open: true }));
   }, [sessionId, settled, epoch, recovered, marked, following, setSidebar]);

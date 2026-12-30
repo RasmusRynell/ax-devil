@@ -22,7 +22,7 @@ const canvas = vi.hoisted(() => ({
 vi.mock("./VideoCanvas", () => ({
   VideoCanvas: (props: ComponentProps<typeof VideoCanvas>) => {
     canvas.props = props;
-    return null;
+    return <canvas role="img" aria-label={props.label} />;
   },
 }));
 
@@ -163,6 +163,8 @@ describe("video viewer objects", () => {
 
   it("restores comparison when switching entries from lane fullscreen", async () => {
     const { props, show } = await mount(LANES);
+    fireEvent.click(screen.getByRole("button", { name: "Choose overlays" }));
+    fireEvent.click(screen.getByRole("button", { name: "GT" }));
     fireEvent.click(screen.getByRole("button", { name: "GT: lane fullscreen" }));
     expect(props().cells?.map(({ lane }) => lane)).toEqual([1]);
     show({ entryId: s.ids["list/B"], lanes: LANES });
@@ -189,7 +191,7 @@ describe("video viewer objects", () => {
     );
     const { props, run } = await mount(LANES);
     const pointAtGT = () =>
-      fireEvent.pointerMove(screen.getByRole("button", { name: "GT: settings" }), {
+      fireEvent.pointerMove(screen.getByRole("img", { name: props().label }), {
         clientX: 350,
         clientY: 10,
       });

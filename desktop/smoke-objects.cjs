@@ -42,6 +42,8 @@ module.exports.objects = async (window, { setTheme, shoot }) => {
 
   await setView(window, [1100, 720], 1);
   await goToFrame(window, 0);
+  // DPM contains new detections on later frames. GT keeps the same three tracks across the file.
+  await js(`document.querySelector('button[aria-label="Select DPM"]').click()`);
   pressShortcut(window, "Ctrl+B");
   await wait(`document.querySelector('${PANEL}')`);
 
@@ -173,8 +175,8 @@ module.exports.objects = async (window, { setTheme, shoot }) => {
 
   // The smallest window at 200%: the panel fits and nothing sticks out or is cut off.
   await setView(window, [960, 600], 1.5);
-  await js("document.querySelector('[aria-label=Workspace]').click()");
-  await wait("!document.querySelector('[aria-label=\"Workspace items\"]')");
+  await js("document.querySelector('header [aria-label=Sidebar]').click()");
+  await wait("!document.querySelector('aside[aria-label=Sidebar]')");
   for (const theme of THEMES) {
     await setTheme(theme);
     await delay(100);
@@ -183,7 +185,7 @@ module.exports.objects = async (window, { setTheme, shoot }) => {
   }
   await setView(window, [1100, 720], 1);
   await setTheme("light");
-  await js("document.querySelector('[aria-label=Workspace]').click()");
+  await js("document.querySelector('header [aria-label=Sidebar]').click()");
   await js(`document.querySelector('${PANEL} [aria-label="Close media tools"]').click()`);
   await wait(`!document.querySelector('${PANEL}')`);
 };

@@ -28,17 +28,17 @@ export function EntryViewer({
   /** The entry a playlist steps to from this one, for the backend to prepare. */
   next?: PreparedEntry | null;
   /** A playlist's temporary visibility replaces the workspace choices without editing them. */
-  selection?: { hidden: Hidden; hide?: (label: string) => void };
+  selection?: { hidden: Hidden; hide?: (label: string) => void; show?: (label: string) => void };
 }) {
   const hidden = useHidden();
   const command = useCommand();
   const changes = useCan("content");
-  const hideLane = useCallback(
-    (lane: string) =>
+  const setHidden = useCallback(
+    (lane: string, hidden: boolean) =>
       // A refused hide leaves the lane on screen, which says so.
       void command({
         type: "content",
-        command: { type: "setHidden", target: { entry: entry.id, lane }, hidden: true },
+        command: { type: "setHidden", target: { entry: entry.id, lane }, hidden },
       }).catch(() => undefined),
     [command, entry.id],
   );
@@ -50,7 +50,12 @@ export function EntryViewer({
       entry={entry}
       next={next}
       hidden={selection?.hidden ?? hidden}
-      onHideLane={selection ? selection.hide : changes ? hideLane : undefined}
+      onHideLane={
+        selection ? selection.hide : changes ? (lane) => setHidden(lane, true) : undefined
+      }
+      onShowLane={
+        selection ? selection.show : changes ? (lane) => setHidden(lane, false) : undefined
+      }
       onCompareLane={
         !selection && changes
           ? (change) => void command({ type: "content", command: change }).catch(() => undefined)

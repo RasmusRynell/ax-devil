@@ -83,7 +83,7 @@ function place(row: Favorite, index: number, all: Favorite[]): Placed<Favorite> 
 }
 
 /** The Owner's named launches, independent of the current workspace. */
-export function FavoritesView() {
+export function FavoritesView({ onLaunch }: { onLaunch?: () => void } = {}) {
   const { value, error, apply } = useResource("recents", "GET /api/favorites");
   const [query, setQuery] = useState("");
   const [draft, setDraft] = useState<FavoriteDraft | null>(null);
@@ -153,7 +153,10 @@ export function FavoritesView() {
     setProblem(null);
     try {
       if (remove) await change({ type: "remove", id: favorite.id });
-      else await launch(favorite, controller.signal);
+      else {
+        await launch(favorite, controller.signal);
+        if (!controller.signal.aborted) onLaunch?.();
+      }
     } catch (error) {
       if (!controller.signal.aborted) setProblem(reasonOf(refusalOf(error)));
     } finally {

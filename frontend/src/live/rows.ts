@@ -92,21 +92,19 @@ export type Row = {
   subject: { item?: string; camera?: Camera; like?: string; found?: NetworkRow };
 };
 
-/** A titled group of rows, which is always listed when it has an Add stream button or something to say when empty. */
+/** A group of cameras, with an empty state while there are no results. */
 export type Section = {
   id: "live" | "network";
   title: string;
   rows: readonly Row[];
   /** Whether the caption's mark is in its kind's colour, else muted. */
   lit: boolean;
-  /** Whether the caption has the Add stream button. */
-  adds: boolean;
   /** What the section says under its caption while it has no rows. */
   empty: string;
 };
 
 /** What a found camera's row says on hover when it has no Add. */
-export const NOT_SIGNED_IN = "Not signed in: add a login under Try to sign in.";
+export const NOT_SIGNED_IN = "Not signed in. Add a login under Sign-in.";
 /** What a stream's row says when its own login does not get in. */
 export const REFUSED = "The camera refused the login saved with it.";
 
@@ -131,6 +129,18 @@ function details(row: NetworkRow, signInProblem: boolean): string[] {
     signed?.architecture && `Architecture ${signed.architecture}`,
     signed?.soc && `SoC ${signed.soc}`,
   ].filter((fact): fact is string => Boolean(fact));
+}
+
+/** The discovery details that explain a match when its address and model do not. */
+export function matchingDetails(row: Row, query: string): string[] {
+  const needle = casefold(query.trim());
+  if (
+    !needle ||
+    !row.scan ||
+    casefold(`${row.label} ${row.aside} ${row.subject.camera?.address ?? ""}`).includes(needle)
+  )
+    return [];
+  return details(row.scan, false).filter((line) => casefold(line).includes(needle));
 }
 
 /** The lines a camera's row opens: where it is and what it is, then its serial number and uptime. */
@@ -427,14 +437,13 @@ export function sectionsOf({
   );
   const live: Section = {
     id: "live",
-    title: "Added",
+    title: "In workspace",
     rows: sorted(
       held.map(({ row }) => row),
       order,
     ),
     lit: held.some(({ status }) => status.anyLive),
-    adds: true,
-    empty: "",
+    empty: "No cameras in this workspace",
   };
   if (!scanned) return [live];
   const hosts = new Set(cameras.flatMap((camera) => camera.hosts));
@@ -448,7 +457,6 @@ export function sectionsOf({
       order,
     ),
     lit: false,
-    adds: false,
     empty: "No new cameras",
   };
   return [live, network];
@@ -476,10 +484,6 @@ export function shownRows(
   });
 }
 
-/** How many rows are in `shown`, the rows under them included. */
-export const countShown = (shown: readonly Shown[]): number =>
-  shown.reduce((sum, { children }) => sum + 1 + countShown(children), 0);
-
 /** The facets of `sections`' rows that the Filter offers: those of a group with a choice to make, or one the user hid. */
 export function offeredFacets(sections: readonly Section[], hidden: ReadonlySet<string>): Facet[] {
   const all = new Map<string, Facet>();
@@ -503,11 +507,10 @@ export function offeredFacets(sections: readonly Section[], hidden: ReadonlySet<
 export type SectionView = {
   section: Section;
   shown: Shown[];
-  /** Rows a search would show that the Filter hides. */
+  /** Cameras a search would show that the filter hides. Count each camera once, regardless of its streams. */
   filteredOut: number;
-  /** A section with nothing shown is hidden unless it has the Add stream button, has an empty text to say, or has rows the Filter hides. */
+  /** Empty sections keep their message. A search keeps the counts visible even without matches. */
   listed: boolean;
-  searched: boolean;
 };
 
 /**
@@ -524,13 +527,12 @@ export function viewsOf(
   const allowed = (row: Row) => !row.facets.some((facet) => hidden.has(facetKey(facet)));
   return sections.map((section) => {
     const shown = shownRows(section.rows, allowed, matches);
-    const filteredOut =
-      countShown(shownRows(section.rows, () => true, matches)) - countShown(shown);
+    const filteredOut = shownRows(section.rows, () => true, matches).length - shown.length;
     const listed =
       shown.length > 0 ||
       filteredOut > 0 ||
-      section.adds ||
+      matches !== null ||
       (section.rows.length === 0 && section.empty !== "");
-    return { section, shown, filteredOut, listed, searched: shown.length > 0 && matches !== null };
+    return { section, shown, filteredOut, listed };
   });
 }

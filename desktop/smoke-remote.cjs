@@ -18,6 +18,7 @@ const {
   setTheme,
   setView,
   until,
+  showSources,
 } = require("./smoke-kit.cjs");
 
 const PASSWORD = "smoke-password";
@@ -99,9 +100,7 @@ async function remote(local, shell) {
       "[...document.querySelectorAll('dialog button')].find((b) => b.textContent === 'Done')?.click()",
     );
     await wait("!document.querySelector('dialog')");
-    await js(
-      "!document.querySelector('[aria-label=\"Workspace items\"], [data-cursor-id=\"sidebar:add-video\"]') && document.querySelector('[aria-label=Workspace]').click()",
-    );
+    await showSources(window, "List");
     await frames({ js });
     await openAddVideo(window);
     await wait("document.querySelector('dialog[open] input')");

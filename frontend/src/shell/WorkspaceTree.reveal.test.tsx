@@ -55,13 +55,14 @@ describe("the item a viewer shows", () => {
     const page = (away: boolean) => (
       <SessionProvider>
         <KeptStateProvider>
-          <RevealShown view="workspace" />
-          {!away && <WorkspaceTree view="workspace" {...LISTING} />}
+          <RevealShown view="offline" />
+          {!away && <WorkspaceTree view="offline" {...LISTING} />}
         </KeptStateProvider>
       </SessionProvider>
     );
     const { rerender } = render(page(false));
     await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "List" }));
     const room = FakeSocket.rooms.get("room-1") as Room;
     act(() => room.show(REVEAL, "open"));
     front(room, "mot");
@@ -77,12 +78,13 @@ describe("the item a viewer shows", () => {
     render(
       <SessionProvider>
         <KeptStateProvider>
-          <RevealShown view="workspace" />
-          <WorkspaceTree view="workspace" {...LISTING} />
+          <RevealShown view="offline" />
+          <WorkspaceTree view="offline" {...LISTING} />
         </KeptStateProvider>
       </SessionProvider>,
     );
     await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "List" }));
     const room = FakeSocket.rooms.get("room-1") as Room;
     act(() => room.show(REVEAL));
     const tree = screen.getByRole("tree", { name: "Playlists" });
@@ -101,12 +103,13 @@ describe("the item a viewer shows", () => {
       render(
         <SessionProvider>
           <KeptStateProvider>
-            <RevealShown view="workspace" />
-            <WorkspaceTree view="workspace" {...LISTING} />
+            <RevealShown view="offline" />
+            <WorkspaceTree view="offline" {...LISTING} />
           </KeptStateProvider>
         </SessionProvider>,
       );
       await act(async () => {});
+      fireEvent.click(screen.getByRole("button", { name: "List" }));
       const room = FakeSocket.rooms.get("room-1") as Room;
       act(() => room.show(REVEAL, "open"));
       return (active: number, ...shown: Parameters<typeof viewing>) =>

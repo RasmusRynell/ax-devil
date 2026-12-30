@@ -76,6 +76,7 @@ export function FrameDisplay({
   hidden = NOTHING_HIDDEN,
   info = false,
   onHideLane,
+  onShowLane,
   onCompareLane,
   onExport,
   snapshots,
@@ -96,6 +97,7 @@ export function FrameDisplay({
   hidden?: Hidden;
   info?: boolean;
   onHideLane?: (label: string) => void;
+  onShowLane?: (label: string) => void;
   onCompareLane?: (change: NonNullable<ReturnType<typeof comparisonCommand>>) => void;
   onExport?: (lane: number) => void;
   snapshots?: SnapshotSource;
@@ -218,7 +220,7 @@ export function FrameDisplay({
       ref={pane}
       tabIndex={-1}
       data-popover-bounds=""
-      className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-canvas text-on-canvas outline-none @container"
+      className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-video-field text-video-fg outline-none @container"
       onKeyDown={(event) => {
         // An Escape a popup closed is spent, and in fullscreen Escape only leaves it.
         const plain = !event.ctrlKey && !event.altKey && !event.metaKey;
@@ -232,7 +234,8 @@ export function FrameDisplay({
             data-chrome-idle=""
             className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${tools ? "@max-tools:hidden" : ""}`}
           >
-            <div data-popover-bounds="" className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
+            {/* The first row has the same gap above it for the active picture as the rows below. */}
+            <div data-popover-bounds="" className="relative mt-xs min-h-0 min-w-0 flex-1">
               <ContextMenu
                 className="absolute inset-0"
                 entries={() => {
@@ -288,6 +291,9 @@ export function FrameDisplay({
                   info={info}
                   live={live}
                   onHide={onHideLane}
+                  onShow={onShowLane}
+                  selected={fullscreen.selected}
+                  onChoose={focus}
                   onExport={onExport}
                   onPoint={fullscreen.point}
                   onPick={fullscreen.pick}

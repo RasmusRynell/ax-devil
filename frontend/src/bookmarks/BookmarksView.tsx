@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import type {
   BookmarkCommand,
   BookmarkGroupInfo,
@@ -6,7 +6,9 @@ import type {
   BookmarkKind,
 } from "../generated/api";
 import { Button } from "../kit/Button";
-import { ChoiceChips } from "../kit/Chips";
+import { Icon } from "../kit/Icon";
+import { Menu } from "../kit/Menu";
+import { Popover } from "../kit/Popover";
 import { SearchField } from "../kit/Fields";
 import { IconButton } from "../kit/IconButton";
 import { Refusal } from "../kit/Refusal";
@@ -23,7 +25,7 @@ import { useAskSeek } from "./viewerLink";
 type Filter = "all" | BookmarkKind;
 
 const FILTERS: readonly (readonly [Filter, string])[] = [
-  ["all", "All"],
+  ["all", "All kinds"],
   ...KINDS.filter(([kind]) => kind !== "note"),
   ["note", "Note"],
 ];
@@ -111,28 +113,71 @@ export function BookmarksView({ onAdd }: { onAdd?: () => void } = {}) {
   };
 
   const searching = query.trim() !== "";
+  const [resultsFolded, setResultsFolded] = useState(NO_FOLDED);
+  const closed = searching ? resultsFolded : folded;
+  const toggle = (key: string) =>
+    (searching ? setResultsFolded : setFolded)((now) => withKey(now, key, !now.has(key)));
+  const summary = filterOptions.find(([kind]) => kind === filter)?.[1];
 
   return (
     <section aria-label="Bookmarks" className="flex min-h-0 flex-1 flex-col gap-xs">
       {total > 0 && (
-        <div className="flex shrink-0 flex-col gap-s px-m">
+        <div className="flex shrink-0 flex-col gap-s">
           <div className="flex items-center gap-xs">
-            <SearchField
-              placeholder="Search bookmarks"
-              query={{ value: query, onChange: setQuery }}
-              className="min-w-search-least flex-1"
+            <div className="min-w-0 flex-1" data-cursor-id="bookmarks:kind">
+              <Popover
+                label="Filter bookmarks by kind"
+                className="w-full justify-between px-s text-aside"
+                trigger={
+                  <>
+                    <span className="truncate">{summary}</span>
+                    <Icon name="chevron-down" />
+                  </>
+                }
+              >
+                {(close) => (
+                  <Menu
+                    entries={filterOptions.map(([id, label]) => ({
+                      kind: "check",
+                      id,
+                      label,
+                      disabled: emptyKinds.has(id) && filter !== id,
+                    }))}
+                    checked={new Set([filter])}
+                    onSelect={({ id }) => {
+                      setFilter(id as Filter);
+                      setResultsFolded(NO_FOLDED);
+                      close();
+                    }}
+                  />
+                )}
+              </Popover>
+            </div>
+            <IconButton
+              data-cursor-id="bookmarks:export"
+              icon="download"
+              label="Export CSV"
+              onClick={exportCsv}
             />
             {mayEdit && (
-              <IconButton icon="plus" label="Add bookmark" disabled={!onAdd} onClick={onAdd} />
+              <IconButton
+                data-cursor-id="bookmarks:add"
+                icon="plus"
+                label="Add bookmark"
+                disabled={!onAdd}
+                onClick={onAdd}
+              />
             )}
-            <IconButton icon="download" label="Export CSV" onClick={exportCsv} />
           </div>
-          <ChoiceChips
-            label="Kind"
-            options={filterOptions}
-            dimmed={emptyKinds}
-            value={filter}
-            onChange={setFilter}
+          <SearchField
+            placeholder="Search bookmarks"
+            query={{
+              value: query,
+              onChange: (value) => {
+                setQuery(value);
+                setResultsFolded(NO_FOLDED);
+              },
+            }}
           />
         </div>
       )}
@@ -160,16 +205,31 @@ export function BookmarksView({ onAdd }: { onAdd?: () => void } = {}) {
         <p className="m-0 px-m text-small text-muted">No matches</p>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-          {shown.map((group) => (
-            <BookmarkGroup
-              key={group.key}
-              group={group}
-              active={current?.id ?? null}
-              mayEdit={mayEdit}
-              open={searching || !folded.has(group.key)}
-              onToggle={() => setFolded((now) => withKey(now, group.key, !now.has(group.key)))}
-              actions={actions}
-            />
+          {shown.map((group, index) => (
+            <Fragment key={group.key}>
+              {(index === 0 ||
+                (group.entry
+                  ? shown[index - 1].item !== group.item
+                  : Boolean(shown[index - 1].entry))) && (
+                <div className="mt-s flex min-h-row items-center gap-s px-s text-small text-muted">
+                  <h2
+                    className="m-0 min-w-0 flex-1 truncate font-semibold"
+                    title={group.entry ? group.item_name : undefined}
+                  >
+                    {group.entry ? group.item_name : "Recordings"}
+                  </h2>
+                  <span>Reviewed</span>
+                </div>
+              )}
+              <BookmarkGroup
+                group={group}
+                active={current?.id ?? null}
+                mayEdit={mayEdit}
+                open={!closed.has(group.key)}
+                onToggle={() => toggle(group.key)}
+                actions={actions}
+              />
+            </Fragment>
           ))}
         </div>
       )}

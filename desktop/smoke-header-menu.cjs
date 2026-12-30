@@ -2,7 +2,7 @@
 const assert = require("node:assert/strict");
 const { frames, saveScreenshot, setView } = require("./smoke-kit.cjs");
 
-const SIDEBAR = "document.querySelector('[aria-label=Workspace]').click()";
+const SIDEBAR = "document.querySelector('header [aria-label=Sidebar]').click()";
 const SIZES = [
   [[1100, 720], 1, "", "1100x720"],
   [[960, 600], 1.5, "-min-150", "960x600 at 150% zoom"],

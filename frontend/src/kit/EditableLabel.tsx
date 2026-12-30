@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Icon } from "./Icon";
 import { FIELD } from "./look";
 import { ownKeys } from "./keys";
 
@@ -63,7 +64,7 @@ export function EditableLabel({
         ref={button}
         type="button"
         title={tooltip ?? value}
-        className="w-full min-w-0 cursor-text truncate rounded-control text-left focus-ring"
+        className="inline-flex h-row max-w-full min-w-0 cursor-text items-center gap-s rounded-control px-s hover:bg-hover focus-ring-inset"
         onClick={() => {
           entry.current = value;
           finished.current = false;
@@ -71,7 +72,8 @@ export function EditableLabel({
           setEditing(true);
         }}
       >
-        {value}
+        <span className="truncate">{value}</span>
+        <Icon name="pencil" className="shrink-0 text-muted" />
       </button>
     );
 

@@ -5,17 +5,15 @@ import type { LiveConnection, NewLiveWire } from "../generated/api";
 import { camerasOf, type AddSeed } from "../live/cameras";
 import { useLoginChecks } from "../live/checks";
 import { cameraInformation, informationOf, networkCameraInformation } from "../live/information";
-import { useNetwork, type Order } from "../live/network";
+import { useNetwork, ORDERS, type Order } from "../live/network";
 import {
   facetKey,
   offeredFacets,
   sectionsOf,
   viewsOf,
-  type Facet,
   type Row,
   type RowAction,
 } from "../live/rows";
-import { useStreamStatuses } from "../live/streamState";
 import { useSettings } from "../client/settings";
 import { useCan, useCommand, useDoc, useSessionId } from "../session/session";
 import { useShow, useShownItems } from "../viewer/useViewers";
@@ -23,7 +21,11 @@ import { CameraInspector } from "./CameraInspector";
 import { useItemDialogs } from "./ItemDialogs";
 import { useKept } from "../kit/keptState";
 import { withKey } from "../kit/sets";
-import { LiveToolbar } from "../live/LiveToolbar";
+import { SourceToolbar } from "./SourceToolbar";
+import type { MenuEntry } from "../kit/Menu";
+import { QUIET } from "../kit/look";
+import { useRowActions } from "./useRowActions";
+import { useSourcePanes } from "./OpenPanes";
 import { LiveTree } from "./LiveTree";
 import { ScanSettings } from "./ScanSettings";
 import { Refusal } from "../kit/Refusal";
@@ -39,6 +41,8 @@ const NO_FACETS: ReadonlySet<string> = new Set();
  */
 export function LiveView({ onAdd }: { onAdd: (seed: AddSeed) => void }) {
   const scans = useAccess().owner;
+  const actions = useRowActions();
+  const panes = useSourcePanes(actions);
   const session = useSessionId();
   const ownerSession = scans ? session : null;
   const mayAct = useCan("content");
@@ -47,7 +51,7 @@ export function LiveView({ onAdd }: { onAdd: (seed: AddSeed) => void }) {
   const command = useCommand();
   const show = useShow();
   const { snapshot, epoch, connected } = useNetwork(scans);
-  const reported = useStreamStatuses();
+  const reported = actions.statuses;
   const viewed = useShownItems();
   // What the user set up stays while the window shows another view or hides the sidebar.
   const [query, setQuery] = useKept("live:query", "");
@@ -155,20 +159,39 @@ export function LiveView({ onAdd }: { onAdd: (seed: AddSeed) => void }) {
   const remove = (row: Row) => {
     if (mayAct && row.menu.includes("remove")) act(row, "remove");
   };
-  const toggle = (facet: Facet) =>
-    setHidden((now) => withKey(now, facetKey(facet), !now.has(facetKey(facet))));
-
+  const filters: MenuEntry[] = facets.flatMap((facet, at) => [
+    ...(facet.group === facets[at - 1]?.group
+      ? []
+      : [{ kind: "heading" as const, label: facet.group }]),
+    { kind: "check" as const, id: facetKey(facet), label: facet.value },
+  ]);
+  const excluded = views.reduce((sum, view) => sum + view.filteredOut, 0);
   return (
-    <div className="flex min-h-0 flex-1 flex-col px-s">
-      <LiveToolbar
+    <div className="flex min-h-0 flex-1 flex-col">
+      <SourceToolbar
+        addLive={() => onAdd({})}
+        orders={ORDERS}
         query={query}
         onQuery={setQuery}
         order={order}
         onOrder={setOrder}
-        facets={facets}
-        hidden={hidden}
-        onToggle={toggle}
+        filters={filters}
+        checked={facets.map(facetKey).filter((key) => !hidden.has(key))}
+        filtered={hidden.size > 0}
+        onFilter={(key) => setHidden((now) => withKey(now, key, !now.has(key)))}
       />
+      {hidden.size > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-xs text-small">
+          <span className="text-muted">{excluded} hidden</span>
+          <button
+            type="button"
+            className={`${QUIET} text-accent`}
+            onClick={() => setHidden(NO_FACETS)}
+          >
+            Clear filters
+          </button>
+        </div>
+      )}
       {noMatches && <p className="m-0 px-m pt-s text-small text-muted">No matches</p>}
       {problem && (
         <div className="px-m pt-s">
@@ -176,16 +199,21 @@ export function LiveView({ onAdd }: { onAdd: (seed: AddSeed) => void }) {
         </div>
       )}
       <LiveTree
+        key={query.trim()}
         views={views}
-        searching={query.trim() !== ""}
+        query={query}
+        panes={panes}
+        actions={actions}
         mayAct={mayAct}
-        onAddStream={() => onAdd({})}
         onOpen={open}
         onRemove={remove}
         onAct={act}
       />
       {scans && <ScanSettings snapshot={snapshot} epoch={epoch} connected={connected} />}
       {dialogs}
+      {actions.problem && <Refusal reason={actions.problem} />}
+      {actions.dialogs}
+      {panes.menu.popup}
       {inspecting && <CameraInspector {...inspecting} onClose={() => setInspecting(null)} />}
     </div>
   );

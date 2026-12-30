@@ -2,8 +2,8 @@ import { Menu } from "../kit/Menu";
 import { Popup } from "../kit/Popup";
 import { useDoc, useView } from "../session/session";
 import { useRowActions, type Say } from "./useRowActions";
-import { shownBy, useExportTargets } from "../viewer/exportTargets";
-import { entriesOf, shownEntry } from "../viewer/shownEntry";
+import { exportForPane, useExportTargets } from "../viewer/exportTargets";
+import { paneRow } from "./rowPicture";
 import { useHidden } from "../viewer/useViewers";
 
 const NOTHING_CHECKED: ReadonlySet<string> = new Set();
@@ -36,22 +36,9 @@ export function PaneMenu({
   const [viewers] = useView("viewers");
   const hidden = useHidden();
   const item = useDoc()?.workspace.items.find(({ id }) => id === at?.item);
-  const content = item?.resolution.status === "Resolved" ? item.resolution.content : undefined;
-  // What the pane shows, whether or not its playback is ready: the entry the viewer shows (`shownEntry`, as the
-  // playlist viewer and the backend choose it), else, for a live stream, the item's own row.
-  const entry = content && shownEntry(entriesOf(content), hidden, viewers[at?.viewer ?? -1]?.entry);
-  const row =
-    at &&
-    actions.tree.find(
-      ({ item: id, info }) =>
-        id === at.item &&
-        (info.kind === "item" || info.kind === "entry") &&
-        (entry ? info.entry === entry.id : info.kind === "item"),
-    );
+  const row = at && item && paneRow(actions.tree, item, hidden, viewers[at.viewer]?.entry);
   const owner = row?.parent ? actions.tree.find(({ info }) => info.key === row.parent) : row;
-  // Export is the pane's own viewer's, once it has one for this row.
-  const shown = at ? shownBy(at.viewer) : undefined;
-  const exporter = shown && shown.entry === row?.info.entry ? shown.run : undefined;
+  const exporter = at && row ? exportForPane(at.viewer, row.info.entry) : undefined;
   return (
     <>
       {actions.dialogs}
@@ -69,7 +56,7 @@ export function PaneMenu({
             checked={NOTHING_CHECKED}
             onSelect={(choice) => {
               onClose();
-              const target = { viewer: at.viewer, item: at.item, entry: entry?.id ?? null };
+              const target = { viewer: at.viewer, item: at.item, entry: row.info.entry };
               actions.choose(
                 choice.id === "information" || choice.id === "remove" ? (owner ?? row) : row,
                 choice.id,

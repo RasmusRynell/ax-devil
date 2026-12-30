@@ -36,9 +36,9 @@ export function exportOf(item: string, entry?: string): (() => void) | undefined
   return targets.find((t) => t.item === item && (entry === undefined || t.entry === entry))?.run;
 }
 
-/** The entry and export of the viewer `viewer`, once it is ready: a header's own, whatever else shows the item. */
-export function shownBy(viewer: number): { entry: string; run: () => void } | undefined {
-  return targets.find((t) => t.viewer === viewer);
+/** A pane's own export, only while that viewer is ready for the entry named in its menu. */
+export function exportForPane(viewer: number, entry: string | null): (() => void) | undefined {
+  return targets.find((t) => t.viewer === viewer && t.entry === entry)?.run;
 }
 
 /** Re-renders the caller whenever a viewer starts or stops offering an export, so open menus follow. */

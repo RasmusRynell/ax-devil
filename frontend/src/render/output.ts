@@ -12,7 +12,7 @@ const TILED_LIMIT: SizeWire = { width: 3840, height: 2160 };
 const NAME_PER_CELL = 30;
 
 /** What an export's canvas is cleared to: black behind the cells and in the slots no lane fills. */
-export const OUTPUT_FIELD: Field = { red: 0, green: 0, blue: 0 };
+export const OUTPUT_FIELD: Field = { red: 0, green: 0, blue: 0, alpha: 1 };
 
 /** The canvas an export draws on, and the lane cells on it. */
 export type Output = {

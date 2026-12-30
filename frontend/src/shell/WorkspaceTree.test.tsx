@@ -83,8 +83,9 @@ describe("rows", () => {
 
   it("shows hidden rows dimmed, with their lanes, only with Show hidden", async () => {
     await renderTree();
-    expect(screen.getByRole("heading", { name: "Playlists, 1, 3 filtered out" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Show hidden items" }));
+    expect(screen.getByRole("heading", { name: "Playlists, 1, 3 hidden" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Sort and filter" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Show hidden items" }));
     expect(screen.getByRole("heading", { name: "Playlists, 1" })).toBeTruthy();
     expect(labels().slice(2)).toEqual(["mot", "A", "GT", "DPM, hidden", "B, hidden", "GT, hidden"]);
   });
@@ -164,7 +165,8 @@ describe("opening", () => {
       active: 2,
       viewers: { 2: { item: TREE.ids.mot, pinned: false, entry: TREE.ids["mot/A"] } },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Show hidden items" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sort and filter" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Show hidden items" }));
     fireEvent.doubleClick(screen.getByRole("treeitem", { name: /^B/ }));
     expect(shown()).toEqual({
       active: 3,
@@ -299,6 +301,28 @@ describe("items", () => {
     fireEvent.click(exportItem());
     expect(run).toHaveBeenCalledTimes(1);
     leave();
+  });
+
+  it("exports the pane chosen in Open when two panes show the same recording", async () => {
+    const room = await renderTree(TREE, "v-open");
+    const item = TREE.ids.v;
+    act(() => room.publish({ sidebar: room.presenter.sidebar, ...viewing(item, item) }));
+    const first = vi.fn();
+    const second = vi.fn();
+    const leave = [registerExport(1, item, item, first)];
+    const command = () =>
+      screen.getByRole("menuitem", { name: "Export video" }) as HTMLButtonElement;
+    try {
+      fireEvent.contextMenu(screen.getByRole("button", { name: "Focus v.mp4, Pane 2" }));
+      expect(command().disabled).toBe(true);
+      act(() => {
+        leave.push(registerExport(2, item, item, second));
+      });
+      fireEvent.click(command());
+      expect([first.mock.calls.length, second.mock.calls.length]).toEqual([0, 1]);
+    } finally {
+      leave.forEach((release) => release());
+    }
   });
 
   it("edits with F2, removes a top-level item with Delete and refuses a nested row", async () => {

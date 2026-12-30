@@ -21,8 +21,6 @@ pub const CURSOR_NAME_MAX: usize = 64;
 pub enum CursorRegion {
     /// The title bar.
     TitleBar,
-    /// The activity bar.
-    ActivityBar,
     /// The sidebar.
     Sidebar,
     /// The central area.

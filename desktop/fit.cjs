@@ -22,9 +22,7 @@ function page(only) {
     ? []
     : dialog
       ? dialog.querySelectorAll("button, input, select")
-      : document.querySelectorAll(
-          "header button, nav[aria-label=Activity] button, aside button, aside input, main button",
-        );
+      : document.querySelectorAll("header button, aside button, aside input, main button");
   const containers = only
     ? [only]
     : dialog
@@ -81,6 +79,8 @@ function page(only) {
       const style = getComputedStyle(element);
       const text = element.textContent.trim();
       if (
+        // A collapsed pane has no layout boxes, even when its labels have padding.
+        element.getClientRects().length === 0 ||
         element.childElementCount > 0 ||
         !text ||
         style.textOverflow !== "ellipsis" ||
@@ -157,8 +157,8 @@ function page(only) {
  */
 function dialog() {
   const problems = [];
-  const box = document.querySelector("dialog[open]");
-  const form = box.querySelector("form");
+  const box = [...document.querySelectorAll("dialog[open]")].at(-1);
+  const form = box.querySelector(":scope > form") ?? box;
   const bounds = box.getBoundingClientRect();
   if (
     bounds.left < -1 ||
@@ -283,8 +283,12 @@ function dialog() {
       problems.push(`cut off: "${element.textContent.trim().slice(0, 30)}"`);
   }
 
-  // The footer buttons (the form's last child) are on screen and nothing covers them.
-  for (const button of form.lastElementChild.querySelectorAll("button")) {
+  // Form dialogs end in a footer. A library has its dismiss button above a scrolling list of actions.
+  const buttons =
+    form === box
+      ? box.querySelectorAll("button[aria-label=Dismiss]")
+      : form.lastElementChild.querySelectorAll("button");
+  for (const button of buttons) {
     const rect = button.getBoundingClientRect();
     const top = document.elementFromPoint(
       (rect.left + rect.right) / 2,
@@ -374,9 +378,12 @@ function split() {
         Math.min(rects[index].bottom, other.bottom) - Math.max(rects[index].top, other.top);
       if (across > 1 && down > 1) problems.push(`panes overlap: ${name}`);
     });
-    for (const control of pane.querySelectorAll("[draggable] button")) {
+    for (const control of pane.querySelectorAll(
+      "[draggable] button, [data-transport-bar] :is(button,input)",
+    )) {
+      if (!control.getClientRects().length) continue;
       if (!inside(control.getBoundingClientRect(), rects[index]) || !reachable(control))
-        problems.push(`header button unreachable: ${control.ariaLabel}`);
+        problems.push(`pane control unreachable: ${control.ariaLabel}`);
     }
   });
   for (const seam of document.querySelectorAll("[role=separator][aria-label='Resize panes']")) {

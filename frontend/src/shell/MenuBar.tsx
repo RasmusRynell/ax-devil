@@ -1,14 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { menusFor } from "../client/commands";
+import { Icon } from "../kit/Icon";
 import { QUIET } from "../kit/look";
 import { Menu, type MenuCommand } from "../kit/Menu";
-import { usePluginCommands } from "../plugins/listing";
-import { useAllowed } from "../session/session";
+import { usePluginRegistry } from "../plugins/registry";
+import { usePluginCommands, usePluginListing } from "../plugins/listing";
+import { useAllowed, useView } from "../session/session";
 import { useSettings } from "../client/settings";
 import { useRecents } from "../client/recents";
 
 interface Props {
   checked: ReadonlySet<string>;
+  activeMain: ReadonlySet<string>;
+  onMain: (id: string) => void;
   wired: ReadonlySet<string>;
   onSelect: (command: MenuCommand) => void;
 }
@@ -19,15 +23,40 @@ const FIRST_ITEM = '[role="menu"] [role^="menuitem"]:not(:disabled)';
  * The in-page menu bar. Alt focuses it, Left and Right move between menus, Down opens one, Escape closes it, and
  * hovering another menu while one is open switches to it.
  */
-export function MenuBar({ checked, wired, onSelect }: Props) {
+export function MenuBar({ checked, activeMain, onMain, wired, onSelect }: Props) {
   const [open, setOpen] = useState<number | null>(null);
   const recents = useRecents(open !== null);
+  const [sidebar, setSidebar] = useView("sidebar");
+  const registry = usePluginRegistry();
+  const failed = usePluginListing().failed + registry.errors.size;
+  const allowed = useAllowed();
+  // Mounts and commands may share a plugin-local name. Keep their actions distinct.
+  const views = [
+    ...registry.sidebar.map(({ fullId, title }) => ({
+      id: `sidebar:${fullId}`,
+      label: title,
+      active:
+        sidebar.open && typeof sidebar.view !== "string" && sidebar.view.plugin.view === fullId,
+      show: () => setSidebar({ view: { plugin: { view: fullId } }, open: true }),
+    })),
+    ...registry.main.map(({ fullId, title }) => ({
+      id: `main:${fullId}`,
+      label: title,
+      active: activeMain.has(fullId),
+      show: () => onMain(fullId),
+    })),
+  ];
+  const marks = new Set([
+    ...checked,
+    ...views.filter((view) => view.active).map((view) => view.id),
+  ]);
   const menus = menusFor(
-    useAllowed(),
+    allowed,
     wired,
     useSettings().shortcuts,
     recents,
     usePluginCommands(),
+    views.map(({ id, label }) => ({ kind: "check", id, label, disabled: !allowed.view })),
   );
   // Only one menu button is a Tab stop, so Tab leaves the bar instead of walking through it.
   const [tabStop, setTabStop] = useState(0);
@@ -113,6 +142,15 @@ export function MenuBar({ checked, wired, onSelect }: Props) {
             className={`${QUIET} whitespace-nowrap max-sm:px-s aria-expanded:bg-hover`}
           >
             {menu.label}
+            {menu.label === "Plugins" && failed > 0 && (
+              <span
+                role="img"
+                aria-label={`${failed} failed to load`}
+                title={`${failed} failed to load`}
+              >
+                <Icon name="triangle-alert" className="text-caution" />
+              </span>
+            )}
           </button>
           {open === index && (
             <div
@@ -121,10 +159,12 @@ export function MenuBar({ checked, wired, onSelect }: Props) {
             >
               <Menu
                 entries={menu.entries}
-                checked={checked}
+                checked={marks}
                 onSelect={(command) => {
                   setOpen(null);
-                  onSelect(command);
+                  const mount = views.find(({ id }) => id === command.id);
+                  if (mount) mount.show();
+                  else onSelect(command);
                 }}
               />
             </div>

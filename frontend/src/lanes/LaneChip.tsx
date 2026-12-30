@@ -22,13 +22,20 @@ export function parsingMessage(
     : `Parsing overlay data: ${label}`;
 }
 
-/**
- * The name tag over a lane's top-left corner: its label, that it is loading, a button for what there is to report,
- * a funnel while its filter hides objects, and the button that opens the lane's menu. A lane without a source has
- * neither errors nor settings.
- * With `hideName` (Show Lane Names off, or the info HUD covering the picture), the label goes and the rest stays.
- * Without `onHide` the menu cannot hide the lane, without `onApplyAll` it cannot copy to the others.
- */
+/** One set of signals for the selected overlay's controls and for every other picture's compact label. */
+export function laneSignals(lane: LaneState) {
+  const filters = lane.source === null ? 0 : changedControls(lane);
+  const notices = laneNotices(lane);
+  const loading = lane.status !== "plain" && lane.status.status === "Loading";
+  const parsing =
+    loading ||
+    (lane.status !== "plain" &&
+      lane.status.status === "Ready" &&
+      lane.status.ingest.state === "Reading");
+  return { filters, notices, parsing, busy: lane.pending || loading };
+}
+
+/** The selected picture's actions and status. A plain picture has no overlay settings. */
 export function LaneChip({
   lane,
   name = lane.label,
@@ -42,6 +49,7 @@ export function LaneChip({
   onReload,
   onDismissCatalogAction,
   onExport,
+  onCanvas = false,
   hideName = false,
   live = false,
   stage,
@@ -61,6 +69,7 @@ export function LaneChip({
   onDismissCatalogAction?: () => void;
   /** Adds Export video to the menu; see `LaneMenu`. */
   onExport?: { run: () => void; waits: boolean };
+  onCanvas?: boolean;
   hideName?: boolean;
   /** The lane is live: its menu shows no alignment. */
   live?: boolean;
@@ -69,25 +78,15 @@ export function LaneChip({
 }) {
   const showName = !hideName;
   const diff = useContext(DiffContext);
-  const filters = lane.source === null ? 0 : changedControls(lane);
+  const { filters, notices, busy, parsing } = laneSignals(lane);
   const filtered = `${name}: filtered (${filters} changed)`;
-  const notices = laneNotices(lane);
-  const loadingStatus = lane.status !== "plain" && lane.status.status === "Loading";
-  // A file that is still being read has a Ready lane, but parsing goes on.
-  const parsing =
-    loadingStatus ||
-    (lane.status !== "plain" &&
-      lane.status.status === "Ready" &&
-      lane.status.ingest.state === "Reading");
   // The lane's file is being parsed: the chip says which, in place of the lane's name, which the message holds.
   const named = parsing && !live && stage !== undefined;
-  const status = named
-    ? parsingMessage(name, stage)
-    : lane.pending || loadingStatus
-      ? "Loading…"
-      : null;
+  const status = named ? parsingMessage(name, stage) : busy ? "Loading…" : null;
   return (
-    <div className="flex h-row min-w-0 items-center border-b border-canvas-line/60 bg-canvas-chip text-aside text-on-canvas">
+    <div
+      className={`flex h-row min-w-0 items-center text-aside ${onCanvas ? "text-on-canvas" : "text-fg"}`}
+    >
       {showName && !named && (
         <span title={name} dir="rtl" className="min-w-0 truncate px-s text-left font-medium">
           <bdi>{name}</bdi>
@@ -97,7 +96,7 @@ export function LaneChip({
         <span
           role="status"
           title={status}
-          className={`${showName && !named ? "" : "pl-m "}min-w-0 truncate pr-m text-on-canvas-muted`}
+          className={`${showName && !named ? "" : "pl-m "}min-w-0 truncate pr-m ${onCanvas ? "text-on-canvas-muted" : "text-muted"}`}
         >
           {status}
         </span>
@@ -119,7 +118,7 @@ export function LaneChip({
             role="img"
             aria-label={filtered}
             title={filtered}
-            className="inline-flex items-center gap-xs rounded-control bg-canvas-accent/25 px-s text-small text-on-canvas"
+            className={`inline-flex items-center gap-xs rounded-control px-s text-small ${onCanvas ? "bg-canvas-accent/25 text-on-canvas" : "bg-accent/15 text-fg"}`}
           >
             <Icon name="funnel" />
             {filters}
@@ -127,10 +126,12 @@ export function LaneChip({
         )}
         {notices.length > 0 && (
           <Popover
-            onCanvas
+            onCanvas={onCanvas}
             label={`${name}: errors`}
             trigger={
-              <span className="inline-flex items-center gap-xs text-small text-on-canvas-danger tabular-nums">
+              <span
+                className={`inline-flex items-center gap-xs text-small tabular-nums ${onCanvas ? "text-on-canvas-danger" : "text-danger"}`}
+              >
                 <Icon name="triangle-alert" />
                 {notices.length}
               </span>
@@ -147,18 +148,9 @@ export function LaneChip({
             </div>
           </Popover>
         )}
-        {onFullscreen && (
-          <IconButton
-            onCanvas
-            icon={fullscreen ? "minimize" : "maximize"}
-            label={`${name}: ${fullscreen ? "exit lane fullscreen" : "lane fullscreen"}`}
-            data-cursor-id={`lane-fullscreen:${lane.label}`}
-            onClick={onFullscreen}
-          />
-        )}
         {lane.source !== null && (
           <Popover
-            onCanvas
+            onCanvas={onCanvas}
             label={`${name}: settings`}
             trigger={<Icon name="sliders-horizontal" />}
             className="size-row justify-center"
@@ -199,6 +191,15 @@ export function LaneChip({
               />
             )}
           </Popover>
+        )}
+        {onFullscreen && (
+          <IconButton
+            onCanvas={onCanvas}
+            icon={fullscreen ? "minimize" : "maximize"}
+            label={`${name}: ${fullscreen ? "exit lane fullscreen" : "lane fullscreen"}`}
+            data-cursor-id={`lane-fullscreen:${lane.label}`}
+            onClick={onFullscreen}
+          />
         )}
       </div>
     </div>

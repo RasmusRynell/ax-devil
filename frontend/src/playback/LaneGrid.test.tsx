@@ -51,22 +51,21 @@ describe("lane grid math", () => {
 
   it("chooses column count that maximizes fitted video area for the container and aspect ratio", () => {
     const columns = (width: number, height: number, aspect: number) =>
-      new Set(layoutLanes([0, 1, 2], width, height, 2, aspect, 24).map(({ rect }) => rect.x)).size;
+      new Set(layoutLanes([0, 1, 2], width, height, 2, aspect).map(({ rect }) => rect.x)).size;
     expect(columns(600, 900, 16 / 9)).toBe(1);
     expect(columns(1800, 360, 16 / 9)).toBe(3);
     // Avoid an empty fourth quadrant when the full row is within 15% of the best area.
-    expect(columns(920, 530, 4 / 3)).toBe(3);
+    expect(columns(920, 482, 4 / 3)).toBe(3);
   });
 });
 
-it("keeps the measured header above each picture and gives the remaining lane the full width", async () => {
+it("uses one selector and gives the pictures the full height, then the remaining lane the full width", async () => {
   vi.stubGlobal(
     "ResizeObserver",
     class {
       constructor(private readonly callback: (entries: unknown[]) => void) {}
-      observe(element: Element) {
-        const height = element.tagName === "SPAN" ? 24 : 300;
-        this.callback([{ contentRect: { width: 800, height } }]);
+      observe() {
+        this.callback([{ contentRect: { width: 800, height: 300 } }]);
       }
       disconnect() {}
     },
@@ -94,15 +93,17 @@ it("keeps the measured header above each picture and gives the remaining lane th
   );
   const cells = () => vi.mocked(VideoCanvas).mock.lastCall?.[0].cells;
   const { rerender } = render(grid("dpm-shown"));
-  expect(screen.getByText("GT")).toBeTruthy();
+  expect(screen.getAllByRole("button", { name: "Choose overlays" })).toHaveLength(1);
+  expect(screen.getByRole("button", { name: "Select DPM", pressed: true })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Select GT", pressed: false })).toBeTruthy();
   expect(cells()).toEqual([
-    { lane: 0, rect: { x: 0, y: 24, width: 399, height: 276 } },
-    { lane: 1, rect: { x: 401, y: 24, width: 399, height: 276 } },
+    { lane: 0, rect: { x: 0, y: 0, width: 399, height: 300 } },
+    { lane: 1, rect: { x: 401, y: 0, width: 399, height: 300 } },
   ]);
   rerender(grid("initial"));
   // The only remaining lane shares its title with the viewer.
   expect(screen.queryByText("GT")).toBeNull();
   expect(screen.queryByText("DPM")).toBeNull();
-  expect(cells()).toEqual([{ lane: 1, rect: { x: 0, y: 24, width: 800, height: 276 } }]);
+  expect(cells()).toEqual([{ lane: 1, rect: { x: 0, y: 0, width: 800, height: 300 } }]);
   stream.close();
 });

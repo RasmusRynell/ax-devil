@@ -1,6 +1,4 @@
-// The smoke test's panels over the viewer, at the smallest window and 200% text size, in both themes: the page of a
-// selected object in the media tools and a lane's settings menu in each of its tabs. Each must fit without anything clipped or sticking
-// out, and a screenshot of each lands in the screenshots folder.
+// Fit the inspector and the selected lane’s menu at high zoom in both themes.
 const { pressShortcut } = require("./shortcut-input.cjs");
 const { BrowserWindow } = require("electron");
 const assert = require("node:assert/strict");
@@ -100,6 +98,7 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
   );
   await js("document.querySelector('[aria-label=\"Next entry\"]').click()");
   await showEntry("MINI-01", 3);
+  await js("document.querySelector('button[aria-label=\"Select GT\"]').click()");
   await js("document.querySelector('[aria-label=\"GT: settings\"]').click()");
   const menu = '[role=dialog][aria-label="GT: settings"]';
   await wait(`document.querySelector(${JSON.stringify(menu)})`);
@@ -225,7 +224,7 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
         );
       }
       const toggle = `document.querySelector('${menu} [aria-label=Diff] input[type=checkbox]').click()`;
-      const paired = `document.querySelectorAll('[data-lane-header] [title^="Differences only:"]').length`;
+      const paired = `document.querySelectorAll('main [aria-label$=": differences only"]').length`;
       if (tab === "Diff") {
         await js(toggle);
         await wait(`${paired} === 2`);
@@ -436,5 +435,5 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
   await wait(`${SHOWN} === 0`);
   await js(`document.querySelector('[aria-label="Turn off differences"]').click()`);
   await moveTo(window, 0, 0);
-  await js("document.querySelector('[aria-label=Workspace]').click()");
+  await js("document.querySelector('header [aria-label=Sidebar]').click()");
 };

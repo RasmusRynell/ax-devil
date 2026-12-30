@@ -5,7 +5,7 @@ import type { PluginInfo } from "../generated/api";
 import { AccessContext } from "../client/access";
 import { PluginViewsProvider } from "../plugins/listing";
 import { SessionProvider } from "../session/session";
-import { ActivityBar } from "./ActivityBar";
+import { MenuBar } from "./MenuBar";
 import { installFakeSession } from "./shellHarness";
 
 installFakeSession();
@@ -38,11 +38,17 @@ it("flags Plugins with how many plugins failed to load", async () => {
       <FakeSettings>
         <SessionProvider>
           <PluginViewsProvider>
-            <ActivityBar active={null} onSelect={() => {}} />
+            <MenuBar
+              checked={new Set()}
+              wired={new Set(["plugins"])}
+              activeMain={new Set()}
+              onMain={() => {}}
+              onSelect={() => {}}
+            />
           </PluginViewsProvider>
         </SessionProvider>
       </FakeSettings>
     </AccessContext>,
   );
-  await screen.findByRole("button", { name: "Plugins: 2 failed to load" });
+  await screen.findByRole("menuitem", { name: /Plugins.*2 failed to load/ });
 });

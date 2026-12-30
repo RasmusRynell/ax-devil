@@ -15,6 +15,7 @@ const {
   saveScreenshot,
   setTheme,
   setView,
+  showSources,
 } = require("./smoke-kit.cjs");
 
 // Each overlay mode, with its dropdown label and a label only its page of the dialog has (none for the modes whose page is a note).
@@ -42,9 +43,9 @@ module.exports.run = async ({ window }) =>
 
     await fs.mkdir(SCREENSHOTS, { recursive: true });
     await setView(window, [1100, 720], 1);
-    await js("document.querySelector('nav [aria-label=Live][aria-pressed=false]')?.click()");
-    await wait("document.querySelector('nav [aria-label=Live][aria-pressed=true]')");
-    await wait("document.querySelector('aside input[placeholder=Search]')");
+    await showSources(window, "Live");
+    await wait("document.querySelector('aside [aria-label=Sign-in]')");
+    await js("document.querySelector('aside [aria-label=Sign-in]').click()");
 
     // Six logins added in the scan settings stay (with the saved one), and the list scrolls up and down, never sideways.
     const addLogin =
@@ -74,6 +75,7 @@ module.exports.run = async ({ window }) =>
       await frames({ js });
     }
     assert.equal((await rowsShown()).total, 1);
+    await js("document.querySelector('aside button[aria-label=Sign-in]').click()");
 
     for (const [shown, zoom] of [
       ["light", 1],
@@ -207,6 +209,5 @@ module.exports.run = async ({ window }) =>
     }
 
     await setView(window, [1100, 720], 1);
-    await js("document.querySelector('nav [aria-label=Workspace][aria-pressed=false]')?.click()");
-    await wait("document.querySelector('nav [aria-label=Workspace][aria-pressed=true]')");
+    await showSources(window, "Thumbnails");
   });

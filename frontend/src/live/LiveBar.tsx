@@ -116,7 +116,7 @@ export function LiveBar({
         </>
       }
       right={
-        <>
+        <div className="flex max-w-full flex-wrap items-center justify-end gap-x-s">
           {shown && (
             <output
               aria-label="Video resolution"
@@ -128,19 +128,19 @@ export function LiveBar({
           )}
           <output
             aria-label="Frame"
-            title="Frame"
+            title="Live frame number"
             className="border border-transparent px-xs text-right font-mono text-on-canvas tabular-nums"
           >
-            {shown ? shown.sequenceId : "…"}
+            {shown ? `#${shown.sequenceId}` : "…"}
           </output>
           <output
             aria-label="Time"
             style={{ "--chars": "15" } as CSSProperties}
-            className="chars-wide ml-s hidden border border-transparent px-xs text-right font-mono text-on-canvas-muted tabular-nums @clock:block @deck:ml-m"
+            className="chars-wide border border-transparent px-xs text-right font-mono text-on-canvas-muted tabular-nums"
           >
             {shown ? utcTime(shown.timestampUs) : "…"}
           </output>
-        </>
+        </div>
       }
       tools={tools}
     />
@@ -151,7 +151,7 @@ export function LiveBar({
 export function NoPicture({ video }: { video: LiveFeedStatus }) {
   const [state, why] = placeholderLines(video);
   return (
-    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-m p-xl text-center text-on-canvas-muted">
+    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-m p-xl text-center text-video-muted">
       <p className="m-0">{state}</p>
       <p className="m-0">{why}</p>
     </div>

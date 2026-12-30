@@ -1,6 +1,6 @@
 import { EMPTY_VIEW } from "../session/views";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { ErrorWire } from "../generated/api";
 import type { CommandId } from "../generated/settings";
 import { installFakeFullscreen } from "../client/fakeFullscreen";
@@ -30,17 +30,25 @@ vi.mock("../playback/VideoViewer", () => ({
 
 installFakeSession({ afterEach: () => vi.clearAllMocks() });
 
+it("offers an editable workspace title to the Owner and plain text to a watching Guest", async () => {
+  await renderShell();
+  expect(screen.getByRole("button", { name: "Untitled" })).toBeTruthy();
+  cleanup();
+  await showShell({ guestOf: FakeSocket.host("watch") });
+  expect(screen.getByText("Untitled")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Untitled" })).toBeNull();
+});
+
 describe("menu bar", () => {
-  it("shows a custom Settings shortcut and opens Plugins from the View menu", async () => {
+  it("shows a custom Settings shortcut and opens the plugin manager without changing sources", async () => {
     await renderShell({ shortcuts: { settings: "Ctrl+J" } });
     expect(screen.getByRole("button", { name: "Settings" }).title).toBe("Settings (Ctrl+J)");
-    const plugins = screen.getByRole("button", { name: "Plugins" });
-    expect(plugins.getAttribute("aria-pressed")).toBe("false");
-    fireEvent.click(screen.getByRole("menuitem", { name: "View" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Plugins" }));
-    expect(plugins.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Manage plugins" }));
+    expect(screen.getByRole("dialog", { name: "Manage plugins" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Sources", pressed: true })).toBeTruthy();
     // Selecting a command does not trap focus on the menu bar button (where Space would reopen the menu).
-    expect(document.activeElement).not.toBe(screen.getByRole("menuitem", { name: "View" }));
+    expect(document.activeElement).not.toBe(screen.getByRole("menuitem", { name: "Plugins" }));
   });
 
   it("opens with the keyboard and closes with Escape", async () => {
@@ -64,7 +72,7 @@ describe("menu bar", () => {
     expect(screen.getByRole("menu")).toBeTruthy();
     // Only the focused menu button is a Tab stop.
     expect(screen.getByRole("menuitem", { name: "View" }).getAttribute("tabindex")).toBe("-1");
-    act(() => screen.getByRole("button", { name: "Live" }).focus());
+    act(() => screen.getByRole("radio", { name: "Live" }).focus());
     expect(screen.queryByRole("menu")).toBeNull();
   });
 });
@@ -223,7 +231,7 @@ describe("diagnostics without a working clipboard", () => {
 });
 
 describe("sidebar", () => {
-  it("hides from the View menu and from the shortcut, and from the active view's button", async () => {
+  it("hides from the View menu and from the shortcut, and from the title bar", async () => {
     await renderShell();
     expect(screen.getByRole("complementary", { name: "Sidebar" })).toBeTruthy();
     fireEvent.click(screen.getByRole("menuitem", { name: "View" }));
@@ -231,10 +239,11 @@ describe("sidebar", () => {
     expect(screen.queryByRole("complementary")).toBeNull();
     fireEvent.keyDown(document, { key: "\\", ctrlKey: true });
     expect(screen.getByRole("complementary")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Workspace" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sidebar" }));
     expect(screen.queryByRole("complementary")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Live" }));
-    expect(screen.getAllByRole("heading", { name: "Live" })[0]).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Sidebar" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Live" }));
+    expect(screen.getByRole("radio", { name: "Live", checked: true })).toBeTruthy();
   });
 });
 
@@ -320,19 +329,18 @@ describe("a Guest", () => {
       ...viewing(videos.ids.a),
     });
     await showShell({ guestOf: room });
-    expect(screen.getAllByRole("heading", { name: "Live" })[0]).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Live", checked: true })).toBeTruthy();
     expect(screen.getByRole("group", { name: "a.mp4", current: true })).toBeTruthy();
     expect(
       (screen.getByRole("button", { name: "Close this pane" }) as HTMLButtonElement).disabled,
     ).toBe(true);
   });
 
-  it("cannot open a workspace from Quick start", async () => {
+  it("cannot open a workspace from the welcome screen", async () => {
     const room = FakeSocket.host();
     room.publish(EMPTY_VIEW);
     await showShell({ guestOf: room });
-    const quickStart = within(screen.getByRole("group", { name: "Quick start" }));
-    expect(quickStart.getByRole("button", { name: "Open Workspace" })).toHaveProperty(
+    expect(screen.getByRole("button", { name: /^Open Workspace/ })).toHaveProperty(
       "disabled",
       true,
     );
@@ -343,7 +351,7 @@ describe("a Guest", () => {
     const room = FakeSocket.host(access);
     room.show(videos, "both-open");
     room.publish({
-      sidebar: { view: "workspace", open: true },
+      sidebar: { view: "offline", open: true },
       ...viewing(videos.ids.a, videos.ids.b),
     });
     await showShell({ guestOf: room });

@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useLayoutEffect } from "react";
 import { vi } from "vite-plus/test";
 import type { Access } from "../generated/api";
@@ -14,7 +14,7 @@ import { installFakeSession } from "./shellHarness";
 export const TREE = scenario("tree");
 /** One of each kind of item: a playlist, a video, a failed, a resolving and an unreadable item, live streams. */
 export const KINDS = scenario("tree-kinds");
-/** What the Workspace view lists. */
+/** Exercise every row kind in the detailed list. */
 export const LISTING = {
   listed: ["live", "videos", "playlists", "other"],
   orders: ["workspace", "name"],
@@ -36,7 +36,7 @@ function View() {
 
 /** Opens every row the window has just given its first fold, so a test sees the whole tree. */
 export function OpenAll() {
-  const [{ known }, setHeld] = useFolds("workspace");
+  const [{ known }, setHeld] = useFolds("offline");
   useLayoutEffect(() => setHeld((now) => ({ ...now, collapsed: new Set() })), [known]);
   return null;
 }
@@ -48,14 +48,15 @@ export async function renderTree(s: Scenario = TREE, state = "initial", access?:
   render(
     <SessionProvider>
       <KeptStateProvider>
-        <RevealShown view="workspace" />
+        <RevealShown view="offline" />
         <OpenAll />
-        <WorkspaceTree view="workspace" {...LISTING} />
+        <WorkspaceTree view="offline" {...LISTING} />
       </KeptStateProvider>
       <View />
     </SessionProvider>,
   );
   await act(async () => {});
+  fireEvent.click(screen.getByRole("button", { name: "List" }));
   const room = shared ?? (FakeSocket.rooms.get("room-1") as Room);
   act(() => room.show(s, state));
   return room;

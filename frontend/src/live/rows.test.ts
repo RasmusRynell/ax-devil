@@ -156,8 +156,9 @@ describe("stream rows", () => {
 });
 
 describe("search and filter", () => {
-  it("keeps the camera over a stream the search finds, and counts the rows the filter hides", () => {
+  it("keeps a matching stream under its camera and counts a filtered camera just once", () => {
     const found = [
+      scanned("10.0.0.2"),
       scanned("10.0.0.7", {
         identity: { model: "P3245", serial: "", firmware: "", product_type: "Dome" },
       }),
@@ -168,9 +169,11 @@ describe("search and filter", () => {
     expect(
       live?.shown.map(({ row, children }) => [row.label, children.map((child) => child.row.label)]),
     ).toEqual([["Lobby", ["scene"]]]);
-    expect(network?.listed).toBe(false);
+    expect(network).toMatchObject({ listed: true, shown: [] });
 
     const hidden = new Set([facetKey({ group: "Type", value: "Dome" })]);
+    const [held] = viewsOf(all, "", new Set([facetKey({ group: "Type", value: "Box Camera" })]));
+    expect(held).toMatchObject({ filteredOut: 1, shown: [] });
     const [, filtered] = viewsOf(all, "", hidden);
     expect(filtered).toMatchObject({ filteredOut: 1 });
     expect(filtered?.shown.map(({ row }) => row.label)).toEqual(["10.0.0.8"]);
@@ -182,7 +185,7 @@ describe("search and filter", () => {
   });
 });
 
-it("matches a search with case folded as the Workspace view does", () => {
+it("matches a search with case folded as the recording list does", () => {
   const found = [
     scanned("10.0.0.7", {
       identity: { model: "Straße", serial: "", firmware: "", product_type: "" },

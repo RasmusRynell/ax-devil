@@ -1,13 +1,12 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { MenuButton } from "../kit/Button";
-import { SearchField } from "../kit/Fields";
-import { IconToggle } from "../kit/IconToggle";
-import type { MenuCommand, MenuEntry } from "../kit/Menu";
+import { IconButton } from "../kit/IconButton";
 import { Refusal } from "../kit/Refusal";
 import { withKey } from "../kit/sets";
-import { SectionCaption } from "../kit/SectionCaption";
-import { useCan, useSession } from "../session/session";
-import { exportOf, useExportTargets } from "../viewer/exportTargets";
+import { SourceHeading } from "./SourceHeading";
+import { useSession } from "../session/session";
+import { OpenPanes, useSourcePanes } from "./OpenPanes";
+import { RecordingReel } from "./RecordingReel";
+import { SourceToolbar } from "./SourceToolbar";
 import { useKept } from "../kit/keptState";
 import { useFolds } from "./RevealShown";
 import { unfold } from "./reveal";
@@ -22,7 +21,6 @@ import {
 } from "./treeModel";
 import { useRowActions } from "./useRowActions";
 import { TreeList } from "./tree/TreeList";
-import { useTreeMenu } from "./tree/useTreeMenu";
 import type { BuiltinView } from "./views";
 import { placeWorkspace } from "./workspaceLook";
 
@@ -50,24 +48,15 @@ export function WorkspaceTree({
   empty: string;
 }) {
   const actions = useRowActions();
+  const { tree, openKeys, powers, problem, dialogs, open, stop, toggleHidden, editRow, removeRow } =
+    actions;
   // Pictures need the Files grant, which the backend checks too.
-  const files = useCan("host");
   const session = useSession().session?.id;
-  const {
-    tree,
-    statuses,
-    openKeys,
-    powers,
-    problem,
-    dialogs,
-    open,
-    stop,
-    toggleHidden,
-    editRow,
-    removeRow,
-  } = actions;
-  // An open menu follows viewers that open or close under it.
-  useExportTargets();
+  const pictureSession = powers.host && session ? session : null;
+  const panes = useSourcePanes(actions);
+  const { menu } = panes;
+  const [reelFolds, setReelFolds] = useKept("offline:groups", NO_CLOSED);
+  const [thumbnails, setThumbnails] = useKept("offline:thumbnails", true);
   // What the user set up in this view stays while the window shows another view or hides the sidebar.
   const [showHidden, setShowHidden] = useKept(`${view}:showHidden`, false);
   const [query, setQuery] = useKept(`${view}:query`, "");
@@ -85,15 +74,12 @@ export function WorkspaceTree({
   // The section whose tree went away with the focus in it, until the focus is placed again.
   const lost = useRef<SectionId | null>(null);
 
-  const live = useMemo(
-    () => new Set([...statuses].flatMap(([item, { anyLive }]) => (anyLive ? [item] : []))),
-    [statuses],
-  );
   const searching = query.trim() !== "";
-  const folds = searching ? closed : collapsed;
+  const folds = searching ? closed : thumbnails ? reelFolds : collapsed;
+  const groups = useMemo(() => sectionsOf(tree, listed, order), [tree, listed, order]);
   const sections = useMemo(
     () =>
-      sectionsOf(tree, live, listed, order).map((section) => {
+      groups.map((section) => {
         const shown = visibleRows(section.rows, folds, showHidden, query);
         return {
           section,
@@ -104,21 +90,23 @@ export function WorkspaceTree({
             : !folded.has(section.id) || held.revealed.has(section.id),
         };
       }),
-    [tree, live, listed, order, folds, showHidden, query, folded, held.revealed, closed, searching],
+    [groups, folds, showHidden, query, folded, held.revealed, closed, searching],
   );
   const noMatches =
     searching && sections.length > 0 && sections.every(({ shown, out }) => !shown.length && !out);
   const placed = useMemo(
     () =>
-      sections.map(({ shown }) =>
-        placeWorkspace(shown, {
-          collapsed: folds,
-          open: openKeys,
-          hides: powers.content,
-          session: (files && session) || null,
-        }),
-      ),
-    [sections, folds, openKeys, powers.content, files, session],
+      thumbnails
+        ? []
+        : sections.map(({ shown }) =>
+            placeWorkspace(shown, {
+              collapsed: folds,
+              open: openKeys,
+              hides: powers.content,
+              session: pictureSession,
+            }),
+          ),
+    [thumbnails, sections, folds, openKeys, powers.content, pictureSession],
   );
 
   // The rows of the unfolded sections in the order the keyboard walks them, and where each section's begin.
@@ -175,7 +163,9 @@ export function WorkspaceTree({
   const setCollapsedState = (key: string, collapse: boolean) =>
     searching
       ? setClosed((now) => withKey(now, key, collapse))
-      : setHeld((now) => ({ ...now, collapsed: withKey(now.collapsed, key, collapse) }));
+      : thumbnails
+        ? setReelFolds((now) => withKey(now, key, collapse))
+        : setHeld((now) => ({ ...now, collapsed: withKey(now.collapsed, key, collapse) }));
   // A double click shows the row and the rows above it before opening it.
   const reveal = (row: TreeRow) =>
     searching
@@ -191,107 +181,113 @@ export function WorkspaceTree({
     }
   };
 
-  // The export of the viewer showing the row: an entry's own, or any entry of a video item.
-  const exportOfRow = (row: TreeRow) =>
-    exportOf(row.item, row.info.kind === "entry" ? (row.info.entry ?? undefined) : undefined);
-  const menu = useTreeMenu(
-    (key) => tree.find((row) => row.info.key === key),
-    (row) => actions.menuOf(row, exportOfRow(row)),
-    (row, id) => actions.choose(row, id, exportOfRow(row)),
-  );
-
   return (
-    <section
-      ref={root}
-      aria-label="Workspace items"
-      className="flex min-h-list-least flex-1 flex-col gap-xs"
-    >
-      <div className="flex shrink-0 items-center gap-s px-m">
-        <SearchField
-          placeholder={search}
-          query={{
-            value: query,
-            onChange: (text) => {
-              setQuery(text);
-              setClosed(NO_CLOSED);
-            },
-          }}
-          className="min-w-search-least flex-1"
-        />
-        <MenuButton
-          label="Sort"
-          icon="arrow-up-down"
-          alignEnd
-          title="The order of the rows"
-          entries={ORDERS.filter(([id]) => orders.includes(id)).map(([id, label]): MenuEntry => ({
-            kind: "check",
-            id,
-            label,
-          }))}
-          checked={new Set([order])}
-          onSelect={({ id }: MenuCommand) => setOrder(id as Order)}
-        />
-        <IconToggle
-          icon="eye"
-          label="Show hidden items"
-          pressed={showHidden}
-          onChange={setShowHidden}
-        />
-      </div>
+    <section ref={root} aria-label="Workspace items" className="flex min-h-0 flex-1 flex-col gap-s">
+      <SourceToolbar
+        placeholder={search}
+        query={query}
+        onQuery={(text) => {
+          setQuery(text);
+          setClosed(NO_CLOSED);
+          if (scroller.current) scroller.current.scrollTop = 0;
+        }}
+        orders={ORDERS.filter(([id]) => orders.includes(id))}
+        order={order}
+        onOrder={setOrder}
+        filters={[{ kind: "check", id: "hidden", label: "Show hidden items" }]}
+        checked={showHidden ? ["hidden"] : []}
+        filtered={showHidden}
+        onFilter={() => setShowHidden(!showHidden)}
+      />
       {noMatches && <p className="m-0 px-m text-small text-muted">No matches</p>}
       {problem && (
         <div className="px-m">
           <Refusal reason={problem} />
         </div>
       )}
-      <div ref={scroller} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <div ref={scroller} className="flex min-h-0 flex-1 flex-col source-scroll">
+        <OpenPanes key={String(searching)} panes={panes} searching={searching} />
+        <div className="mb-xs flex shrink-0 items-center gap-xs pl-s">
+          <h2 className="mr-auto min-w-0 truncate text-aside font-semibold">Recordings</h2>
+          <IconButton
+            icon="grid-2x2"
+            label="Thumbnails"
+            data-cursor-id="recordings:thumbnails"
+            aria-pressed={thumbnails}
+            className="rounded-control aria-pressed:text-accent"
+            onClick={() => setThumbnails(true)}
+          />
+          <IconButton
+            icon="layout-list"
+            label="List"
+            data-cursor-id="recordings:list"
+            aria-pressed={!thumbnails}
+            className="rounded-control aria-pressed:text-accent"
+            onClick={() => setThumbnails(false)}
+          />
+        </div>
         {sections.length === 0 && <p className="m-0 px-m text-muted">{empty}</p>}
-        {sections.map(({ section, shown, out, unfolded }, index) => {
-          if (shown.length === 0 && out === 0) return null;
-          return (
-            <section key={section.id} data-section={section.id} aria-label={section.title}>
-              <SectionCaption
-                heading={section.title}
-                count={section.count}
-                note={out ? `${out} filtered out` : undefined}
-                mark={section.mark}
-                fold={{ open: unfolded, onToggle: () => toggleFolded(section.id) }}
-              />
-              {unfolded && shown.length > 0 && (
-                <TreeList
+        {thumbnails ? (
+          <RecordingReel
+            sections={groups}
+            folded={folds}
+            onFold={setCollapsedState}
+            panes={panes}
+            session={pictureSession}
+            actions={actions}
+            scroller={scroller}
+            query={query}
+            showHidden={showHidden}
+          />
+        ) : (
+          sections.map(({ section, shown, out, unfolded }, index) => {
+            if (shown.length === 0 && out === 0) return null;
+            return (
+              <section key={section.id} data-section={section.id} aria-label={section.title}>
+                <SourceHeading
+                  cursor={`offline:${section.id}`}
                   label={section.title}
-                  prefix={`${prefix}-${section.id}`}
-                  rows={placed[index]}
-                  scroller={scroller}
-                  current={onRow}
-                  chords
-                  onCurrent={setCurrent}
-                  onMove={(to) => {
-                    const start = walk.starts.get(section.id) ?? 0;
-                    go(to === "first" ? 0 : to === "last" ? Number.MAX_SAFE_INTEGER : start + to);
-                  }}
-                  onFold={({ key }, collapse) => setCollapsedState(key, collapse)}
-                  onCommand={({ row }, command, { side, pointer }) => {
-                    if (command === "open") {
-                      if (pointer) reveal(row);
-                      void open(row, side);
-                    } else if (command === "edit") editRow(row);
-                    else if (command === "remove") removeRow(row);
-                  }}
-                  onButton={({ row }, id) => {
-                    if (id === "start") void open(row);
-                    else if (id === "stop") stop(row);
-                    else toggleHidden(row);
-                  }}
-                  onMenu={({ key }, x, y, from) => menu.open(key, x, y, from)}
-                  onGone={(focused) => {
-                    if (focused) lost.current = section.id;
-                  }}
+                  count={section.count}
+                  note={out ? `${out} hidden` : undefined}
+                  expanded={unfolded}
+                  onToggle={() => toggleFolded(section.id)}
                 />
-              )}
-            </section>
-          );
-        })}
+                {unfolded && shown.length > 0 && (
+                  <TreeList
+                    label={section.title}
+                    prefix={`${prefix}-${section.id}`}
+                    rows={placed[index]}
+                    scroller={scroller}
+                    current={onRow}
+                    chords
+                    onCurrent={setCurrent}
+                    onMove={(to) => {
+                      const start = walk.starts.get(section.id) ?? 0;
+                      go(to === "first" ? 0 : to === "last" ? Number.MAX_SAFE_INTEGER : start + to);
+                    }}
+                    onFold={({ key }, collapse) => setCollapsedState(key, collapse)}
+                    onCommand={({ row }, command, { side, pointer }) => {
+                      if (command === "open") {
+                        if (pointer) reveal(row);
+                        void open(row, side);
+                      } else if (command === "edit") editRow(row);
+                      else if (command === "remove") removeRow(row);
+                    }}
+                    onButton={({ row }, id) => {
+                      if (id === "start") void open(row);
+                      else if (id === "stop") stop(row);
+                      else toggleHidden(row);
+                    }}
+                    onMenu={({ key }, x, y, from) => menu.open(key, x, y, from)}
+                    onGone={(focused) => {
+                      if (focused) lost.current = section.id;
+                    }}
+                  />
+                )}
+              </section>
+            );
+          })
+        )}
       </div>
       {dialogs}
       {menu.popup}

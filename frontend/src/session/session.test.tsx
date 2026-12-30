@@ -105,7 +105,7 @@ afterEach(() => {
 describe("session", () => {
   it("shows the owner's change at once and publishes only the latest one", async () => {
     render(app);
-    await screen.findByText("workspace open editable");
+    await screen.findByText("offline open editable");
     const room = FakeSocket.rooms.get("room-1")!;
 
     click("Show live");
@@ -125,8 +125,8 @@ describe("session", () => {
     flushFrames();
     expect(screen.getByText("bookmarks open read-only")).toBeTruthy();
     expect(FakeSocket.latest.received.map((message) => message.type)).not.toContain("view");
-    act(() => room.publish(view("plugins")));
-    expect(screen.getByText("plugins open read-only")).toBeTruthy();
+    act(() => room.publish(view("sessions")));
+    expect(screen.getByText("sessions open read-only")).toBeTruthy();
   });
 
   it("starts exploring from the presenter's view, and goes back with Follow", async () => {
@@ -135,12 +135,12 @@ describe("session", () => {
 
     click("Hide sidebar");
     flushFrames();
-    act(() => room.publish(view("plugins")));
+    act(() => room.publish(view("sessions")));
     expect(screen.getByText("bookmarks closed editable")).toBeTruthy();
     expect(room.seats[1]?.view?.sidebar.open).toBe(false);
 
     click("Follow");
-    expect(await screen.findByText("plugins open editable")).toBeTruthy();
+    expect(await screen.findByText("sessions open editable")).toBeTruthy();
     expect(room.seats[1]?.view).toBeNull();
   });
 
@@ -162,14 +162,14 @@ describe("session", () => {
     FakeSocket.serverPassword = "owner";
     holdPassword("owner");
     render(app);
-    await screen.findByText("workspace open editable");
+    await screen.findByText("offline open editable");
     const own = FakeSocket.rooms.get("room-1")!;
     act(() => own.allow("watch"));
     cleanup();
 
     openJoinLink(own.link);
     render(app);
-    await screen.findByText("workspace open read-only");
+    await screen.findByText("offline open read-only");
     cleanup();
 
     const other = FakeSocket.host();
@@ -182,7 +182,7 @@ describe("session", () => {
 
     holdPassword("owner");
     render(app);
-    expect(await screen.findByText("workspace open editable")).toBeTruthy();
+    expect(await screen.findByText("offline open editable")).toBeTruthy();
   });
 
   it("cancels only the released viewer's queued request while offline", async () => {
@@ -281,7 +281,7 @@ describe("session", () => {
 
   it("sends a burst of renames as the first and the last, and the last before the next command", async () => {
     render(app);
-    await screen.findByText("workspace open editable");
+    await screen.findByText("offline open editable");
     vi.useFakeTimers();
     const commands = () =>
       FakeSocket.latest.received.flatMap((message) =>
@@ -308,7 +308,7 @@ describe("session", () => {
 
   it("does not send a name typed for a workspace that was replaced", async () => {
     render(app);
-    await screen.findByText("workspace open editable");
+    await screen.findByText("offline open editable");
     vi.useFakeTimers();
     const renamed = () =>
       FakeSocket.latest.received.filter(

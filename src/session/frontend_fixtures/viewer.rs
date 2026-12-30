@@ -268,7 +268,7 @@ fn playlist_retirement() -> Recording {
         } else {
             json!({ "type": "split", "axis": "row", "share": 4000, "first": first, "second": { "type": "pane", "viewer": 2 } })
         };
-        scene.present(serde_json::from_value(json!({ "sidebar": { "view": "workspace", "open": true }, "active": 1, "viewers": viewers, "layout": layout })).unwrap());
+        scene.present(serde_json::from_value(json!({ "sidebar": { "view": "offline", "open": true }, "active": 1, "viewers": viewers, "layout": layout })).unwrap());
         use sessions::session::{Command, Overlay, ViewerId, Viewport};
         scene.command(Command::SetViewport {
             viewer: ViewerId(entries.len() as u32),

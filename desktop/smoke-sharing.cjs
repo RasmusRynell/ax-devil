@@ -18,11 +18,13 @@ const {
   saveScreenshot,
   until: waitFor,
   watchCsp,
+  showSources,
 } = require("./smoke-kit.cjs");
 
 const SESSION = 'aside [aria-label="Session"]';
 const GUEST = `[...document.querySelectorAll('${SESSION} li')]`;
-const sidebarTitle = (title) => `document.querySelector('aside h2')?.textContent === '${title}'`;
+const sidebarShows = (title) =>
+  `Boolean(document.querySelector('nav [aria-label="${title}"][aria-pressed=true]'))`;
 const follow =
   "[...document.querySelectorAll('header button')].find((b) => b.textContent === 'Follow presenter')";
 // A point in the element with this cursor id, by fractions of its box.
@@ -78,7 +80,7 @@ module.exports.run = async ({ window, shell, ownerCsp }) => {
   await setView(other, { x: 40, y: 40, width: 960, height: 600 }, 1);
   // The guest shows the owner's view: the Sessions view with both of them in it, and the owner's open video.
   const participants = `${GUEST}.length`;
-  await second.wait(sidebarTitle("Sessions"));
+  await second.wait(sidebarShows("Sessions"));
   await second.wait(`${participants} === 2`);
   await wait(`${participants} === 2`);
   const panes =
@@ -114,8 +116,8 @@ module.exports.run = async ({ window, shell, ownerCsp }) => {
   // the owner's window is as it was.
   const ownerView = () =>
     js(`JSON.stringify({
-      title: document.querySelector('aside h2')?.textContent,
-      pressed: [...document.querySelectorAll('nav[aria-label=Activity] [aria-pressed=true]')].map((b) => b.ariaLabel),
+      title: document.querySelector('aside section')?.ariaLabel,
+      pressed: [...document.querySelectorAll('aside nav [aria-pressed=true]')].map((b) => b.ariaLabel),
       explore: document.querySelector('aside input[type=checkbox]').checked,
       panes: document.querySelectorAll('[role=group][data-cursor-id^="pane:"]').length,
     })`);
@@ -124,7 +126,7 @@ module.exports.run = async ({ window, shell, ownerCsp }) => {
   const close = "document.querySelector('[data-cursor-id^=\"pane-close:\"]')";
   assert.equal(await second.js(`${close}.disabled`), true);
   const closeId = await second.js(`${close}.dataset.cursorId`);
-  for (const id of ["activity:bookmarks", "activity:live", "activity:workspace", closeId])
+  for (const id of ["tab:bookmarks", "tab:sources", "title:sidebar", closeId])
     await click(other, id);
   await delay(500);
   assert.equal(
@@ -132,7 +134,7 @@ module.exports.run = async ({ window, shell, ownerCsp }) => {
     ownerBefore,
     "A following guest must not change the owner's view",
   );
-  assert.ok(await second.js(sidebarTitle("Sessions")), "A following guest keeps the owner's view");
+  assert.ok(await second.js(sidebarShows("Sessions")), "A following guest keeps the owner's view");
   assert.equal(await second.js(`!!${follow}`), false);
 
   // With exploring allowed, a guest that touches its own view starts exploring and gets the way back to the
@@ -142,11 +144,8 @@ module.exports.run = async ({ window, shell, ownerCsp }) => {
   await second.wait("document.querySelector('[aria-label=Bookmarks]').disabled === false");
   await second.js("document.querySelector('[aria-label=Bookmarks]').click()");
   await second.wait(follow);
-  await second.wait(sidebarTitle("Bookmarks"));
-  assert.ok(
-    await js(`Boolean(${sidebarTitle("Sessions")})`),
-    "Exploring must not change the owner's view",
-  );
+  await second.wait(sidebarShows("Bookmarks"));
+  assert.ok(await js(sidebarShows("Sessions")), "Exploring must not change the owner's view");
   await shootBoth("session-exploring", [["", other, second]]);
   // The owner sees which guest explores, in the list and in the title bar's share indicator.
   await wait(`${GUEST}.filter((li) => li.textContent.includes('Exploring')).length === 1`);
@@ -154,14 +153,14 @@ module.exports.run = async ({ window, shell, ownerCsp }) => {
   await shootBoth("session-exploring-owner", [["", window, owner]]);
   await fitsAtMinimum(other, second, "session-exploring");
   await second.js(`${follow}.click()`);
-  await second.wait(sidebarTitle("Sessions"));
+  await second.wait(sidebarShows("Sessions"));
   await second.wait(`!${follow}`);
   assert.equal((await ownerView()).includes('"explore":true'), true);
   await js(explore);
 
   // The owner's choice of view is the guest's, and the guest cannot make its own.
-  await js("document.querySelector('[aria-label=Live]').click()");
-  await second.wait(sidebarTitle("Live"));
+  await showSources(window, "Live");
+  await second.wait("document.querySelector('aside input[value=live]:checked')");
   assert.equal(await second.js("document.querySelector('[aria-label=Bookmarks]').disabled"), true);
 
   // The owner's pointer over a control draws a cursor on the same control in the guest's narrower window, and
@@ -186,7 +185,7 @@ module.exports.run = async ({ window, shell, ownerCsp }) => {
       `the cursor on ${id} (drawn at ${JSON.stringify(drawn)}, expected ${JSON.stringify(expected)})`,
     );
   };
-  for (const id of ["menu:View", "activity:sessions", "activity:bookmarks"]) {
+  for (const id of ["menu:View", "tab:sessions", "tab:bookmarks"]) {
     await cursorAt(id, await js(center(id)));
     if (id === "menu:View") await shootBoth("session-cursor-menu", both);
   }

@@ -38,10 +38,13 @@ async function checkFrontend(window) {
   assert.equal(listed.length, 1, "The demo plugin lists its frontend entry");
   assert.ok(listed[0].startsWith("/plugins/"), `Frontend URL is under /plugins/: ${listed[0]}`);
 
-  await wait("document.querySelector('[data-cursor-id=\"activity:derived-demo.derived-view\"]')");
-  await js(
-    "document.querySelector('[data-cursor-id=\"activity:derived-demo.derived-view\"]').click()",
-  );
+  const plugins =
+    "[...document.querySelectorAll('[data-top]')].find((b) => b.textContent === 'Plugins')";
+  const view =
+    "[...document.querySelectorAll('[role=menuitemcheckbox]')].find((b) => b.textContent === 'Derived demo')";
+  await js(`${plugins}.click()`);
+  await wait(view);
+  await js(`${view}.click()`);
   await wait("document.querySelector('[data-testid=\"derived-demo-state\"]')");
   const state = JSON.parse(
     await js("document.querySelector('[data-testid=\"derived-demo-state\"]').textContent"),
@@ -55,16 +58,26 @@ async function checkFrontend(window) {
         for (const theme of THEMES) {
           await setTheme(window, theme);
           await frames({ js });
-          await saveScreenshot(window, `plugin-activity-${theme}-${zoom}x.webp`);
+          await saveScreenshot(window, `plugin-view-${theme}-${zoom}x.webp`);
           assert.ok(
             await js(`(() => {
-              const bar = document.querySelector('nav[aria-label=Activity]');
+              const bar = document.querySelector('aside nav');
               const panel = document.querySelector('[data-testid="derived-demo-state"]');
               return bar.scrollWidth <= bar.clientWidth && bar.scrollHeight <= bar.clientHeight &&
                 panel.scrollWidth <= panel.clientWidth;
             })()`),
-            `Activity bar and plugin content fit at ${zoom * 100}% zoom`,
+            `Sidebar tabs and plugin content fit at ${zoom * 100}% zoom`,
           );
+          await js(`${plugins}.click()`);
+          const manage = `[...document.querySelectorAll('[role=menuitem]')].find((item) => item.textContent.startsWith('Manage plugins'))`;
+          await wait(manage);
+          await js(`${manage}.click()`);
+          await wait("document.querySelector('dialog[open] input[aria-label=Folder]')");
+          await frames({ js });
+          assert.deepEqual(await js(`(${fit.dialog.toString()})()`), [], "Manage plugins fits");
+          await saveScreenshot(window, `plugins-manage-${theme}-${zoom}x.webp`);
+          await js("document.querySelector('dialog [aria-label=Dismiss]').click()");
+          await wait("!document.querySelector('dialog[open]')");
         }
       }
     } finally {
@@ -76,8 +89,10 @@ async function checkFrontend(window) {
     await post({ js }, "/api/plugins/remove", { target: "derived-demo" }),
     "The demo plugin removes",
   );
-  await wait("!document.querySelector('[data-cursor-id=\"activity:derived-demo.derived-view\"]')");
   await wait("!document.querySelector('[data-testid=\"derived-demo-state\"]')");
+  await js(`${plugins}.click()`);
+  await wait(`!${view}`);
+  await js(`${plugins}.click()`);
 }
 
 /**
@@ -99,14 +114,16 @@ async function checkRunDialog() {
         await setView(window, [1100, 720], 1);
         // The command runs on a viewer that is playing: the video the command line added is open at once.
         await wait(`${SHOWN} >= 0`);
-        // The Plugins menu appears once the page has read the listing after the install.
+        // Plugin commands are registered asynchronously after installation.
         await wait(
           "[...document.querySelectorAll('[data-top]')].some((b) => b.textContent === 'Plugins')",
         );
         await js(
           "[...document.querySelectorAll('[data-top]')].find((b) => b.textContent === 'Plugins').click()",
         );
-        await wait("document.querySelector('[role=menu]')");
+        await wait(
+          "[...document.querySelectorAll('[role=menuitem]')].some((m) => m.textContent.startsWith('Count samples'))",
+        );
         await js(
           "[...document.querySelectorAll('[role=menuitem]')].find((m) => m.textContent.startsWith('Count samples')).click()",
         );

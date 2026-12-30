@@ -86,9 +86,9 @@ describe("the Bookmarks view", () => {
 
   it("lists the groups by frame, and a missing target says so and cannot open", async () => {
     await renderView("initial");
-    expect(screen.getByRole("radio", { name: "All 4", checked: true })).toBeTruthy();
-    expect(screen.getByText("0:03.00 · frame 75 · Note")).toBeTruthy();
-    expect(screen.getByText("0:03.60 · frame 90 · Issue")).toBeTruthy();
+    expect(screen.getByText("All kinds 4")).toBeTruthy();
+    expect(screen.getByText("0:03.00 · Note")).toBeTruthy();
+    expect(screen.getByText("0:03.60 · #90 · Issue")).toBeTruthy();
     expect(screen.getByText("Blur")).toBeTruthy();
     expect(screen.getByRole("region", { name: "mot › MOT/Z" })).toBeTruthy();
     expect(screen.getByText("Missing")).toBeTruthy();
@@ -166,7 +166,7 @@ describe("the Bookmarks view", () => {
     fireEvent.change(name, { target: { value: " Frame 90 " } });
     fireEvent.click(screen.getByRole("button", { name: "OK" }));
     again();
-    fireEvent.click(screen.getAllByRole("button", { name: "To review" })[0]);
+    fireEvent.click(screen.getAllByRole("checkbox", { name: /^Reviewed /, checked: false })[0]);
     await act(async () => {});
 
     expect(sent()).toEqual([
@@ -237,7 +237,7 @@ function stub(status: Status) {
 }
 
 describe("a viewer and its bookmarks", () => {
-  it("shows the Bookmarks view for a workspace that replaces the open one and has bookmarks, Workspace for a recovered one, not for the first", async () => {
+  it("shows the Bookmarks view for a workspace that replaces the open one and has bookmarks, Offline for a recovered one, not for the first", async () => {
     function Sidebar() {
       useSidebarOnReplace();
       const [sidebar] = useView("sidebar");
@@ -255,11 +255,11 @@ describe("a viewer and its bookmarks", () => {
     await act(async () => {});
     const room = FakeSocket.rooms.get("room-1") as Room;
     act(() => room.show(marks));
-    expect(screen.getByTestId("view").textContent).toBe("workspace");
+    expect(screen.getByTestId("view").textContent).toBe("offline");
     act(() => room.show(marks, "replaced"));
     expect(screen.getByTestId("view").textContent).toBe("bookmarks");
     act(() => room.show(marks, "recovered"));
-    expect(screen.getByTestId("view").textContent).toBe("workspace");
+    expect(screen.getByTestId("view").textContent).toBe("offline");
   });
 
   it("treats a workspace of another session at the same epoch as a replacement, and the same session again after a reload as none", async () => {
@@ -278,7 +278,7 @@ describe("a viewer and its bookmarks", () => {
           <button type="button" onClick={() => setShown((now) => !now)}>
             reload
           </button>
-          <button type="button" onClick={() => setSidebar({ view: "workspace", open: true })}>
+          <button type="button" onClick={() => setSidebar({ view: "offline", open: true })}>
             choose
           </button>
           {shown && <Hook />}
@@ -304,7 +304,7 @@ describe("a viewer and its bookmarks", () => {
     fireEvent.click(screen.getByRole("button", { name: "reload" }));
     fireEvent.click(screen.getByRole("button", { name: "reload" }));
     await act(async () => {});
-    expect(screen.getByTestId("view").textContent).toBe("workspace");
+    expect(screen.getByTestId("view").textContent).toBe("offline");
   });
 
   it("keeps following the presenter when a recovered workspace arrives before the Guest's new seat", async () => {
@@ -318,7 +318,7 @@ describe("a viewer and its bookmarks", () => {
       const following = useFollowing();
       return (
         <>
-          <button type="button" onClick={() => setSidebar({ view: "plugins", open: true })}>
+          <button type="button" onClick={() => setSidebar({ view: "sessions", open: true })}>
             explore
           </button>
           <button type="button" onClick={() => void follow()}>
@@ -335,7 +335,7 @@ describe("a viewer and its bookmarks", () => {
     );
     fireEvent.click(await screen.findByRole("button", { name: "explore" }));
     await waitFor(() => expect(host.seats[1].view).not.toBeNull());
-    expect(screen.getByTestId("state").textContent).toBe("plugins exploring");
+    expect(screen.getByTestId("state").textContent).toBe("sessions exploring");
 
     // The backend coalesces: the replacement's Doc goes out, and only the latest seat follows it.
     const socket = FakeSocket.latest;
@@ -369,7 +369,7 @@ describe("a viewer and its bookmarks", () => {
       </SessionProvider>,
     );
     await act(async () => {});
-    fireEvent.click(screen.getByRole("button", { name: "workspace" }));
+    fireEvent.click(screen.getByRole("button", { name: "offline" }));
     await act(async () => {});
     expect(sent()).toEqual([
       {

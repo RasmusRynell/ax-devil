@@ -17,6 +17,7 @@ const {
   setView,
   until,
   withDialog,
+  showSources,
 } = require("./smoke-kit.cjs");
 
 const { headerMenu } = require("./smoke-header-menu.cjs");
@@ -25,8 +26,8 @@ const { transport } = require("./smoke-transport.cjs");
 
 const FIXTURE = path.join(SMOKE_ROOT, "fixtures/video/long_gop_h264.mp4");
 const SHOWN = `Number.parseInt(document.querySelector("input[aria-label=Frame]")?.value ?? "")`;
-/** A pixel this bright is the picture: the field around it is near-black. */
-const LIT = 40;
+/** Frame 12 is grey, clear of the dark and light fields on either side. */
+const CONTRAST = 40;
 
 /**
  * Pauses a video that just opened and steps back to its first frame: an ordinary open starts playing once that frame is
@@ -91,36 +92,35 @@ function infoHud() {
 }
 
 /**
- * Runs in the page: what the pane header says beside the title, and whether the whole title is still there, in a pane
- * made as wide as the measured title and details need plus a margin (the details must sit beside the title) and in one
- * as wide as the title and half the details need (they cannot, so the header keeps the whole title and gives the
- * details up). Measured, not fixed, so it holds whatever the font. The pane's own width is put back after every reading.
+ * Shrink one pane from its real width to the room for its title and only half the details.
+ * It should drop the secondary metadata without clipping the recording's name.
  */
 function headerDetails() {
   const details = document.querySelector("[data-header-details]");
-  const row = details?.parentElement;
-  if (!row) return null;
-  const header = row.parentElement;
+  const header = details?.parentElement;
+  if (!header) return null;
   const pane = header.parentElement;
-  const titleBox = row.firstElementChild;
-  const title = titleBox.firstElementChild;
-  const chrome = header.clientWidth - row.clientWidth;
-  // The title's own width, even where the pane now cuts it.
-  const titleWidth = title.scrollWidth + titleBox.offsetWidth - title.offsetWidth;
-  const MARGIN = 4;
+  const title = header.querySelector("[data-pane-title]");
+  const chrome = header.clientWidth - title.clientWidth - details.offsetWidth;
   const width = pane.style.width;
-  const read = (room) => {
-    pane.style.width = `${chrome + room}px`;
+  const text = document.createRange();
+  text.selectNodeContents(title);
+  const titleWidth =
+    text.getBoundingClientRect().width + parseFloat(getComputedStyle(title).paddingInline) * 2;
+  const read = (size) => {
+    pane.style.width = size;
     return {
-      beside: details.getBoundingClientRect().top < row.getBoundingClientRect().bottom - 1,
-      titleWhole: title.scrollWidth <= title.clientWidth,
+      beside:
+        details.offsetWidth > 0 &&
+        details.getBoundingClientRect().top < title.getBoundingClientRect().bottom - 1,
+      titleWhole: title.offsetWidth > 0 && title.scrollWidth <= title.clientWidth,
     };
   };
   try {
     return {
       text: details.textContent,
-      wide: read(titleWidth + details.offsetWidth + MARGIN),
-      narrow: read(titleWidth + details.offsetWidth / 2),
+      wide: read(width),
+      narrow: read(`${chrome + titleWidth + details.offsetWidth / 2}px`),
     };
   } finally {
     pane.style.width = width;
@@ -145,16 +145,17 @@ async function expectHeaderPriority(window, what) {
 
 /**
  * Waits for the frame info to settle after a change of view (a missed measurement stays missed, so the last check is
- * the answer), then asserts it fits. Returns whether it is cut.
+ * the answer), then asserts it fits and only cuts the last rows when expected.
  */
-async function expectInfoHud(window, what) {
+async function expectInfoHud(window, what, cut) {
   let found;
   for (let i = 0; i < 30; i++) {
     found = await page(window).js(`(${infoHud.toString()})()`);
-    if (found.problems.length === 0) return found.cut;
+    if (found.problems.length === 0 && found.cut === cut) return;
     await delay(100);
   }
   assert.deepEqual(found.problems, [], `The frame info must fit ${what}`);
+  assert.equal(found.cut, cut, `The frame info must adapt to ${what}`);
 }
 
 /**
@@ -211,7 +212,7 @@ async function loadingShots(window) {
     ];
     for (const [size, zoom, suffix] of views) {
       // The sidebar fills the smallest window, so it is closed there as in the frame info check.
-      if (zoom > 1) await js("document.querySelector('[aria-label=Workspace]').click()");
+      if (zoom > 1) await js("document.querySelector('header [aria-label=Sidebar]').click()");
       await setView(window, size, zoom);
       assert.deepEqual(
         await js(`(${loadingCover.toString()})()`),
@@ -221,7 +222,7 @@ async function loadingShots(window) {
       await saveScreenshot(window, `video-loading-${theme}${suffix}.webp`);
       if (zoom > 1) {
         await setView(window, [1100, 720], 1);
-        await js("document.querySelector('[aria-label=Workspace]').click()");
+        await js("document.querySelector('header [aria-label=Sidebar]').click()");
       }
     }
   }
@@ -237,9 +238,7 @@ module.exports.run = async ({ window }) => {
       "showOpenDialog",
       async () => ({ canceled: false, filePaths: [FIXTURE] }),
       async () => {
-        await js(
-          "!document.querySelector('[aria-label=\"Workspace items\"], [data-cursor-id=\"sidebar:add-video\"]') && document.querySelector('[aria-label=Workspace]').click()",
-        );
+        await showSources(window, "List");
         await frames({ js });
         await openAddVideo(window);
         await wait("document.querySelector('dialog[open] [aria-label=\"Choose video file\"]')");
@@ -308,13 +307,13 @@ module.exports.run = async ({ window }) => {
   }
   const grey = brightness(shot, middle.x, middle.y);
   assert.ok(black < 16, `Frame 0 of the video is black, got ${black}`);
-  assert.ok(grey > 40, `Frame 12 must be a visible grey, got ${grey}: the canvas is still black`);
+  const isGrey = (level) => level > CONTRAST && level < 255 - CONTRAST;
+  assert.ok(isGrey(grey), `Frame 12 must be a visible grey, got ${grey}`);
 
   // The pointer anchor lies over the picture itself, not over the bars the canvas keeps around it.
   const edge = (from, to, at) => {
-    const lit = (value) => brightness(shot, ...at(value)) > LIT;
     let value = from;
-    while (value !== to && !lit(value)) value += Math.sign(to - from);
+    while (value !== to && !isGrey(brightness(shot, ...at(value)))) value += Math.sign(to - from);
     return value;
   };
   const left = edge(Math.floor(canvas.left), Math.ceil(canvas.right), (x) => [x, middle.y]);
@@ -371,23 +370,21 @@ async function fullscreen(window) {
     await key("I");
     await wait(info);
     await shoot(`video-info-${theme}.webp`);
-    assert.equal(await expectInfoHud(window, `the 1100x720 window in the ${theme} theme`), false);
+    await expectInfoHud(window, `the 1100x720 window in the ${theme} theme`, false);
     assert.match(
       await expectHeaderPriority(window, `in the 1100x720 window in the ${theme} theme`),
       /^\d+×\d+ · [\d.]+ fps · \d+:\d\d$/,
       "The header tells the video",
     );
     // The frame info stays open while the window shrinks to its minimum and zooms to 200%, with the sidebar closed.
-    await js("document.querySelector('[aria-label=Workspace]').click()");
+    await js("document.querySelector('header [aria-label=Sidebar]').click()");
     for (const zoom of [1, 1.5]) {
       await setView(window, [960, 600], zoom);
-      const cut = await expectInfoHud(
+      await expectInfoHud(
         window,
         `the 960x600 window at ${zoom * 100}% zoom in the ${theme} theme`,
+        zoom > 1,
       );
-      // Only the smallest view cannot hold every row, which is the case the cut is for.
-      if (zoom > 1)
-        assert.equal(cut, true, "The frame info is cut at 150% zoom in the smallest window");
       await shoot(`video-info-min-${theme}${zoom === 1 ? "" : "-150"}.webp`);
       await expectHeaderPriority(
         window,
@@ -395,11 +392,8 @@ async function fullscreen(window) {
       );
     }
     await setView(window, [1100, 720], 1);
-    await js("document.querySelector('[aria-label=Workspace]').click()");
-    assert.equal(
-      await expectInfoHud(window, `the 1100x720 window again in the ${theme} theme`),
-      false,
-    );
+    await js("document.querySelector('header [aria-label=Sidebar]').click()");
+    await expectInfoHud(window, `the 1100x720 window again in the ${theme} theme`, false);
     await key("I");
     await wait(`!${info}`);
     // A right click on the picture offers the lane's commands, each with its key.
