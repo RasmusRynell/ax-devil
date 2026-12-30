@@ -83,7 +83,7 @@ fn an_unchanged_video_reloads_the_same_index_from_its_cache_file() {
 
 #[test]
 fn a_missing_damaged_or_other_version_file_is_rebuilt_and_saved_again() {
-    let damages: [(&str, Damage); 6] = [
+    let damages: [(&str, Damage); 7] = [
         ("deleted", |file| fs::remove_file(file).expect("remove")),
         ("empty", |file| fs::write(file, b"").expect("write")),
         ("text", |file| {
@@ -104,6 +104,14 @@ fn a_missing_damaged_or_other_version_file_is_rebuilt_and_saved_again() {
             bytes[7] += 1; // the version byte follows the 7-byte magic
             fs::write(file, bytes).expect("write");
         }),
+        (
+            "decode scan that could stop early on a read error",
+            |file| {
+                let mut bytes = fs::read(file).expect("read");
+                bytes[8] = 1; // original decode scan, with a valid body checksum
+                fs::write(file, bytes).expect("write");
+            },
+        ),
     ];
     for (name, damage) in damages {
         let s = setup("long_gop_h264.mp4");

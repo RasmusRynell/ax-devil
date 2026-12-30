@@ -17,6 +17,8 @@ use xxhash_rust::xxh3::xxh3_64;
 
 const MAGIC: &[u8; 7] = b"AXDVIDX";
 const VERSION: u8 = 3;
+// Tag 1 could cache a partial decode after a packet read error. Packet scans (tag 0) remain valid.
+const DECODE_SCAN: u8 = 2;
 const FINGERPRINT_BYTES: usize = 6 * 8;
 const HEAD_BYTES: usize = MAGIC.len() + 2 + FINGERPRINT_BYTES;
 const FIXED_BODY_BYTES: usize = 4 + 4 + 4 + 8 + 8 + 8 + 8 + 8;
@@ -54,7 +56,7 @@ impl Stored {
         out.push(VERSION);
         out.push(match self.scan {
             ScanKind::Packet => 0,
-            ScanKind::Decode => 1,
+            ScanKind::Decode => DECODE_SCAN,
         });
         let print = &self.fingerprint;
         out.extend_from_slice(&print.device.to_le_bytes());
@@ -94,7 +96,7 @@ impl Stored {
         }
         let scan = match reader.u8()? {
             0 => ScanKind::Packet,
-            1 => ScanKind::Decode,
+            DECODE_SCAN => ScanKind::Decode,
             _ => return Err("unknown scan kind"),
         };
         let fingerprint = Fingerprint {
