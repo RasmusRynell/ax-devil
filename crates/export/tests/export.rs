@@ -433,8 +433,9 @@ fn a_still_cannot_replace_a_sequence_image_or_its_links() {
     #[cfg(unix)]
     {
         let original = dir.path().join("original.png");
+        std::os::unix::fs::symlink("../original.png", seq.join("000002.png")).unwrap();
+        refuse(&original);
         fs::copy(&image, &original).unwrap();
-        std::os::unix::fs::symlink(&original, seq.join("000003.png")).unwrap();
         refuse(&original);
         assert_eq!(fs::read(original).unwrap(), before);
     }

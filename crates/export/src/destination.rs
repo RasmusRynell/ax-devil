@@ -85,9 +85,21 @@ fn same(a: &Path, b: &Path) -> io::Result<bool> {
         path.file_name()
             .map(|name| name.to_string_lossy().to_uppercase())
     };
-    match (a.parent(), b.parent()) {
-        (Some(left), Some(right)) if folded(a) == folded(b) => same_file::is_same_file(left, right),
-        _ => Ok(false),
+    // A missing image can be a dangling link. Creating any name along that chain fills the gap.
+    // The metadata lookup above already followed the chain and rejected loops.
+    let mut input = a.to_owned();
+    loop {
+        if folded(&input) == folded(b)
+            && let (Some(left), Some(right)) = (input.parent(), b.parent())
+            && left.is_dir()
+            && same_file::is_same_file(left, right)?
+        {
+            return Ok(true);
+        }
+        if !input.is_symlink() {
+            return Ok(false);
+        }
+        input.set_file_name(fs::read_link(&input)?);
     }
 }
 
@@ -108,12 +120,18 @@ fn in_sequence(pattern: &Path, path: &Path) -> io::Result<bool> {
     {
         return Ok(true);
     }
-    if !file_type(path)?.is_some_and(|kind| kind.is_file()) {
-        return Ok(false);
-    }
-    let output = Handle::from_path(path)?;
+    let output = match file_type(path)? {
+        Some(kind) if kind.is_file() => Some(Handle::from_path(path)?),
+        Some(_) => return Ok(false),
+        None => None,
+    };
     for entry in fs::read_dir(folder)? {
-        let name = entry?.file_name();
+        let entry = entry?;
+        // Only a link can point to an absent output outside the numbered names checked above.
+        if output.is_none() && !entry.file_type()?.is_symlink() {
+            continue;
+        }
+        let name = entry.file_name();
         let Some(candidate) = name
             .to_str()
             .and_then(|name| numbering.candidate_path(name))
@@ -121,9 +139,14 @@ fn in_sequence(pattern: &Path, path: &Path) -> io::Result<bool> {
             continue;
         };
         let image = folder.join(candidate);
-        if file_type(&image)?.is_some_and(|kind| kind.is_file())
-            && Handle::from_path(image)? == output
-        {
+        let aliases = match &output {
+            Some(output) => {
+                file_type(&image)?.is_some_and(|kind| kind.is_file())
+                    && Handle::from_path(image)? == *output
+            }
+            None => same(&image, path)?,
+        };
+        if aliases {
             return Ok(true);
         }
     }
