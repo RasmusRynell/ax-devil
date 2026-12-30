@@ -18,7 +18,8 @@ use tokio::{
 use super::{
     bridge::{Doc, Refused, Session, Sessions, Waiting},
     connector::Docs,
-    feed::Shared,
+    feed::{Overlay, Shared},
+    source::built_in,
 };
 
 /// How many documents may wait for the decoder, in every session together: a few seconds of a busy camera.
@@ -275,10 +276,17 @@ impl Docs {
     }
 }
 
+#[derive(PartialEq, Eq)]
+enum Role {
+    Primary,
+    Extra,
+    PluginExtra,
+}
+
 /// Reads one overlay connection until it is stopped.
 pub struct OverlayTask {
     shared: Arc<Shared>,
-    primary: bool,
+    role: Role,
     sessions: Sessions,
     docs: Option<Docs>,
     /// The overlay's own connection; `None` when the metadata rides in the video's.
@@ -287,21 +295,27 @@ pub struct OverlayTask {
 }
 
 impl OverlayTask {
-    /// A task reading `docs` (a connection that never opened has none) into `sessions`, reporting `link` when the
+    /// A task reading `docs` (a connection that never opened has none) into `overlay`, reporting `link` when the
     /// overlay has a connection of its own. Secondary overlays leave the primary link status and gap log untouched and
     /// surface terminal failures as warnings so Retry can reopen them.
     pub fn new(
         shared: Arc<Shared>,
         primary: bool,
-        sessions: Sessions,
+        overlay: &Overlay,
         docs: Option<Docs>,
         link: Option<watch::Receiver<Status>>,
         stop: watch::Receiver<bool>,
     ) -> Self {
         Self {
             shared,
-            primary,
-            sessions,
+            role: if primary {
+                Role::Primary
+            } else if built_in(&overlay.config) {
+                Role::Extra
+            } else {
+                Role::PluginExtra
+            },
+            sessions: overlay.sessions.clone(),
             docs,
             link,
             stop,
@@ -309,7 +323,7 @@ impl OverlayTask {
     }
 
     fn apply(&self, effects: Effects) {
-        if !self.primary {
+        if self.role != Role::Primary {
             return;
         }
         if let Some(behind) = effects.behind {
@@ -342,7 +356,7 @@ impl OverlayTask {
                     }
                 } => match arrival {
                     Some(arrival) => {
-                        if self.primary
+                        if self.role == Role::Primary
                             && let Arrival::Doc { epoch, .. } = arrival
                         {
                             self.shared.board.overlay_data(epoch, self.shared.clock.now());
@@ -377,12 +391,16 @@ impl OverlayTask {
     fn report(&self, link: &mut watch::Receiver<Status>) {
         let now = self.shared.clock.now();
         let status = link.borrow_and_update();
-        if self.primary {
+        if self.role == Role::Primary {
             self.shared.board.overlay_link(&status, now);
         } else if matches!(&*status, Status::Failed(_)) {
-            self.shared
-                .board
-                .warn(api_types::live::LiveWarning::ExtraOverlayFailed, now);
+            if self.role == Role::PluginExtra {
+                self.shared.board.plugin_extra_failed(true, now);
+            } else {
+                self.shared
+                    .board
+                    .warn(api_types::live::LiveWarning::ExtraOverlayFailed, now);
+            }
         }
     }
 }

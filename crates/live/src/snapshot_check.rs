@@ -8,16 +8,15 @@ use api_types::live::LiveWarning;
 use tokio::sync::watch;
 use workspace::LiveOverlay;
 
-use super::feed::Shared;
+use super::feed::{Overlay, Shared};
 
-/// Spawns a cancellable check when any overlay on `shared` subscribes to object snapshots.
-pub(super) fn check_object_snapshots(
+/// Spawns a cancellable check when a newly connected overlay subscribes to object snapshots.
+pub(super) fn check_object_snapshots<'a>(
     shared: &Arc<Shared>,
     mut stop: watch::Receiver<bool>,
+    mut overlays: impl Iterator<Item = &'a Overlay>,
 ) -> Option<tokio::task::JoinHandle<()>> {
-    let wants = shared
-        .overlays()
-        .any(|overlay| is_object_snapshot_overlay(&overlay.config));
+    let wants = overlays.any(|overlay| is_object_snapshot_overlay(&overlay.config));
     if !wants {
         return None;
     }

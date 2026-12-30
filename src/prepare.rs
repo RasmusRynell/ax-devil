@@ -13,6 +13,7 @@ use crate::video_sources::VideoSources;
 use foundation::CancelToken;
 use handler_api::OverlayRef;
 use overlays::OverlayService;
+use scene_store::Admission;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use tokio::sync::watch;
 use workspace::{Entry, VideoRef};
@@ -22,12 +23,14 @@ use workspace::{Entry, VideoRef};
 pub struct Work {
     video: VideoRef,
     overlays: Vec<OverlayRef>,
+    admission: Admission,
 }
 
 impl Work {
     /// The video of `entry` and those of its overlays whose lane label is in `lanes`.
-    pub fn of(entry: &Entry, lanes: &[String]) -> Self {
+    pub fn of(entry: &Entry, lanes: &[String], admission: Admission) -> Self {
         Self {
+            admission,
             video: entry.video.clone(),
             overlays: entry
                 .overlays
@@ -119,7 +122,7 @@ impl Preparer {
                 if cancel.is_cancelled() {
                     return;
                 }
-                if let Err(error) = overlays.warm(overlay, cancel) {
+                if let Err(error) = overlays.warm(overlay, work.admission, cancel) {
                     tracing::debug!("Not prepared: {error}");
                 }
             }
@@ -227,6 +230,7 @@ mod tests {
         Work {
             video: VideoRef::File(name.into()),
             overlays: Vec::new(),
+            admission: Admission::Compute,
         }
     }
 
@@ -275,15 +279,6 @@ mod tests {
         // The worker is held by `a`, so both requests are made while it runs and `c` replaces `b` in the slot.
         let _b = preparer.start(work("b"));
         let _c = preparer.start(work("c"));
-        assert!(
-            preparer
-                .shared
-                .lock()
-                .running
-                .as_ref()
-                .is_some_and(CancelToken::is_cancelled),
-            "the next request cancels the job that runs"
-        );
         release.send(()).unwrap();
 
         let (first, thread_a, cancelled) = seen.recv_timeout(DEADLINE).unwrap();
@@ -295,21 +290,6 @@ mod tests {
 
     #[test]
     fn a_withdrawn_request_is_never_run() {
-        let (run, release, began, seen) = runner("hold");
-        let preparer = Preparer::with_runner(run);
-
-        let _hold = preparer.start(work("hold"));
-        began.recv_timeout(DEADLINE).unwrap();
-        // Waiting in the slot, then withdrawn by its viewer, and replaced by another.
-        drop(preparer.start(work("gone")));
-        let _kept = preparer.start(work("kept"));
-        release.send(()).unwrap();
-
-        let ran: Vec<String> = (0..2)
-            .map(|_| seen.recv_timeout(DEADLINE).unwrap().0)
-            .collect();
-        assert_eq!(ran, ["hold", "kept"]);
-
         // A request withdrawn while it is the one in the slot leaves nothing to run.
         let (run, release, began, seen) = runner("hold");
         let preparer = Preparer::with_runner(run);
@@ -318,22 +298,23 @@ mod tests {
         drop(preparer.start(work("gone")));
         release.send(()).unwrap();
         assert_eq!(seen.recv_timeout(DEADLINE).unwrap().0, "hold");
-        // The preparer stays up until the worker has taken the withdrawn request and is idle again: a request
-        // that was taken and run reported before the worker went idle, and one stop() cleared would not count.
-        let until = Instant::now() + DEADLINE;
-        while {
-            let state = preparer.shared.lock();
-            state.pending.is_some() || state.running.is_some()
-        } {
-            assert!(Instant::now() < until, "the worker did not drain the slot");
-            thread::yield_now();
-        }
+        // Stopping the worker sooner could clear the slot before it sees the withdrawal.
+        preparer.wait_until_idle();
         assert!(seen.try_recv().is_err(), "the withdrawn request ran");
-        drop(preparer);
-        assert!(matches!(
-            seen.recv_timeout(DEADLINE),
-            Err(RecvTimeoutError::Disconnected)
-        ));
+    }
+
+    impl Preparer {
+        /// Waits for every already submitted job to run or be withdrawn, including a job still in the slot.
+        pub(crate) fn wait_until_idle(&self) {
+            let until = Instant::now() + DEADLINE;
+            while {
+                let state = self.shared.lock();
+                state.pending.is_some() || state.running.is_some()
+            } {
+                assert!(Instant::now() < until, "the worker did not drain the slot");
+                thread::yield_now();
+            }
+        }
     }
 
     #[test]

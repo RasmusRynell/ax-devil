@@ -2,6 +2,7 @@
 //! `playback.prepare_next_video` setting is on.
 
 use crate::prepare::{Preparation, Preparer, Work};
+use scene_store::Admission;
 use settings::{Settings, State};
 use std::sync::Arc;
 use tokio::sync::watch;
@@ -14,6 +15,7 @@ const SETTING: &str = "playback.prepare_next_video";
 pub(super) struct Preparing<'a> {
     content: &'a Content,
     preparer: &'a Preparer,
+    admission: Admission,
     /// The settings, which the stream hears change instead of asking again and again.
     changes: watch::Receiver<Arc<State>>,
     wanted: Option<Work>,
@@ -21,10 +23,16 @@ pub(super) struct Preparing<'a> {
 }
 
 impl<'a> Preparing<'a> {
-    pub(super) fn new(content: &'a Content, preparer: &'a Preparer, settings: &Settings) -> Self {
+    pub(super) fn new(
+        content: &'a Content,
+        preparer: &'a Preparer,
+        settings: &Settings,
+        admission: Admission,
+    ) -> Self {
         Self {
             content,
             preparer,
+            admission,
             changes: settings.subscribe(),
             wanted: None,
             running: None,
@@ -41,7 +49,7 @@ impl<'a> Preparing<'a> {
                     .iter()
                     .find(|entry| entry.id.as_str() == id)
             })
-            .map(|entry| Work::of(entry, lanes));
+            .map(|entry| Work::of(entry, lanes, self.admission));
         self.follow();
     }
 
@@ -72,5 +80,77 @@ impl<'a> Preparing<'a> {
             }
             None => self.running = None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::video_sources::VideoSources;
+    use foundation::{CancelToken, HostPath, ItemId};
+    use handler_api::Decoder;
+    use live::fake::{Hold, TestDecoder};
+    use overlays::OverlayService;
+    use playback::{CachePool, Registry};
+    use scene_store::TrackRegistry;
+    use std::path::Path;
+    use workspace::{OverlayRecipe, VideoRecipe};
+
+    #[tokio::test]
+    async fn deferred_requests_keep_the_admission_of_the_seat_that_asked() {
+        let folder = tempfile::tempdir().unwrap();
+        let cache = folder.path();
+        let file = cache.join("times.txt");
+        std::fs::write(&file, "1000\n").unwrap();
+        let hold = Arc::new(Hold::default());
+        let decoder = TestDecoder(Arc::clone(&hold));
+        let recipe = VideoRecipe {
+            video: HostPath::new(
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/video/cfr_h264_gop10_bf2.mp4"),
+            ),
+            overlays: vec![OverlayRecipe {
+                label: "times".into(),
+                path: HostPath::new(&file),
+                handler: decoder.spec().id.clone(),
+                options: Default::default(),
+            }],
+        };
+        let handlers = handlers::Handlers::built_in().with_decoders([Arc::new(decoder) as _]);
+        let content = recipe
+            .content(&ItemId::generate(), &handlers, &CancelToken::new())
+            .unwrap();
+        let overlays =
+            OverlayService::new(TrackRegistry::new(handlers.decoder_lookup(), Some(cache)));
+        let videos = VideoSources::new(Registry::new(CachePool::new(64 << 20)), cache);
+        let (_stop, stopping) = watch::channel(false);
+        let preparer = Preparer::new(Arc::new(videos), Arc::new(overlays), stopping);
+        let settings = Settings::load(&cache.join("settings.json")).unwrap();
+        let mut owner = Preparing::new(&content, &preparer, &settings, Admission::Compute);
+        let mut guest = Preparing::new(&content, &preparer, &settings, Admission::Reuse);
+        let entry = Some(content.entries()[0].id.as_str());
+        let lanes = ["times".into()];
+        owner.ask(entry, &lanes);
+        preparer.wait_until_idle();
+        guest.ask(entry, &lanes);
+        preparer.wait_until_idle();
+        assert!(!cache.join(media::INDEX_FOLDER).exists());
+        assert_eq!(hold.runs(), 0);
+
+        settings.update(SETTING, |_| Some(true.into())).unwrap();
+        guest.follow();
+        preparer.wait_until_idle();
+        assert!(
+            cache.join(media::INDEX_FOLDER).exists(),
+            "the Guest may index the video"
+        );
+        assert_eq!(hold.runs(), 0, "the Guest cannot start the plugin");
+
+        owner.follow();
+        preparer.wait_until_idle();
+        assert_eq!(
+            hold.runs(),
+            1,
+            "the Owner's earlier request is still in effect"
+        );
     }
 }

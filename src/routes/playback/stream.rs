@@ -124,7 +124,12 @@ pub(super) async fn stream(
         exports: Exports::new(setup.entry, setup.audience, setup.exports, setup.videos),
         file_scopes: FileScopes::new(setup.audience),
         cached: CachedFeed::new(),
-        preparing: Preparing::new(setup.content, setup.preparer, setup.settings),
+        preparing: Preparing::new(
+            setup.content,
+            setup.preparer,
+            setup.settings,
+            setup.admission,
+        ),
         incoming,
         outbox,
         closing,

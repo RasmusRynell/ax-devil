@@ -383,7 +383,12 @@ mod tests {
             slot: LIVE_SLOT.to_owned(),
         };
         let _viewer = live
-            .open(&content, &Handlers::built_in(), MatchPolicy::default())
+            .open(
+                &content,
+                &Handlers::built_in(),
+                MatchPolicy::default(),
+                scene_store::Admission::Compute,
+            )
             .await
             .unwrap();
         assert!(!closed.load(Ordering::Acquire));

@@ -9,12 +9,16 @@ use std::{
     },
 };
 
+mod extras;
+
 use crate::gate::Mono;
+use extras::PluginExtras;
 use foundation::{ErrorCode, FrameId, UserError};
 use futures_util::future::join_all;
-use handler_api::{Decoder, Settings};
+use handler_api::Settings;
+use handlers::Handlers;
 use playback::SharedFrame;
-use scene_store::{LiveTrack, TrackRead, TrackSnapshot};
+use scene_store::{Admission, LiveTrack, TrackRead, TrackSnapshot};
 use tokio::{
     sync::{Mutex, Notify, watch},
     task::JoinHandle,
@@ -24,9 +28,9 @@ use workspace::LiveOverlay;
 
 use super::{
     bridge::{Sessions, sessions},
-    connector::{Closer, Connector},
+    connector::{Closer, Connector, Docs},
     overlay::OverlayTask,
-    source::Spec,
+    source::{Spec, built_in},
     status::{Board, OverlayLink},
     video::VideoTask,
 };
@@ -117,11 +121,18 @@ pub(super) struct Overlay {
 
 impl Overlay {
     fn start(
-        config: LiveOverlay,
-        decoder: Arc<dyn Decoder>,
+        config: &LiveOverlay,
+        handlers: &Handlers,
         wake: Option<Arc<Notify>>,
         snapshot_rev: &watch::Sender<u64>,
     ) -> Result<Self, UserError> {
+        let id = config.handler().unwrap_or_default();
+        let decoder = handlers.decoder(id).ok_or_else(|| {
+            UserError::new(
+                ErrorCode::UnknownHandler,
+                format!("Unknown live overlay handler type: {id}"),
+            )
+        })?;
         let values = decoder.spec().options.validate(&Settings::new())?;
         let (sessions, feed) = sessions();
         let label = if wake.is_some() {
@@ -129,8 +140,8 @@ impl Overlay {
         } else {
             "secondary live"
         };
-        let track =
-            LiveTrack::start(decoder, values, Box::new(feed), TRACK_SAMPLES).map_err(|e| {
+        let track = LiveTrack::start(Arc::clone(decoder), values, Box::new(feed), TRACK_SAMPLES)
+            .map_err(|e| {
                 UserError::new(
                     ErrorCode::Internal,
                     format!("The {label} overlay could not start: {e}"),
@@ -154,7 +165,7 @@ impl Overlay {
         });
         track.on_change(Arc::downgrade(&listener));
         Ok(Self {
-            config,
+            config: config.clone(),
             track,
             sessions,
             _listener: listener,
@@ -203,7 +214,7 @@ impl Shared {
         Some(self.video_us.load(Ordering::Acquire)).filter(|time| *time != i64::MIN)
     }
 
-    /// All started overlays in order: primary first when present, followed by secondary overlays.
+    /// The overlays that stay active for the lifetime of the feed.
     pub(super) fn overlays(&self) -> impl DoubleEndedIterator<Item = &Overlay> {
         self.primary.iter().chain(&self.extras)
     }
@@ -219,15 +230,6 @@ impl Shared {
             .cloned()
             .map(|track| track as Arc<dyn TrackRead>)
     }
-
-    /// The newest stored picture for `entity` across this feed's overlay tracks.
-    pub(super) fn entity_snapshot(&self, entity: &str) -> Option<scene::Image> {
-        let cancel = foundation::CancelToken::new();
-        self.overlays()
-            .rev()
-            .filter_map(|o| o.track.entity_snapshot(entity, &cancel).ok().flatten())
-            .max_by_key(|image| image.timestamp)
-    }
 }
 
 /// The tasks and connections of one attempt.
@@ -240,118 +242,27 @@ struct Run {
 }
 
 impl Run {
-    /// Stops the tasks, then closes every connection and waits for each.
-    async fn end(self) {
-        self.stop.send_replace(true);
-        for task in self.tasks {
-            let _ = task.await;
+    fn new(attempt: u64) -> Self {
+        Self {
+            attempt,
+            stop: watch::channel(false).0,
+            tasks: Vec::new(),
+            closers: Vec::new(),
         }
-        join_all(self.closers).await;
     }
-}
 
-/// A running pipeline. Opens its connections when made and holds them until [`close`](Self::close).
-pub struct Feed {
-    pub(super) shared: Arc<Shared>,
-    pub(super) spec: Spec,
-    /// `None` once closed.
-    run: Mutex<Option<Run>>,
-    /// Viewers attached; read and changed under the registry's lock.
-    pub(super) viewers: AtomicUsize,
-    closed: AtomicBool,
-    /// Whether a retry is waiting for the run or reconnecting; a request meanwhile is already answered by it.
-    retrying: AtomicBool,
-}
-
-impl Feed {
-    /// Starts the pipeline of `spec` and opens its connections. `decoder` is the primary overlay's, when it has one,
-    /// and `extra_decoders` pairs each extra DataHub overlay with its decoder. Needs a running Tokio runtime.
-    pub fn start(
-        spec: Spec,
-        connector: Arc<dyn Connector>,
-        decoder: Option<Arc<dyn Decoder>>,
-        extra_decoders: Vec<(LiveOverlay, Arc<dyn Decoder>)>,
-    ) -> Result<Arc<Self>, UserError> {
-        let clock = Clock::start();
-        let link = match &spec.overlay {
-            LiveOverlay::None => OverlayLink::None,
-            LiveOverlay::Rtsp { .. } => OverlayLink::Embedded,
-            LiveOverlay::Mqtt { .. } | LiveOverlay::DataHub { .. } => OverlayLink::Separate,
-        };
-        let published = Arc::new(Notify::new());
-        let (snapshot_rev, _) = watch::channel(0u64);
-        let primary = decoder
-            .map(|d| {
-                Overlay::start(
-                    spec.overlay.clone(),
-                    d,
-                    Some(Arc::clone(&published)),
-                    &snapshot_rev,
-                )
-            })
-            .transpose()?;
-        let extras = extra_decoders
+    /// Starts this attempt's overlay transports and their readers.
+    fn subscribe(
+        &mut self,
+        shared: &Arc<Shared>,
+        primary: Option<&Overlay>,
+        extras: &[Overlay],
+        mut embedded: Option<Docs>,
+    ) {
+        for (primary, overlay) in primary
             .into_iter()
-            .map(|(cfg, d)| Overlay::start(cfg, d, None, &snapshot_rev))
-            .collect::<Result<Vec<_>, _>>()?;
-        let shared = Arc::new(Shared {
-            clock,
-            next_sequence: AtomicU64::new(1),
-            board: Board::new(link, clock.now()),
-            frames: watch::channel(None).0,
-            picture: watch::channel(None).0,
-            gaps: watch::channel(GapLog::default()).0,
-            connector,
-            camera: spec.camera.clone(),
-            primary,
-            extras,
-            snapshot_rev,
-            published,
-            watching: AtomicUsize::new(0),
-            video_us: AtomicI64::new(i64::MIN),
-        });
-        let run = Self::connect(&shared, 0);
-        Ok(Arc::new(Self {
-            shared,
-            spec,
-            run: Mutex::new(Some(run)),
-            viewers: AtomicUsize::new(0),
-            closed: AtomicBool::new(false),
-            retrying: AtomicBool::new(false),
-        }))
-    }
-
-    /// Opens every connection of the pipeline and starts the tasks that read them.
-    fn connect(shared: &Arc<Shared>, attempt: u64) -> Run {
-        shared.board.clear_warnings(shared.clock.now());
-        let (stop, stopped) = watch::channel(false);
-        let mut tasks = Vec::new();
-        let mut closers = Vec::new();
-        let embedded_meta = shared
-            .primary
-            .as_ref()
-            .is_some_and(|o| matches!(o.config, LiveOverlay::Rtsp { .. }));
-        let (video, closer) = shared
-            .connector
-            .video(&shared.camera, embedded_meta)
-            .split();
-        closers.push(closer);
-        let mut embedded = video.docs;
-        tasks.push(tokio::spawn(
-            VideoTask::new(
-                Arc::clone(shared),
-                video.video,
-                video.status,
-                stopped.clone(),
-                attempt,
-            )
-            .run(),
-        ));
-        for (primary, overlay) in shared
-            .primary
-            .iter()
             .map(|o| (true, o))
-            .chain(shared.extras.iter().map(|o| (false, o)))
+            .chain(extras.iter().map(|o| (false, o)))
         {
             let (docs, link) = match (primary, &overlay.config) {
                 (true, LiveOverlay::Rtsp { .. }) => match embedded.take() {
@@ -384,7 +295,7 @@ impl Feed {
                         .connector
                         .mqtt(&shared.camera, &broker, source_key)
                         .split();
-                    closers.push(closer);
+                    self.closers.push(closer);
                     (inputs.docs, Some(inputs.status))
                 }
                 (_, LiveOverlay::DataHub { topic, channel, .. }) => {
@@ -392,37 +303,194 @@ impl Feed {
                         .connector
                         .datahub(&shared.camera, topic, *channel)
                         .split();
-                    closers.push(closer);
+                    self.closers.push(closer);
                     (inputs.docs, Some(inputs.status))
                 }
                 _ => continue,
             };
-            tasks.push(tokio::spawn(
+            self.tasks.push(tokio::spawn(
                 OverlayTask::new(
                     Arc::clone(shared),
                     primary,
-                    overlay.sessions.clone(),
+                    overlay,
                     docs,
                     link,
-                    stopped.clone(),
+                    self.stop.subscribe(),
                 )
                 .run(),
             ));
         }
-        if let Some(check) = super::snapshot_check::check_object_snapshots(shared, stopped) {
-            tasks.push(check);
+        if let Some(check) = super::snapshot_check::check_object_snapshots(
+            shared,
+            self.stop.subscribe(),
+            primary.into_iter().chain(extras),
+        ) {
+            self.tasks.push(check);
         }
-        Run {
-            attempt,
-            stop,
-            tasks,
-            closers,
+    }
+
+    /// Stops the tasks, then closes every connection and waits for each.
+    async fn end(self) {
+        self.stop.send_replace(true);
+        for task in self.tasks {
+            let _ = task.await;
         }
+        join_all(self.closers).await;
+    }
+}
+
+/// A running pipeline. Opens its connections when made and holds them until [`close`](Self::close).
+pub struct Feed {
+    pub(super) shared: Arc<Shared>,
+    pub(super) spec: Spec,
+    plugins: Option<PluginExtras>,
+    /// `None` once closed.
+    run: Mutex<Option<Run>>,
+    /// Viewers attached; read and changed under the registry's lock.
+    pub(super) viewers: AtomicUsize,
+    closed: AtomicBool,
+    /// Whether a retry is waiting for the run or reconnecting; a request meanwhile is already answered by it.
+    retrying: AtomicBool,
+}
+
+impl Feed {
+    /// Starts the pipeline of `spec` for its first viewer. Needs a running Tokio runtime.
+    pub fn start(
+        spec: Spec,
+        connector: Arc<dyn Connector>,
+        handlers: &Handlers,
+        admission: Admission,
+    ) -> Result<Arc<Self>, UserError> {
+        let clock = Clock::start();
+        let link = match &spec.overlay {
+            LiveOverlay::None => OverlayLink::None,
+            LiveOverlay::Rtsp { .. } => OverlayLink::Embedded,
+            LiveOverlay::Mqtt { .. } | LiveOverlay::DataHub { .. } => OverlayLink::Separate,
+        };
+        let published = Arc::new(Notify::new());
+        let (snapshot_rev, _) = watch::channel(0u64);
+        let primary = spec
+            .overlay
+            .handler()
+            .map(|_| {
+                Overlay::start(
+                    &spec.overlay,
+                    handlers,
+                    Some(Arc::clone(&published)),
+                    &snapshot_rev,
+                )
+            })
+            .transpose()?;
+        let extras = spec
+            .extra_overlays
+            .iter()
+            .filter(|extra| built_in(extra))
+            .map(|extra| Overlay::start(extra, handlers, None, &snapshot_rev))
+            .collect::<Result<Vec<_>, _>>()?;
+        let shared = Arc::new(Shared {
+            clock,
+            next_sequence: AtomicU64::new(1),
+            board: Board::new(link, clock.now()),
+            frames: watch::channel(None).0,
+            picture: watch::channel(None).0,
+            gaps: watch::channel(GapLog::default()).0,
+            connector,
+            camera: spec.camera.clone(),
+            primary,
+            extras,
+            snapshot_rev,
+            published,
+            watching: AtomicUsize::new(0),
+            video_us: AtomicI64::new(i64::MIN),
+        });
+        let plugins = if shared.extras.len() < spec.extra_overlays.len() {
+            let plugins = PluginExtras::new(Arc::clone(&shared));
+            if admission == Admission::Compute {
+                plugins.acquire(&spec, handlers, &shared)?;
+            }
+            Some(plugins)
+        } else {
+            None
+        };
+        let run = Self::connect(&shared, 0);
+        Ok(Arc::new(Self {
+            shared,
+            spec,
+            plugins,
+            run: Mutex::new(Some(run)),
+            viewers: AtomicUsize::new(0),
+            closed: AtomicBool::new(false),
+            retrying: AtomicBool::new(false),
+        }))
+    }
+
+    /// Registered under the same lock as the total number of viewers.
+    pub(super) fn acquire_owner(&self, handlers: &Handlers) -> Result<(), UserError> {
+        if let Some(plugins) = &self.plugins {
+            plugins.acquire(&self.spec, handlers, &self.shared)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn release_owner(&self) {
+        if let Some(plugins) = &self.plugins {
+            plugins.release();
+        }
+    }
+
+    /// The newest stored picture for `entity` across this feed's active overlay tracks.
+    pub(super) fn entity_snapshot(&self, entity: &str) -> Option<scene::Image> {
+        let cancel = foundation::CancelToken::new();
+        let extras = self
+            .plugins
+            .as_ref()
+            .map(PluginExtras::tracks)
+            .unwrap_or_default();
+        self.shared
+            .overlays()
+            .map(|overlay| &overlay.track)
+            .chain(&extras)
+            .rev()
+            .filter_map(|track| track.entity_snapshot(entity, &cancel).ok().flatten())
+            .max_by_key(|image| image.timestamp)
+    }
+
+    /// Opens the camera connection and the overlays that last as long as the feed.
+    fn connect(shared: &Arc<Shared>, attempt: u64) -> Run {
+        let mut run = Run::new(attempt);
+        let embedded_meta = matches!(
+            shared.primary.as_ref().map(|o| &o.config),
+            Some(LiveOverlay::Rtsp { .. })
+        );
+        let (video, closer) = shared
+            .connector
+            .video(&shared.camera, embedded_meta)
+            .split();
+        run.closers.push(closer);
+        run.tasks.push(tokio::spawn(
+            VideoTask::new(
+                Arc::clone(shared),
+                video.video,
+                video.status,
+                run.stop.subscribe(),
+                attempt,
+            )
+            .run(),
+        ));
+        run.subscribe(shared, shared.primary.as_ref(), &shared.extras, video.docs);
+        run
     }
 
     /// Asks for [`retry`](Self::retry) in the background, unless one is already waiting or running: any number of
     /// requests while the old connections close leave one task, not one each. Needs a running Tokio runtime.
-    pub fn request_retry(self: &Arc<Self>) {
+    pub fn request_retry(self: &Arc<Self>, admission: Admission) {
+        // A Guest may already be retrying the camera. The Owner's request for the plugin is independent.
+        if admission == Admission::Compute
+            && let Some(plugins) = &self.plugins
+            && self.shared.board.needs_plugin_retry()
+        {
+            plugins.retry();
+        }
         if self.retrying.swap(true, Ordering::AcqRel) {
             return;
         }
@@ -433,9 +501,7 @@ impl Feed {
         });
     }
 
-    /// Reopens every connection when one has failed for good or the video is stalled, as the viewer's Retry offers;
-    /// otherwise there is nothing to retry. A feed that was closed stays closed, and so does one whose last viewer has
-    /// left: the pipeline is then being closed, and connecting again would configure a camera for nobody.
+    /// Reopens a failed or stalled camera while it still has viewers.
     async fn retry(&self) {
         let mut run = self.run.lock().await;
         if !self.owned() || !self.shared.board.needs_retry(self.shared.clock.now()) {
@@ -463,9 +529,17 @@ impl Feed {
     /// that finds another one at work waits for it, so none reports closed while a connection is still ending.
     pub async fn close(&self) {
         let mut run = self.run.lock().await;
-        if let Some(run) = run.take() {
-            run.end().await;
-        }
+        let camera = async {
+            if let Some(run) = run.take() {
+                run.end().await;
+            }
+        };
+        let extras = async {
+            if let Some(plugins) = &self.plugins {
+                plugins.close().await;
+            }
+        };
+        futures_util::future::join(camera, extras).await;
         self.closed.store(true, Ordering::Release);
     }
 

@@ -7,7 +7,7 @@ use std::{
     pin::Pin,
     sync::{
         Arc, Condvar, LazyLock, Mutex, PoisonError,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::Duration,
 };
@@ -304,14 +304,29 @@ pub fn unit(epoch: u32, capture_us: Option<i64>, luma: u8) -> AccessUnit {
     }
 }
 
-/// A holdable gate for the test decoder: while closed, the decoder reads nothing.
+/// A run counter and holdable gate for the test decoder: while closed, it reads nothing.
 #[derive(Default)]
 pub struct Hold {
+    runs: AtomicUsize,
+    #[cfg(test)]
+    last_run: Mutex<Option<CancelToken>>,
     closed: Mutex<bool>,
     changed: Condvar,
 }
 
 impl Hold {
+    /// How many times the decoder has started.
+    pub fn runs(&self) -> usize {
+        self.runs.load(Ordering::Acquire)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn last_run_cancelled(&self) -> bool {
+        lock(&self.last_run)
+            .as_ref()
+            .is_some_and(CancelToken::is_cancelled)
+    }
+
     /// Makes the decoder wait before its next record.
     #[cfg(test)]
     pub(crate) fn close(&self) {
@@ -411,6 +426,11 @@ impl Decoder for TestDecoder {
         &SPEC
     }
 
+    fn code_hash(&self) -> Option<[u8; 32]> {
+        // Stand in for a plugin without executing an external program.
+        Some([1; 32])
+    }
+
     fn decode(
         &self,
         input: &mut dyn Input,
@@ -418,6 +438,11 @@ impl Decoder for TestDecoder {
         sink: &mut dyn SceneSink,
         cancel: &CancelToken,
     ) -> Result<DecodeSummary, Interrupt<DecodeError>> {
+        #[cfg(test)]
+        {
+            *lock(&self.0.last_run) = Some(cancel.clone());
+        }
+        self.0.runs.fetch_add(1, Ordering::Release);
         sink.header(Header {
             filter: TestDecoder::filter(),
             coverage: Coverage::Sparse,
@@ -484,8 +509,13 @@ pub fn rtsp() -> LiveOverlay {
 
 #[cfg(test)]
 pub(crate) fn mqtt(source_key: &str) -> LiveOverlay {
+    mqtt_with_handler(source_key, TestDecoder::ID)
+}
+
+#[cfg(test)]
+pub(crate) fn mqtt_with_handler(source_key: &str, handler: &str) -> LiveOverlay {
     LiveOverlay::Mqtt {
-        handler: TestDecoder::ID.into(),
+        handler: handler.into(),
         broker_host: "broker".into(),
         broker_port: 1883,
         broker_user: String::new(),
