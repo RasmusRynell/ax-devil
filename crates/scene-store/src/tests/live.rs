@@ -183,13 +183,15 @@ fn a_live_track_keeps_samples_in_time_order_and_drops_its_oldest_half_at_once() 
 }
 
 /// Gives its records, then what the test sends, and holds the session open until the track is dropped.
-struct Open(Lines, mpsc::Receiver<&'static str>);
+struct Open(Lines, mpsc::Receiver<&'static str>, mpsc::Sender<()>);
 
 impl Input for Open {
     fn next(&mut self, cancel: &CancelToken) -> Result<Option<Record<'_>>, Interrupt<DecodeError>> {
         if self.0.next < self.0.lines.len() {
             return self.0.next(cancel);
         }
+        // The decoder asks for another record only after admitting the preceding sample.
+        let _ = self.2.send(());
         while !cancel.is_cancelled() {
             if let Ok(line) = self.1.recv_timeout(Duration::from_millis(2)) {
                 self.0.lines = vec![line];
@@ -212,27 +214,29 @@ impl Feed for Held {
 #[test]
 fn the_open_sample_is_readable_and_renumbers_the_track_when_more_joins_it_afterwards() {
     let (more, later) = mpsc::channel();
+    let (ready, consumed) = mpsc::channel();
     let lines = Lines {
         lines: vec!["10", "20"],
         next: 0,
     };
-    let feed = Held(Some(Open(lines, later)));
+    let feed = Held(Some(Open(lines, later, ready)));
     let values = SPEC.options.validate(&Settings::new()).expect("no options");
     let track = LiveTrack::start(Arc::new(Stamps), values, Box::new(feed), 4).expect("starts");
-    let wait_for = |generation: u32, keys: usize| {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while (track.snapshot().generation, track.snapshot().keys.len()) != (generation, keys)
-            || track.snapshot().decided
-                != (Decided::Below {
-                    frame: None,
-                    time: Some(MediaTime(20)),
-                })
-        {
-            assert!(Instant::now() < deadline, "the samples never arrived");
-            std::thread::sleep(Duration::from_millis(2));
-        }
+    let admitted = |generation| {
+        consumed
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the samples arrived");
+        let snapshot = track.snapshot();
+        assert_eq!((snapshot.generation, snapshot.keys.len()), (generation, 1));
+        assert_eq!(
+            snapshot.decided,
+            Decided::Below {
+                frame: None,
+                time: Some(MediaTime(20)),
+            }
+        );
     };
-    wait_for(0, 1);
+    admitted(0);
 
     // Sample 20 is open: published readers lack it, a deadline reader has it after the published one.
     let published = track.snapshot();
@@ -244,12 +248,11 @@ fn the_open_sample_is_readable_and_renumbers_the_track_when_more_joins_it_afterw
 
     // A Scene joining the sample after a reader took it renumbers the track; the reader's snapshot keeps its own.
     more.send("20").expect("the session waits");
-    wait_for(1, 1);
+    admitted(1);
 
     // Nobody took it since, so a second join leaves the numbering alone.
     more.send("20").expect("the session waits");
-    std::thread::sleep(Duration::from_millis(50));
-    assert_eq!(track.snapshot().generation, 1);
+    admitted(1);
     let renumbered = track.snapshot_with_open();
     assert_eq!(times(&track, &renumbered), [10, 20]);
     assert_eq!(times(&track, &with_open), [10, 20]);
