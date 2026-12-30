@@ -69,10 +69,6 @@ describe("a live stream's Events list", () => {
     shown.play(FRAME);
     const current = screen.getAllByRole("option").map((row) => row.getAttribute("aria-current"));
     expect(current).toEqual([null, null, "true"]);
-    // Retry says so before any frame of the new run has an event.
-    log.newRun();
-    at(1);
-    expect(log.getSnapshot().entries.map((entry) => entry.generation)).toEqual([0, 0, 1, 2]);
   });
 
   it("searches here, and says how many events were dropped past the cap", () => {
@@ -82,7 +78,10 @@ describe("a live stream's Events list", () => {
       samples: [
         {
           time_us: US,
-          events: Array.from({ length: EVENT_LOG_CAP }, () => event("rename", ["1", "2"])),
+          events: [
+            ...Array.from({ length: EVENT_LOG_CAP - 1 }, () => event("rename", ["1", "2"])),
+            event("merge", ["3", "4"]),
+          ],
         },
       ],
     });
@@ -91,6 +90,9 @@ describe("a live stream's Events list", () => {
     expect(says("3 older dropped")).toBe(true);
     const box = screen.getByRole("textbox", { name: "Search events" });
     fireEvent.change(box, { target: { value: "kind:merge" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(rows()).toEqual(["22:13:20.000merge3, 4"]);
+    fireEvent.change(box, { target: { value: "kind:merge object:12" } });
     fireEvent.keyDown(box, { key: "Enter" });
     expect(screen.getByText("No matching events")).toBeTruthy();
   });

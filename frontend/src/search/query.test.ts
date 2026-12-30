@@ -38,10 +38,15 @@ describe("numbers with digit-group underscores", () => {
 });
 
 describe("whole numbers beyond 2^53", () => {
-  const record: SearchRecord = { fields: { id: [9007199254740993n], seen: [0.5] }, text: [] };
+  const record: SearchRecord = {
+    fields: { "debug.vendor.id": [9007199254740993n], seen: [0.5] },
+    text: [],
+  };
   it.each([
     ["id:9007199254740993", true],
     ["id:9007199254740992", false],
+    ["vendor.id:9_007_199_254_740_993", true],
+    ["vendor.id>9_007_199_254_740_993", false],
     ["id>9007199254740992", true],
     ["id<9007199254740994", true],
     ["id<=9007199254740992", false],
@@ -64,19 +69,11 @@ describe("missingPaths", () => {
     expect(missingPaths(parseSearch("speed>3 class:car").wire, records)).toEqual([]);
   });
 
-  it("lists paths no record has, skipping free text", () => {
+  it("lists missing paths once in first-use order and skips free text", () => {
     const records = [record("class")];
-    expect(missingPaths(parseSearch("car speed>3 zone:north").wire, records)).toEqual([
-      "speed",
+    expect(missingPaths(parseSearch("car zone:north speed>3 -zone:x").wire, records)).toEqual([
       "zone",
-    ]);
-  });
-
-  it("lists a repeated path once, in first-use order", () => {
-    const records = [record("class")];
-    expect(missingPaths(parseSearch("speed>3 -speed:0 zone:x").wire, records)).toEqual([
       "speed",
-      "zone",
     ]);
   });
 

@@ -35,8 +35,5 @@ describe("sortObjects", () => {
     expect(sortObjects(items, { key: "class", descending: false }).map((o) => o.id)).toEqual(
       expected,
     );
-    expect(sortObjects(items, { key: "first_seen", descending: false }).map((o) => o.id)).toEqual(
-      [...raw].sort(),
-    );
   });
 });

@@ -1,8 +1,7 @@
-import { useEventNavigation } from "./useEventNavigation";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { vi } from "vite-plus/test";
-import type { EventDetailWire, EventRowWire, FileRowWire, Located } from "../generated/api";
+import type { EventDetailWire, EventRowWire, FileRowWire } from "../generated/api";
 import type { LaneFrame, Selection } from "../lanes/contract";
 import { FRESH_MEMORY } from "../inspect/fields";
 import { found } from "../inspect/fakeFileAnswer";
@@ -15,10 +14,9 @@ import { INITIAL_VIEW, type PlaybackView } from "../playback/view";
 import { compileFilter } from "../present";
 import { fullSample } from "../present/fixtures";
 import { names } from "../search/match";
-import { freshEvents, freshList } from "./listState";
 import { MediaToolsPanel } from "./MediaToolsPanel";
-import { EMPTY, topObject, type PageStack } from "./pageStack";
 import { frameObjects } from "./objects";
+import { useMediaTools } from "./useMediaTools";
 
 /** What the objects panel's tests share: a viewer of a lane or two, the real File scope client over a recording socket, and queries of the list. */
 
@@ -61,66 +59,19 @@ export const file = (id: string, first: number, classes = ["car"]): FileRowWire 
 
 type PanelProps = Parameters<typeof MediaToolsPanel>[0];
 
-/** The panel with the page stack and the object page's memory a viewer would keep for it. */
-function Viewer({
-  onNavigate,
-  first = EMPTY,
-  ...props
-}: Omit<
-  PanelProps,
-  | "pages"
-  | "list"
-  | "onList"
-  | "events"
-  | "onEvents"
-  | "chosen"
-  | "onChosen"
-  | "memory"
-  | "onMemory"
-  | "onClose"
-> & {
-  onNavigate: PanelProps["onNavigate"];
-  /** The pages already open when the panel mounts, as after it was closed and opened again. */
-  first?: PageStack;
-}) {
-  const [pages, setPages] = useState<PageStack>(first);
-  const [list, onList] = useState(freshList);
-  const [events, onEvents] = useState(freshEvents);
-  const [chosen, onChosen] = useState<number | null>(null);
-  const [memory, onMemory] = useState(FRESH_MEMORY);
-  const [open, setOpen] = useState(true);
-  useEventNavigation(props.source, chosen ?? 0, pages, setPages, open);
-  return open ? (
-    <MediaToolsPanel
-      {...props}
-      pages={pages}
-      onNavigate={(next, at) => {
-        setPages(next);
-        onNavigate(next, at);
-      }}
-      list={list}
-      onList={onList}
-      events={events}
-      onEvents={onEvents}
-      chosen={chosen}
-      onChosen={onChosen}
-      memory={memory}
-      onMemory={onMemory}
-      onClose={() => setOpen(false)}
-    />
-  ) : (
-    <button onClick={() => setOpen(true)}>Open media tools</button>
-  );
+/** Gives a paged list a viewport of ten rows in jsdom. */
+export function measureList() {
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(20);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(200);
 }
 
 /** A viewer of one lane showing `FRAME`, with the real File scope client over a recording socket. */
 export function mount(
-  props: Partial<PanelProps> = {},
-  /** A second lane showing `second`, a selection, the pages open when the panel mounts, and the frame of the first lane. */
+  props: Partial<Pick<PanelProps, "log" | "selectable" | "onWidth">> = {},
+  /** A second lane showing `second`, a selection and the frame of the first lane. */
   {
     second,
     selection = null,
-    first,
     frame = FRAME,
     leaves = {},
     unanswered: held = false,
@@ -128,7 +79,6 @@ export function mount(
   }: Partial<{
     second: typeof FRAME;
     selection: Selection;
-    first: PageStack;
     frame: typeof FRAME;
     /** Leaves the backend finds in objects beyond their score, confidence and motion, by object id and `group.path`. */
     leaves: { [id: string]: [string, LeafWire][] };
@@ -196,12 +146,14 @@ export function mount(
     });
     fields.receive({ ...message, type: "InspectedFields", objects });
   });
+  const selected: (string | null)[] = [];
   const source = {
     files,
     fields,
     shown: laneFrame,
     frameTime: (frame: number) => frame * 500_000,
     seek: vi.fn(),
+    select: (selection: Selection) => selected.push(selection?.entity ?? null),
   };
   const view: PlaybackView = {
     ...INITIAL_VIEW,
@@ -211,67 +163,66 @@ export function mount(
     shown: { sequenceId: 0, timestampUs: 0, periodUs: null },
     selection,
   };
-  // What the viewer would select after each step, and the keys that reach the viewer's own handlers.
-  const selected: (string | null)[] = [];
   const outside = vi.fn();
-  const panel = (playhead: number) => (
-    <div onKeyDown={outside}>
-      <div />
-      <Viewer
-        source={source}
-        first={first}
-        view={{
-          ...view,
-          lanes: lanes.states,
-          playhead,
-          shown: { sequenceId: playhead, timestampUs: 0, periodUs: null },
-        }}
-        canSeek
-        selectable
-        width={null}
-        onWidth={() => {}}
-        onNavigate={(next) => selected.push(topObject(next)?.entity ?? null)}
-        {...props}
-      />
-    </div>
-  );
-  const shown = render(panel(0));
+  function Viewer({ playhead }: { playhead: number }) {
+    const [memory, onMemory] = useState(FRESH_MEMORY);
+    const [open, setOpen] = useState(true);
+    const { panel } = useMediaTools(source, props.selectable ?? true, open, source);
+    return (
+      <div onKeyDown={outside}>
+        <button onClick={() => setOpen(!open)}>Toggle media tools</button>
+        <div />
+        {open && (
+          <MediaToolsPanel
+            {...panel}
+            source={source}
+            view={{
+              ...view,
+              lanes: lanes.states,
+              playhead,
+              shown: { sequenceId: playhead, timestampUs: 0, periodUs: null },
+            }}
+            canSeek
+            selectable
+            memory={memory}
+            onMemory={onMemory}
+            onClose={() => setOpen(false)}
+            {...props}
+          />
+        )}
+      </div>
+    );
+  }
+  const shown = render(<Viewer playhead={0} />);
   let playhead = 0;
   /** The frame on screen changes, as when the video plays. */
   const play = (next: typeof FRAME) => {
     sample = next;
     sampleNumber++;
-    shown.rerender(panel(++playhead));
+    shown.rerender(<Viewer playhead={++playhead} />);
   };
   const queries = () => sent.filter((message) => message.type === "FileQuery");
-  /** Lets the debounced request go and answers it. */
+  /** Answers with just the requested window of the matching rows, locating the cursor in the whole list. */
   const answer = (
     rows: FileRowWire[],
-    over: Partial<{
-      total: number;
-      matched: number;
-      offset: number;
-      located: Located | null;
-      data_revision: number;
-    }> = {},
+    { total = rows.length, data_revision }: { total?: number; data_revision?: number } = {},
   ) => {
     act(() => {
       vi.advanceTimersByTime(150);
     });
-    const request = (queries().at(-1) as { request: number }).request;
-    const { data_revision, ...page } = over;
+    const { request, offset, limit, locate } = queries().at(-1)!;
+    const row = rows.findIndex(({ id }) => id === locate);
     act(() =>
       files.receive(
         found(
           request,
           {
             kind: "Objects",
-            total: rows.length,
+            total,
             matched: rows.length,
-            offset: 0,
-            rows,
-            located: null,
-            ...page,
+            offset,
+            rows: rows.slice(offset, offset + limit),
+            located: locate === null ? null : { id: locate, row: row < 0 ? null : row },
           },
           { data_revision },
         ),
@@ -348,7 +299,7 @@ export function mount(
     status: (status: LaneStatusWire) => {
       lanes.setStatus(0, status);
       files.refresh();
-      shown.rerender(panel(playhead));
+      shown.rerender(<Viewer playhead={playhead} />);
     },
     sent,
     queries,
