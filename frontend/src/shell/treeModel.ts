@@ -206,13 +206,9 @@ export function treeOf(
  * The keys of the rows `allowed` lets through that the search leaves in: all of them without a query, else those whose
  * label and detail line contain it (case and surrounding spaces ignored), with what is inside a match and what a match
  * is inside.
- * Folds play no part.
+ * The parent keys mark which rows can expand, even while folded.
  */
-export function shownKeys(
-  rows: readonly TreeRow[],
-  allowed: (row: TreeRow) => boolean,
-  query: string,
-): Set<string> {
+function shownKeys(rows: readonly TreeRow[], allowed: (row: TreeRow) => boolean, query: string) {
   const needle = casefold(query.trim());
   const inMatch = new Set<string>();
   for (const row of rows) {
@@ -232,7 +228,7 @@ export function shownKeys(
     shown.add(info.key);
     if (parent) parents.add(parent);
   }
-  return shown;
+  return { shown, parents };
 }
 
 /**
@@ -245,7 +241,11 @@ export function visibleRows(
   showHidden: boolean,
   query: string,
 ): VisibleRow[] {
-  const allowed = shownKeys(tree, ({ omitted }) => showHidden || !omitted, query);
+  const { shown: allowed, parents } = shownKeys(
+    tree,
+    ({ omitted }) => showHidden || !omitted,
+    query,
+  );
   const left = new Set<string>();
   const shown: TreeRow[] = [];
   for (const row of tree) {
@@ -255,7 +255,10 @@ export function visibleRows(
       continue;
     }
     if (collapsed.has(row.info.key)) left.add(row.info.key);
-    shown.push(row);
+    // Keep the full tree for saved folds, but a row with only filtered children is a leaf here.
+    shown.push(
+      row.hasChildren && !parents.has(row.info.key) ? { ...row, hasChildren: false } : row,
+    );
   }
   const counts = new Map<string | null, number>();
   for (const row of shown) counts.set(row.parent, (counts.get(row.parent) ?? 0) + 1);
@@ -354,6 +357,6 @@ export function listedCount(tree: readonly TreeRow[], listed: readonly SectionId
 
 /** How many of `rows` Show hidden would add to the list of those the search leaves in: none while it is on. */
 export function filteredOut(rows: readonly TreeRow[], showHidden: boolean, query: string): number {
-  const allowed = shownKeys(rows, ({ omitted }) => showHidden || !omitted, query).size;
-  return shownKeys(rows, () => true, query).size - allowed;
+  const allowed = shownKeys(rows, ({ omitted }) => showHidden || !omitted, query).shown.size;
+  return shownKeys(rows, () => true, query).shown.size - allowed;
 }

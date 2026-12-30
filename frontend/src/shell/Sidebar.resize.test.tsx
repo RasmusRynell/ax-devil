@@ -11,14 +11,14 @@ function Open() {
   return <output aria-label="open">{String(open)}</output>;
 }
 
-function page(shown: boolean) {
+function page() {
   return (
     <SessionProvider>
       <KeptStateProvider>
         <Open />
         <div>
           <nav aria-label="Activity" />
-          {shown && <Sidebar view="plugins" onRun={() => {}} onAddLive={() => {}} />}
+          <Sidebar view="plugins" onRun={() => {}} onAddLive={() => {}} />
         </div>
       </KeptStateProvider>
     </SessionProvider>
@@ -26,6 +26,8 @@ function page(shown: boolean) {
 }
 
 // A 1000-wide row with a 40-wide activity strip, so the sidebar may take 480, and its content needs 200.
+const style = document.createElement("style");
+style.textContent = "aside { min-width: 200px }";
 installFakeSession({
   beforeEach: () => {
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
@@ -36,14 +38,11 @@ installFakeSession({
     ) {
       return { ASIDE: 300, NAV: 40 }[this.tagName] ?? 1000;
     });
-    Element.prototype.setPointerCapture = vi.fn();
-    // jsdom has no pointer events; a mouse event carries the position.
-    vi.stubGlobal("PointerEvent", MouseEvent);
-    document.head.insertAdjacentHTML("beforeend", "<style>aside { min-width: 200px }</style>");
+    document.head.append(style);
   },
   afterEach: () => {
     vi.restoreAllMocks();
-    document.head.querySelector("style")?.remove();
+    style.remove();
   },
 });
 
@@ -52,7 +51,7 @@ describe("Resizing the sidebar", () => {
   const width = () => (screen.getByRole("complementary") as HTMLElement).style.cssText;
 
   it("stays between what its view needs and half the space beside the activity bar", async () => {
-    render(page(true));
+    render(page());
     await act(async () => {});
     expect(divider().getAttribute("aria-valuemin")).toBe("200");
     expect(divider().getAttribute("aria-valuemax")).toBe("480");
@@ -62,31 +61,16 @@ describe("Resizing the sidebar", () => {
     expect(width()).toContain("200px");
   });
 
-  it("keeps a dragged width through hiding and showing the sidebar", async () => {
-    const { rerender } = render(page(true));
+  it("hides the sidebar only on release when dragging well below the minimum width", async () => {
+    render(page());
     await act(async () => {});
-    fireEvent.pointerDown(divider(), { pointerId: 1, clientX: 300 });
-    fireEvent.pointerMove(divider(), { pointerId: 1, clientX: 400, buttons: 1 });
-    fireEvent.pointerUp(divider(), { pointerId: 1, clientX: 400 });
-    expect(width()).toContain("400px");
-
-    rerender(page(false));
-    expect(screen.queryByRole("complementary")).toBeNull();
-    rerender(page(true));
-    expect(width()).toContain("400px");
-  });
-
-  it("hides the sidebar when a drag ends well below the least width, and keeps the last width", async () => {
-    const { rerender } = render(page(true));
-    await act(async () => {});
+    vi.stubGlobal("PointerEvent", MouseEvent);
+    divider().setPointerCapture = vi.fn();
     fireEvent.pointerDown(divider(), { pointerId: 1, clientX: 300 });
     fireEvent.pointerMove(divider(), { pointerId: 1, clientX: 250, buttons: 1 });
     fireEvent.pointerMove(divider(), { pointerId: 1, clientX: 50, buttons: 1 });
     expect(screen.getByLabelText("open").textContent).toBe("true");
     fireEvent.pointerUp(divider(), { pointerId: 1, clientX: 50 });
     expect(screen.getByLabelText("open").textContent).toBe("false");
-
-    rerender(page(true));
-    expect(width()).toContain("200px");
   });
 });

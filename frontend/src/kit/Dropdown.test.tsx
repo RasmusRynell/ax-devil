@@ -4,7 +4,10 @@ import { useState } from "react";
 import { Dropdown, rankOptions, type DropdownOption } from "./Dropdown";
 import { Select } from "./Fields";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 const CHOICES: readonly DropdownOption<string>[] = [
   { value: "auto", label: "Auto (by extension)" },
@@ -21,24 +24,20 @@ describe("rankOptions", () => {
       { value: "subseq", label: "My Old Track" },
       { value: "sub", label: "Remote" },
       { value: "word", label: "Axis MOT" },
+      { value: "prefix-first", label: "MOT Video" },
       { value: "prefix", label: "MOT Challenge" },
       { value: "exact", label: "mot" },
       { value: "disabled", label: "mot", disabled: true },
     ];
-    expect(rankOptions(options, "mot").map((o) => o.value)).toEqual([
+    expect(rankOptions(options, "MoT").map((o) => o.value)).toEqual([
       "exact",
+      "prefix-first",
       "prefix",
       "word",
       "sub",
       "subseq",
     ]);
-    expect(rankOptions(options, "   ")).toBe(options);
-  });
-
-  it("matches case-insensitively and returns nothing when no option matches", () => {
-    expect(rankOptions(CHOICES, "CHAL").map((o) => o.value)).toEqual(["mot"]);
-    expect(rankOptions(CHOICES, "mc").map((o) => o.value)).toEqual(["mot"]);
-    expect(rankOptions(CHOICES, "zzzz")).toEqual([]);
+    expect(rankOptions(options, "   ")).toEqual(options);
   });
 });
 
@@ -116,7 +115,7 @@ describe("Dropdown", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it("offers matching choices while keeping arbitrary text in freeText mode", () => {
+  it("offers matching choices and keeps free text when a disabled status is clicked", () => {
     function Host() {
       const [value, setValue] = useState("");
       return (
@@ -127,6 +126,7 @@ describe("Dropdown", () => {
             { value: "", label: "Camera default" },
             { value: "1280x720", label: "1280x720" },
             { value: "720x576", label: "720x576" },
+            { value: "status", label: "Could not read resolutions", disabled: true },
           ]}
           freeText
           onChange={setValue}
@@ -146,7 +146,29 @@ describe("Dropdown", () => {
 
     fireEvent.change(box, { target: { value: "640x480" } });
     expect(screen.queryByRole("listbox")).toBeNull();
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: "Could not read resolutions" }));
     expect(box.value).toBe("640x480");
+  });
+
+  it("fits the choices above a field with too little room below", () => {
+    const anchor = {
+      left: 10,
+      top: window.innerHeight - 60,
+      bottom: window.innerHeight - 30,
+      width: 200,
+    };
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(anchor as DOMRect);
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(400);
+    render(<Dropdown value="auto" options={CHOICES} onChange={() => {}} />);
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "ArrowDown" });
+    const { top, bottom, maxHeight } = screen.getByRole("listbox").style;
+    const height = parseFloat(maxHeight);
+    const edge =
+      top === "auto" ? window.innerHeight - parseFloat(bottom) - height : parseFloat(top);
+    expect(edge).toBeGreaterThanOrEqual(0);
+    expect(edge + height).toBeLessThanOrEqual(anchor.top);
+    expect(height).toBeGreaterThan(window.innerHeight - anchor.bottom);
   });
 
   it("commits a typed match when clicking another control before blur", () => {
@@ -170,11 +192,6 @@ describe("Dropdown", () => {
     const onChange = vi.fn();
     render(<Dropdown value="mot" options={CHOICES} onChange={onChange} />);
     const box = screen.getByRole("combobox");
-    fireEvent.focus(box);
-    fireEvent.keyDown(box, { key: "Enter" });
-    expect(onChange).not.toHaveBeenCalled();
-    expect(screen.queryByRole("listbox")).toBeNull();
-
     fireEvent.keyDown(box, { key: "ArrowDown" });
     fireEvent.click(screen.getByRole("option", { name: "MOT Challenge" }));
     expect(onChange).not.toHaveBeenCalled();

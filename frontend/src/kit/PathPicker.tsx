@@ -69,12 +69,17 @@ export function PathPicker({
   onCancel,
 }: Props) {
   const first = start ?? "";
-  const [folder, setFolder] = useState<string | undefined>(first || undefined);
+  // Undefined waits for the first place. Null means the user is still editing the path.
+  const [folder, setFolder] = useState<{ path: string; file?: string } | null | undefined>(
+    first ? { path: first } : undefined,
+  );
   const [listing, setListing] = useState<FolderListing | null>(null);
   const [places, setPlaces] = useState<readonly FolderPlace[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [text, setText] = useState(first);
   const [active, setActive] = useState(0);
+  // An edit after navigation takes precedence over the file named in the pasted path.
+  const nameEdited = useRef(false);
   const [fileName, setFileName] = useState(() => {
     if (!name) return "";
     const extension = extensions[0] ?? "";
@@ -83,12 +88,10 @@ export function PathPicker({
     const safe = safeFileName(hasExtension ? name.slice(0, -extension.length) : name, suffix);
     return hasExtension || !suffix ? safe : safe.slice(0, -suffix.length);
   });
-  // The name a typed file path ended in, which the folder it opens in then selects.
-  const wanted = useRef<string | null>(null);
   // The existing file the user was asked about; asking again returns it.
   const [replacing, setReplacing] = useState<string | null>(null);
-  // The path whose existence is being asked; an answer for any other is stale.
-  const asked = useRef<string | null>(null);
+  // Only the current check may choose a path, even if a later edit returns to the same name.
+  const asked = useRef<{ target: string } | null>(null);
   const [asking, setAsking] = useState(false);
   const id = useId();
   const nameField = useRef<HTMLDivElement>(null);
@@ -98,8 +101,9 @@ export function PathPicker({
     const request = new AbortController();
     list(undefined, request.signal).then(
       (found) => {
+        if (request.signal.aborted) return;
         setPlaces(found.places);
-        setFolder((current) => current ?? found.places[0]?.path);
+        setFolder((current) => (current === undefined ? found.places[0] : current));
       },
       (failure: unknown) => {
         if (!request.signal.aborted)
@@ -110,11 +114,11 @@ export function PathPicker({
   }, [list]);
 
   useEffect(() => {
-    if (folder === undefined) return;
+    if (!folder) return;
     const request = new AbortController();
-    list(folder, request.signal).then(
+    list(folder.path, request.signal).then(
       (found) => {
-        if (found.path === undefined) return;
+        if (request.signal.aborted || found.path === undefined) return;
         setListing(found);
         setText(found.path);
         setError(null);
@@ -123,11 +127,10 @@ export function PathPicker({
         if (request.signal.aborted) return;
         // A path that is a file, not a folder, or in save mode one not there yet: choose it by
         // opening its folder with its name ready.
-        const { folder: dir, name: file } = splitPath(folder ?? "");
+        const { folder: dir, name: file } = splitPath(folder.path);
         const notAFolder = failure instanceof FolderProblem && failure.notAFolder;
         if ((notAFolder ? mode !== "folder" : mode === "save") && dir && file) {
-          wanted.current = file;
-          setFolder(dir);
+          setFolder({ path: dir, file });
           return;
         }
         // No listing is left to act on while the error shows.
@@ -140,7 +143,8 @@ export function PathPicker({
 
   const wanting = (entry: { name: string }) =>
     extensions.length === 0 || extensions.some((one) => entry.name.toLowerCase().endsWith(one));
-  const shown = (listing?.entries ?? []).filter(
+  const here = listing !== null && listing.path === text;
+  const shown = (here ? listing.entries : []).filter(
     (entry) => entry.folder || (mode !== "folder" && wanting(entry)),
   );
   const rows = useRowWindow(shown.length, '[role="option"]');
@@ -151,19 +155,29 @@ export function PathPicker({
   const forget = () => {
     asked.current = null;
     setAsking(false);
+    setReplacing(null);
+  };
+  const changeName = (value: string) => {
+    if (value === fileName) return;
+    forget();
+    nameEdited.current = true;
+    setFileName(value);
+  };
+  const navigate = (path: string) => {
+    forget();
+    nameEdited.current = false;
+    setListing(null);
+    setFolder({ path });
   };
 
-  // A new listing starts on the file a typed path named, else on its first row.
+  // A new listing starts on the requested file, else on its first row.
   useEffect(() => {
-    const at = shown.findIndex((entry) => entry.name === wanted.current);
-    if (mode === "save" && wanted.current !== null) setFileName(wanted.current);
-    if (at >= 0) {
-      setActive(at);
-      rows.reveal(at);
-    } else setActive(0);
-    wanted.current = null;
-    setReplacing(null);
-    forget();
+    if (!listing) return;
+    const file = nameEdited.current ? fileName : folder?.file;
+    const at = file ? shown.findIndex((entry) => entry.name === file) : 0;
+    if (mode === "save" && file && !nameEdited.current) setFileName(file);
+    setActive(at);
+    if (at >= 0) rows.reveal(at);
     // `shown` follows the listing; only a new listing resets the row.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listing]);
@@ -180,29 +194,31 @@ export function PathPicker({
   const open = (index: number) => {
     const entry = shown[index];
     if (!entry || !listing?.path) return;
-    if (entry.folder) setFolder(join(listing.path, entry.name));
+    if (entry.folder) navigate(join(listing.path, entry.name));
     else if (mode === "save") {
-      setFileName(entry.name);
+      changeName(entry.name);
       void write(named(entry.name));
     } else choose(entry.name);
   };
   // Writing over a file asks first, in the Save button, which then reads Replace; the server says whether it is there.
   const write = async (file: string) => {
-    if (!listing?.path || asked.current) return;
+    if (!listing?.path) return;
     const target = join(listing.path, file);
+    if (asked.current?.target === target) return;
     if (replacing === file) return onChoose(target);
-    asked.current = target;
+    const check = { target };
+    asked.current = check;
     setAsking(true);
     setError(null);
     let there: boolean;
     try {
       there = await exists(target);
     } catch (failure) {
-      if (asked.current !== target) return;
+      if (asked.current !== check) return;
       forget();
       return setError(failure instanceof Error ? failure.message : String(failure));
     }
-    if (asked.current !== target) return;
+    if (asked.current !== check) return;
     forget();
     if (there) setReplacing(file);
     else onChoose(target);
@@ -226,7 +242,7 @@ export function PathPicker({
 
   const current = shown[active];
   const ready =
-    listing?.path !== undefined &&
+    here &&
     (mode === "folder" || (mode === "file" ? current && !current.folder : fileName.trim() !== ""));
   const ok = () => {
     if (!listing?.path) return;
@@ -246,7 +262,10 @@ export function PathPicker({
             : "Save"
       }
       onOk={ok}
-      onCancel={onCancel}
+      onCancel={() => {
+        forget();
+        onCancel();
+      }}
       busy={!ready || asking}
     >
       <DialogBody>
@@ -254,22 +273,26 @@ export function PathPicker({
           <Button
             icon="chevron-up"
             label="Up"
-            disabled={!listing?.parent}
-            onClick={() => listing?.parent && setFolder(listing.parent)}
+            disabled={!here || !listing.parent}
+            onClick={() => listing?.parent && navigate(listing.parent)}
           />
           <div className="min-w-0 flex-1">
             <TextField
               fill
               label={<span className="sr-only">Path</span>}
               value={text}
-              onChange={setText}
-              onEnter={() => setFolder(text.trim())}
+              onChange={(value) => {
+                forget();
+                setFolder(null);
+                setText(value);
+              }}
+              onEnter={() => navigate(text.trim())}
             />
           </div>
         </div>
         <ChipRow label="Places">
           {places.map((place) => (
-            <Chip key={place.path} onClick={() => setFolder(place.path)} title={place.path}>
+            <Chip key={place.path} onClick={() => navigate(place.path)} title={place.path}>
               {place.name}
             </Chip>
           ))}
@@ -295,7 +318,7 @@ export function PathPicker({
                 aria-selected={index === active}
                 onClick={() => {
                   setActive(index);
-                  if (mode === "save" && !entry.folder) setFileName(entry.name);
+                  if (mode === "save" && !entry.folder) changeName(entry.name);
                 }}
                 onDoubleClick={() => open(index)}
                 className="flex h-row cursor-pointer items-center gap-s border-l-edge border-transparent px-s hover:bg-hover aria-selected:border-accent aria-selected:bg-hover"
@@ -309,14 +332,7 @@ export function PathPicker({
         </div>
         {mode === "save" && (
           <div ref={nameField}>
-            <TextField
-              label="Name"
-              value={fileName}
-              onChange={(value) => {
-                forget();
-                setFileName(value);
-              }}
-            />
+            <TextField label="Name" value={fileName} onChange={changeName} />
           </div>
         )}
       </DialogBody>

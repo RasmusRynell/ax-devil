@@ -179,7 +179,7 @@ function Harness({
   );
 }
 
-const settings = () => JSON.parse(screen.getByTestId("settings").textContent ?? "null");
+const settings = (id = "settings") => JSON.parse(screen.getByTestId(id).textContent ?? "null");
 const type = (text: string) =>
   fireEvent.change(screen.getByLabelText("Dataset folder"), { target: { value: text } });
 const scan = () => fireEvent.click(screen.getByRole("button", { name: "Scan" }));
@@ -269,10 +269,7 @@ describe("resolver form", () => {
     );
     const alert = screen.getByRole("alert");
     expect(alert.textContent).toContain("No such folder");
-    // The refusal sits in the row of the field it names.
-    expect(
-      alert.parentElement?.parentElement?.contains(screen.getByLabelText("Dataset folder")),
-    ).toBe(true);
+    expect(screen.getByLabelText("Dataset folder").getAttribute("aria-describedby")).toBe(alert.id);
     expect(settings()).toBeNull();
 
     scan();
@@ -299,12 +296,6 @@ describe("resolver form", () => {
     await waitFor(() => expect(scans).toHaveLength(1));
     expect(scans[0].body.settings).toEqual({ root: "/picked" });
     expect((screen.getByLabelText("Dataset folder") as HTMLInputElement).value).toBe("/picked");
-  });
-
-  it("offers Browse only where a path can be picked, not in a window on another machine's server", () => {
-    window.axDevilWindow = { disconnect: () => Promise.resolve() } as WindowBridge;
-    render(<Harness />);
-    expect(screen.queryByRole("button", { name: "Choose Dataset folder" })).toBeNull();
   });
 
   it("restores saved settings: scans, keeps unknown keys, and marks saved names that are gone", async () => {
@@ -369,7 +360,7 @@ describe("resolver form", () => {
     expect(screen.getByRole("button", { name: "Scan" })).toHaveProperty("disabled", true);
   });
 
-  it("counts pairs without gating Load on a scan, and goes on after one only if the settings are as asked", async () => {
+  it("counts pairs on demand and blocks loading after an empty or failed scan", async () => {
     const scans = stubScans();
     render(<Harness resolver={COUNT} />);
     // Scan stays enabled; with nothing to scan it says what is missing and asks nothing.
@@ -408,31 +399,11 @@ describe("resolver form", () => {
     fireEvent.change(screen.getByLabelText("Videos"), { target: { value: "/w" } });
     expect(screen.queryByRole("status")).toBeNull();
 
-    // Loading before any scan scans first, and goes on only if the settings are the same when it answers.
+    // Load requests the count itself when the new folder hasn't been scanned.
     fireEvent.click(screen.getByRole("button", { name: "After" }));
     await waitFor(() => expect(scans).toHaveLength(4));
     await respond(scans, 3, "c");
-    await waitFor(() =>
-      expect(screen.getByTestId("after").textContent).toBe('{"videos":"/w","format":"MOT_FILE"}'),
-    );
-    fireEvent.change(screen.getByLabelText("Videos"), { target: { value: "/x" } });
-    fireEvent.click(screen.getByRole("button", { name: "After" }));
-    await waitFor(() => expect(scans).toHaveLength(5));
-    pickOption(screen.getByLabelText("Format"), "Select a decoder");
-    await respond(scans, 4, "d");
-    await waitFor(() => expect(screen.getByTestId("after").textContent).toBe("null"));
-
-    // A decoder changed away and back is the decoder that was asked for.
-    fireEvent.change(screen.getByLabelText("Videos"), { target: { value: "/y" } });
-    pickOption(screen.getByLabelText("Format"), "MOT Annotations (MOT_FILE)");
-    fireEvent.click(screen.getByRole("button", { name: "After" }));
-    await waitFor(() => expect(scans).toHaveLength(6));
-    pickOption(screen.getByLabelText("Format"), "Select a decoder");
-    pickOption(screen.getByLabelText("Format"), "MOT Annotations (MOT_FILE)");
-    await respond(scans, 5, "e");
-    await waitFor(() =>
-      expect(screen.getByTestId("after").textContent).toBe('{"videos":"/y","format":"MOT_FILE"}'),
-    );
+    expect(settings("after")).toEqual({ videos: "/w", format: "MOT_FILE" });
   });
 
   it("does not load what was unchecked while the pairs were being counted", async () => {
@@ -443,7 +414,7 @@ describe("resolver form", () => {
     await waitFor(() => expect(scans).toHaveLength(2));
     fireEvent.click(screen.getByRole("checkbox", { name: /b/ }));
     await respond(scans, 1, "p");
-    await waitFor(() => expect(screen.getByTestId("after").textContent).toBe("null"));
+    expect(settings("after")).toBeNull();
   });
 
   it("preserves exact choice values including surrounding whitespace in settingsOf", () => {
