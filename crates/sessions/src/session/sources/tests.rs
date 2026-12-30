@@ -13,6 +13,7 @@ fn read_from(folder: &Path) -> (Watch, PathBuf) {
     let overlay = folder.join("gt.txt");
     fs::write(&overlay, "one").unwrap();
     let new = NewOverlay {
+        slot: None,
         path: overlay.clone(),
         handler: None,
         label: None,

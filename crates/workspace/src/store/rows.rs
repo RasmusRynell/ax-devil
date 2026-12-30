@@ -300,6 +300,7 @@ mod tests {
         let with_lane = intake::video(
             &video,
             &[NewOverlay {
+                slot: None,
                 path: gt,
                 handler: None,
                 label: None,
@@ -350,7 +351,7 @@ mod tests {
         assert_eq!(pending_row.status, RowStatus::Pending);
         assert_eq!(broken_row.status, RowStatus::Unavailable(not_found));
         assert!(pending_row.entry.is_none() && broken_row.entry.is_none());
-        let first = ContentId::of_entry(&playlist.id, "MOT Challenge", "SEQ-01");
+        let first = ContentId::of_entry(&playlist.id, "mot_challenge", "SEQ-01");
         let mot_row = row(RowKind::Playlist, "MOT Challenge");
         assert_eq!(
             mot_row.entry,
@@ -379,11 +380,11 @@ mod tests {
             .hidden
             .insert(HiddenRef::Lane(first.clone(), "GT".into()), true);
         state.hidden.insert(
-            HiddenRef::Entry(ContentId::of_entry(&playlist.id, "MOT Challenge", "SEQ-02")),
+            HiddenRef::Entry(ContentId::of_entry(&playlist.id, "mot_challenge", "SEQ-02")),
             true,
         );
         state.hidden.insert(
-            HiddenRef::Entry(ContentId::of_entry(&playlist.id, "MOT Challenge", "SEQ-99")),
+            HiddenRef::Entry(ContentId::of_entry(&playlist.id, "mot_challenge", "SEQ-99")),
             true,
         );
         let hidden: Vec<_> = rows(&state).iter().map(|row| row.hidden).collect();

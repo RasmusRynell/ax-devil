@@ -112,6 +112,10 @@ async fn viewer_with_a_lane(backend: &Backend) -> (Viewer, common::Described) {
     let mut viewer = backend.viewer().await;
     viewer.open(&id.ticket(), None).await;
     let video = viewer.opened().await;
+    assert_eq!(
+        video.lanes[0].slot,
+        id.content.entries()[0].overlays[0].slot
+    );
     (viewer, video)
 }
 
@@ -145,14 +149,8 @@ async fn a_lane_reports_its_load_then_sends_its_maps_and_each_mapped_sample_once
  {
     let backend = Backend::start().await;
     let (mut viewer, video) = viewer_with_a_lane(&backend).await;
-    assert_eq!(
-        video.lanes,
-        [LaneInfo {
-            label: "gt".into(),
-            slot: "gt".into(),
-            source: Some(0),
-            policy: None,
-        }]
+    assert!(
+        matches!(video.lanes.as_slice(), [LaneInfo { label, source: Some(0), policy: None, .. }] if label == "gt")
     );
 
     // A lane sends nothing until it is subscribed.
@@ -255,18 +253,20 @@ async fn one_file_shown_twice_is_two_lanes_with_their_own_policies_on_one_source
     let mut viewer = backend.viewer().await;
     viewer.open(&id.ticket(), None).await;
     let video = viewer.opened().await;
+    let overlays = &id.content.entries()[0].overlays;
+    assert_ne!(overlays[0].slot, overlays[1].slot);
     assert_eq!(
         video.lanes,
         [
             LaneInfo {
                 label: "gt".into(),
-                slot: "gt".into(),
+                slot: overlays[0].slot.clone(),
                 source: Some(0),
                 policy: None,
             },
             LaneInfo {
                 label: "gt (2)".into(),
-                slot: "gt (2)".into(),
+                slot: overlays[1].slot.clone(),
                 source: Some(0),
                 policy: None,
             },
@@ -472,7 +472,7 @@ async fn an_onvif_lane_starts_by_time_switches_to_frame_and_the_workspace_keeps_
     };
     let kept = DocCommand::SetLaneMatching {
         item: content.item_id,
-        slot: "lane".into(),
+        slot: content.entry.overlays[0].slot.clone(),
         matching,
     };
     id.owner.command(Command::Content(kept)).unwrap();

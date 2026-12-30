@@ -19,6 +19,10 @@ handler: string | null,
  */
 label: string | null, 
 /**
+ * Omit for a new lane. An edit carries back the existing slot even when the file changes.
+ */
+slot?: string, 
+/**
  * Options handed to the decoder, checked against its form when the lane opens.
  */
 options: Record<string, unknown>, };

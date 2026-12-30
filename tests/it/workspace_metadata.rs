@@ -18,7 +18,8 @@ async fn all_accepted_metadata_remains_readable() {
     let resolver = LoadedPlugin::load(&manifest).unwrap().resolvers.remove(0);
     let handlers =
         handlers::Handlers::built_in().with_resolvers([resolver as Arc<dyn PlaylistResolver>]);
-    let item = workspace::intake::playlist("information", Settings::new(), &handlers).unwrap();
+    let item =
+        workspace::intake::playlist("information.information", Settings::new(), &handlers).unwrap();
     let backend = Backend::start_with(false, Plugins::fixed(handlers), |_| {}).await;
     let added = backend.add_item(item).await;
     let workspace::Content::Playlist(content) = &added.content else {

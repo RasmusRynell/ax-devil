@@ -28,6 +28,7 @@ fn video(path: &Path, overlay: &Path) -> Source {
             path: HostPath::new(overlay),
             handler: "ONVIF_XML".into(),
             label: "gate.xml".into(),
+            slot: "objects".into(),
             options,
         }],
     })
@@ -60,16 +61,13 @@ fn sample(dir: &Path, outside: &Path) -> Workspace {
         basis: None,
         ..MatchPolicy::default()
     };
-    inside
-        .recipe
-        .lane_matching
-        .insert("gate.xml".into(), policy);
+    inside.recipe.lane_matching.insert("objects".into(), policy);
     inside.recipe.derived.push(DerivedLane {
         slot: "iou".into(),
         label: "IoU".into(),
         handler: "acme_iou".into(),
         options: json!({"threshold": 0.5}).as_object().cloned().unwrap(),
-        lanes: [("truth".to_owned(), "gate.xml".to_owned())].into(),
+        lanes: [("truth".to_owned(), "objects".to_owned())].into(),
         video: true,
     });
     let elsewhere = item("b.mp4", video(outside, outside));
@@ -159,7 +157,7 @@ fn a_workspace_round_trips_with_paths_inside_its_folder_relative() {
                 broker_host: "broker.local".into(),
                 broker_port: 1883,
                 broker_user: "mqtt".into(),
-                broker_pass: Secret::new("literal-secret"),
+                broker_pass: Secret::new("$BROKER_PASSWORD"),
                 source_key: "com.axis.scene.frame.v1#1".into(),
             },
             extra_overlays: Vec::new(),
@@ -221,18 +219,18 @@ fn a_workspace_round_trips_with_paths_inside_its_folder_relative() {
         "a live stream keeps its matching under its one slot"
     );
     assert_eq!(
-        live["overlay"]["broker_pass"], "literal-secret",
-        "credentials are stored as entered"
+        live["overlay"]["broker_pass"], "$BROKER_PASSWORD",
+        "broker references stay unexpanded"
     );
     assert_eq!(live["kept"]["datahub"]["topic"], "kept.topic");
     assert!(json["items"][6].get("kept").is_none());
     // The route is written only when it is not the default, so a file from before it loads as Direct.
     assert_eq!(live["rtsp_route"], "web_api");
     assert!(json["items"][6].get("rtsp_route").is_none());
-    assert_eq!(json["version"], 2);
+    assert_eq!(json["version"], 3);
     assert_eq!(json["items"][0]["video"], "clips/a.mp4");
     assert_eq!(json["items"][0]["overlays"][0]["path"], "clips/a.xml");
-    assert_eq!(json["items"][0]["derived"][0]["lanes"]["truth"], "gate.xml");
+    assert_eq!(json["items"][0]["derived"][0]["lanes"]["truth"], "objects");
     assert!(
         json["items"][1].get("derived").is_none(),
         "a file without derived lanes loads as none, so none are written"
@@ -353,7 +351,7 @@ fn an_item_with_a_setting_the_format_does_not_know_is_kept_as_it_was() {
     let file = dir.path().join(format!("ws{SUFFIX}"));
     fs::write(
         &file,
-        json!({"version": 2, "name": null, "items": items}).to_string(),
+        json!({"version": 3, "name": null, "items": items}).to_string(),
     )
     .unwrap();
 
@@ -390,7 +388,7 @@ fn an_unreadable_item_without_a_label_is_named_by_its_kind_else_generically() {
     ]);
     fs::write(
         &file,
-        json!({"version": 2, "name": null, "items": items}).to_string(),
+        json!({"version": 3, "name": null, "items": items}).to_string(),
     )
     .unwrap();
 
@@ -411,7 +409,7 @@ fn an_unreadable_item_with_any_text_id_keeps_its_bookmarks_and_reviewed_marks() 
     let video = json!({"kind": "video", "id": "legacy-1", "label": "dup", "video": "a.mp4"});
     let document = |items: Value| {
         json!({
-            "version": 2, "name": "Legacy", "items": items,
+            "version": 3, "name": "Legacy", "items": items,
             "bookmarks": [bookmark_json("legacy-1", json!({}))],
             "reviewed": [{"item": "legacy-1", "entry": "e"}],
         })
@@ -451,7 +449,7 @@ fn a_file_the_format_forbids_fails_the_whole_load_naming_the_file() {
     let item = ItemId::generate().to_string();
     let playlist = json!({"kind": "playlist", "id": item, "label": "p", "resolver": "r"});
     let document = |extra: Value| {
-        let mut document = json!({"version": 2, "name": null, "items": [playlist]});
+        let mut document = json!({"version": 3, "name": null, "items": [playlist]});
         document
             .as_object_mut()
             .unwrap()
@@ -460,16 +458,17 @@ fn a_file_the_format_forbids_fails_the_whole_load_naming_the_file() {
     };
     let other = ItemId::generate().to_string();
     let texts = [
-        r#"{"version": 1, "name": null, "items": []}"#.to_owned(),
-        r#"{"version": "2", "name": null, "items": []}"#.to_owned(),
-        r#"{"version": 2.0, "name": null, "items": []}"#.to_owned(),
+        r#"{"version": 2, "name": null, "items": []}"#.to_owned(),
+        r#"{"version": 4, "name": null, "items": []}"#.to_owned(),
+        r#"{"version": "3", "name": null, "items": []}"#.to_owned(),
+        r#"{"version": 3.0, "name": null, "items": []}"#.to_owned(),
         r#"{"version": true, "name": null, "items": []}"#.to_owned(),
         r#"{"items": []}"#.to_owned(),
-        r#"{"version": 2, "items": []}"#.to_owned(),
-        r#"{"version": 2, "name": 7, "items": []}"#.to_owned(),
-        r#"{"version": 2, "name": null}"#.to_owned(),
-        r#"{"version": 2, "name": null, "items": {}}"#.to_owned(),
-        r#"{"version": 2, "name": null, "items": [], "x": NaN}"#.to_owned(),
+        r#"{"version": 3, "items": []}"#.to_owned(),
+        r#"{"version": 3, "name": 7, "items": []}"#.to_owned(),
+        r#"{"version": 3, "name": null}"#.to_owned(),
+        r#"{"version": 3, "name": null, "items": {}}"#.to_owned(),
+        r#"{"version": 3, "name": null, "items": [], "x": NaN}"#.to_owned(),
         document(json!({"items": [playlist, playlist]})),
         document(json!({"bookmarks": [
             bookmark_json(&item, json!({"id": item})),

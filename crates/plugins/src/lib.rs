@@ -22,7 +22,6 @@ mod manifest;
 mod program;
 mod records;
 mod registry;
-mod reserved;
 mod resolved;
 mod resolver;
 mod run;
@@ -48,11 +47,10 @@ pub use manifest::{
 };
 pub use program::Program;
 pub use registry::{Registry, RegistryError};
-pub use reserved::Reserved;
 pub use resolver::PluginResolver;
 pub use task::{PluginTask, TaskProgress};
 
-/// The plugin protocol version, the plugin API version: manifests must declare it and requests carry it.
+/// The plugin process protocol. Manifests declare it and requests carry it. Frontend modules have their own API.
 pub const PROTOCOL: u32 = 3;
 
 /// A plugin that loaded, with the handlers it provides.
@@ -170,9 +168,8 @@ impl Loaded {
 }
 
 /// Loads the plugins the registry file at `registry` lists. A broken registry, manifest or plugin never stops the
-/// app: it is reported in the result and the rest still load. `reserved` holds the ids the built-ins take; a plugin
-/// that repeats one, or an earlier plugin's, does not load.
-pub fn load(registry: &Path, reserved: &Reserved) -> Loaded {
+/// app: it is reported in the result and the rest still load. Only the first working manifest for an id loads.
+pub fn load(registry: &Path) -> Loaded {
     let registry = match Registry::read(registry) {
         Ok(registry) => registry,
         Err(error) => {
@@ -184,8 +181,7 @@ pub fn load(registry: &Path, reserved: &Reserved) -> Loaded {
     };
     let manifests = registry.manifests();
     let read: Vec<_> = manifests.iter().map(|path| Manifest::load(path)).collect();
-    let entries = reserved
-        .claim_in_order(read)
+    let entries = registry::claim_in_order(read)
         .zip(manifests)
         .enumerate()
         .map(|(index, (plugin, manifest))| Entry {

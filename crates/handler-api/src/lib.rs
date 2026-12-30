@@ -9,6 +9,7 @@ mod bundle;
 mod decoder;
 mod deriver;
 mod form;
+pub mod id;
 mod placement;
 mod refs;
 mod resolver;

@@ -55,11 +55,12 @@ export function AddVideoDialog({
   // An edited video keeps the overlays it has, even none; a new form starts with one blank row.
   const [entries, setEntries] = useState<readonly OverlayEntry[]>(() =>
     initial
-      ? initial.overlays.map(({ path, handler, label, options }, key) => ({
+      ? initial.overlays.map(({ path, handler, label, slot, options }, key) => ({
           key,
           path,
           picked: handler ?? "",
           label,
+          slot,
           options,
         }))
       : [blankEntry(0)],
@@ -130,6 +131,7 @@ export function AddVideoDialog({
           path: entry.path.trim(),
           handler: entry.picked,
           label: entry.label ?? null,
+          slot: entry.slot,
           options: settings[at],
         })),
       };

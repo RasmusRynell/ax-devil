@@ -4,11 +4,11 @@
 //!
 //! Parsing checks local file paths before returning what the user asked for; `run` decides what to start.
 
-use super::{Cli, Command, Global, OverlayOption, describe};
+use super::{Cli, Command, Global, OverlayOption, describe, names::Names};
 use api_types::handlers::{PluginSource, PluginStatus, PluginsInfo};
 use clap::{
     Arg, ArgAction, ArgMatches, CommandFactory, FromArgMatches, ValueHint,
-    builder::{PossibleValue, PossibleValuesParser},
+    builder::{PossibleValue, PossibleValuesParser, TypedValueParser},
     error::ErrorKind,
 };
 use foundation::UserError;
@@ -80,6 +80,10 @@ where
         if let Some(local) = matches.subcommand_matches("local") {
             attach_overlay_options(local, overlay_option)?;
         }
+    }
+    if let Some(Command::Live(live)) = &mut cli.command {
+        live.resolve_handlers(&Names::decoders(handlers))
+            .map_err(|why| usage_error(ErrorKind::InvalidValue, why))?;
     }
     Ok(cli)
 }
@@ -169,7 +173,7 @@ pub(super) fn handlers_listing(handlers: &Handlers, installed: &PluginsInfo) -> 
         .iter()
         .map(|decoder| {
             let spec = decoder.spec();
-            (spec.id.as_str(), decoder_line(spec))
+            (handler_api::id::qualified(&spec.id), decoder_line(spec))
         })
         .collect();
     let resolvers: Vec<_> = handlers
@@ -178,7 +182,7 @@ pub(super) fn handlers_listing(handlers: &Handlers, installed: &PluginsInfo) -> 
         .map(|resolver| {
             let spec = resolver.spec();
             (
-                spec.id.as_str(),
+                handler_api::id::qualified(&spec.id),
                 format!("{}: {}", spec.name, spec.description),
             )
         })
@@ -242,6 +246,7 @@ fn command(handlers: &Handlers) -> clap::Command {
 }
 
 fn playlist_command(handlers: &Handlers) -> clap::Command {
+    let names = Names::new(handlers.resolvers().iter().map(|r| r.spec().id.as_str()));
     clap::Command::new("playlist")
         .about("Open a playlist in a new Untitled workspace")
         .subcommand_required(true)
@@ -250,14 +255,19 @@ fn playlist_command(handlers: &Handlers) -> clap::Command {
             handlers
                 .resolvers()
                 .iter()
-                .map(|resolver| resolver_command(resolver.as_ref(), handlers)),
+                .map(|resolver| resolver_command(resolver.as_ref(), handlers, &names)),
         )
 }
 
 /// One resolver's subcommand: an argument per schema field.
-fn resolver_command(resolver: &dyn PlaylistResolver, handlers: &Handlers) -> clap::Command {
+fn resolver_command(
+    resolver: &dyn PlaylistResolver,
+    handlers: &Handlers,
+    names: &Names,
+) -> clap::Command {
     let spec = resolver.spec();
-    clap::Command::new(spec.id.clone())
+    clap::Command::new(handler_api::id::qualified(&spec.id).into_owned())
+        .aliases(names.alias(&spec.id).map(str::to_owned))
         .about(spec.description.clone())
         .args(
             spec.form
@@ -319,12 +329,16 @@ fn decoder_line(spec: &DecoderSpec) -> String {
     }
 }
 
-/// The decoder ids a handler argument accepts, each shown with its `Name - description` in `--help`.
-fn handler_parser(handlers: &Handlers) -> PossibleValuesParser {
-    PossibleValuesParser::new(handlers.decoders().iter().map(|decoder| {
+/// Turn both spellings into the registry id before validating the handler's options.
+fn handler_parser(handlers: &Handlers) -> impl TypedValueParser<Value = String> + use<> {
+    let names = Names::decoders(handlers);
+    let choices = PossibleValuesParser::new(handlers.decoders().iter().map(|decoder| {
         let spec = decoder.spec();
-        PossibleValue::new(spec.id.clone()).help(decoder_line(spec))
-    }))
+        PossibleValue::new(handler_api::id::qualified(&spec.id).into_owned())
+            .aliases(names.alias(&spec.id).map(str::to_owned))
+            .help(decoder_line(spec))
+    }));
+    choices.try_map(move |text| names.resolve(&text))
 }
 
 /// The `playlist` command that `matches`, the matches of the `playlist` subcommand, selected.
@@ -335,6 +349,7 @@ fn playlist_command_of(handlers: &Handlers, matches: &ArgMatches) -> Result<Comm
             "name a playlist resolver".to_string(),
         ));
     };
+    let id = handler_api::id::registered(id);
     let Some(resolver) = handlers.resolver(id) else {
         return Err(usage_error(
             ErrorKind::InvalidSubcommand,

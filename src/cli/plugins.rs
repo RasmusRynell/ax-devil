@@ -106,27 +106,20 @@ pub async fn run(command: PluginsCommand, plugins: Arc<Plugins>) -> Report {
             format!("Removed {id}; its files were left.")
         }),
         PluginsCommand::Check { id, file, options } => {
-            let info = plugins.info();
-            if provided_by_installed(&info, &id) {
-                check(&plugins.handlers(), &id, &file, options, &cancel)
-            } else {
-                failed(format!(
+            let handlers = plugins.handlers();
+            match super::names::Names::decoders(&handlers).resolve(&id) {
+                Ok(name) if name.contains('.') && handlers.decoder(&name).is_some() => {
+                    check(&handlers, &name, &file, options, &cancel)
+                }
+                Ok(_) => failed(format!(
                     "No installed plugin provides the decoder '{id}'; `ax-devil plugins list` shows what is installed"
-                ))
+                )),
+                Err(reason) => failed(reason),
             }
         }
     });
     job.await
         .unwrap_or_else(|error| failed(format!("The command stopped unexpectedly: {error}")))
-}
-
-/// Whether a loaded installed plugin lists the handler `id`.
-fn provided_by_installed(info: &PluginsInfo, id: &str) -> bool {
-    info.plugins.iter().any(|plugin| {
-        matches!(plugin.source, PluginSource::Installed { .. })
-            && matches!(&plugin.status, PluginStatus::Loaded { rows, .. }
-                if rows.iter().any(|row| row.skipped.is_none() && row.id == id))
-    })
 }
 
 /// The report of a change to the registry: `done` words the new state when it succeeded.

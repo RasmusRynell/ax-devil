@@ -17,7 +17,7 @@ use workspace::{
     Source, Unreadable, VideoRecipe, Workspace, WorkspaceItem,
 };
 
-const VERSION: u64 = 2;
+const VERSION: u64 = 3;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -56,6 +56,7 @@ struct VideoItem {
 struct DerivedDto {
     slot: String,
     label: String,
+    #[serde(with = "crate::handler")]
     handler: String,
     #[serde(default)]
     options: Settings,
@@ -68,8 +69,10 @@ struct DerivedDto {
 #[serde(deny_unknown_fields)]
 struct OverlayDto {
     path: String,
+    #[serde(with = "crate::handler")]
     decoder: String,
     label: String,
+    slot: String,
     #[serde(default)]
     options: Settings,
 }
@@ -80,6 +83,7 @@ struct PlaylistItem {
     kind: String,
     id: ItemId,
     label: String,
+    #[serde(with = "crate::handler")]
     resolver: String,
     #[serde(default)]
     settings: Settings,
@@ -197,7 +201,19 @@ fn value(dto: &impl Serialize) -> Value {
     serde_json::to_value(dto).expect("document types serialize to JSON")
 }
 
-fn write_item(item: &WorkspaceItem, base: Option<&Path>) -> Value {
+/// A local hand-off can carry login details in memory. Both on-disk destinations omit literal passwords.
+#[derive(Clone, Copy)]
+pub(crate) enum Destination<'a> {
+    File(Option<&'a Path>),
+    Recovery(Option<&'a Path>),
+    HandOff,
+}
+
+fn write_item(item: &WorkspaceItem, destination: Destination<'_>) -> Value {
+    let base = match destination {
+        Destination::File(folder) => folder,
+        Destination::Recovery(_) | Destination::HandOff => None,
+    };
     let Recipe {
         source,
         lane_matching,
@@ -228,6 +244,7 @@ fn write_item(item: &WorkspaceItem, base: Option<&Path>) -> Value {
                     path: written(&overlay.path, base),
                     decoder: overlay.handler.clone(),
                     label: overlay.label.clone(),
+                    slot: overlay.slot.clone(),
                     options: overlay.options.clone(),
                 })
                 .collect(),
@@ -243,18 +260,19 @@ fn write_item(item: &WorkspaceItem, base: Option<&Path>) -> Value {
             lane_matching,
             derived,
         }),
-        Source::Live(recipe) => value(&LiveItem::new(id, label, recipe, lane_matching)),
+        Source::Live(recipe) => value(&LiveItem::new(
+            id,
+            label,
+            recipe,
+            lane_matching,
+            destination,
+        )),
         Source::Unreadable(unreadable) => unreadable.raw.clone(),
     }
 }
 
-/// The document for `workspace`. `base` is the folder paths inside it are written relative to. `recovers` is only for
-/// recovery copies: the workspace file the copy belongs to, `Some(None)` for Untitled.
-pub(crate) fn to_document(
-    workspace: &Workspace,
-    base: Option<&Path>,
-    recovers: Option<Option<&Path>>,
-) -> Value {
+/// Only a regular file can use relative paths. A recovery copy records the file it belongs to, if any.
+pub(crate) fn to_document(workspace: &Workspace, destination: Destination<'_>) -> Value {
     let names: HashMap<ItemId, String> = workspace
         .items
         .iter()
@@ -264,7 +282,7 @@ pub(crate) fn to_document(
     let mut document = json!({
         "version": VERSION,
         "name": workspace.name,
-        "items": workspace.items.iter().map(|item| write_item(item, base)).collect::<Vec<_>>(),
+        "items": workspace.items.iter().map(|item| write_item(item, destination)).collect::<Vec<_>>(),
         "bookmarks": workspace.bookmarks.iter().map(|bookmark| value(&BookmarkDto {
             id: bookmark.id,
             item: name(bookmark.target.item),
@@ -282,7 +300,7 @@ pub(crate) fn to_document(
     if !workspace.view_state.is_empty() {
         document["view_state"] = json!(workspace.view_state);
     }
-    if let Some(recovers) = recovers {
+    if let Destination::Recovery(recovers) = destination {
         document["recovers"] = json!(recovers.map(|path| path.to_string_lossy()));
     }
     document
@@ -315,6 +333,7 @@ fn read_item(raw: Value, base: &Path) -> WorkspaceItem {
                         path: resolve(&overlay.path),
                         handler: overlay.decoder,
                         label: overlay.label,
+                        slot: overlay.slot,
                         options: overlay.options,
                     })
                     .collect(),
@@ -416,6 +435,13 @@ pub(crate) fn from_document(
     let mut ids = HashSet::new();
     let mut named = HashMap::new();
     for item in &items {
+        if let Source::Unreadable(unreadable) = &item.recipe.source
+            && crate::live::contains_literal_login(&unreadable.raw)
+        {
+            return Err(format!(
+                "{name} contains an unreadable live item with a password. Remove the password or use a $NAME reference."
+            ));
+        }
         let text = item_name(item);
         if !ids.insert(item.id) || named.insert(text.clone(), item.id).is_some() {
             return Err(format!("{name}: two items have the id {text}"));

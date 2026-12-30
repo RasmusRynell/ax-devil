@@ -118,6 +118,7 @@ impl Scene {
         let overlays: Vec<NewOverlay> = lanes
             .iter()
             .map(|lane| NewOverlay {
+                slot: Some((*lane).into()),
                 path: PathBuf::from(format!("/data/{key}/{lane}.txt")),
                 handler: Some("MOT_FILE".into()),
                 label: Some((*lane).into()),
@@ -261,7 +262,7 @@ impl Scene {
     pub(super) fn loaded(&mut self, key: &str, mut raw: serde_json::Value) -> ItemId {
         let id = self.register(key);
         raw["id"] = id.to_string().into();
-        let document = serde_json::json!({ "version": 2, "name": null, "items": [raw] });
+        let document = serde_json::json!({ "version": 3, "name": null, "items": [raw] });
         let workspace = workspace_files::from_json(&document)
             .unwrap_or_else(|reason| panic!("the scenario's item was refused: {reason}"));
         let [item] = <[WorkspaceItem; 1]>::try_from(workspace.items)

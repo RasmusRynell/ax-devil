@@ -12,6 +12,8 @@ export interface OverlayEntry {
   picked: string;
   /** The lane's name of an overlay already in an item, until the file changes. */
   label?: NewOverlayWire["label"];
+  /** The row keeps its slot when the user replaces its file. */
+  slot?: NewOverlayWire["slot"];
   /** Only the initial seed of the form for the decoder the row mounted with; the form owns the options after. */
   options?: NewOverlayWire["options"];
 }
@@ -25,8 +27,8 @@ export interface OverlayRead {
 export const fileName = (path: string) => path.trim().split(/[\\/]/).pop() ?? "";
 
 /**
- * The decoders that may read a file named `path`: those with no declared extension, and those whose lowercase
- * extension ends the file name. An extension with several dots (`.acme.dat`) may be the whole name; one with a single
+ * Automatic choices for `path` require a declared lowercase
+ * extension that ends the file name. An extension with several dots (`.acme.dat`) may be the whole name; one with a single
  * dot needs a name before it, as the backend's `matches_extension` has it. A file nothing reads has none, and the
  * user picks any decoder by hand.
  */
@@ -37,9 +39,7 @@ export function decodersFor(
   const name = fileName(path).toLowerCase();
   const reads = (extension: string) =>
     name.endsWith(extension) && (extension.split(".").length > 2 || name.length > extension.length);
-  return decoders.filter(
-    (decoder) => decoder.extensions.length === 0 || decoder.extensions.some(reads),
-  );
+  return decoders.filter((decoder) => decoder.extensions.some(reads));
 }
 
 /**

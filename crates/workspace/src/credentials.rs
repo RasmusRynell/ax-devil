@@ -7,7 +7,7 @@ use ts_rs::TS;
 
 /// A password or other secret. `Debug` prints `***` and there is no `Display`, so it cannot reach a log by accident.
 /// It is read from a request as typed, but serializes only when [`shareable`](Self::shareable) and fails otherwise,
-/// so a literal never reaches a client or a message. Only [`expose`](Self::expose) reads it, where it is saved or sent.
+/// so a literal never reaches the frontend. Only [`expose`](Self::expose) reads it for a connection or local launch.
 #[derive(Clone, Default, PartialEq, Eq, Deserialize, TS)]
 #[ts(type = "string", rename = "WireSecret")]
 pub struct Secret(String);
@@ -18,7 +18,7 @@ impl Secret {
         Self(value.into())
     }
 
-    /// The secret itself; call it only where it is written to a workspace file or sent to its host.
+    /// The secret itself, for authentication or hand-off to the local backend.
     pub fn expose(&self) -> &str {
         &self.0
     }

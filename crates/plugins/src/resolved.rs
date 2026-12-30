@@ -101,6 +101,7 @@ struct ChoiceIn {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PlaylistIn {
+    key: String,
     name: String,
     #[serde(default)]
     matches: Option<u64>,
@@ -113,6 +114,7 @@ struct PlaylistIn {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct EntryIn {
+    key: String,
     name: String,
     video: VideoIn,
     #[serde(default)]
@@ -278,6 +280,7 @@ impl<'a> Collected<'a> {
             self.budget.take(&playlist.metadata)?;
             self.printed += 1;
             self.playlists.push(ResolvedPlaylist {
+                key: playlist.key,
                 name: cut(&playlist.name),
                 entries: Vec::new(),
                 matches: playlist.matches,
@@ -342,13 +345,14 @@ impl<'a> Collected<'a> {
                 label: overlay.label,
                 slot: overlay.slot,
                 source: LaneSource::File(absolute("the overlay path", overlay.path)?),
-                handler: overlay.handler,
+                handler: handler_api::id::registered(&overlay.handler).to_owned(),
                 options: overlay.options,
                 metadata: overlay.metadata,
             });
         }
         self.printed += 1;
         let entry = ResolvedEntry {
+            key: entry.key,
             name: entry.name,
             video,
             overlays,
@@ -360,6 +364,7 @@ impl<'a> Collected<'a> {
             playlist.entries.push(entry);
         } else {
             self.playlists.push(ResolvedPlaylist {
+                key: "default".to_owned(),
                 name: fallback.to_owned(),
                 entries: vec![entry],
                 matches: None,

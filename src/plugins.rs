@@ -16,7 +16,7 @@ use grants::GrantStore;
 use handler_api::Settings;
 use handlers::{HandlerSet, Handlers};
 use info::{Installed, built_in_info, guest_frontends, installed_info};
-use plugins::{Manifest, PluginTask, Registry, Reserved};
+use plugins::{Manifest, PluginTask, Registry};
 use problems::log_new_problems;
 use seen::{Seen, Stamp};
 use std::{
@@ -33,47 +33,6 @@ const WATCH_POLL: Duration = Duration::from_secs(1);
 
 /// The most [`WATCH_POLL`]s between two retries of a failed plugin whose files did not change.
 const MAX_RETRY_WAIT: u32 = 30;
-
-/// The ids a plugin may not take: every built-in's plugin id, and every built-in decoder's, deriver's and
-/// resolver's handler id.
-pub fn reserved(handlers: &Handlers) -> Reserved {
-    Reserved {
-        plugins: handlers
-            .decoders()
-            .iter()
-            .map(|decoder| decoder.spec().plugin.clone())
-            .chain(
-                handlers
-                    .derivers()
-                    .iter()
-                    .map(|deriver| deriver.spec().plugin.clone()),
-            )
-            .chain(
-                handlers
-                    .resolvers()
-                    .iter()
-                    .map(|resolver| resolver.spec().plugin.clone()),
-            )
-            .collect(),
-        handlers: handlers
-            .decoders()
-            .iter()
-            .map(|decoder| decoder.spec().id.clone())
-            .chain(
-                handlers
-                    .derivers()
-                    .iter()
-                    .map(|deriver| deriver.spec().id.clone()),
-            )
-            .chain(
-                handlers
-                    .resolvers()
-                    .iter()
-                    .map(|resolver| resolver.spec().id.clone()),
-            )
-            .collect(),
-    }
-}
 
 /// What one load of the plugins made besides the handlers: the listing, the tasks and the folders of the views.
 struct Current {
@@ -244,9 +203,9 @@ impl Plugins {
 
     /// Installs the plugin in the folder, or at the manifest file, `path`, and loads it. Blocking.
     pub fn install(&self, path: &Path) -> Result<Arc<PluginsInfo>, UserError> {
-        self.change("", |installed, reserved| {
+        self.change("", |installed| {
             installed
-                .install(path, reserved)
+                .install(path)
                 .map(|_| true)
                 .map_err(|error| invalid(path, &error))
         })
@@ -257,7 +216,7 @@ impl Plugins {
     pub fn remove(&self, target: &str) -> Result<Arc<PluginsInfo>, UserError> {
         let before = self.info();
         let mut removed_manifest = None;
-        let after = self.change(target, |installed, _| {
+        let after = self.change(target, |installed| {
             if let Some(index) = installed.find(target).map_err(ambiguous)? {
                 removed_manifest = installed.manifests().into_iter().nth(index);
             }
@@ -283,13 +242,13 @@ impl Plugins {
         target: &str,
         path_of: impl FnOnce(&Path) -> PathBuf,
     ) -> Result<Arc<PluginsInfo>, UserError> {
-        self.change_inner(target, |installed, reserved| {
+        self.change_inner(target, |installed| {
             let Some(index) = installed.find(target).map_err(ambiguous)? else {
                 return Ok(None);
             };
             let path = path_of(&installed.manifests()[index]);
             installed
-                .update(index, &path, reserved)
+                .update(index, &path)
                 .map(|manifest| Some(Some(manifest.folder().to_path_buf())))
                 .map_err(|error| invalid(&path, &error))
         })
@@ -304,7 +263,7 @@ impl Plugins {
         values: Settings,
         merge: bool,
     ) -> Result<Arc<PluginsInfo>, UserError> {
-        self.change(target, |installed, _| {
+        self.change(target, |installed| {
             let Some(index) = installed.find(target).map_err(ambiguous)? else {
                 return Ok(false);
             };
@@ -357,17 +316,15 @@ impl Plugins {
     fn change(
         &self,
         target: &str,
-        edit: impl FnOnce(&mut Registry, &Reserved) -> Result<bool, UserError>,
+        edit: impl FnOnce(&mut Registry) -> Result<bool, UserError>,
     ) -> Result<Arc<PluginsInfo>, UserError> {
-        self.change_inner(target, |installed, reserved| {
-            Ok(edit(installed, reserved)?.then_some(None))
-        })
+        self.change_inner(target, |installed| Ok(edit(installed)?.then_some(None)))
     }
 
     fn change_inner(
         &self,
         target: &str,
-        edit: impl FnOnce(&mut Registry, &Reserved) -> Result<Option<Option<PathBuf>>, UserError>,
+        edit: impl FnOnce(&mut Registry) -> Result<Option<Option<PathBuf>>, UserError>,
     ) -> Result<Arc<PluginsInfo>, UserError> {
         let registry = self.registry.as_ref().map_err(|reason| {
             UserError::new(
@@ -380,7 +337,7 @@ impl Plugins {
             .map_err(|error| UserError::new(ErrorCode::PluginInvalid, error.to_string()))?;
         let mut installed = Registry::read(registry)
             .map_err(|error| UserError::new(ErrorCode::PluginInvalid, error.to_string()))?;
-        let Some(rotated) = edit(&mut installed, &reserved(&self.built_in))? else {
+        let Some(rotated) = edit(&mut installed)? else {
             return Err(UserError::new(
                 ErrorCode::UnknownHandler,
                 format!("No installed plugin matches '{target}'"),
@@ -415,7 +372,7 @@ impl Plugins {
             stamp: Stamp::of(registry),
             ..Seen::default()
         };
-        let loaded = plugins::load(registry, &reserved(&self.built_in));
+        let loaded = plugins::load(registry);
         let Installed {
             plugins: installed,
             tasks,

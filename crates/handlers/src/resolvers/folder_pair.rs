@@ -114,6 +114,7 @@ impl PlaylistResolver for FolderPairResolver {
         let entries: Vec<_> = discover(videos_dir, overlays_dir, cancel)?
             .into_iter()
             .map(|pair| ResolvedEntry {
+                key: pair.name.clone(),
                 overlays: vec![OverlayRef {
                     label: pair.name.clone(),
                     slot: "overlay".to_owned(),
@@ -144,6 +145,7 @@ impl PlaylistResolver for FolderPairResolver {
         }
         Ok(ResolvedPlaylists {
             playlists: vec![ResolvedPlaylist {
+                key: self.spec.id.clone(),
                 name: self.spec.name.clone(),
                 matches: Some(entries.len() as u64),
                 sequence_groups: None,

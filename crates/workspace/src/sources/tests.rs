@@ -19,6 +19,7 @@ fn a_video_item_watches_its_overlay_files_and_not_the_video() {
     let folder = tempfile::tempdir().unwrap();
     let (video_file, overlay_file) = (folder.path().join("a.mp4"), folder.path().join("gt.txt"));
     let overlay = NewOverlay {
+        slot: None,
         path: overlay_file.clone(),
         handler: None,
         label: None,
@@ -79,6 +80,7 @@ fn a_file_that_appears_while_the_item_is_read_is_a_change_and_a_recipe_with_no_p
     let folder = tempfile::tempdir().unwrap();
     let (video_file, overlay_file) = (folder.path().join("a.mp4"), folder.path().join("gt.txt"));
     let overlay = NewOverlay {
+        slot: None,
         path: overlay_file.clone(),
         handler: None,
         label: None,

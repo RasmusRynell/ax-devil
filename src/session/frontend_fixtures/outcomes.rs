@@ -117,10 +117,12 @@ pub(super) fn resolved(key: &str, groups: Groups) -> ResolvedPlaylists {
     let playlists = groups
         .iter()
         .map(|(name, members)| ResolvedPlaylist {
+            key: (*name).into(),
             name: (*name).into(),
             entries: members
                 .iter()
                 .map(|(entry, lanes)| ResolvedEntry {
+                    key: (*entry).into(),
                     name: (*entry).into(),
                     video: VideoRef::File(PathBuf::from(format!("/data/{key}/{entry}"))),
                     overlays: overlays(key, lanes),
@@ -146,7 +148,7 @@ pub(super) fn overlays(key: &str, lanes: &[&str]) -> Vec<OverlayRef> {
         .iter()
         .map(|lane| OverlayRef {
             label: (*lane).into(),
-            slot: (*lane).into(),
+            slot: if lane.is_empty() { "unnamed" } else { lane }.to_string(),
             source: workspace::LaneSource::File(PathBuf::from(format!("/data/{key}/{lane}.txt"))),
             handler: "MOT_FILE".into(),
             options: mot_options(),

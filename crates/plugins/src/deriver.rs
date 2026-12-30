@@ -21,7 +21,7 @@ impl PluginDeriver {
     /// The deriver for `handler`, which `program`'s plugin declares.
     pub fn new(program: Arc<Program>, handler: &DerivedLaneHandler) -> Self {
         let spec = DeriverSpec {
-            id: handler.id.clone(),
+            id: program.manifest().qualified(&handler.id),
             plugin: program.manifest().id.clone(),
             name: handler.name.clone(),
             description: handler.description.clone(),

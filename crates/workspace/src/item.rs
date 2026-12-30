@@ -43,7 +43,7 @@ impl VideoRecipe {
                 })?;
             overlays.push(OverlayRef {
                 label: overlay.label.clone(),
-                slot: overlay.label.clone(),
+                slot: overlay.slot.clone(),
                 source: LaneSource::File(path.to_path_buf()),
                 handler: overlay.handler.clone(),
                 options,
@@ -76,6 +76,8 @@ pub struct OverlayRecipe {
     pub handler: String,
     /// The lane's name, unique within the video.
     pub label: String,
+    /// Persistent identity for matching and derived inputs, independent of the file and label.
+    pub slot: String,
     /// Options handed to the decoder, checked against its form when the recipe was made.
     pub options: Settings,
 }
@@ -172,13 +174,12 @@ impl WorkspaceItem {
 }
 
 impl Recipe {
-    /// The name an item of this recipe has when the user gave it none: the resolver id of a playlist, the file name of
-    /// a video, the host of a live stream and the kind the file gave an unreadable item.
+    /// An unnamed item shows its local resolver id, video file name, live host or unreadable item's kind.
     pub fn default_name(&self) -> String {
         match &self.source {
             Source::Live(recipe) => recipe.default_name(),
             Source::Video(video) => file_name(video.video.as_path()),
-            Source::Playlist(playlist) => playlist.resolver.clone(),
+            Source::Playlist(playlist) => handler_api::id::local(&playlist.resolver).to_owned(),
             Source::Unreadable(unreadable) => unreadable
                 .raw
                 .get("kind")
@@ -209,9 +210,8 @@ impl Recipe {
     /// Cancellation is polled between files and overlays and once more after the work, so a cancelled attempt
     /// returns [`Interrupt::Cancelled`] and never a Content.
     ///
-    /// A playlist recipe asks its resolver for playlists, numbers repeated playlist and entry names, then checks
-    /// that the lane names within each entry are unique, since they are the identity of lanes. Resolving twice gives
-    /// the same ids. What the resolver or those checks refuse reads `Playlist resolver '<id>' failed: <why>`.
+    /// A playlist recipe resolves by stable keys. Labels can repeat across entries or playlists.
+    /// A lane slot identifies the same input across entries.
     ///
     /// A live recipe is checked like one just entered, then its `$NAME` references are expanded from `env`.
     /// Nothing is connected to; the viewer does that.
@@ -480,6 +480,7 @@ mod tests {
             path: HostPath::new(&xml),
             handler: "ONVIF_XML".into(),
             label: "a.xml".into(),
+            slot: "input".into(),
             options: serde_json::from_str(options).unwrap(),
         };
         let error = resolve(Source::Video(VideoRecipe {

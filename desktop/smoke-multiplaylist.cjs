@@ -34,10 +34,10 @@ const MANIFEST = {
 const SCRIPT = `import json, sys
 
 json.loads(sys.stdin.readline())
-for run in ("Run", "Run"):
-    print(json.dumps({"playlist": {"name": run}}), flush=True)
+for run in ("morning", "evening"):
+    print(json.dumps({"playlist": {"key": run, "name": "Run"}}), flush=True)
     for name in ("A", "B"):
-        print(json.dumps({"entry": {"name": name, "video": {"file": ${JSON.stringify(VIDEO)}}}}), flush=True)
+        print(json.dumps({"entry": {"key": name, "name": name, "video": {"file": ${JSON.stringify(VIDEO)}}}}), flush=True)
 `;
 
 module.exports.multiplaylist = async (window) => {

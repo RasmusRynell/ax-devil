@@ -32,7 +32,7 @@ impl PluginDecoder {
         let input_mode = handler.input;
         let live = input_mode == InputMode::Stream && handler.bases.contains(&MatchBasis::Time);
         let spec = Spec {
-            id: handler.id.clone(),
+            id: program.manifest().qualified(&handler.id),
             plugin: program.manifest().id.clone(),
             name: handler.name.clone(),
             extensions: handler.extensions.clone(),

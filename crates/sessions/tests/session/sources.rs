@@ -24,6 +24,7 @@ fn with_overlay(dir: &Path) -> (WorkspaceItem, std::path::PathBuf) {
     fs::write(&video_file, "x").unwrap();
     fs::write(&overlay_file, "").unwrap();
     let overlay = NewOverlay {
+        slot: None,
         path: overlay_file.clone(),
         handler: None,
         label: None,

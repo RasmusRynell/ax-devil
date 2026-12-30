@@ -22,7 +22,7 @@ const decoder = (handler: string, ...extensions: string[]): DecoderInfo => ({
 
 installFakeSession();
 
-it("picks the decoders that may read the file: no extensions, or an extension ending its name", () => {
+it("only suggests decoders with a matching extension and leaves explicit-only choices out", () => {
   const decoders = [
     decoder("JSONL", ".jsonl"),
     decoder("ACME", ".acme.jsonl"),
@@ -32,14 +32,13 @@ it("picks the decoders that may read the file: no extensions, or an extension en
   ];
   const handlers = (path: string) => decodersFor(decoders, path).map((one) => one.handler);
 
-  expect(handlers("/data/run.ACME.jsonl")).toEqual(["JSONL", "ACME", "ANY"]);
-  expect(handlers("C:\\data\\gt.txt")).toEqual(["MOT", "ANY"]);
-  expect(handlers("/data/notes.mp3")).toEqual(["ANY"]);
-  expect(handlers("/data/.txt")).toEqual(["ANY"]);
+  expect(handlers("/data/run.ACME.jsonl")).toEqual(["JSONL", "ACME"]);
+  expect(handlers("C:\\data\\gt.txt")).toEqual(["MOT"]);
+  expect(handlers("/data/notes.mp3")).toEqual([]);
+  expect(handlers("/data/.txt")).toEqual([]);
   // A compound extension may be the whole name, as in the backend; a single one needs a name before it.
-  expect(handlers("/data/.tar.gz")).toEqual(["TAR", "ANY"]);
-  expect(handlers("/data/A.TAR.GZ")).toEqual(["TAR", "ANY"]);
-  expect(decodersFor(decoders.slice(0, 4), "/data/notes.mp3")).toEqual([]);
+  expect(handlers("/data/.tar.gz")).toEqual(["TAR"]);
+  expect(handlers("/data/A.TAR.GZ")).toEqual(["TAR"]);
 });
 
 const reply = (status: number, json: unknown) => ({
@@ -377,7 +376,7 @@ it("edits a video: the form starts from the item, and Save replaces that item wi
         initial={{
           path: "/a.mp4",
           label: "Gate",
-          overlays: [{ path: "/gt.txt", handler: "MOT", label: "gt", options: {} }],
+          overlays: [{ path: "/gt.txt", handler: "MOT", label: "gt", slot: "truth", options: {} }],
         }}
         onClose={() => {}}
       />
@@ -395,6 +394,7 @@ it("edits a video: the form starts from the item, and Save replaces that item wi
   expect([name.selectionStart, name.selectionEnd]).toEqual([0, 4]);
 
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Door" } });
+  await overlay("/revised.txt");
   fireEvent.click(screen.getByRole("button", { name: "Add overlay" }));
   await waitFor(() => expect(waits(screen.getByRole("button", { name: "Save" }))).toBe(false));
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -413,7 +413,7 @@ it("edits a video: the form starts from the item, and Save replaces that item wi
             type: "Video",
             path: "/a.mp4",
             label: "Door",
-            overlays: [{ path: "/gt.txt", handler: "MOT", label: "gt" }],
+            overlays: [{ path: "/revised.txt", handler: "MOT", label: null, slot: "truth" }],
           },
         },
       },

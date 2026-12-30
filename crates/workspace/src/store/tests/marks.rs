@@ -26,7 +26,7 @@ fn a_playlist_listing_its_entries_in_another_order_keeps_each_mark_on_its_entry(
         let command = BookmarkCommand::Add {
             id: BookmarkId::generate(),
             item: id,
-            entry: ContentId::of_entry(&id, "MOT Challenge", entry),
+            entry: ContentId::of_entry(&id, "mot_challenge", entry),
             frame,
             time: MediaTime::from_us(120_000),
         };

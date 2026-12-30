@@ -219,13 +219,18 @@ mod tests {
             .and_then(|rest| rest.strip_suffix("/index.js"))
             .expect("a frontend address carries the plugin's token");
         assert!(test.state.plugins.frontend_root(token).is_some());
-        assert!(test.state.plugins.task("derived-count").is_some());
+        assert!(
+            test.state
+                .plugins
+                .task("derived-demo.derived-count")
+                .is_some()
+        );
 
         let code_hash = || {
             test.state
                 .plugins
                 .handlers()
-                .deriver("derived-union")
+                .deriver("derived-demo.derived-union")
                 .unwrap()
                 .code_hash()
         };

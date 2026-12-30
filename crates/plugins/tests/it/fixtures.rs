@@ -398,7 +398,8 @@ fn a_resolve_that_breaks_the_rules_fails_naming_the_line_and_a_failing_plugin_le
     let folder = tempfile::tempdir().expect("folder");
     let video = folder.path().join("v/1.mp4");
     let print = |name: &str, file: &Path, exit: i32| {
-        let line = serde_json::json!({"entry": {"name": name, "video": {"file": file}}});
+        let line =
+            serde_json::json!({"entry": {"key": name, "name": name, "video": {"file": file}}});
         std::fs::write(folder.path().join("reply.jsonl"), format!("{line}\n")).unwrap();
         let script = format!("cat >/dev/null; cat \"$1\"; exit {exit}");
         scripted(folder.path(), &script, "reply.jsonl")
