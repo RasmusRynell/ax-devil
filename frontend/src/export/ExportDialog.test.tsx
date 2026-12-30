@@ -64,14 +64,15 @@ function open(view = VIEW, only?: number) {
   const sent: ClientMessage[] = [];
   const jobs = new ExportJobs((message) => sent.push(message));
   const onClose = vi.fn();
-  const dialog = (current: PlaybackView) => (
+  const dialog = (current: PlaybackView, owner = jobs) => (
     <AccessContext.Provider value={{ owner: true }}>
-      <ExportDialog jobs={jobs} view={current} name="clip.mp4" only={only} onClose={onClose} />
+      <ExportDialog jobs={owner} view={current} name="clip.mp4" only={only} onClose={onClose} />
     </AccessContext.Provider>
   );
-  const { rerender } = render(dialog(view));
+  const { rerender, unmount } = render(dialog(view));
   const exported = () => sent.filter((message) => message.type === "Export");
-  return { sent, jobs, onClose, exported, update: (next: PlaybackView) => rerender(dialog(next)) };
+  const update = (next: PlaybackView, owner?: ExportJobs) => rerender(dialog(next, owner));
+  return { sent, jobs, onClose, exported, update, unmount };
 }
 
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
@@ -166,12 +167,21 @@ describe("export dialog", () => {
       });
     const [dpm, hidden, gt] = VIEW.lanes;
     const ready = { ...gt, status: READY };
-    const { exported, update } = open({ ...VIEW, lanes: [dpm, hidden, ready] });
+    const both = { ...VIEW, lanes: [dpm, hidden, ready] };
+    const { exported, update, sent } = open(both);
     press("Export");
     update({ ...VIEW, lanes: [{ ...dpm, catalogExpiry: "evicted" }, hidden, ready] });
     await act(async () => choose("/out/partial.mp4"));
     expect(exported()).toEqual([]);
     expect(screen.getByRole("alert").textContent).toContain("DPM");
+
+    // A different playlist entry can have the very same lane slots and source indices.
+    update(both);
+    press("Export");
+    update(both, new ExportJobs((message) => sent.push(message)));
+    await act(async () => choose("/out/previous.mp4"));
+    expect(exported()).toEqual([]);
+    expect(screen.getByRole("alert").textContent).toContain("video");
 
     // On retry only GT is available. Use its newest revision without adding DPM when it recovers.
     const message = "Render catalogs are still loading.";
@@ -238,11 +248,17 @@ describe("export dialog", () => {
     expect(exported()).toMatchObject([{ lanes: [{ lane: 1 }] }]);
   });
 
-  it("closes from Cancel or Escape before the export starts", () => {
-    const { onClose } = open();
+  it("closes from Cancel or Escape and ignores a path returned after closing", async () => {
+    const { onClose, exported, unmount } = open();
     press("Cancel");
     escape();
     expect(onClose).toHaveBeenCalledTimes(2);
+    chosen = "/out/closed.mp4";
+    await act(async () => {
+      press("Export");
+      unmount();
+    });
+    expect(exported()).toEqual([]);
   });
 
   it("exports the frame on screen as a PNG when the playhead is elsewhere", async () => {

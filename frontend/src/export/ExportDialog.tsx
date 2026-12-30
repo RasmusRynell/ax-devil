@@ -1,4 +1,11 @@
-import { useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import {
   MAX_EXPORT_CATALOGS,
@@ -181,8 +188,13 @@ export function ExportDialog({
   onClose: () => void;
 }) {
   const status = useSyncExternalStore(jobs.subscribe, jobs.getSnapshot);
-  const latest = useRef(view);
-  latest.current = view;
+  const latest = useRef<{ jobs: ExportJobs; view: PlaybackView } | null>(null);
+  useLayoutEffect(() => {
+    latest.current = { jobs, view };
+    return () => {
+      latest.current = null;
+    };
+  }, [jobs, view]);
   const pick = usePickPath();
   const offered = (lanes: PlaybackView["lanes"]) =>
     choicesOf(lanes).filter((choice) => only === undefined || choice.lane === only);
@@ -237,10 +249,14 @@ export function ExportDialog({
       const source = (picked[0]?.label ?? name).split("/").filter(Boolean).pop() || name;
       const stem = source.replace(/\.[^.]*$/, "") || source;
       const chosen = await pick?.(exportFile(`${stem}.${kind}`, kind));
-      if (!chosen) return;
+      if (!chosen || !latest.current) return;
+      if (latest.current.jobs !== jobs)
+        throw new Error(
+          "The video changed while choosing a file. Check the selection and try again.",
+        );
       const target = withExtension(chosen, kind);
       // Loading lanes can become ready, and selected ones can disappear while the picker is open.
-      const current = latest.current;
+      const current = latest.current.view;
       const available = new Map(offered(current.lanes).map(({ lane, wire }) => [lane, wire]));
       const lanes = picked.map(({ lane, label }) => {
         const wire = available.get(lane);
