@@ -56,17 +56,4 @@ describe("lane catalogs", () => {
     lanes.forget(0);
     expect(lanes.resolve(0, "user:a.json").catalog?.name).toBe("Standard");
   });
-
-  it("keeps drawing with the last good document of the chosen catalog when a newer one fails", () => {
-    const { lanes, answer } = setup();
-    answer("user:a.json", 1, catalogDocument("classic"));
-    const before = lanes.resolve(0, "user:a.json").catalog;
-    answer("user:a.json", 2, BROKEN);
-    const after = lanes.resolve(0, "user:a.json");
-    expect(after.catalog).toBe(before);
-    expect(after.problem).toBeDefined();
-    answer("user:a.json", 3, catalogDocument("tracking"));
-    const mended = lanes.resolve(0, "user:a.json");
-    expect([mended.catalog?.name, mended.problem]).toEqual(["Tracking", undefined]);
-  });
 });

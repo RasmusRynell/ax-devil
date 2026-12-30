@@ -215,8 +215,8 @@ impl<I: Incoming> Live<'_, I> {
                 self.viewer.set_policy(revision, self.matching, subscribed);
                 Ok(())
             }
-            Some(Ok(ClientMessage::Catalog { id })) => {
-                self.catalogs.ask(id);
+            Some(Ok(ClientMessage::Catalog { id, replace })) => {
+                self.catalogs.ask(id, replace.as_deref());
                 Ok(())
             }
             Some(Ok(

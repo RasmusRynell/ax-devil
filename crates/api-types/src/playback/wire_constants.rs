@@ -79,4 +79,8 @@ constants! {
     MATCH_RETAINED: u8 = MatchKind::Retained as u8;
     /// Upper bound of `data_ahead + data_behind + 1` in a Want.
     MAX_DATA_WINDOW_FRAMES: u32 = 2048;
+    /// Number of distinct catalog requests a playback socket keeps subscribed, most recently asked first.
+    MAX_CATALOG_SUBSCRIPTIONS: usize = 64;
+    /// Number of catalog documents a playback socket keeps for export, including superseded revisions.
+    MAX_EXPORT_CATALOGS: usize = 16;
 }

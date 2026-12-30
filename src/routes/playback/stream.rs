@@ -206,8 +206,8 @@ impl<I: Incoming> Playing<'_, I> {
                 self.preparing.ask(entry.as_deref(), &lanes);
                 Ok(())
             }
-            Some(Ok(ClientMessage::Catalog { id })) => {
-                self.catalogs.ask(id);
+            Some(Ok(ClientMessage::Catalog { id, replace })) => {
+                self.catalogs.ask(id, replace.as_deref());
                 Ok(())
             }
             Some(Ok(

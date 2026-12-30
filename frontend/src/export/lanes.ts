@@ -2,24 +2,26 @@
 
 import type { ExportLaneWire } from "../generated/api";
 import type { LaneState } from "../lanes/contract";
+import { catalogOf } from "../lanes/lanes";
 import { styleOf } from "../lanes/laneStyle";
 
-/** Why a lane cannot be drawn yet: its data or catalog is still loading, or failed. */
-type Cold = "loading" | "failed";
+/** Why a lane cannot be exported yet. A valid drawing can outlast the socket's copy of its text. */
+type Cold = "loading" | "failed" | "evicted";
 
 /** A lane the export dialog offers. `wire` is absent while the lane cannot be drawn yet, and `cold` then says why. */
 type ExportChoice = { lane: number; label: string; wire: ExportLaneWire | null; cold: Cold | null };
 
 /** The lane as the backend should draw it, from what the viewer holds of it; the reason while that is incomplete. */
 function wireOf(state: LaneState, lane: number): ExportLaneWire | Cold {
-  const { status, catalogRevision } = state;
+  const { status, catalogRevision, catalogExpiry } = state;
   if (status !== "plain" && status.status === "Failed") return "failed";
-  if (catalogRevision === undefined) return state.catalogProblem ? "failed" : "loading";
+  if (catalogRevision === undefined || catalogExpiry)
+    return state.catalogProblem ? "failed" : (catalogExpiry ?? "loading");
   const ready = status !== "plain" && status.status === "Ready" ? status : null;
   if (state.source !== null && !ready) return "loading";
   return {
     lane,
-    catalog: { id: state.settings.catalog, revision: catalogRevision },
+    catalog: { id: catalogOf(state), revision: catalogRevision },
     style: styleOf(state.label, state.settings, ready?.filter ?? []),
     policy_revision: state.policyRevision,
     data_revision: ready?.data_revision ?? null,

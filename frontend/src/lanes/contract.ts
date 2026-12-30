@@ -98,8 +98,12 @@ export type LaneState = {
   catalogActionProblem?: string;
   /** What the catalog the lane draws with offers; absent while the lane has none. */
   look?: CatalogLook;
-  /** The revision of the document the lane's chosen catalog last compiled from; absent until one did. */
+  /** The last revision that compiled on this connection, independent of export retention. */
   catalogRevision?: number;
+  /** Why the export socket no longer holds that drawing, including while a replacement is on its way. */
+  catalogExpiry?: "evicted" | "loading";
+  /** The built-in document a plain lane exports with, independent of the settings it carries between entries. */
+  plainCatalog?: string;
   /** Whether the lane waits for data of the shown frame. */
   pending: boolean;
 };
@@ -119,7 +123,7 @@ export interface LaneDisplay extends LaneControl {
   dismissCatalogAction(lane: number): void;
   /** How `lane` matched a sample to the frame on screen. */
   matched(lane: number): LaneMatch | null;
-  /** Sets where frames are drawn; `null` stops drawing. */
+  /** Attaches a surface and immediately tries to draw the held frame. Passing `null` stops drawing. */
   setSurface(surface: Surface | null): void;
   /** Draws the shown frame again, for a surface that lost its picture. */
   represent(): void;

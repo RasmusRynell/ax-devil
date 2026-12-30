@@ -122,6 +122,10 @@ pub enum ClientMessage {
     Catalog {
         /// The catalog id, such as `built-in:standard`.
         id: String,
+        /// When a slot is needed, prefer this id for export eviction or subscription replacement.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        replace: Option<String>,
     },
     /// Asks for every field of one object of a Sample Item the viewer holds; the answer is `Inspected`. A newer
     /// request replaces one not started yet.
@@ -268,6 +272,10 @@ pub enum ServerMessage {
         document: Option<String>,
         /// Why an existing catalog cannot be served (too large, unreadable, not text); `null` otherwise.
         problem: Option<String>,
+        /// A document the viewer can no longer use for export. Its drawing may still be on screen.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        evicted: Option<CatalogRefWire>,
     },
     /// The catalogs a lane may draw with changed: the whole list, as in `Opened.catalogs`.
     Catalogs {
