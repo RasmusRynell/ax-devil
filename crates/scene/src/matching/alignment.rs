@@ -235,7 +235,8 @@ mod tests {
         assert_eq!(short.verdict(), Verdict::Weak);
         let on_frames = alignment(&times(&[0, 30_000]), Coverage::Sparse, &video, &within_40());
         assert_eq!(on_frames.verdict(), Verdict::EndsFar);
-        let close = alignment(&times(&[0, 59_500]), Coverage::Sparse, &video, &within_40());
+        // Two seconds exceeds the one-second floor but is under 5% of the video.
+        let close = alignment(&times(&[0, 58_000]), Coverage::Sparse, &video, &within_40());
         assert!(!close.ends_far());
         // Under a second is never far, even for a short video.
         let brief = alignment(
@@ -286,20 +287,19 @@ mod tests {
     }
 
     #[test]
-    fn records_past_the_last_frame_do_not_line_up_by_frame() {
-        // 1000 records on frames 0 to 999 against 300 frames: only 300 can be selected.
+    fn four_of_five_records_on_frames_counts_as_partial_alignment() {
         let records = SampleKeys {
-            frames: Some(KeyChunks::new().appended(&in_order(&(0..1000).collect::<Vec<_>>()))),
+            frames: Some(in_order(&[0, 1, 2, 3, 4]).into()),
             times: None,
         };
-        let video = timeline(&(0..300).map(|k| k * 40).collect::<Vec<_>>());
+        let video = timeline(&[0, 40, 80, 120]);
         let by_frame = alignment(
             &records,
             Coverage::Dense,
             &video,
             &by(MatchBasis::Frame, Tolerance::Exact),
         );
-        assert_eq!(by_frame.matched, 300);
-        assert!(!by_frame.lines_up());
+        assert_eq!(by_frame.matched, 4);
+        assert_eq!(by_frame.verdict(), Verdict::Partial);
     }
 }

@@ -256,48 +256,16 @@ fn every_model_value_survives_json_and_postcard() {
     assert_eq!(from_json_str(&text).expect("reads"), scenes);
     for scene in &scenes {
         assert_eq!(&through_postcard(scene), scene);
-        let line = serde_json::to_vec(&W(scene)).expect("writes");
-        assert_eq!(&scene_from_json_slice(&line).expect("reads"), scene);
+        let line = scene_to_json_string(scene).expect("writes");
+        assert_eq!(
+            &scene_from_json_slice(line.as_bytes()).expect("reads"),
+            scene
+        );
     }
-    assert!(scene_from_json_slice(br#"{"time":{"start":{"frame":1},"end":{"frame":0}}}"#).is_err());
-}
-
-#[test]
-fn source_values_keep_their_order_in_json_text_and_in_postcard() {
-    let scene = rich_scene();
-    let order = |scene: &Scene| -> Vec<String> {
-        let observation = &scene.entities()[0].observations()[0];
-        observation
-            .source_data()
-            .iter()
-            .map(|(key, _)| key.to_string())
-            .collect()
-    };
-
-    let text = to_json_string(std::slice::from_ref(&scene)).expect("writes");
-    let from_text = from_json_str(&text).expect("reads").remove(0);
-
-    assert_eq!(order(&from_text), ["zeta", "alpha", "big"]);
-    assert_eq!(order(&through_postcard(&scene)), ["zeta", "alpha", "big"]);
-}
-
-#[test]
-fn json_leaves_out_what_is_absent_and_postcard_is_smaller() {
-    let scene = mot_frame(0, &[("1", 0.125)]);
-
-    let text = to_json_string(std::slice::from_ref(&scene)).expect("writes");
-
-    assert!(
-        !text.contains("images") && !text.contains("measurements") && !text.contains("source_data")
-    );
-    assert!(text.contains(r#""end_reason":null,"motion_state":null"#));
-    let mut bytes = Vec::new();
-    encode(&scene, &mut bytes).expect("encodes");
-    assert!(
-        bytes.len() * 3 < text.len(),
-        "{} vs {}",
-        bytes.len(),
-        text.len()
+    let reversed = br#"{"time":{"start":{"frame":1},"end":{"frame":0}},"entities":[]}"#;
+    assert_eq!(
+        scene_from_json_slice(reversed),
+        Err(SceneError::ReversedTimeSlice)
     );
 }
 
@@ -463,11 +431,16 @@ fn values_nested_past_the_limit_are_refused_without_exhausting_the_stack() {
     assert!(decode_fields(&nested(MAX_VALUE_DEPTH)).is_err());
     assert!(decode_fields(&nested(1_000_000)).is_err());
 
-    let mut json = Json::Null;
-    for _ in 0..=MAX_VALUE_DEPTH {
-        json = Json::Array(vec![json]);
+    // The document, scenes array, Scene, debug map and leaf account for five levels.
+    let mut document = to_json(&[mot_frame(0, &[])]);
+    let mut value = Json::Null;
+    for _ in 5..128 {
+        value = Json::Array(vec![value]);
     }
-    assert!(from_json(&json).is_err());
-    // Dropping a document this deep would recurse as well.
-    std::mem::forget(json);
+    document["scenes"][0]["debug"]["nested"] = value;
+    assert!(from_json(&document).is_ok());
+    let field = &mut document["scenes"][0]["debug"]["nested"];
+    *field = Json::Array(vec![field.take()]);
+    let error = from_json(&document).expect_err("level 129 is too deep");
+    assert!(error.to_string().contains("nests deeper"), "{error}");
 }

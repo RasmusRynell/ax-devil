@@ -7,11 +7,11 @@ use scene::matching::MatchPolicy;
 use scene_store::Admission;
 
 use super::{
-    Env, Sent, next, sample_ids, shown, until_ready,
+    Env, receive, sample_ids, shown, until_ready,
     viewer_model::{Rig, backward, evicted, exact, samples, sticky},
     want,
 };
-use crate::{OverlayEvent, window::FIRST_NON_SAMPLE};
+use crate::{NONE_CELL, OverlayEvent};
 
 #[test]
 fn a_sticky_sample_that_stays_selected_across_a_jump_is_neither_evicted_nor_sent_again() {
@@ -189,44 +189,61 @@ fn a_policy_change_sends_maps_and_missing_samples_and_flipping_back_sends_nothin
 }
 
 #[test]
-fn a_new_revision_discards_the_evictions_still_waiting_and_clears_what_was_sent() {
+fn a_new_revision_discards_pending_evictions_and_old_encodes_and_resends_the_window() {
     let env = Env::new();
     let mut rig = Rig::new(&env, 0..20, 20, 1);
     rig.policy(0, 1, shown().0.expect("policy"), true);
     rig.want(want(10, 2, 2));
     rig.pump();
-    rig.want(want(15, 2, 2));
-    assert!(!rig.state.sources[0].evicting.is_empty());
+    // Samples 8 and 9 await eviction, 10 to 12 are still held and 13 is being encoded.
+    rig.want(want(12, 2, 2));
+    let (sample, old) = rig.state.next_encode(0).expect("a new sample");
+    assert_eq!((sample, old), (13, 1));
 
     rig.state
         .finish_load(0, Ok((rig.track.clone(), 100)), &rig.timeline);
+    // The old worker returns an empty item and a problem after the new load reused the index.
+    rig.state.finish_encode(
+        0,
+        old,
+        sample,
+        rig.track.empty_item(),
+        Some("old read error".into()),
+    );
 
     let pulled = rig.pump();
-    assert!(evicted(&pulled).is_empty(), "{pulled:?}");
+    assert_eq!(rig.model.revision, 2);
+    assert!(evicted(&pulled).is_empty());
     assert!(
-        pulled
+        !pulled
             .iter()
-            .all(|event| !matches!(event, OverlayEvent::Sample(item) if item.data_revision == 1))
+            .any(|event| matches!(event, OverlayEvent::Problem { .. }))
     );
+    assert_eq!(samples(&pulled), [12, 13, 14, 11, 10]);
+    let expected = rig.track.item(13).expect("current sample");
+    assert!(pulled.iter().any(|event| matches!(event, OverlayEvent::Sample(item) if item.sample == 13 && item.item == expected)));
+    assert_eq!(rig.model.cells[&(0, 13)], 13);
     rig.check();
 }
 
 #[test]
-fn the_most_urgent_sample_is_encoded_when_the_ready_items_are_full_of_worse_ones() {
+fn a_delayed_encode_after_a_seek_keeps_the_queue_bounded_and_the_playhead_first() {
     let env = Env::new();
     let mut rig = Rig::new(&env, 0..20, 20, 1);
     rig.policy(0, 1, shown().0.expect("policy"), true);
     rig.want(want(10, 2, 6));
-    while let Some((sample, revision)) = rig.state.next_encode(0) {
-        let item = rig.track.item(sample as usize).expect("item");
-        rig.state.finish_encode(0, revision, sample, item, None);
-    }
-    assert_eq!(rig.state.sources[0].ready.len(), 4, "the consumer is slow");
+    let (sample, revision) = rig.state.next_encode(0).expect("worker starts encoding");
+    let item = rig.track.item(sample as usize).expect("item");
 
+    // The seek fills all four slots from the cache while the previous playhead is still being encoded.
     rig.want(want(14, 6, 2));
+    rig.state.fill_ready_cached();
+    assert_eq!(rig.state.sources[0].ready.len(), 4);
+    rig.state.finish_encode(0, revision, sample, item, None);
 
-    assert_eq!(rig.state.next_encode(0), Some((14, 1)));
-    assert_eq!(rig.state.sources[0].ready.len(), 3, "the worst makes room");
+    assert_eq!(rig.state.sources[0].ready.len(), 4);
+    assert_eq!(samples(&rig.pump()), [14, 15, 16, 13, 12, 11, 10, 9, 8]);
+    rig.check();
 }
 
 #[tokio::test]
@@ -246,10 +263,7 @@ async fn a_viewer_reaches_small_samples_past_a_run_of_oversized_cached_items() {
     viewer.set_policy(0, 1, shown().0, true);
     viewer.want(want(0, 0, 10));
 
-    let mut sent = Sent::default();
-    while sent.samples.len() < 3 {
-        sent.record(next(&mut viewer).await);
-    }
+    let sent = receive(&mut viewer, 3, 11).await;
     assert_eq!(sample_ids(&sent), [0, 9, 10]);
     assert!(sent.evicts.is_empty());
 }
@@ -361,7 +375,7 @@ fn a_random_walk_of_wants_policies_reloads_and_late_hand_backs_keeps_the_viewer_
 #[test]
 fn a_time_keyed_file_matches_record_k_to_frame_k_unless_matched_by_time() {
     let env = Env::new();
-    let shows = |day: &str, policy: MatchPolicy| -> Vec<Option<u32>> {
+    let shows = |day: &str, policy: MatchPolicy| -> Vec<u32> {
         let text: String = ["00.000", "00.120", "00.200"]
             .iter()
             .map(|time| {
@@ -381,15 +395,7 @@ fn a_time_keyed_file_matches_record_k_to_frame_k_unless_matched_by_time() {
         rig.policy(0, 1, policy, true);
         rig.want(want(4, 4, 4));
         rig.pump();
-        (0..8)
-            .map(|frame| {
-                rig.model
-                    .cells
-                    .get(&(0, frame))
-                    .copied()
-                    .filter(|&cell| cell < FIRST_NON_SAMPLE)
-            })
-            .collect()
+        (0..8).map(|frame| rig.model.cells[&(0, frame)]).collect()
     };
     let by_frame = MatchPolicy {
         basis: Some(MatchBasis::Frame),
@@ -399,12 +405,16 @@ fn a_time_keyed_file_matches_record_k_to_frame_k_unless_matched_by_time() {
     // The video starts at 0 and the recording's UTC times do not: matching by frame is the one that works.
     assert_eq!(
         shows("2024-05-01", by_frame),
-        [Some(0), Some(1), Some(2), None, None, None, None, None]
+        [
+            0, 1, 2, NONE_CELL, NONE_CELL, NONE_CELL, NONE_CELL, NONE_CELL
+        ]
     );
-    assert_eq!(shows("2024-05-01", exact()), [None; 8]);
+    assert_eq!(shows("2024-05-01", exact()), [NONE_CELL; 8]);
     // A file counting from the epoch lines up by time: sample 1 at 120 ms is frame 3.
     assert_eq!(
         shows("1970-01-01", exact()),
-        [Some(0), None, None, Some(1), None, Some(2), None, None]
+        [
+            0, NONE_CELL, NONE_CELL, 1, NONE_CELL, 2, NONE_CELL, NONE_CELL
+        ]
     );
 }

@@ -316,7 +316,7 @@ fn misalignment(alignment: &Alignment, policy: &MatchPolicy) -> Option<Warning> 
         reasons.push(format!(
             "The last sample is at {}, {} {} the last frame at {}",
             seconds(alignment.video_end.0.saturating_add(gap.0)),
-            seconds(gap.0.abs()),
+            seconds(gap.0.saturating_abs()),
             if gap.0 < 0 { "before" } else { "after" },
             seconds(alignment.video_end.0),
         ));
@@ -380,4 +380,27 @@ fn too_many(snapshot: &TrackSnapshot) -> Option<UserError> {
             "The overlay has too many samples",
         )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use foundation::MediaTime;
+    use scene::matching::{SampleKeys, alignment};
+
+    #[test]
+    fn a_plugin_timestamp_at_the_clock_minimum_has_a_positive_gap_in_the_warning() {
+        let timeline = Timeline::new(vec![MediaTime::ZERO]).unwrap();
+        let keys = SampleKeys {
+            frames: None,
+            times: Some(vec![MediaTime(i64::MIN)].into()),
+        };
+        let policy = MatchPolicy {
+            basis: Some(MatchBasis::Time),
+            ..MatchPolicy::default()
+        };
+        let result = alignment(&keys, Coverage::Sparse, &timeline, &policy);
+        let warning = misalignment(&result, &policy).expect("the sample is far before the video");
+        assert!(warning.reasons[0].contains(", 9223372036854.8 s before"));
+    }
 }

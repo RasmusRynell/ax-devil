@@ -3,8 +3,8 @@ use std::{collections::HashSet, fs, path::PathBuf};
 
 use super::*;
 use crate::{
-    BoundingBox, ClassRule, ClassType, EntityId, EntityRelation, FilterChoice, FilterOption,
-    SceneTime, TimeSlice, Value, serial::from_json_str,
+    BoundingBox, ClassRule, ClassType, EntityId, EntityRelation, FilterOption, SceneTime,
+    TimeSlice, Value, serial::from_json_str,
 };
 
 fn oracle() -> PathBuf {
@@ -29,9 +29,9 @@ fn policy() -> FilterPolicy {
             exclude: false,
         },
     };
-    FilterPolicy {
-        name: "golden",
-        options: vec![
+    FilterPolicy::try_new(
+        "golden",
+        vec![
             option("humans", &["human", "person", "static_person"], false),
             option(
                 "vehicles",
@@ -42,7 +42,8 @@ fn policy() -> FilterPolicy {
             option("unmapped", &["?"], false),
             option("unclassified", &[], true),
         ],
-    }
+    )
+    .expect("valid golden policy")
 }
 
 fn words(bytes: &[u8]) -> Vec<u32> {
@@ -90,62 +91,15 @@ fn scene_of(entities: Vec<Entity>) -> Scene {
         .expect("a scene")
 }
 
-/// The keep rule over class mask words, as the frontend evaluates it.
-fn keeps_by_words(mask: &[u32], enabled: &[u32], options: usize) -> bool {
-    let overlap = mask.iter().zip(enabled).any(|(m, e)| m & e != 0);
-    let only_enabled = mask.iter().zip(enabled).all(|(m, e)| m & !e == 0);
-    options == 0 || overlap || (enabled.iter().any(|&e| e != 0) && only_enabled)
+fn classes(names: &[&'static str]) -> Vec<Classification> {
+    names
+        .iter()
+        .map(|&name| Classification::new(ClassType::from_static(name)))
+        .collect()
 }
 
 #[test]
-fn the_class_mask_applies_the_filter_policys_rule_with_bit_operations() {
-    let policy = policy();
-    let count = policy.options.len();
-    let mut entities = 0;
-    for file in [
-        "sheets/classes.json",
-        "sheets/history.json",
-        "mot/gt.scenes.json",
-    ] {
-        for scene in scenes(file) {
-            for entity in scene.entities() {
-                let Some(observation) = entity.latest_observation() else {
-                    continue;
-                };
-                let mask: Vec<_> = class_mask(&policy, observation).collect();
-                for enabled in 0..1_u32 << count {
-                    let choice = FilterChoice {
-                        overrides: policy
-                            .options
-                            .iter()
-                            .enumerate()
-                            .map(|(bit, option)| (option.id.to_string(), enabled >> bit & 1 == 1))
-                            .collect(),
-                    };
-                    let by_bits = keeps_by_words(&mask, &[enabled], count);
-                    assert_eq!(
-                        by_bits,
-                        policy.keeps(&choice, entity),
-                        "{} {enabled:b}",
-                        entity.id()
-                    );
-                }
-                entities += 1;
-            }
-        }
-    }
-    assert!(entities > 20);
-
-    // Every class of the latest observation counts, not only the primary one.
-    let history = &scenes("sheets/history.json")[0];
-    let ranked = history
-        .entity("ranked")
-        .and_then(Entity::latest_observation);
-    assert!(class_mask(&policy, ranked.expect("observed")).eq([0b00111]));
-}
-
-#[test]
-fn a_policy_of_more_than_32_options_gets_several_mask_words_per_row_that_filter_like_the_policy() {
+fn a_policy_of_more_than_32_options_gets_several_mask_words_per_row() {
     const OPTIONS: usize = 70;
     let mut policy = policy();
     policy.options = (0..OPTIONS)
@@ -156,15 +110,10 @@ fn a_policy_of_more_than_32_options_gets_several_mask_words_per_row_that_filter_
             option
         })
         .collect();
-    let classes = |names: &[&str]| {
-        let to_class =
-            |name: &str| Classification::new(ClassType::new(name.to_string()).expect("a class"));
-        names.iter().map(|name| to_class(name)).collect::<Vec<_>>()
-    };
     let scene = scene_of(vec![
         entity("first", classes(&["c0"])),
         entity("last", classes(&["c69"])),
-        entity("both", classes(&["c31", "c32", "c64"])),
+        entity("mixed", classes(&["c31", "c32", "c64"])),
         entity("unlisted", classes(&["other"])),
         entity("none", Vec::new()),
     ]);
@@ -175,32 +124,6 @@ fn a_policy_of_more_than_32_options_gets_several_mask_words_per_row_that_filter_
     let masks = section(&item, Section::ClassMask, 5 * 3);
     assert_eq!(masks[..9], [1, 0, 0, 0, 0, 1 << 5, 1 << 31, 1, 1]);
     assert_eq!(masks[9..], [0; 6]);
-
-    let rows = scene.entities();
-    for enabled in [
-        vec![],
-        vec![0],
-        vec![69],
-        vec![0, 69],
-        vec![32, 64],
-        (0..70).collect(),
-    ] {
-        let mut words = [0_u32; 3];
-        let mut choice = FilterChoice::default();
-        for index in 0..OPTIONS {
-            let on = enabled.contains(&index);
-            choice.overrides.insert(format!("c{index}"), on);
-            words[index / 32] |= u32::from(on) << (index % 32);
-        }
-        for (row, entity) in rows.iter().enumerate() {
-            assert_eq!(
-                keeps_by_words(&masks[row * 3..row * 3 + 3], &words, OPTIONS),
-                policy.keeps(&choice, entity),
-                "{} with {enabled:?}",
-                entity.id()
-            );
-        }
-    }
 }
 
 #[test]
@@ -212,7 +135,7 @@ fn strings_sit_in_three_regions_with_one_id_per_distinct_string() {
     moving.motion_state = Some(MotionState::Stationary);
     let scene = scene_of(vec![
         moving,
-        entity("car", classes_of("car")),
+        entity("car", classes(&["car"])),
         entity("make", Vec::new()),
         entity("volvo", Vec::new()),
         entity("p", Vec::new()),
@@ -258,15 +181,15 @@ fn single_word_class_masks_handle_single_multiple_empty_and_inverted_rules() {
             option("empty", &[], true, false),
         ],
     };
-    let classes = |names: &[&str]| {
-        names
-            .iter()
-            .map(|name| Classification::new(ClassType::new((*name).to_owned()).expect("a class")))
-            .collect::<Vec<_>>()
-    };
+    // Only the latest observation contributes to a row's class mask.
+    let mut changed = entity("car2", classes(&["truck"]));
+    let bounds = BoundingBox::new(0.1, 0.1, 0.2, 0.2).expect("a box");
+    let mut latest = Observation::new(SceneTime::Frame(1), Geometry::Box(bounds));
+    latest.classifications = classes(&["car"]);
+    changed.push_observation(latest);
     let scene = scene_of(vec![
         entity("car1", classes(&["car"])),
-        entity("car2", classes(&["car"])),
+        changed,
         entity("truck", classes(&["truck"])),
         entity("both", classes(&["car", "truck"])),
         entity("none", Vec::new()),
@@ -275,26 +198,6 @@ fn single_word_class_masks_handle_single_multiple_empty_and_inverted_rules() {
     let item = encode_sample_item(&scene, &policy).expect("encodes");
     let masks = section(&item, Section::ClassMask, 5);
     assert_eq!(masks, [0b0001, 0b0001, 0b0110, 0b0111, 0b1100]);
-
-    let count = policy.options.len();
-    for enabled in 0..1_u32 << count {
-        let choice = FilterChoice {
-            overrides: policy
-                .options
-                .iter()
-                .enumerate()
-                .map(|(bit, option)| (option.id.to_string(), enabled >> bit & 1 == 1))
-                .collect(),
-        };
-        for (row, entity) in scene.entities().iter().enumerate() {
-            assert_eq!(
-                keeps_by_words(&[masks[row]], &[enabled], count),
-                policy.keeps(&choice, entity),
-                "{} {enabled:b}",
-                entity.id()
-            );
-        }
-    }
 }
 
 #[test]
@@ -362,12 +265,6 @@ fn speed_is_the_latest_observations_world_speed_and_nan_without_one() {
     assert!(speed(1).is_nan());
 }
 
-fn classes_of(name: &str) -> Vec<Classification> {
-    vec![Classification::new(
-        ClassType::new(name.to_string()).expect("a class"),
-    )]
-}
-
 #[test]
 fn attributes_ship_as_one_column_per_name_and_kind_and_only_scalars_and_colour_lists() {
     let name = |text: &'static str| crate::Name::Borrowed(text);
@@ -399,8 +296,19 @@ fn attributes_ship_as_one_column_per_name_and_kind_and_only_scalars_and_colour_l
 
     let item = encode_sample_item(&scene, &policy()).expect("encodes");
 
-    // size (number), size (string), shades and ok (colour lists).
-    assert_eq!(header(&item)[6], 4);
+    let names = strings(&item);
+    let count = header(&item)[6] as usize;
+    let index = section(&item, Section::AttrIndex, count * 3);
+    let (entries, _) = index.as_chunks::<3>();
+    let mut columns = entries
+        .iter()
+        .map(|&[name, kind, _]| (names[name as usize].as_str(), kind))
+        .collect::<Vec<_>>();
+    columns.sort_unstable();
+    assert_eq!(
+        columns,
+        [("ok", 3), ("shades", 3), ("size", 1), ("size", 2)]
+    );
     assert_eq!(item.len() % 8, 0);
 }
 

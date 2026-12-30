@@ -26,7 +26,7 @@ mod values;
 use std::fmt;
 
 pub use error::SceneError;
-pub use filter::{ClassRule, FilterChoice, FilterOption, FilterPolicy, SceneView};
+pub use filter::{ClassRule, FilterOption, FilterPolicy};
 pub use geometry::{BoundingBox, Geometry, Point, Polygon};
 pub use observation::{Classification, Observation};
 pub use scene::{Entity, EntityRelation, Event, Operation, OperationKind, Scene};
