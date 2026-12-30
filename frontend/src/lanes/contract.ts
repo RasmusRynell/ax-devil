@@ -189,8 +189,8 @@ export type InspectionView =
       selection: NonNullable<Selection>;
       summary: Summary;
       fields: readonly FieldWire[];
-      /** Pin-order current values; undefined is loading, null is absent. */
-      pins?: readonly import("../inspect/fields").PinField[];
+      /** Current values by field identity. Undefined is loading, null is absent. */
+      pins?: import("../inspect/fields").PinFields;
       truncated: boolean;
       access?: InspectionAccess;
       /** A safe refusal before field preparation. */

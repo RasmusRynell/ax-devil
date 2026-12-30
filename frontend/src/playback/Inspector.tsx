@@ -118,7 +118,6 @@ export function Inspector({
   // Until the shown sample's fields arrive nothing is known, so no pin could say whether its field is missing.
   const unknown = shown.state === "loading";
   const motion = absent ? null : shown.summary.motion;
-  const truncated = !absent && shown.truncated;
   const access = absent ? undefined : shown.access;
   const { frame, seek } = reach;
   const jumps = appearance ? jumpsFrom(appearance.spans, frame, appearance.truncated) : null;
@@ -128,7 +127,7 @@ export function Inspector({
   const className = summarized ? (summarized.className ?? "unknown") : null;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {(summarized || pill || truncated) && (
+      {(summarized || pill) && (
         <div className="flex items-center gap-s border-b border-line bg-surface/60 px-m py-s">
           {className !== null && (
             <span
@@ -147,11 +146,6 @@ export function Inspector({
             )}
           </div>
           {pill && <Chip>{pill}</Chip>}
-          {truncated && !access && (
-            <Chip tone="caution" title="Some fields are not listed">
-              Truncated
-            </Chip>
-          )}
         </div>
       )}
       {snapshot && (

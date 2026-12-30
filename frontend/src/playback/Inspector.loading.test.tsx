@@ -1,76 +1,57 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { act, useState } from "react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { LOADING_DELAY_MS } from "../kit/delayedLoading";
-import type { InspectionView, Summary } from "../lanes/contract";
-import { LANE_SETTINGS } from "../lanes/fakeOpened";
+import { readyLane } from "../inspect/fakeFileAnswer";
 import { FRESH_MEMORY } from "../inspect/fields";
 import { FileScope } from "../inspect/fileScope";
+import type { Inspections } from "../inspect/inspection";
+import { CLASS, frame, found, SELECTION, setup } from "../inspect/inspectionTestRig";
+import { fullSample } from "../present/fixtures";
+import type { FieldWire } from "../stream/protocol";
 import { Inspector, type Reach } from "./Inspector";
-import { LaneSet } from "../lanes/lanes";
-import type { FieldWire, LaneStatusWire } from "../stream/protocol";
 
-const SELECTION = { lane: 0, source: 0, entity: "7" };
-const SUMMARY: Summary = {
-  entity: "7",
-  className: "car",
-  score: 0.8123,
-  confidence: null,
-  motion: "moving",
-};
-const FIELDS: readonly FieldWire[] = [
-  { group: "classification", path: ["class"], value: { kind: "text", value: "car" } },
-];
-const READY: Extract<LaneStatusWire, { status: "Ready" }> = {
-  status: "Ready",
-  bases: ["Frame"],
-  default_basis: "Frame",
-  filter: [],
-  warnings: [],
-  samples: 1000,
-  data_revision: 1,
-  alignment: null,
-  mean_sample_bytes: 100,
-  ingest: { state: "Complete" },
-};
-
-function makeReach(): Reach {
-  const lanes = new LaneSet();
-  lanes.open([{ label: "DPM", slot: "DPM", source: 0 }], LANE_SETTINGS);
-  lanes.setStatus(0, READY);
-  const files = new FileScope(
-    lanes,
-    () => {},
-    () => () => {},
-  );
-  return { source: files, frame: 0, frames: 100, timeOf: (f) => f * 40_000 };
+function show(owner: Inspections) {
+  const reach: Reach = {
+    source: new FileScope(
+      readyLane(),
+      () => {},
+      () => () => {},
+    ),
+    frame: 0,
+    frames: 100,
+    timeOf: (f) => f * 40_000,
+  };
+  function Viewer() {
+    const [memory, onMemory] = useState(FRESH_MEMORY);
+    useEffect(() => {
+      owner.setPins(memory.pins);
+    }, [memory.pins]);
+    const inspection = owner.view;
+    if (inspection.state === "none") throw Error("expected a selection");
+    return (
+      <Inspector
+        inspection={inspection}
+        memory={memory}
+        onMemory={onMemory}
+        reach={reach}
+        onEvent={() => {}}
+      />
+    );
+  }
+  const view = render(<Viewer />);
+  return () => view.rerender(<Viewer />);
 }
 
-type Shown = Exclude<InspectionView, { state: "none" }>;
-
-function Viewer({ inspection, reach }: { inspection: Shown; reach: Reach }) {
-  const [memory, onMemory] = useState(FRESH_MEMORY);
-  return (
-    <Inspector
-      inspection={inspection}
-      memory={memory}
-      onMemory={onMemory}
-      reach={reach}
-      onEvent={() => {}}
-    />
-  );
-}
-
-const ready = (
-  fields: readonly FieldWire[],
-  state: "loading" | "ready" = "ready",
-): Extract<InspectionView, { fields: readonly FieldWire[] }> => ({
-  state,
-  selection: SELECTION,
-  summary: SUMMARY,
-  fields,
-  truncated: false,
+const speed = (value: string): FieldWire => ({
+  group: "motion",
+  path: ["speed"],
+  value: { kind: "text", value },
 });
+
+const slow = () =>
+  act(() => {
+    vi.runOnlyPendingTimers();
+  });
 
 describe("inspector loading transitions", () => {
   beforeEach(() => vi.useFakeTimers());
@@ -79,67 +60,116 @@ describe("inspector loading transitions", () => {
     vi.useRealTimers();
   });
 
-  it("keeps the previous frame's fields mounted during fast frame changes, and drops them if slow or switched", () => {
-    const reach = makeReach();
-    const view = render(<Viewer inspection={ready(FIELDS)} reach={reach} />);
-    expect(screen.getByText("score 0.81")).toBeTruthy();
-    expect(screen.getByRole("list")).toBeTruthy();
-
-    // Next frame loads for the same object: rows stay mounted and Loading… does not flash.
-    view.rerender(<Viewer inspection={ready([], "loading")} reach={reach} />);
+  it("shows a first summary immediately, then holds each score with its own fields until replacement, timeout or object switch", () => {
+    const { inspections, reply } = setup();
+    inspections.follow([frame(0)]);
+    inspections.select(SELECTION);
+    const refresh = show(inspections);
+    expect(screen.getByText(/score 0.82/)).toBeTruthy();
     expect(screen.queryByText("Loading…")).toBeNull();
-    expect(screen.getByRole("list")).toBeTruthy();
-
-    // Fast reply updates in place.
-    view.rerender(
-      <Viewer
-        inspection={{ ...ready(FIELDS), summary: { ...SUMMARY, score: 0.92 } }}
-        reach={reach}
-      />,
-    );
-    expect(screen.getByText("score 0.92")).toBeTruthy();
-
-    // Slow reply past the grace window drops stale rows and shows Loading….
-    view.rerender(<Viewer inspection={ready([], "loading")} reach={reach} />);
-    act(() => {
-      vi.advanceTimersByTime(LOADING_DELAY_MS);
-    });
+    slow();
     expect(screen.getByText("Loading…")).toBeTruthy();
-    expect(screen.queryByRole("list")).toBeNull();
 
-    // Switching to another object never shows the previous object's fields.
-    view.rerender(<Viewer inspection={ready(FIELDS)} reach={reach} />);
-    view.rerender(
-      <Viewer
-        inspection={{
-          ...ready([], "loading"),
-          selection: { ...SELECTION, entity: "99" },
-          summary: { ...SUMMARY, className: "human" },
-        }}
-        reach={reach}
-      />,
-    );
+    inspections.receive(reply(0, found(speed("walking"))));
+    refresh();
+    const row = screen.getByRole("button", { name: "Copy speed" });
+    row.focus();
+    inspections.follow([frame(1, fullSample([{ id: "7", class: "car", score: 0.92 }]))]);
+    refresh();
+    expect(screen.getByText(/score 0.82/)).toBeTruthy();
+    expect(screen.getByText("walking")).toBeTruthy();
+    expect(screen.queryByText("Loading…")).toBeNull();
+    inspections.receive(reply(1, found(speed("running"))));
+    refresh();
+    expect(screen.getByText("score 0.92")).toBeTruthy();
+    expect(screen.getByText("running")).toBeTruthy();
+    expect(document.activeElement).toBe(row);
+
+    inspections.follow([frame(2)]);
+    refresh();
+    slow();
+    expect(screen.getByText("Loading…")).toBeTruthy();
+    expect(screen.getByText(/score 0.82/)).toBeTruthy();
+    expect(screen.queryByText("running")).toBeNull();
+
+    inspections.receive(reply(2, found(speed("walking"))));
+    refresh();
+    inspections.select({ ...SELECTION, entity: "9" });
+    refresh();
     expect(screen.getByText("human")).toBeTruthy();
-    expect(screen.queryByRole("list")).toBeNull();
+    expect(screen.queryByText("walking")).toBeNull();
     expect(screen.queryByText("Loading…")).toBeNull();
   });
 
-  it("holds resolved pin values across fast frame steps and shows Loading… only when slow", () => {
-    const reach = makeReach();
-    const view = render(
-      <Viewer inspection={{ ...ready(FIELDS), pins: [FIELDS[0]] }} reach={reach} />,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Pin class" }));
-    expect(screen.queryByText("Loading…")).toBeNull();
-
-    // Next frame arrives before pin continuation: previous pin value stays without flashing Loading….
-    view.rerender(<Viewer inspection={{ ...ready(FIELDS), pins: [undefined] }} reach={reach} />);
-    expect(screen.queryByText("Loading…")).toBeNull();
-
-    // If pins stay pending past the delay, Loading… appears.
-    act(() => {
-      vi.advanceTimersByTime(LOADING_DELAY_MS);
+  it("holds only pending pin values briefly while another pin is already current", () => {
+    const { inspections, reply, answer, read } = setup();
+    const note = (name: string, value: string, ordinal: number): FieldWire => ({
+      group: "debug",
+      path: [name],
+      identity: `full-${name}`,
+      value: { kind: "text", value },
+      cut: [ordinal, 20000],
+      path_cut: [ordinal, 24000],
     });
-    expect(screen.getByText("Loading…")).toBeTruthy();
+    const previous = note("a", "old preview", 1);
+    inspections.follow([frame(0)]);
+    inspections.select(SELECTION);
+    inspections.receive(reply(0, found(CLASS, previous)));
+    const refresh = show(inspections);
+    fireEvent.click(screen.getByRole("button", { name: "Pin class" }));
+    fireEvent.click(screen.getByRole("button", { name: "Debug" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pin a" }));
+    answer({
+      state: "Pins",
+      fields: [
+        [0, CLASS],
+        [1, previous],
+      ],
+      next: null,
+    });
+    refresh();
+
+    const van: FieldWire = { ...CLASS, value: { kind: "text", value: "van" } };
+    inspections.follow([frame(1, fullSample([{ id: "7", class: "van" }]))]);
+    inspections.receive(
+      reply(1, {
+        state: "Found",
+        fields: [van, note("b", "different field", 1)],
+        truncated: true,
+        continuation: { token: "next-frame", next: 4096 },
+      }),
+    );
+    answer({ state: "Pins", fields: [[0, van]], next: 4096 });
+    refresh();
+    const pinned = within(screen.getByRole("region", { name: "Pinned" }));
+    expect(pinned.getByText("van")).toBeTruthy();
+    expect(pinned.getByText("old preview")).toBeTruthy();
+    // Field b now owns ordinal 1. Neither a click, Ctrl+C nor Copy path may read b for a.
+    const pending = read();
+    const copy = pinned.getByRole("button", { name: "Copy debug.a" });
+    fireEvent.click(copy);
+    const pin = pinned.getByRole("button", { name: "Unpin debug.a" });
+    pin.focus();
+    fireEvent.keyDown(pin, { key: "c", ctrlKey: true });
+    expect(read()).toBe(pending);
+    fireEvent.contextMenu(pin);
+    expect(screen.queryByRole("menuitem", { name: /Copy path/ })).toBeNull();
+    fireEvent.keyDown(screen.getByRole("menuitem", { name: "Unpin field" }), { key: "Escape" });
+    expect(pinned.queryByText("Loading…")).toBeNull();
+    slow();
+    expect(pinned.getByText("Loading…")).toBeTruthy();
+    expect(pinned.queryByText("old preview")).toBeNull();
+    expect(pinned.getByText("van")).toBeTruthy();
+
+    answer({ state: "Pins", fields: [[1, note("a", "new preview", 4096)]], next: null });
+    refresh();
+    expect(pinned.getByText("new preview")).toBeTruthy();
+    expect(pinned.queryByText("Loading…")).toBeNull();
+    fireEvent.click(pinned.getByRole("button", { name: "Copy debug.a" }));
+    expect(read()).toMatchObject({ field: 4096, token: "next-frame" });
+    fireEvent.click(pinned.getByRole("button", { name: "Unpin classification.class" }));
+    refresh();
+    expect(pinned.getByText("new preview")).toBeTruthy();
+    expect(pinned.queryByText("van")).toBeNull();
   });
 });

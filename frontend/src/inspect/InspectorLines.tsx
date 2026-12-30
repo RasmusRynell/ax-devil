@@ -23,10 +23,9 @@ import {
   samePin,
   hexOf,
   inspectorLines,
-  rawJson,
   togglePin,
   type InspectorMemory,
-  type PinField,
+  type PinFields,
   type Line,
 } from "./fields";
 import type { FieldGroupWire, FieldWire } from "../stream/protocol";
@@ -35,8 +34,7 @@ import { useHeldPinFields } from "./useHeldPins";
 
 const ROW = '[role="listitem"]';
 const ROW_HEIGHT = "var(--spacing-row)";
-/** Names the Raw caption's copy button in the one "last copied" mark; no field's id is this. */
-const RAW_COPIED = "raw";
+
 /** Hidden until the row is pointed at or holds focus; a pinned row keeps its pin showing. */
 const ON_ROW = "opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100";
 
@@ -201,6 +199,7 @@ const FieldLine = memo(function FieldLine({
             icon={copied ? "check" : "copy"}
             label={`${copied ? "Copied" : "Copy"} ${label}`}
             data-act="copy"
+            disabled={pending}
             className={copied ? "" : ON_ROW}
           />
         </>
@@ -215,7 +214,6 @@ interface CaptionProps {
   count?: number;
   folded: boolean;
   copyable: boolean;
-  copied: boolean;
   onFold: (group: FieldGroupWire) => void;
 }
 
@@ -226,7 +224,6 @@ const CaptionLine = memo(function CaptionLine({
   count,
   folded,
   copyable,
-  copied,
   onFold,
 }: CaptionProps) {
   return (
@@ -248,12 +245,7 @@ const CaptionLine = memo(function CaptionLine({
         <span className="flex h-row flex-1 items-center px-m text-small text-muted">{heading}</span>
       )}
       {copyable && (
-        <IconButton
-          icon={copied ? "check" : "copy"}
-          label={`${copied ? "Copied" : "Copy"} ${heading}`}
-          data-act="copy"
-          className={copied ? "" : ON_ROW}
-        />
+        <IconButton icon="copy" label={`Copy ${heading}`} data-act="copy" className={ON_ROW} />
       )}
     </div>
   );
@@ -294,7 +286,6 @@ function rowIds(pinned: readonly Line[], lines: readonly Line[]): string[] {
 
 /** The rows of `lines` as elements; `pins` says which fields show as pinned. */
 function rows(
-  fields: readonly FieldWire[],
   lines: readonly Line[],
   first: number,
   pinCount: number,
@@ -326,7 +317,6 @@ function rows(
           count={line.count}
           folded={line.folded}
           copyable={line.copyable}
-          copied={copied.is(RAW_COPIED)}
           onFold={onFold}
         />
       );
@@ -349,7 +339,7 @@ function rows(
         pinned={pins.has(line.key)}
         copied={found && copied.is(ids[first + i] ?? "")}
         missing={!found}
-        pending={line.kind === "unavailable" && line.pending}
+        pending={line.pending}
         showPending={showPending}
         failed={line.kind === "unavailable" && line.failed}
       />
@@ -374,7 +364,7 @@ export function InspectorLines({
   onCopyStart,
 }: {
   fields: readonly FieldWire[];
-  pinFields?: readonly PinField[];
+  pinFields?: PinFields;
   onCopyRaw?: () => void;
   onCopyLarge?: (ordinal: number, path?: boolean) => void;
   onCopyStart?: () => void;
@@ -387,13 +377,12 @@ export function InspectorLines({
 }) {
   const { pins, folded } = memory;
   const { pinFields: shownPinFields, showLoading: showPinLoading } = useHeldPinFields(
-    pins,
     pinFields,
     scope,
   );
   const { pinned, lines } = useMemo(
-    () => inspectorLines(fields, pins, folded, entity, shownPinFields),
-    [fields, pins, folded, entity, shownPinFields],
+    () => inspectorLines(fields, pins, folded, entity, pinFields, shownPinFields),
+    [fields, pins, folded, entity, pinFields, shownPinFields],
   );
   const pinnedKeys = useMemo(() => {
     const keys = new Set(pins.map(fieldKey));
@@ -415,7 +404,6 @@ export function InspectorLines({
 
   const ids = useMemo(() => rowIds(pinned, lines), [pinned, lines]);
   const copied = useCopied(scope, (id) => {
-    if (id === RAW_COPIED) return rawJson(fields);
     const line = all[ids.indexOf(id)];
     return line?.kind === "field" ? copyValue(line) : undefined;
   });
@@ -434,21 +422,20 @@ export function InspectorLines({
     report({ ...now, folded: next });
   }, []);
   const copyRaw = () => {
-    if (!lines.some((line) => line.kind === "caption" && line.fold === "raw" && line.copyable))
-      return false;
-    onCopyStart?.();
-    if (onCopyRaw) onCopyRaw();
-    else copied.copy(RAW_COPIED, rawJson(fields));
+    if (!onCopyRaw || !lines.some((line) => line.kind === "caption" && line.copyable)) return false;
+    onCopyRaw();
     return true;
   };
   /** Copies what the row's copy button would; false for a row with nothing to copy. */
   const copyRow = (row: HTMLElement): boolean => {
     const { index, group } = row.dataset;
     const line = index === undefined ? undefined : all[Number(index)];
-    if (line?.kind === "field") {
-      onCopyStart?.();
+    if (line?.kind === "field" && !line.pending) {
       if (line.cut) onCopyLarge?.(line.cut[0]);
-      else copied.copy(ids[Number(index)] ?? "", copyValue(line));
+      else {
+        onCopyStart?.();
+        copied.copy(ids[Number(index)] ?? "", copyValue(line));
+      }
     } else if (group === "raw") return copyRaw();
     else return false;
     return true;
@@ -470,16 +457,16 @@ export function InspectorLines({
   };
   const onContextMenu = (event: MouseEvent<HTMLDivElement>) => {
     const row = (event.target as Element).closest<HTMLElement>("[data-field],[data-group]");
-    const key = row?.dataset.field ?? (row?.dataset.group === "raw" ? RAW_COPIED : undefined);
+    const key = row?.dataset.field ?? (row?.dataset.group === "raw" ? "raw" : undefined);
     if (key === undefined) event.stopPropagation();
     else setMenuKey(key);
   };
   const pathCut = menuKey === null ? undefined : byKey.get(menuKey);
-  const longPath = pathCut?.kind === "field" ? pathCut.pathCut : undefined;
+  const longPath = pathCut?.kind === "field" && !pathCut.pending ? pathCut.pathCut : undefined;
   const entries: MenuEntry[] =
     menuKey === null
       ? []
-      : menuKey === RAW_COPIED
+      : menuKey === "raw"
         ? [{ kind: "action", id: "copy-raw", label: "Copy Raw" }]
         : [
             ...(pathCut?.id
@@ -511,7 +498,7 @@ export function InspectorLines({
         onSelect={(id) => {
           if (id.id === "copy-raw") copyRaw();
           else if (id.id === "copy-path" && longPath) onCopyLarge?.(longPath[0], true);
-          else if (menuKey !== null) pin(menuKey);
+          else if (id.id === "pin" && menuKey !== null) pin(menuKey);
         }}
       >
         <div
@@ -533,7 +520,6 @@ export function InspectorLines({
                   className="max-h-[calc(var(--spacing-row)*6)] overflow-y-auto [scrollbar-gutter:stable]"
                 >
                   {rows(
-                    fields,
                     pinned,
                     0,
                     pins.length,
@@ -563,7 +549,6 @@ export function InspectorLines({
               }}
             >
               {rows(
-                fields,
                 lines.slice(start, end),
                 pinned.length + start,
                 pins.length,

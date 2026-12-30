@@ -1,5 +1,6 @@
 //! Held worker and socket delivery regressions for a capability's lifetime.
 use super::*;
+use api_types::inspect::InspectionRelease;
 use foundation::UserError;
 use handler_api::Form;
 use scene::MatchBasis;
@@ -97,143 +98,79 @@ fn released_work_neither_starts_nor_delivers_and_a_fresh_inspection_works() {
             Some((track.clone(), snapshot.clone(), frame)),
         );
         bounded("initial read started", track.started.notified()).await;
-        owner.ask(&viewer, 102, 0, revision, 10, "cvat_track_7".into());
+        owner.ask(&viewer, 102, 0, revision, 10, "missing".into());
+        owner.ask(&viewer, 103, 0, revision, 10, "cvat_track_7".into());
         drop(release);
         let old = bounded("superseded initial result", owner.next()).await;
         let fresh = bounded("replacement initial result", owner.next()).await;
         let delivered = deliver(gate.clone(), vec![old, fresh]).await;
-        assert_eq!(
-            delivered.len(),
-            1,
-            "superseded initial replies are dropped by capability validity"
-        );
-        assert!(matches!(
-            delivered[0],
+        let [
             ServerMessage::Inspected {
-                request: 102,
+                request: 103,
+                inspection:
+                    InspectionWire::Found {
+                        continuation: Some(cursor),
+                        fields,
+                        ..
+                    },
+                ..
+            },
+        ] = delivered.as_slice()
+        else {
+            panic!("only the newest request should reach the socket");
+        };
+        let ordinal = fields.iter().find_map(|field| field.cut).unwrap()[0] as u32;
+
+        // Both replies have finished, but the client releases the token before the writer sends them.
+        let read = |request, field| InspectionRead {
+            request,
+            token: cursor.token.clone(),
+            field,
+            raw: None,
+            pins: None,
+            path: false,
+            offset: 0,
+        };
+        let resolve = |s, r, n| viewer.inspect_target(s, r, u64::from(n));
+        let mut pending = Vec::new();
+        for (request, field) in [(201, None), (202, Some(ordinal))] {
+            owner.continue_read(read(request, field), resolve);
+            let outgoing = bounded("completed continuation", owner.next()).await;
+            let ServerMessage::InspectContinued { result, .. } = decode(&outgoing.message) else {
+                panic!("continuation reply");
+            };
+            assert!(matches!(
+                (field, result),
+                (None, InspectionReadResult::Page { .. })
+                    | (Some(_), InspectionReadResult::Chunk { .. })
+            ));
+            pending.push(outgoing);
+        }
+        // One more read is in flight. Its pending successor must give up its input immediately on release.
+        owner.continue_read(read(203, None), resolve);
+        let queued = Arc::new(HeldRead::new(input.clone(), None));
+        let held = Arc::downgrade(&queued);
+        owner.continue_read(read(204, Some(ordinal)), |_, _, _| {
+            Some((queued, snapshot.clone(), frame))
+        });
+        assert!(held.upgrade().is_some());
+        owner.release_read(&InspectionRelease::Token {
+            token: cursor.token.clone(),
+        });
+        assert!(held.upgrade().is_none(), "released work retained its input");
+        pending.push(bounded("cancelled continuation", owner.next()).await);
+        assert!(deliver(gate.clone(), pending).await.is_empty());
+        owner.ask(&viewer, 205, 0, revision, 10, "cvat_track_7".into());
+        let fresh = bounded("fresh inspection after release", owner.next()).await;
+        assert!(matches!(
+            deliver(gate.clone(), vec![fresh]).await.as_slice(),
+            [ServerMessage::Inspected {
+                request: 205,
                 inspection: InspectionWire::Found { .. },
                 ..
-            }
+            }]
         ));
 
-        for field in [None, Some(0)] {
-            // Make a real page/chunk on the worker, then hold its completed result before it can be handed to
-            // the socket. No production scheduling hook is needed: this test owns its module's worker queue.
-            let (_, source, revision, sample, entity, position, _) =
-                owner.cursor.as_ref().unwrap().clone();
-            let prepared = position.lock().unwrap().traversal.clone().unwrap();
-            let scene = position.lock().unwrap().scene.clone().unwrap();
-            let page = prepared.page(scene.entity(&entity).unwrap(), 0, &[]);
-            let read = InspectionRead {
-                request: 201,
-                token: owner.cursor.as_ref().unwrap().0.clone(),
-                field: field.map(|_| {
-                    page.fields
-                        .iter()
-                        .enumerate()
-                        .find(|(_, f)| f.cut.is_some())
-                        .unwrap()
-                        .0 as u32
-                }),
-                raw: None,
-                pins: None,
-                path: false,
-                offset: 0,
-            };
-            drop(scene);
-            drop(prepared);
-            let request = Request {
-                validity: position::validity(&position),
-                generation: read.request,
-                source,
-                data_revision: revision,
-                sample,
-                ask: Ask::Continue(entity, read.clone(), position),
-            };
-            let (started, ready) = tokio::sync::oneshot::channel();
-            let (release, waiting) = std::sync::mpsc::channel();
-            let release = ReleaseOnDrop(release);
-            let job = Job {
-                request: request.clone(),
-                target: viewer.inspect_target(source, revision, u64::from(sample)),
-            };
-            let is_chunk = read.field.is_some();
-            let running = tokio::task::spawn_blocking(move || {
-                let outgoing = super::super::answer(job);
-                let Message::Text(body) = &outgoing.message else {
-                    panic!("text result");
-                };
-                let message: ServerMessage = serde_json::from_str(body).unwrap();
-                assert!(matches!(
-                    message,
-                    ServerMessage::InspectContinued {
-                        result: InspectionReadResult::Page { .. }
-                            | InspectionReadResult::Chunk { .. },
-                        ..
-                    }
-                ));
-                assert_eq!(
-                    matches!(
-                        message,
-                        ServerMessage::InspectContinued {
-                            result: InspectionReadResult::Chunk { .. },
-                            ..
-                        }
-                    ),
-                    is_chunk
-                );
-                started.send(()).unwrap();
-                waiting
-                    .recv_timeout(Duration::from_secs(20))
-                    .expect("held continuation released");
-                outgoing
-            });
-            owner.objects.running = Some((request, running));
-            bounded("page/chunk produced on worker", ready)
-                .await
-                .unwrap();
-            let queued = Arc::new(HeldRead::new(input.clone(), None));
-            owner.continue_target(
-                InspectionRead {
-                    request: 202,
-                    ..read
-                },
-                Some((queued.clone(), snapshot.clone(), frame)),
-            );
-            assert!(owner.objects.queued.is_some());
-            owner.release();
-            assert!(
-                owner.objects.queued.is_none(),
-                "release immediately drops its queued continuation"
-            );
-            drop(release);
-            let outgoing = bounded("released continuation finishes", owner.next()).await;
-            assert!(
-                owner.objects.running.is_none(),
-                "the queued continuation never starts"
-            );
-            assert_eq!(
-                queued.reads.load(Ordering::SeqCst),
-                0,
-                "queued continuation must not decode"
-            );
-            owner.ask(&viewer, 203, 0, revision, 10, "cvat_track_7".into());
-            let fresh = bounded("fresh inspection after release", owner.next()).await;
-            let delivered = deliver(gate.clone(), vec![outgoing, fresh]).await;
-            assert_eq!(
-                delivered.len(),
-                1,
-                "released page/chunk results never reach the socket"
-            );
-            assert!(matches!(
-                delivered[0],
-                ServerMessage::Inspected {
-                    request: 203,
-                    inspection: InspectionWire::Found { .. },
-                    ..
-                }
-            ));
-        }
         // Admission can precede actual blocking-pool execution. Cancel while the sole worker is occupied:
         // the already-submitted first job must check validity before any Scene decode when it finally starts.
         let (started, ready) = tokio::sync::oneshot::channel();
@@ -255,7 +192,7 @@ fn released_work_neither_starts_nor_delivers_and_a_fresh_inspection_works() {
             "cvat_track_7".into(),
             Some((track.clone(), snapshot, frame)),
         );
-        owner.release();
+        owner.release_read(&InspectionRelease::Request { request: 301 });
         drop(release);
         bounded("occupied worker finished", occupied).await.unwrap();
         let outgoing = bounded("cancelled-before-start job finishes", owner.next()).await;
@@ -286,15 +223,5 @@ pub(super) async fn deliver(gate: Gate, outgoing: Vec<Outgoing>) -> Vec<ServerMe
     }
     drop(outbox);
     bounded("inspection writer finished", writer).await.unwrap();
-    delivered
-        .lock()
-        .unwrap()
-        .iter()
-        .map(|message| {
-            let Message::Text(body) = message else {
-                panic!("inspection text");
-            };
-            serde_json::from_str(body).unwrap()
-        })
-        .collect()
+    delivered.lock().unwrap().iter().map(decode).collect()
 }

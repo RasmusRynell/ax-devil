@@ -1,16 +1,14 @@
-import { useEffect } from "react";
+import { useLayoutEffect } from "react";
 import type { FileScope } from "./fileScope";
 
 /**
- * Gives the viewer its own frames, and so the whole file's lists, whenever the seat is not following a presenter. A
- * window that follows is told so by `PlaybackStream.follow`; nothing else says it stopped, as when a Guest changes
- * its view without touching playback.
+ * Update access before painting. Following may change without any playback action or presenter clock.
  */
 export function useFileScopeOwner(
   stream: { readonly files: Pick<FileScope, "setOwner"> } | null,
   following: boolean,
 ): void {
-  useEffect(() => {
-    if (stream && !following) stream.files.setOwner(true);
+  useLayoutEffect(() => {
+    stream?.files.setOwner(!following);
   }, [stream, following]);
 }

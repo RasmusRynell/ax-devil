@@ -1,15 +1,15 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { act, useState } from "react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { LOADING_DELAY_MS } from "../kit/delayedLoading";
+import { CLASS, frame, SELECTION, setup } from "../inspect/inspectionTestRig";
 import type { InspectionView, Summary } from "../lanes/contract";
-import { found } from "../inspect/fakeFileAnswer";
+import { found, READY } from "../inspect/fakeFileAnswer";
 import { LANE_SETTINGS } from "../lanes/fakeOpened";
-import { FRESH_MEMORY } from "../inspect/fields";
+import { fieldKey, FRESH_MEMORY } from "../inspect/fields";
 import { FileScope } from "../inspect/fileScope";
 import { Inspector, type Reach } from "./Inspector";
 import { LaneSet } from "../lanes/lanes";
-import type { ClientMessage, FieldWire, LaneStatusWire } from "../stream/protocol";
+import type { ClientMessage, FieldWire } from "../stream/protocol";
 
 afterEach(() => {
   cleanup();
@@ -17,7 +17,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const SELECTION = { lane: 0, source: 0, entity: "7" };
 const SUMMARY: Summary = {
   entity: "7",
   className: "car",
@@ -26,7 +25,7 @@ const SUMMARY: Summary = {
   motion: "moving",
 };
 const FIELDS: FieldWire[] = [
-  { group: "classification", path: ["class"], value: { kind: "text", value: "car" } },
+  CLASS,
   {
     group: "debug",
     origin: "source",
@@ -34,25 +33,13 @@ const FIELDS: FieldWire[] = [
     value: { kind: "int", value: "12" },
   },
   { group: "debug", origin: "decoder", path: ["flags", "0"], value: { kind: "bool", value: true } },
-  { group: "raw", path: ["note"], value: { kind: "null" } },
+  { group: "raw", path: ["end_reason"], value: { kind: "null" } },
+  { group: "images", path: ["0", "data"], value: { kind: "text", value: "3 bytes" } },
 ];
 
 type Shown = Exclude<InspectionView, { state: "none" }>;
 
-const READY: Extract<LaneStatusWire, { status: "Ready" }> = {
-  status: "Ready",
-  bases: ["Frame"],
-  default_basis: "Frame",
-  filter: [],
-  warnings: [],
-  samples: 1000,
-  data_revision: 1,
-  alignment: null,
-  mean_sample_bytes: 100,
-  ingest: { state: "Complete" },
-};
-
-/** The real File scope client of one Ready lane over a recording socket. */
+/** The real File scope client of two Ready lanes over a recording socket. */
 function backend() {
   const lanes = new LaneSet();
   lanes.open(
@@ -101,16 +88,23 @@ function show(
   };
 }
 
-const group = (name: string) => screen.getByRole("button", { name });
+const button = (name: string) => screen.getByRole("button", { name });
+
+function clipboard() {
+  const writeText = vi.fn(async () => {});
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  return writeText;
+}
 
 const ready = (
   fields: readonly FieldWire[],
-  state: "loading" | "ready" | "unavailable" = "ready",
+  state: "ready" | "unavailable" = "ready",
 ): Extract<InspectionView, { fields: readonly FieldWire[] }> => ({
   state,
   selection: SELECTION,
   summary: SUMMARY,
   fields,
+  pins: new Map(),
   truncated: false,
 });
 
@@ -121,35 +115,14 @@ describe("inspector", () => {
     expect(screen.getByText("unknown")).toBeTruthy();
   });
 
-  it("shows the summary immediately and delays Loading… until the reply is slow", () => {
-    vi.useFakeTimers();
-    try {
-      show(ready([], "loading"));
-      expect(screen.getByText("car")).toBeTruthy();
-      expect(screen.getByText("score 0.81")).toBeTruthy();
-      expect(screen.queryByText("Loading…")).toBeNull();
-      expect(screen.queryByRole("list")).toBeNull();
-      act(() => {
-        vi.advanceTimersByTime(LOADING_DELAY_MS);
-      });
-      expect(screen.getByText("Loading…")).toBeTruthy();
-      expect(screen.queryByRole("list")).toBeNull();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it("lists the fields in groups, the bulky ones folded, and leaves out empty groups", () => {
     show(ready(FIELDS));
-    const captions = screen.getAllByRole("button", { name: /^(Classification|Debug|Raw)$/ });
-    expect(captions.map((caption) => caption.getAttribute("aria-expanded"))).toEqual([
-      "true",
-      "false",
-      "false",
-    ]);
+    expect(button("Classification").getAttribute("aria-expanded")).toBe("true");
+    for (const name of ["Debug", "Raw", "Images"])
+      expect(button(name).getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByRole("button", { name: "Motion" })).toBeNull();
     expect(screen.queryByText("flags.0")).toBeNull();
-    fireEvent.click(group("Debug"));
+    fireEvent.click(button("Debug"));
     expect(screen.getByText("Source")).toBeTruthy();
     expect(screen.getByText("Computed")).toBeTruthy();
     expect(screen.getByText("flags.0")).toBeTruthy();
@@ -157,33 +130,26 @@ describe("inspector", () => {
   });
 
   it("says why an absent object has no attributes, and not while it is in the frame", () => {
-    const note = "Attributes are only available while an object is in the frame.";
-    show({ state: "absent", selection: SELECTION, reason: "gone", last: SUMMARY });
+    const view = show({ state: "absent", selection: SELECTION, reason: "gone", last: SUMMARY });
     expect(screen.getByText("car")).toBeTruthy();
     expect(screen.getByText("Not in this frame")).toBeTruthy();
-    expect(screen.getByText(`Not in the current frame. ${note}`)).toBeTruthy();
-    expect(screen.queryByText("moving")).toBeNull();
-    cleanup();
-    show({ state: "absent", selection: SELECTION, reason: "filtered", last: null });
-    expect(screen.getByText("Hidden by filter")).toBeTruthy();
     expect(
-      screen.getByText(
-        "In this frame, but hidden by the overlay filter. Attributes are only available for objects that pass it.",
-      ),
+      screen.getByText(/Attributes are only available while an object is in the frame/),
     ).toBeTruthy();
-    cleanup();
-    show(ready(FIELDS));
+    expect(screen.queryByText("moving")).toBeNull();
+    view.next({ state: "absent", selection: SELECTION, reason: "filtered", last: null });
+    expect(screen.getByText("Hidden by filter")).toBeTruthy();
+    expect(screen.getByText(/hidden by the overlay filter/)).toBeTruthy();
+    view.next(ready(FIELDS));
     expect(screen.queryByText("Not in this frame")).toBeNull();
     expect(screen.queryByText(/Attributes are only available/)).toBeNull();
-    cleanup();
-    show(ready([], "unavailable"));
+    view.next(ready([], "unavailable"));
     expect(screen.getByText("Details are not available")).toBeTruthy();
     expect(screen.getByText("car")).toBeTruthy();
   });
 
-  it("shows numbers rounded and copies them, and the Raw group, whole", () => {
-    const writeText = vi.fn(async () => {});
-    vi.stubGlobal("navigator", { clipboard: { writeText } });
+  it("shows rounded numbers and copies the full values", async () => {
+    const writeText = clipboard();
     show(
       ready([
         ...FIELDS,
@@ -195,27 +161,60 @@ describe("inspector", () => {
           text: "0.87",
           fraction: 0.8712,
         },
-        { group: "raw", path: ["blob"], value: { kind: "text", value: "x".repeat(300) } },
       ]),
     );
     expect(screen.getByText("0.1235")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Copy speed" }));
-    expect(writeText).toHaveBeenLastCalledWith("0.123456");
     expect(screen.getByText("0.87")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Copy score" }));
-    expect(writeText).toHaveBeenLastCalledWith("0.8712");
-    fireEvent.click(screen.getByRole("button", { name: "Copy class" }));
-    expect(writeText).toHaveBeenLastCalledWith("car");
-    fireEvent.click(group("Raw"));
-    fireEvent.click(screen.getByRole("button", { name: "Copy Raw" }));
-    expect(writeText).toHaveBeenLastCalledWith(
-      `{\n  "note": null,\n  "blob": "${"x".repeat(300)}"\n}`,
-    );
+    await act(async () => {
+      fireEvent.click(button("Copy speed"));
+      fireEvent.click(button("Copy score"));
+    });
+    expect(writeText.mock.calls).toEqual([["0.123456"], ["0.8712"]]);
   });
 
-  it("copies the clicked row's value when several fields share a group and path", () => {
-    const writeText = vi.fn(async () => {});
-    vi.stubGlobal("navigator", { clipboard: { writeText } });
+  it("copies complete Raw JSON from a preview using the focused caption or its menu", async () => {
+    const writeText = clipboard();
+    const { inspections, reply, read, answer } = setup();
+    inspections.follow([frame(0)]);
+    inspections.select(SELECTION);
+    inspections.receive(
+      reply(0, {
+        state: "Found",
+        fields: [
+          {
+            group: "raw",
+            path: ["end_reason"],
+            value: { kind: "text", value: "preview" },
+            cut: [0, 20000],
+          },
+        ],
+        truncated: true,
+        continuation: { token: "held-sample", next: 4096 },
+      }),
+    );
+    if (inspections.view.state !== "ready") throw Error("expected a ready inspection");
+    show(inspections.view);
+    const caption = button("Raw");
+    const complete = JSON.stringify({ end_reason: "x".repeat(20000), frame_number: 17 }, null, 2);
+    const finish = async () => {
+      expect(read()).toMatchObject({ raw: true, offset: 0, token: "held-sample" });
+      expect(writeText).not.toHaveBeenCalled();
+      await act(async () => {
+        answer({ state: "Chunk", text: complete, total: complete.length, next: null });
+      });
+      expect(writeText).toHaveBeenCalledExactlyOnceWith(complete);
+    };
+    caption.focus();
+    fireEvent.keyDown(caption, { key: "c", ctrlKey: true });
+    await finish();
+    writeText.mockClear();
+    fireEvent.contextMenu(caption);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Copy Raw" }));
+    await finish();
+  });
+
+  it("copies the clicked row's value when several fields share a group and path", async () => {
+    const writeText = clipboard();
     show(
       ready([
         {
@@ -231,13 +230,15 @@ describe("inspector", () => {
       ]),
     );
     const copies = screen.getAllByRole("button", { name: "Copy candidates.car.score" });
-    fireEvent.click(copies[1]!);
+    await act(async () => {
+      fireEvent.click(copies[1]!);
+    });
     expect(writeText).toHaveBeenLastCalledWith("0.4");
   });
 
   describe("copy confirmation", () => {
     const FEEDBACK = ready([
-      { group: "classification", path: ["class"], value: { kind: "text", value: "car" } },
+      CLASS,
       { group: "classification", path: ["kind"], value: { kind: "text", value: "car" } },
       { group: "motion", path: ["speed"], value: { kind: "float", value: 0.5 } },
     ]);
@@ -245,8 +246,12 @@ describe("inspector", () => {
       ...FEEDBACK,
       fields: FEEDBACK.fields.filter((field) => field.path[0] !== path),
     });
-    const other = { ...FEEDBACK, selection: { ...SELECTION, entity: "8" } };
-    const clipboard = (writeText: () => Promise<void>) =>
+    const other = {
+      ...FEEDBACK,
+      selection: { ...SELECTION, entity: "8" },
+      summary: { ...SUMMARY, entity: "8" },
+    };
+    const installClipboard = (writeText: () => Promise<void>) =>
       vi.stubGlobal("navigator", { clipboard: { writeText } });
     const copy = (name: string) =>
       act(async () => {
@@ -260,7 +265,7 @@ describe("inspector", () => {
 
     it("confirms the last copied row for 1500 ms, restarting for each copy and moving to another row", async () => {
       vi.useFakeTimers();
-      clipboard(async () => {});
+      installClipboard(async () => {});
       show(FEEDBACK);
       await copy("class");
       expect(copied()).toEqual(["Copied class"]);
@@ -289,7 +294,7 @@ describe("inspector", () => {
       const view = show(FEEDBACK);
       await copy("class");
       expect(copied()).toEqual([]);
-      clipboard(async () => {
+      installClipboard(async () => {
         throw new Error("denied");
       });
       await copy("class");
@@ -324,13 +329,12 @@ describe("inspector", () => {
     });
 
     it("ends the confirmation when the copied value or field goes, and Ctrl+C copies the row holding focus", async () => {
-      const writeText = vi.fn(async () => {});
-      vi.stubGlobal("navigator", { clipboard: { writeText } });
+      const writeText = clipboard();
       const view = show(FEEDBACK);
-      const button = screen.getByRole("button", { name: "Copy speed" });
-      button.focus();
+      const speed = button("Copy speed");
+      speed.focus();
       await act(async () => {
-        fireEvent.keyDown(button, { key: "c", ctrlKey: true });
+        fireEvent.keyDown(speed, { key: "c", ctrlKey: true });
       });
       expect(writeText).toHaveBeenLastCalledWith("0.5");
       expect(copied()).toEqual(["Copied speed"]);
@@ -354,7 +358,7 @@ describe("inspector", () => {
         value: { kind: "int", value: "7" },
       });
       view.next(ready([debug("decoder")]));
-      fireEvent.click(group("Debug"));
+      fireEvent.click(button("Debug"));
       await copy("x");
       expect(copied()).toEqual(["Copied x"]);
       view.next(ready([debug("source"), debug("decoder")]));
@@ -362,25 +366,40 @@ describe("inspector", () => {
         screen.getAllByRole("button", { name: /^Cop(y|ied) x$/ }).map((button) => button.ariaLabel);
       expect(xs()).toEqual(["Copy x", "Copied x"]);
       fireEvent.click(screen.getAllByRole("button", { name: "Pin x" })[0]!);
+      const key = fieldKey(debug("source"));
+      view.next({
+        ...ready([debug("source"), debug("decoder")]),
+        pins: new Map([[key, debug("source")]]),
+      });
       const pinned = within(screen.getByRole("region", { name: "Pinned" }));
       await act(async () => {
         fireEvent.click(pinned.getByRole("button", { name: /^Cop(y|ied) debug\.x$/ }));
       });
       expect(copied()).toEqual(["Copied debug.x"]);
-      view.next(ready([debug("decoder")]));
+      view.next({ ...ready([debug("decoder")]), pins: new Map([[key, debug("decoder")]]) });
       expect(copied()).toEqual([]);
     });
   });
 
   it("pins a field for the next object, says when it is missing, and drops the pinned list on the last unpin", () => {
     const view = show(ready(FIELDS));
-    fireEvent.click(screen.getByRole("button", { name: "Pin class" }));
+    fireEvent.click(button("Pin class"));
+    const key = fieldKey(CLASS);
+    view.next({ ...ready(FIELDS), pins: new Map([[key, CLASS]]) });
     const pinned = within(screen.getByRole("region", { name: "Pinned" }));
     expect(pinned.getByTitle("classification.class")).toBeTruthy();
     expect(pinned.getByText("car")).toBeTruthy();
 
-    view.next(ready([{ group: "motion", path: ["speed"], value: { kind: "int", value: "2" } }]));
+    const next = {
+      ...ready([{ group: "motion", path: ["speed"], value: { kind: "int", value: "2" } }]),
+      selection: { ...SELECTION, entity: "9" },
+      summary: { ...SUMMARY, entity: "9", className: null },
+    };
+    view.next({ ...next, pins: new Map([[key, undefined]]) });
     const missing = within(screen.getByRole("region", { name: "Pinned" }));
+    expect(missing.queryByText("car")).toBeNull();
+    expect(missing.queryByText("Not present")).toBeNull();
+    view.next({ ...next, pins: new Map([[key, null]]) });
     expect(missing.getByText("Not present")).toBeTruthy();
     expect(missing.queryByRole("button", { name: /^Copy/ })).toBeNull();
     expect(screen.getByText("speed")).toBeTruthy();
@@ -388,7 +407,6 @@ describe("inspector", () => {
     fireEvent.contextMenu(missing.getByTitle("classification.class"));
     fireEvent.click(screen.getByRole("menuitem", { name: "Unpin field" }));
     expect(screen.queryByRole("region", { name: "Pinned" })).toBeNull();
-    expect(screen.queryByRole("separator")).toBeNull();
   });
 
   it("offers an absent object the frames it was last and will next be seen on, where there are some", () => {
@@ -473,11 +491,6 @@ describe("inspector", () => {
       { type: "FileRelease", lane: 0 },
       { type: "FileRelease", lane: 1 },
     ]);
-  });
-
-  it("says when fields were left out", () => {
-    show({ ...ready(FIELDS), truncated: true });
-    expect(screen.getByTitle("Some fields are not listed").textContent).toBe("Truncated");
   });
 
   it("draws the fields scrolled into view when the list is longer than the window", () => {

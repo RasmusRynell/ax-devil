@@ -1,12 +1,10 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import type { EventRowWire } from "../generated/api";
-import { found } from "../inspect/fakeFileAnswer";
-import { LANE_SETTINGS } from "../lanes/fakeOpened";
+import { found, readyLane } from "../inspect/fakeFileAnswer";
 import { FRESH_MEMORY } from "../inspect/fields";
 import { FileScope } from "../inspect/fileScope";
 import { Inspector, type Reach } from "./Inspector";
-import { LaneSet } from "../lanes/lanes";
 import type { ClientMessage } from "../stream/protocol";
 
 afterEach(cleanup);
@@ -25,23 +23,9 @@ const event = (index: number, frame: number): EventRowWire => ({
 
 it("marks the object's events on its strip, lists them under its fields and opens one, saying when there are more", () => {
   for (const truncated of [false, true]) {
-    const lanes = new LaneSet();
-    lanes.open([{ label: "DPM", slot: "DPM", source: 0 }], LANE_SETTINGS);
-    lanes.setStatus(0, {
-      status: "Ready",
-      bases: ["Frame"],
-      default_basis: "Frame",
-      filter: [],
-      warnings: [],
-      samples: 1000,
-      data_revision: 1,
-      alignment: null,
-      mean_sample_bytes: 100,
-      ingest: { state: "Complete" },
-    });
     const sent: ClientMessage[] = [];
     const files = new FileScope(
-      lanes,
+      readyLane(),
       (message) => sent.push(message),
       () => () => {},
     );

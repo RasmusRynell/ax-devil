@@ -22,7 +22,6 @@ export const withCar = fullSample([
 export const withoutCar = fullSample([{ id: "9", class: "human", box: [0.5, 0.5, 0.6, 0.7] }]);
 
 /** A displayed sample. */
-/** Shared inspection scenario data. */
 export const frame = (
   sample: number,
   columns = withCar,
@@ -65,7 +64,10 @@ const replyOf = (
   data_revision: dataRevision,
   sample,
   entity: "7",
-  inspection,
+  inspection:
+    inspection.state === "Found" && !inspection.continuation
+      ? { ...inspection, continuation: { token: `read-${request}`, next: null } }
+      : inspection,
 });
 
 /** One real inspection owner with a captured transport and controlled clock. */
@@ -84,5 +86,12 @@ export function setup() {
     if (asked?.type !== "Inspect") throw Error("inspection request");
     return replyOf(asked.request, sample, inspection, revision);
   };
-  return { inspections, sent, samples, time, reply };
+  const read = () => {
+    const message = sent.at(-1);
+    if (message?.type !== "InspectContinue") throw Error("expected an inspection continuation");
+    return message;
+  };
+  const answer = (result: Extract<ServerMessage, { type: "InspectContinued" }>["result"]) =>
+    inspections.receiveContinuation({ type: "InspectContinued", request: read().request, result });
+  return { inspections, sent, samples, time, reply, read, answer };
 }
