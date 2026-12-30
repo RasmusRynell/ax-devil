@@ -214,13 +214,16 @@ export function shownKeys(
   query: string,
 ): Set<string> {
   const needle = casefold(query.trim());
-  const inMatch = new Set<string>();
-  for (const row of rows) {
-    if (
-      casefold(`${row.comparison ?? row.info.label} ${row.info.detail}`).includes(needle) ||
-      (row.parent && inMatch.has(row.parent))
-    )
-      inMatch.add(row.info.key);
+  let inMatch: Set<string> | null = null;
+  if (needle !== "") {
+    inMatch = new Set<string>();
+    for (const row of rows) {
+      if (
+        (row.parent && inMatch.has(row.parent)) ||
+        casefold(`${row.comparison ?? row.info.label} ${row.info.detail}`).includes(needle)
+      )
+        inMatch.add(row.info.key);
+    }
   }
   const shown = new Set<string>();
   const parents = new Set<string>();
@@ -228,7 +231,7 @@ export function shownKeys(
   for (let at = rows.length - 1; at >= 0; at--) {
     const { info, parent } = rows[at];
     if (!allowed(rows[at])) continue;
-    if (needle !== "" && !inMatch.has(info.key) && !parents.has(info.key)) continue;
+    if (inMatch !== null && !inMatch.has(info.key) && !parents.has(info.key)) continue;
     shown.add(info.key);
     if (parent) parents.add(parent);
   }
@@ -354,6 +357,7 @@ export function listedCount(tree: readonly TreeRow[], listed: readonly SectionId
 
 /** How many of `rows` Show hidden would add to the list of those the search leaves in: none while it is on. */
 export function filteredOut(rows: readonly TreeRow[], showHidden: boolean, query: string): number {
-  const allowed = shownKeys(rows, ({ omitted }) => showHidden || !omitted, query).size;
+  if (showHidden) return 0;
+  const allowed = shownKeys(rows, ({ omitted }) => !omitted, query).size;
   return shownKeys(rows, () => true, query).size - allowed;
 }

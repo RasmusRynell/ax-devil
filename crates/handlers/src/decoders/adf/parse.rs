@@ -286,8 +286,11 @@ pub(super) fn v1_classification(payload: &Object) -> Result<Classification, Stri
     let kind = present(payload.get("type")).ok_or("a class lacks its type")?;
     let class = kind
         .as_str()
-        .map(str::to_lowercase)
-        .and_then(|lower| V1_CLASSES.iter().find(|(spelling, _)| *spelling == lower))
+        .and_then(|text| {
+            V1_CLASSES
+                .iter()
+                .find(|(spelling, _)| spelling.eq_ignore_ascii_case(text))
+        })
         .ok_or_else(|| format!("unknown class type {kind}"))?;
     classified(
         ClassType::new(class.1).map_err(|error| error.to_string())?,

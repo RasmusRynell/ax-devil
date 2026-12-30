@@ -1,12 +1,13 @@
 //! The only module with `unsafe`: the few FFmpeg calls `ffmpeg-next` has no safe form of. Everything else in the
 //! crate uses the safe items exported here.
 
+use ffmpeg_next::color::{Range, Space};
 use ffmpeg_next::ffi;
 use ffmpeg_next::format::Pixel;
 use ffmpeg_next::format::context::Input;
 use ffmpeg_next::packet::Ref;
 use ffmpeg_next::software::scaling::{Context, Flags};
-use ffmpeg_next::{Error, Packet, frame};
+use ffmpeg_next::{Error, Packet, decoder, frame};
 use foundation::Matrix;
 
 /// The time a decoded frame is matched to the index by: its own pts, else the decoder's best guess (a container that
@@ -183,4 +184,65 @@ pub(crate) fn stream_codec_params(input: &Input, stream: usize) -> Option<Stream
         video_delay,
         is_8bit_420_or_unknown,
     })
+}
+
+/// Tells the demuxer to discard packets of every stream other than `keep`, avoiding I/O and allocation for unused
+/// audio, subtitle, or metadata tracks.
+pub(crate) fn discard_other_streams(input: &mut Input, keep: usize) {
+    // SAFETY: `input.as_mut_ptr()` points to the open `AVFormatContext` owned by `input` and `&mut` guarantees
+    // exclusive access. `nb_streams` bounds `streams` and every stream entry in `0..nb_streams` is valid.
+    unsafe {
+        let ctx = input.as_mut_ptr();
+        let count = (*ctx).nb_streams as usize;
+        if (*ctx).streams.is_null() {
+            return;
+        }
+        for index in 0..count {
+            if index != keep {
+                let stream = *(*ctx).streams.add(index);
+                if !stream.is_null() {
+                    (*stream).discard = ffi::AVDiscard::AVDISCARD_ALL;
+                }
+            }
+        }
+    }
+}
+
+/// Video stream properties directly from `AVCodecParameters` when populated and backed by a known decoder, avoiding
+/// opening a throwaway codec context during `probe`.
+pub(crate) fn stream_video_probe(
+    input: &Input,
+    stream: usize,
+) -> Option<(u32, u32, Pixel, Space, Range)> {
+    let stream = input.stream(stream)?;
+    let params = stream.parameters();
+    decoder::find(params.id())?;
+    // SAFETY: `params.as_ptr()` points to the initialized `AVCodecParameters` owned by `params` for this call.
+    let (width, height, raw_format, raw_space, raw_range) = unsafe {
+        let raw = params.as_ptr();
+        (
+            (*raw).width,
+            (*raw).height,
+            (*raw).format,
+            (*raw).color_space,
+            (*raw).color_range,
+        )
+    };
+    let width = u32::try_from(width).ok().filter(|&w| w > 0)?;
+    let height = u32::try_from(height).ok().filter(|&h| h > 0)?;
+    if raw_format == ffi::AVPixelFormat::AV_PIX_FMT_NONE as i32 {
+        return None;
+    }
+    // SAFETY: `AVCodecParameters::format` for a video stream holds an `AVPixelFormat` discriminant.
+    let format = Pixel::from(unsafe { std::mem::transmute::<i32, ffi::AVPixelFormat>(raw_format) });
+    if format == Pixel::None {
+        return None;
+    }
+    Some((
+        width,
+        height,
+        format,
+        Space::from(raw_space),
+        Range::from(raw_range),
+    ))
 }

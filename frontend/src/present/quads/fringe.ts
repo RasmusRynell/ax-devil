@@ -52,6 +52,59 @@ export function cornerOffsets(xy: ArrayLike<number>, count: number, out: Float64
       oriented = true;
     }
   }
+  if (!oriented && count > 3) {
+    // Fast O(V) orientation for strictly convex simple polygons: all turns share one sign and the edge directions
+    // complete exactly one revolution (excluding self-crossing star polygons like pentagrams), so mid-edge probes
+    // are guaranteed to point strictly inside without O(V^2) ray-casting.
+    let sign = 0;
+    let convex = true;
+    let wraps = 0;
+    let minCross = Infinity;
+    let maxLen = 0;
+    for (let i = 0; i < count; i++) {
+      const prev = i === 0 ? count - 1 : i - 1;
+      const next = i + 1 === count ? 0 : i + 1;
+      const x0 = xy[prev * 2];
+      const y0 = xy[prev * 2 + 1];
+      const x1 = xy[i * 2];
+      const y1 = xy[i * 2 + 1];
+      const x2 = xy[next * 2];
+      const y2 = xy[next * 2 + 1];
+      const dx1 = x1 - x0;
+      const dy1 = y1 - y0;
+      const dx2 = x2 - x1;
+      const dy2 = y2 - y1;
+      const cross = dx1 * dy2 - dy1 * dx2;
+      const len = Math.sqrt(dx2 * dx2 + dy2 * dy2);
+      if (len > maxLen) maxLen = len;
+      if (cross === 0) {
+        convex = false;
+        break;
+      }
+      const turn = cross > 0 ? 1 : -1;
+      if (sign === 0) sign = turn;
+      else if (turn !== sign) {
+        convex = false;
+        break;
+      }
+      const upper1 = dy1 > 0 || (dy1 === 0 && dx1 > 0);
+      const upper2 = dy2 > 0 || (dy2 === 0 && dx2 > 0);
+      if (!upper1 && upper2) wraps++;
+      const absCross = Math.abs(cross);
+      if (absCross < minCross) minCross = absCross;
+    }
+    if (convex && wraps === 1 && sign !== 0 && minCross > 4 * PROBE * maxLen) {
+      for (let edge = 0; edge < count; edge++) {
+        const next = edge + 1 === count ? 0 : edge + 1;
+        const dx = xy[next * 2] - xy[edge * 2];
+        const dy = xy[next * 2 + 1] - xy[edge * 2 + 1];
+        const length = Math.max(Math.sqrt(dx * dx + dy * dy), 1e-12);
+        normals[edge * 2] = (dy * sign) / length;
+        normals[edge * 2 + 1] = (-dx * sign) / length;
+      }
+      oriented = true;
+    }
+  }
   if (!oriented) {
     for (let edge = 0; edge < count; edge++) {
       const next = (edge + 1) % count;

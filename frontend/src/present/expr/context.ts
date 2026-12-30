@@ -57,21 +57,28 @@ export class EvalContext {
 
   private readonly literals: Uint8Array[] = [];
   private readonly literalPoints: number[][] = [];
+  /** Whether each literal may be compared against entity IDs (requiring a scan past `strings.vocab`). */
+  private readonly literalFullScan: boolean[] = [];
   private readonly attrs: AttrSpec[] = [];
+  private boundSample: SampleView | null = null;
   private missingBool = new Uint8Array(0);
   private missingNumber = new Float64Array(0);
   private missingId = new Int32Array(0);
   private missingSpan = new Int32Array(0);
 
   /** Register a string literal; the same text shares one slot. */
-  literal(text: string): number {
+  literal(text: string, fullScan = true): number {
     const utf8 = encoder.encode(text);
     const found = this.literals.findIndex(
       (other) => other.length === utf8.length && other.every((byte, i) => byte === utf8[i]),
     );
-    if (found >= 0) return found;
+    if (found >= 0) {
+      if (fullScan) this.literalFullScan[found] = true;
+      return found;
+    }
     this.literals.push(utf8);
     this.literalPoints.push(Array.from(text, (char) => char.codePointAt(0) ?? 0));
+    this.literalFullScan.push(fullScan);
     this.lit = new Int32Array(this.literals.length);
     return this.literals.length - 1;
   }
@@ -125,6 +132,8 @@ export class EvalContext {
     this.colorScore = sample.colors.score;
     this.strings = sample.strings;
     this.textPool.clear();
+    if (this.boundSample === sample) return;
+    this.boundSample = sample;
     this.growMissing(rows);
     if (this.regs.length < rows * this.stride)
       this.regs = new Float64Array(Math.max(rows * this.stride, this.regs.length * 2));
@@ -142,11 +151,13 @@ export class EvalContext {
   }
 
   private bindLiterals(strings: StringLookup): void {
+    const vocab = strings.vocab ?? strings.count;
     for (let k = 0; k < this.literals.length; k++) {
       const utf8 = this.literals[k];
+      const limit = this.literalFullScan[k] ? strings.count : vocab;
       // A literal the sample lacks gets an id of its own, so two absent literals never compare equal.
       let found = -3 - k;
-      for (let id = 0; id < strings.count; id++) {
+      for (let id = 0; id < limit; id++) {
         if (strings.equals(id, utf8)) {
           found = id;
           break;

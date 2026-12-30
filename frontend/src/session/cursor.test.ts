@@ -86,4 +86,18 @@ describe("cursor placement", () => {
     layout(400, { "title:drag": [0, 0, 400, 20] });
     expect(placeCursor(point, TITLE, document)).toBeNull();
   });
+
+  it("hides a cursor whose element id contains CSS control characters instead of throwing", () => {
+    layout(400);
+    for (const id of ["menu\nFile", "0/a\rb", 'x\f"\\y', "a\u0000b"]) {
+      const point: CursorPoint = {
+        region: "titleBar",
+        scope: "",
+        x: 0.5,
+        y: 0.5,
+        element: { id, x: 0.5, y: 0.5 },
+      };
+      expect(placeCursor(point, TITLE, document)).toBeNull();
+    }
+  });
 });

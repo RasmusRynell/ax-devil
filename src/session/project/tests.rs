@@ -106,14 +106,14 @@ fn doc() -> (Doc, [ItemId; 6]) {
         entry: entry(ContentId::of_item(&shown), "gate.mp4", "SECRET-PATH-A"),
     });
     let playlist_of = |item: ItemId, name: &str, folder: &str| {
-        Content::Playlist(PlaylistContent {
-            id: ContentId::of_item(&item),
-            item_id: item,
-            display_name: name.into(),
-            entries: ["SEQ-01", "SEQ-02"]
+        Content::Playlist(PlaylistContent::from_parts(
+            ContentId::of_item(&item),
+            item,
+            name.into(),
+            ["SEQ-01", "SEQ-02"]
                 .map(|label| entry(ContentId::of_entry(&item, name, label), label, folder))
                 .into(),
-            playlists: vec![PlaylistSpan {
+            vec![PlaylistSpan {
                 id: ContentId::of_playlist(&item, name),
                 name: name.into(),
                 entries: 2,
@@ -121,13 +121,13 @@ fn doc() -> (Doc, [ItemId; 6]) {
                 sequence_groups: None,
                 metadata: sentinel(folder, "playlist"),
             }],
-            warnings: vec![Warning {
+            vec![Warning {
                 problem: "Skipped 1 of 3 sequences".into(),
                 reasons: vec!["/home/SECRET-SKIP/SEQ-03: bad seqinfo.ini".into()],
                 consequence: "They are not in the playlist.".into(),
                 more_reasons: false,
             }],
-        })
+        ))
     };
     let failure = |folder: &str| {
         let reason = "SECRET-REASON rtsp://root:SECRET-PASSWORD@camera";

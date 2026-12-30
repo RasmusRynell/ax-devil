@@ -11,8 +11,9 @@ use serde::{Deserialize, Serialize};
 use crate::{io::read_exact_at, stat::Stat};
 
 /// Changes when the layout of an artifact file changes; older files are rebuilt.
-// Rebuild histories from both Scene-clock sorting (v5) and frame-first ordering (v6).
-pub const STORE_FORMAT_VERSION: u32 = 9;
+// v10: history moves before index/summary/identity (covered only by its own CRC-32) so open reads
+// and checksums index..footer without reading history, and History adds a sparse latest-image index.
+pub const STORE_FORMAT_VERSION: u32 = 10;
 
 const MAGIC: &[u8; 4] = b"AXSC";
 const END: &[u8; 4] = b"AXSE";
@@ -172,52 +173,62 @@ impl Index {
     }
 }
 
-/// The sections after the records, read and checksummed but not yet parsed.
+/// The metadata sections after the records (`index`, `summary`, `identity`), read and checksummed but not yet
+/// parsed. `history` sits between `records` and `index`, is self-checksummed, and stays on disk until File Scope asks.
 pub(crate) struct Tail {
     bytes: Vec<u8>,
     index_len: usize,
     summary_len: usize,
-    identity_len: usize,
-    /// Where the records end and the tail begins.
+    /// Where the records end (and `history` begins).
     pub records_end: u64,
+    /// Where `history` ends and `index` begins.
+    pub index_at: u64,
 }
 
 impl Tail {
-    /// Reads the header and the tail of `file`; the reason is why the file is not a usable artifact.
+    /// Reads the header and the metadata tail (`index`, `summary`, `identity`) of `file`, leaving the
+    /// self-checksummed `history` section on disk; the reason is why the file is not a usable artifact.
     pub(crate) fn read(file: &File) -> Result<Self, String> {
         let footer = Footer::read(file)?;
         let Footer {
             records_end,
+            index_at,
             summary_at,
             identity_at,
-            history_at,
             tail_end,
             checksum,
         } = footer;
-        let (index_len, summary_len, identity_len) = (
-            summary_at - records_end,
+        let (history_len, index_len, summary_len, identity_len) = (
+            index_at - records_end,
+            summary_at - index_at,
             identity_at - summary_at,
-            history_at - identity_at,
+            tail_end - identity_at,
         );
         if index_len > MAX_INDEX_LEN
             || summary_len > MAX_SUMMARY_LEN
             || identity_len > MAX_IDENTITY_LEN
-            || tail_end - history_at > MAX_HISTORY_LEN
+            || history_len > MAX_HISTORY_LEN
         {
             return Err("a section is larger than any artifact writes".to_string());
         }
-        // The sections are bounded above, so the sum fits; the allocation can still fail and then discards the file.
-        let bytes = read_bounded(file, records_end, tail_end - records_end)?;
+        // Only index + summary + identity are read on open; history has its own checksum and loads lazily.
+        let bytes = read_bounded(file, index_at, tail_end - index_at)?;
         if crc32fast::hash(&bytes) != checksum {
             return Err("the tail checksum does not match".to_string());
         }
         Ok(Self {
             index_len: index_len as usize,
             summary_len: summary_len as usize,
-            identity_len: identity_len as usize,
             bytes,
             records_end,
+            index_at,
         })
+    }
+
+    /// Byte length of the lazily-loaded history section on disk.
+    #[cfg(test)]
+    pub(crate) fn history_len(&self) -> u64 {
+        self.index_at - self.records_end
     }
 
     /// Who the artifact was built for.
@@ -225,29 +236,31 @@ impl Tail {
         postcard::from_bytes(self.sections().identity).map_err(|e| e.to_string())
     }
 
-    /// The sections as the bytes they are stored in.
+    /// The metadata sections (`index`, `summary`, `identity`) as the bytes they are stored in; `history` is empty
+    /// because it stays on disk until requested.
     pub(crate) fn sections(&self) -> Sections<'_> {
         let (index, rest) = self.bytes.split_at(self.index_len);
-        let (summary, rest) = rest.split_at(self.summary_len);
-        let (identity, history) = rest.split_at(self.identity_len);
+        let (summary, identity) = rest.split_at(self.summary_len);
         Sections {
             index,
             summary,
             identity,
-            history,
+            history: &[],
         }
     }
 }
 
 /// The offsets the footer of an artifact gives, checked against each other and the file's length.
 struct Footer {
+    /// Where the records end and `history` begins.
     records_end: u64,
+    /// Where `history` ends and `index` begins.
+    index_at: u64,
     summary_at: u64,
     identity_at: u64,
-    history_at: u64,
     /// Where the footer begins.
     tail_end: u64,
-    /// CRC-32 of the sections between the records and the footer.
+    /// CRC-32 of `index..tail_end`.
     checksum: u32,
 }
 
@@ -277,23 +290,23 @@ impl Footer {
             eight.copy_from_slice(&footer[at..at + 8]);
             u64::from_le_bytes(eight)
         };
-        let (records_end, summary_at, identity_at, history_at) =
+        let (records_end, index_at, summary_at, identity_at) =
             (word(0), word(8), word(16), word(24));
         let checksum = u32::from_le_bytes([footer[32], footer[33], footer[34], footer[35]]);
         let tail_end = len - FOOTER_LEN;
         if !(HEADER_LEN <= records_end
-            && records_end <= summary_at
+            && records_end <= index_at
+            && index_at <= summary_at
             && summary_at <= identity_at
-            && identity_at <= history_at
-            && history_at <= tail_end)
+            && identity_at <= tail_end)
         {
             return Err("the section offsets are inconsistent".to_string());
         }
         Ok(Self {
             records_end,
+            index_at,
             summary_at,
             identity_at,
-            history_at,
             tail_end,
             checksum,
         })
@@ -304,11 +317,11 @@ impl Footer {
 /// own, which the caller checks.
 pub(crate) fn read_history(file: &File) -> Result<Vec<u8>, String> {
     let footer = Footer::read(file)?;
-    let len = footer.tail_end - footer.history_at;
+    let len = footer.index_at - footer.records_end;
     if len > MAX_HISTORY_LEN {
         return Err("a section is larger than any artifact writes".to_string());
     }
-    read_bounded(file, footer.history_at, len)
+    read_bounded(file, footer.records_end, len)
 }
 
 /// Allocates and reads `len` bytes from `file` at `offset`, returning an error instead of aborting if allocation fails.
@@ -331,7 +344,7 @@ pub(crate) struct Sections<'a> {
     pub history: &'a [u8],
 }
 
-/// Writes the tail and footer after the records that end at `records_end`.
+/// Writes the history, tail and footer after the records that end at `records_end`.
 pub(crate) fn write_tail(
     out: &mut impl Write,
     records_end: u64,
@@ -343,24 +356,48 @@ pub(crate) fn write_tail(
         identity,
         history,
     } = sections;
+    if history.len() as u64 > MAX_HISTORY_LEN {
+        return Err(std::io::Error::other(
+            "the file has more samples or metadata than the scene cache can hold",
+        ));
+    }
+    out.write_all(history)?;
+    write_tail_after_history(
+        out,
+        records_end,
+        records_end + history.len() as u64,
+        index,
+        summary,
+        identity,
+    )
+}
+
+/// Writes `index`, `summary`, `identity` and the footer when `records` and `history` are already written up to
+/// `index_at`.
+pub(crate) fn write_tail_after_history(
+    out: &mut impl Write,
+    records_end: u64,
+    index_at: u64,
+    index: &[u8],
+    summary: &[u8],
+    identity: &[u8],
+) -> std::io::Result<()> {
     if index.len() as u64 > MAX_INDEX_LEN
         || summary.len() as u64 > MAX_SUMMARY_LEN
         || identity.len() as u64 > MAX_IDENTITY_LEN
-        || history.len() as u64 > MAX_HISTORY_LEN
     {
         return Err(std::io::Error::other(
             "the file has more samples or metadata than the scene cache can hold",
         ));
     }
-    let summary_at = records_end + index.len() as u64;
+    let summary_at = index_at + index.len() as u64;
     let identity_at = summary_at + summary.len() as u64;
-    let history_at = identity_at + identity.len() as u64;
     let mut checksum = crc32fast::Hasher::new();
-    for section in [index, summary, identity, history] {
+    for section in [index, summary, identity] {
         checksum.update(section);
         out.write_all(section)?;
     }
-    for word in [records_end, summary_at, identity_at, history_at] {
+    for word in [records_end, index_at, summary_at, identity_at] {
         out.write_all(&word.to_le_bytes())?;
     }
     out.write_all(&checksum.finalize().to_le_bytes())?;

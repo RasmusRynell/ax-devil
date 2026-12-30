@@ -13,7 +13,7 @@ use bytes::Bytes;
 use foundation::{CancelToken, ErrorCode, Interrupt, Keyframes, UserError};
 use media::{EncodedStreamInfo, FrameIndex, PacketReader};
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     path::PathBuf,
     sync::{
         Arc, Mutex, PoisonError,
@@ -70,6 +70,8 @@ struct PoolState {
     total_bytes: usize,
     tick: u64,
     gops: HashMap<(u64, u64), PoolEntry>,
+    /// Strictly increasing recency tick to `(video_id, keyframe)` for O(log N) LRU eviction.
+    lru: BTreeMap<u64, (u64, u64)>,
 }
 
 /// Backend-wide compressed-GOP cache budget shared across all open videos.
@@ -90,6 +92,7 @@ impl GopCachePool {
                 total_bytes: 0,
                 tick: 0,
                 gops: HashMap::new(),
+                lru: BTreeMap::new(),
             }),
         })
     }
@@ -104,9 +107,12 @@ impl GopCachePool {
 
     /// Updates the pool's byte budget and evicts least-recently-used GOPs until within budget.
     pub fn set_budget(&self, budget: usize) {
-        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        state.budget = budget;
-        evict_lru(&mut state);
+        let evicted = {
+            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            state.budget = budget;
+            evict_lru(&mut state)
+        };
+        drop(evicted);
     }
 
     fn allocate_video_id(&self) -> u64 {
@@ -115,47 +121,75 @@ impl GopCachePool {
 
     fn get(&self, video_id: u64, keyframe: u64) -> Option<Arc<CachedGop>> {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let key = (video_id, keyframe);
         let tick = state.tick.wrapping_add(1);
-        let entry = state.gops.get_mut(&(video_id, keyframe))?;
-        entry.last_used = tick;
-        let gop = Arc::clone(&entry.gop);
+        let (old_tick, gop) = {
+            let entry = state.gops.get_mut(&key)?;
+            let old_tick = entry.last_used;
+            entry.last_used = tick;
+            (old_tick, Arc::clone(&entry.gop))
+        };
+        state.lru.remove(&old_tick);
+        state.lru.insert(tick, key);
         state.tick = tick;
         Some(gop)
     }
 
     fn insert(&self, video_id: u64, gop: CachedGop) -> LoadResult {
-        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        // A setting change may have shrunk the pool during I/O. Never hand out uncached copies.
-        if gop.bytes > state.budget {
-            return Err(gop_too_large());
-        }
-        let gop = Arc::new(gop);
-        state.tick = state.tick.wrapping_add(1);
-        let tick = state.tick;
-        state.total_bytes = state.total_bytes.saturating_add(gop.bytes);
-        state.gops.insert(
-            (video_id, gop.keyframe),
-            PoolEntry {
-                gop: Arc::clone(&gop),
-                last_used: tick,
-            },
-        );
-        evict_lru(&mut state);
-        Ok(gop)
+        let (result, evicted) = {
+            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            // A setting change may have shrunk the pool during I/O. Never hand out uncached copies.
+            if gop.bytes > state.budget {
+                return Err(gop_too_large());
+            }
+            let gop = Arc::new(gop);
+            let key = (video_id, gop.keyframe);
+            state.tick = state.tick.wrapping_add(1);
+            let tick = state.tick;
+            let mut evicted = Vec::new();
+            if let Some(prev) = state.gops.insert(
+                key,
+                PoolEntry {
+                    gop: Arc::clone(&gop),
+                    last_used: tick,
+                },
+            ) {
+                state.lru.remove(&prev.last_used);
+                state.total_bytes = state.total_bytes.saturating_sub(prev.gop.bytes);
+                evicted.push(prev.gop);
+            }
+            state.lru.insert(tick, key);
+            state.total_bytes = state.total_bytes.saturating_add(gop.bytes);
+            evicted.extend(evict_lru(&mut state));
+            (Ok(gop), evicted)
+        };
+        drop(evicted);
+        result
     }
 
     fn remove_video(&self, video_id: u64) {
-        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut freed = 0usize;
-        state.gops.retain(|&(vid, _), entry| {
-            if vid == video_id {
-                freed = freed.saturating_add(entry.gop.bytes);
-                false
-            } else {
-                true
+        let removed = {
+            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut freed = 0usize;
+            let mut removed = Vec::new();
+            let mut stale_ticks = Vec::new();
+            state.gops.retain(|&(vid, _), entry| {
+                if vid == video_id {
+                    freed = freed.saturating_add(entry.gop.bytes);
+                    stale_ticks.push(entry.last_used);
+                    removed.push(Arc::clone(&entry.gop));
+                    false
+                } else {
+                    true
+                }
+            });
+            for tick in stale_ticks {
+                state.lru.remove(&tick);
             }
-        });
-        state.total_bytes = state.total_bytes.saturating_sub(freed);
+            state.total_bytes = state.total_bytes.saturating_sub(freed);
+            removed
+        };
+        drop(removed);
     }
 }
 
@@ -400,16 +434,18 @@ fn demux_gop(
     })
 }
 
-fn evict_lru(state: &mut PoolState) {
-    while state.total_bytes > state.budget && !state.gops.is_empty() {
-        let Some((&oldest_key, _)) = state.gops.iter().min_by_key(|(_, entry)| entry.last_used)
-        else {
+fn evict_lru(state: &mut PoolState) -> Vec<Arc<CachedGop>> {
+    let mut evicted = Vec::new();
+    while state.total_bytes > state.budget {
+        let Some((_, oldest_key)) = state.lru.pop_first() else {
             break;
         };
         if let Some(removed) = state.gops.remove(&oldest_key) {
             state.total_bytes = state.total_bytes.saturating_sub(removed.gop.bytes);
+            evicted.push(removed.gop);
         }
     }
+    evicted
 }
 
 fn interrupt_to_error(interrupt: Interrupt<UserError>) -> UserError {

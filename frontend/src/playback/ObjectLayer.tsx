@@ -55,34 +55,72 @@ function Chip({ picked, snapshots }: { picked: Picked; snapshots?: SnapshotSourc
   const image = useRef<HTMLImageElement>(null);
   const snapshot = useEntitySnapshot(snapshots, picked.entity, picked.lane);
   const [imageLoads, setImageLoads] = useState(0);
+  // Cached fitted chip metrics so moving-object frame updates only reposition without forcing text reflows.
+  const fitted = useRef<{
+    label: string;
+    detail: string | null;
+    snapshot: string | null;
+    imageLoads: number;
+    layerWidth: number;
+    width: number;
+    height: number;
+  } | null>(null);
   useLayoutEffect(() => {
     const element = chip.current;
     const name = label.current;
     const facts = detail.current;
     const layer = element?.parentElement;
     if (!element || !name || !layer) return;
-    // The text at its full length first, then fitted into the layer.
-    if (facts) facts.style.maxWidth = "";
-    name.textContent = "0".repeat(LABEL_CEILING);
-    const ceiling = name.offsetWidth;
-    name.textContent = picked.label;
-    const factsWidth = facts?.offsetWidth ?? 0;
-    const gap = facts ? GAP : 0;
-    const rowWidth = row.current?.offsetWidth ?? element.offsetWidth;
-    const contentWidth = Math.max(rowWidth, image.current?.offsetWidth ?? 0);
-    const outerChrome = element.offsetWidth - contentWidth;
-    const chrome = outerChrome + (rowWidth - name.offsetWidth - factsWidth - gap);
-    const room = layer.clientWidth - 2 * MARGIN - chrome;
-    const wanted = labelRoom(room, factsWidth, ceiling);
-    name.textContent = elideMiddle(picked.label, (text) => {
-      name.textContent = text;
-      return name.offsetWidth <= wanted;
-    });
-    if (facts) facts.style.maxWidth = `${Math.max(0, room - name.offsetWidth - GAP)}px`;
+    const layerWidth = layer.clientWidth;
+    const layerHeight = layer.clientHeight;
+    const prev = fitted.current;
+    let width: number;
+    let height: number;
+    if (
+      prev &&
+      prev.label === picked.label &&
+      prev.detail === (picked.detail ?? null) &&
+      prev.snapshot === (snapshot ?? null) &&
+      prev.imageLoads === imageLoads &&
+      prev.layerWidth === layerWidth
+    ) {
+      width = prev.width;
+      height = prev.height;
+    } else {
+      // The text at its full length first, then fitted into the layer.
+      if (facts) facts.style.maxWidth = "";
+      name.textContent = "0".repeat(LABEL_CEILING);
+      const ceiling = name.offsetWidth;
+      name.textContent = picked.label;
+      const factsWidth = facts?.offsetWidth ?? 0;
+      const gap = facts ? GAP : 0;
+      const rowWidth = row.current?.offsetWidth ?? element.offsetWidth;
+      const contentWidth = Math.max(rowWidth, image.current?.offsetWidth ?? 0);
+      const outerChrome = element.offsetWidth - contentWidth;
+      const chrome = outerChrome + (rowWidth - name.offsetWidth - factsWidth - gap);
+      const room = layerWidth - 2 * MARGIN - chrome;
+      const wanted = labelRoom(room, factsWidth, ceiling);
+      name.textContent = elideMiddle(picked.label, (text) => {
+        name.textContent = text;
+        return name.offsetWidth <= wanted;
+      });
+      if (facts) facts.style.maxWidth = `${Math.max(0, room - name.offsetWidth - GAP)}px`;
+      width = element.offsetWidth;
+      height = element.offsetHeight;
+      fitted.current = {
+        label: picked.label,
+        detail: picked.detail ?? null,
+        snapshot: snapshot ?? null,
+        imageLoads,
+        layerWidth,
+        width,
+        height,
+      };
+    }
     const { left, top } = placeChip(
       picked.box,
-      { width: element.offsetWidth, height: element.offsetHeight },
-      { width: layer.clientWidth, height: layer.clientHeight },
+      { width, height },
+      { width: layerWidth, height: layerHeight },
     );
     element.style.left = `${left}px`;
     element.style.top = `${top}px`;

@@ -64,6 +64,39 @@ export function cursorPointAt(
  * must be the target or inside it. That one rule covers a popup or dialog over it and a scroll container that has
  * clipped it out of view.
  */
+/** Escapes a value for a double-quoted CSS attribute selector per CSSOM string serialization. */
+function escapeCssString(value: string): string {
+  let out = "";
+  for (let i = 0; i < value.length; i++) {
+    const ch = value[i];
+    const code = value.charCodeAt(i);
+    if (code === 0) out += "\uFFFD";
+    else if (code <= 0x1f || code === 0x7f) out += `\\${code.toString(16)} `;
+    else if (ch === "\\" || ch === '"') out += `\\${ch}`;
+    else out += ch;
+  }
+  return out;
+}
+
+function findAnchor(root: Document, id: string): Element | undefined {
+  try {
+    const slash = id.indexOf("/");
+    if (slash > 0) {
+      const pane = escapeCssString(id.slice(0, slash));
+      const inner = escapeCssString(id.slice(slash + 1));
+      const scoped = root.querySelectorAll(
+        `[data-cursor-pane="${pane}"] [data-cursor-id="${inner}"]`,
+      );
+      for (const candidate of scoped) if (nameOf(candidate as HTMLElement) === id) return candidate;
+    }
+    const direct = root.querySelectorAll(`[data-cursor-id="${escapeCssString(id)}"]`);
+    for (const candidate of direct) if (nameOf(candidate as HTMLElement) === id) return candidate;
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
 export function placeCursor(
   point: CursorPoint,
   scopes: Scopes,
@@ -71,10 +104,7 @@ export function placeCursor(
 ): { x: number; y: number } | null {
   const { element } = point;
   let target: Element | undefined;
-  if (element)
-    target = [...root.querySelectorAll("[data-cursor-id]")].find(
-      (candidate) => nameOf(candidate as HTMLElement) === element.id,
-    );
+  if (element) target = findAnchor(root, element.id);
   else if (point.scope === scopeOf(scopes, point.region))
     target = root.querySelector(`[data-cursor-region="${point.region}"]`) ?? undefined;
   const rect = target?.getBoundingClientRect();

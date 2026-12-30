@@ -35,20 +35,31 @@ pub(crate) struct Call<'a> {
 }
 
 impl Device {
-    /// A client for `camera`; no request is made.
-    pub fn new(camera: &Camera) -> Result<Self, CameraError> {
-        let client = Client::builder()
+    /// Builds a shared HTTP(S) client with `timeout` and the camera TLS policy; callers scanning many hosts or trying
+    /// multiple logins can reuse one client to keep TCP/TLS sessions alive.
+    pub(crate) fn build_client(timeout: std::time::Duration) -> Result<Client, CameraError> {
+        Client::builder()
             .tls_backend_preconfigured(tls::client_config()?)
             .redirect(Policy::none())
             .no_proxy()
-            .timeout(camera.timeout)
-            .connect_timeout(camera.timeout)
+            .timeout(timeout)
+            .connect_timeout(timeout)
             .build()
-            .map_err(|error| transport(&error))?;
-        Ok(Self {
+            .map_err(|error| transport(&error))
+    }
+
+    /// A client for `camera` reusing an already-built `reqwest::Client`.
+    pub(crate) fn with_client(client: Client, camera: &Camera) -> Self {
+        Self {
             client,
             camera: camera.clone(),
-        })
+        }
+    }
+
+    /// A client for `camera`; no request is made.
+    pub fn new(camera: &Camera) -> Result<Self, CameraError> {
+        let client = Self::build_client(camera.timeout)?;
+        Ok(Self::with_client(client, camera))
     }
 
     /// Sends `call` and returns the body of a 2xx answer, at most [`LARGEST_ANSWER`] bytes: a longer one is

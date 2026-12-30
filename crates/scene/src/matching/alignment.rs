@@ -1,6 +1,6 @@
 //! How well an overlay file's samples line up with the video's frames, for a warning when they do not.
 
-use super::{MatchKind, MatchPolicy, SampleKeys, Selection, Sticky, Tolerance, select};
+use super::{MatchKind, MatchPolicy, SampleKeys, SelectCursor, Selection, Sticky, Tolerance};
 use crate::{Coverage, MatchBasis};
 use foundation::{MediaTime, Timeline};
 
@@ -108,11 +108,13 @@ pub fn alignment(
     };
     let basis = policy.basis.unwrap_or_default();
     let mut selected = vec![None; keys.len()];
+    let mut cursor = SelectCursor::new();
     for sequence_id in 0..timeline.len() {
         let Some(frame) = timeline.frame(sequence_id) else {
             break;
         };
-        if let Selection::Sample { index, kind } = select(keys, coverage, frame, timeline, &policy)
+        if let Selection::Sample { index, kind } =
+            cursor.select(keys, coverage, frame, timeline, &policy)
             && kind != MatchKind::Retained
             && let Some(seen) = selected.get_mut(index)
         {

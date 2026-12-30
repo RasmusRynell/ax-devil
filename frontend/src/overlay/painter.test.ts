@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import { TextAtlas } from "./atlas";
 import { OverlayPainter, type LaneDrawing } from "./painter";
 import { LaneQuads } from "../present";
 
@@ -107,4 +108,29 @@ describe("OverlayPainter", () => {
       expect(context.enabled.size).toBe(0);
     },
   );
+
+  it("restores the atlas texture binding on sync even when no new glyphs need uploading", () => {
+    const context = recordingContext();
+    const painter = new OverlayPainter(context.gl);
+    const atlas = new TextAtlas(
+      {
+        metrics: () => ({ ascent: 8, descent: 2, capHeight: 7, lineHeight: 10 }),
+        measure: () => ({ advance: 5, left: 0, top: -8, right: 5, bottom: 2 }),
+        draw: () => {},
+        read: (_x, _y, w, h) => new Uint8Array(w * h),
+        clear: () => {},
+      },
+      64,
+    );
+    painter.sync(atlas);
+    const page = context.calls.find(([name]) => name === "bindTexture")?.[2];
+    expect(page).toBeDefined();
+    context.calls.length = 0;
+
+    painter.sync(atlas);
+    expect(context.calls).toEqual([
+      ["activeTexture", context.gl.TEXTURE0 + 3],
+      ["bindTexture", context.gl.TEXTURE_2D, page],
+    ]);
+  });
 });

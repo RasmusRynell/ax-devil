@@ -154,6 +154,7 @@ fn scan_with(
             logins,
             ports,
             identify: Semaphore::new(load.identifies()),
+            client: host::client(),
         });
         let probe = Arc::new(Semaphore::new(load.probes()));
         // Hosts run in a set that aborts them when this task is dropped, so a closed receiver ends them all.
@@ -209,7 +210,7 @@ fn report_panic(task: JoinHandle<()>, report: mpsc::Sender<Result<Found, ScanFai
 /// login the app already holds. Nothing is scanned. Like a scan, no login is sent until the host answered as an Axis
 /// camera; `None` when nothing there did.
 pub async fn check(addr: Ipv4Addr, web: Web, login: Login) -> Option<Found> {
-    host::identify(addr, &[web], &[login]).await
+    host::identify(addr, &[web], &[login], None).await
 }
 
 #[cfg(test)]

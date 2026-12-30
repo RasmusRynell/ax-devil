@@ -58,19 +58,17 @@ export function LiveEventsList({
     [filtered, wire, events, entries],
   );
   const at = useMemo(() => new Map(rows.map(({ id }, index) => [id, index])), [rows]);
-  const missing = useMemo(() => missingPaths(wire, events.map(recordOf)), [wire, events]);
+  const missing = useMemo(
+    () => (filtered ? missingPaths(wire, events.map(recordOf)) : []),
+    [filtered, wire, events],
+  );
   // The frame on screen is of the stream's newest run of frame numbers; the events of earlier runs are past.
   const shown =
     view.shown === undefined ? undefined : positionOf(generation, view.shown.sequenceId);
+  const positions = useMemo(() => rows.map((row) => positionOf(row.generation, row.frame)), [rows]);
   const line = useMemo(
-    () =>
-      shown === undefined
-        ? null
-        : rowsUpTo(
-            rows.map((row) => positionOf(row.generation, row.frame)),
-            shown,
-          ),
-    [rows, shown],
+    () => (shown === undefined ? null : rowsUpTo(positions, shown)),
+    [positions, shown],
   );
 
   const from = open?.from ?? null;

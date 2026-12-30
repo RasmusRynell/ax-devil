@@ -18,7 +18,8 @@ void main() {
 }`;
 
 // geometry: width, height, luma stride, chroma stride. The output texel at (x, y) holds bytes 4n to 4n+3 of the planes,
-// n = y * (luma stride / 4) + x: the luma rows, then the U rows, then the V rows.
+// n = y * (luma stride / 4) + x: the luma rows, then the U rows, then the V rows. Both strides are multiples of 4,
+// so all four bytes of a fragment lie on the same plane and row, allowing plane/row/col to be computed once per texel.
 const FRAGMENT = `#version 300 es
 precision highp float;
 precision highp int;
@@ -38,20 +39,12 @@ int quantized(float v) {
   return clamp(int(floor(v + .5)), 0, 255);
 }
 
-int byteAt(int index) {
-  int lumaBytes = geometry.y * geometry.z;
-  if (index < lumaBytes) {
-    int row = index / geometry.z;
-    int col = index - row * geometry.z;
-    if (col >= geometry.x) return 0;
-    return quantized(16. + 219. * luma(pixel(col, row)));
-  }
-  int chromaBytes = (geometry.y / 2) * geometry.w;
-  int offset = index - lumaBytes;
-  int plane = offset / chromaBytes;
-  offset -= plane * chromaBytes;
-  int row = offset / geometry.w;
-  int col = offset - row * geometry.w;
+int lumaByte(int col, int row) {
+  if (col >= geometry.x) return 0;
+  return quantized(16. + 219. * luma(pixel(col, row)));
+}
+
+int chromaByte(int plane, int col, int row) {
   if (col >= geometry.x / 2) return 0;
   vec3 c = (pixel(2 * col, 2 * row) + pixel(2 * col + 1, 2 * row)
     + pixel(2 * col, 2 * row + 1) + pixel(2 * col + 1, 2 * row + 1)) * .25;
@@ -63,8 +56,30 @@ int byteAt(int index) {
 void main() {
   ivec2 at = ivec2(gl_FragCoord.xy);
   int first = (at.y * (geometry.z / 4) + at.x) * 4;
-  color = vec4(float(byteAt(first)), float(byteAt(first + 1)), float(byteAt(first + 2)),
-    float(byteAt(first + 3))) / 255.;
+  int lumaBytes = geometry.y * geometry.z;
+  if (first < lumaBytes) {
+    int row = first / geometry.z;
+    int col = first - row * geometry.z;
+    color = vec4(
+      float(lumaByte(col, row)),
+      float(lumaByte(col + 1, row)),
+      float(lumaByte(col + 2, row)),
+      float(lumaByte(col + 3, row))
+    ) / 255.;
+  } else {
+    int chromaBytes = (geometry.y / 2) * geometry.w;
+    int offset = first - lumaBytes;
+    int plane = offset / chromaBytes;
+    offset -= plane * chromaBytes;
+    int row = offset / geometry.w;
+    int col = offset - row * geometry.w;
+    color = vec4(
+      float(chromaByte(plane, col, row)),
+      float(chromaByte(plane, col + 1, row)),
+      float(chromaByte(plane, col + 2, row)),
+      float(chromaByte(plane, col + 3, row))
+    ) / 255.;
+  }
 }`;
 
 function compile(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {

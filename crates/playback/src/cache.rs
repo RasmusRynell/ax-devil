@@ -39,15 +39,15 @@ impl Slot {
         id.abs_diff(self.center)
     }
 
-    fn remove(&mut self, id: u64) {
-        if let Some(frame) = self.frames.remove(&id) {
-            let bytes = frame.reserved_bytes();
-            self.used -= bytes;
-            self.present.remove(id);
-            if self.protected.contains(id) {
-                self.protected_bytes -= bytes;
-            }
+    fn remove(&mut self, id: u64) -> Option<SharedFrame> {
+        let frame = self.frames.remove(&id)?;
+        let bytes = frame.reserved_bytes();
+        self.used -= bytes;
+        self.present.remove(id);
+        if self.protected.contains(id) {
+            self.protected_bytes -= bytes;
         }
+        Some(frame)
     }
 
     fn add(&mut self, frame: SharedFrame) {
@@ -97,13 +97,16 @@ impl Slot {
     }
 
     /// Evicts until the frames fit the share: unprotected frames first, protected ones only when nothing else is
-    /// left, because a shrinking share is a hard limit.
-    fn trim(&mut self) {
+    /// left, because a shrinking share is a hard limit. Evicted frames are pushed into `evicted` so the caller
+    /// drops their backing buffers outside the pool lock.
+    fn trim(&mut self, evicted: &mut Vec<SharedFrame>) {
         while self.used > self.share {
             let Some(victim) = self.farthest_unprotected().or_else(|| self.farthest()) else {
                 break;
             };
-            self.remove(victim);
+            if let Some(frame) = self.remove(victim) {
+                evicted.push(frame);
+            }
         }
     }
 }
@@ -111,7 +114,7 @@ impl Slot {
 impl PoolState {
     /// Splits the allowance equally. Shares that shrink are applied, and their frames evicted, before any share
     /// grows.
-    fn rebalance(&mut self) {
+    fn rebalance(&mut self, evicted: &mut Vec<SharedFrame>) {
         let count = self.sources.len();
         if count == 0 {
             return;
@@ -119,7 +122,7 @@ impl PoolState {
         let share = self.allowance / count;
         for slot in self.sources.values_mut().filter(|slot| slot.share > share) {
             slot.share = share;
-            slot.trim();
+            slot.trim(evicted);
         }
         for slot in self.sources.values_mut().filter(|slot| slot.share < share) {
             slot.share = share;
@@ -141,9 +144,13 @@ impl CachePool {
 
     /// Applies a new allowance at once: every source's share changes and frames beyond it are evicted.
     pub fn set_allowance(&self, bytes: usize) {
-        let mut state = lock(&self.state);
-        state.allowance = bytes;
-        state.rebalance();
+        let mut evicted = Vec::new();
+        {
+            let mut state = lock(&self.state);
+            state.allowance = bytes;
+            state.rebalance(&mut evicted);
+        }
+        drop(evicted);
     }
 
     /// The bytes shared by all sources.
@@ -158,11 +165,16 @@ impl CachePool {
 
     /// Opens a source's cache. Every other source's share shrinks to make room, evicting immediately.
     pub(crate) fn add_source(self: &Arc<Self>) -> SourceCache {
-        let mut state = lock(&self.state);
-        let id = state.next_id;
-        state.next_id += 1;
-        state.sources.insert(id, Slot::default());
-        state.rebalance();
+        let mut evicted = Vec::new();
+        let id = {
+            let mut state = lock(&self.state);
+            let id = state.next_id;
+            state.next_id += 1;
+            state.sources.insert(id, Slot::default());
+            state.rebalance(&mut evicted);
+            id
+        };
+        drop(evicted);
         SourceCache {
             pool: Arc::clone(self),
             id,
@@ -203,7 +215,8 @@ impl SourceCache {
     /// frame would be the farthest one and so is refused instead of evicting nearer ones, and once the cache is
     /// closed.
     pub fn insert(&self, frame: SharedFrame) -> bool {
-        self.with(false, |slot| {
+        let mut evicted = Vec::new();
+        let inserted = self.with(false, |slot| {
             let id = frame.id().sequence_id;
             let bytes = frame.reserved_bytes();
             if bytes > slot.share {
@@ -215,7 +228,9 @@ impl SourceCache {
             if others + bytes > slot.share {
                 return false;
             }
-            slot.remove(id);
+            if let Some(old_frame) = slot.remove(id) {
+                evicted.push(old_frame);
+            }
             while slot.used + bytes > slot.share {
                 let Some(victim) = slot.farthest_unprotected() else {
                     return false;
@@ -223,11 +238,15 @@ impl SourceCache {
                 if !protected && slot.distance(victim) <= slot.distance(id) {
                     return false;
                 }
-                slot.remove(victim);
+                if let Some(victim_frame) = slot.remove(victim) {
+                    evicted.push(victim_frame);
+                }
             }
             slot.add(frame);
             true
-        })
+        });
+        drop(evicted);
+        inserted
     }
 
     /// Frames in `ranges` are never evicted by an insert; the others go farthest from `center` first. Replaces the
@@ -236,13 +255,15 @@ impl SourceCache {
         self.with((), |slot| {
             slot.center = center;
             let protected = FrameSet::from_ranges(ranges.iter().cloned());
-            slot.protected_bytes = protected
-                .ranges()
-                .iter()
-                .flat_map(|range| slot.frames.range(range.clone()))
-                .map(|(_, frame)| frame.reserved_bytes())
-                .sum();
-            slot.protected = protected;
+            if slot.protected != protected {
+                slot.protected_bytes = protected
+                    .ranges()
+                    .iter()
+                    .flat_map(|range| slot.frames.range(range.clone()))
+                    .map(|(_, frame)| frame.reserved_bytes())
+                    .sum();
+                slot.protected = protected;
+            }
         });
     }
 
@@ -264,10 +285,17 @@ impl SourceCache {
 
     /// Frees every frame and returns the share to the other sources. Later inserts fail. Idempotent.
     pub fn close(&self) {
-        let mut state = lock(&self.pool.state);
-        if state.sources.remove(&self.id).is_some() {
-            state.rebalance();
-        }
+        let mut evicted = Vec::new();
+        let removed = {
+            let mut state = lock(&self.pool.state);
+            let removed = state.sources.remove(&self.id);
+            if removed.is_some() {
+                state.rebalance(&mut evicted);
+            }
+            removed
+        };
+        drop(removed);
+        drop(evicted);
     }
 }
 
