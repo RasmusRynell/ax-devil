@@ -9,7 +9,6 @@ import {
   type ReactNode,
 } from "react";
 import type { Scope } from "../client/commands";
-import { credential } from "../client/access";
 import type {
   Access,
   CursorOptions,
@@ -55,7 +54,6 @@ export function SessionProvider({
   children: ReactNode;
 }) {
   const [store] = useState(() => given ?? new SessionStore());
-  const viewer = useMemo(() => credential()?.kind === "join", []);
   const noticed = useNoticeSink();
   useEffect(() => {
     store.onChanged(noticed);
@@ -66,13 +64,14 @@ export function SessionProvider({
     return () => store.stop();
   }, [store]);
   const connection = useSyncExternalStore(store.subscribe, () => store.getSnapshot().connection);
+  const guest = useSyncExternalStore(store.subscribe, () => store.getSnapshot().entry === "join");
   const ended = useSyncExternalStore(store.subscribe, () => store.getSnapshot().ended);
   const seated = useSyncExternalStore(store.subscribe, () => store.getSnapshot().seat !== null);
   const ownerAway = useSyncExternalStore(store.subscribe, () => {
     const owners = store.getSnapshot().roster.filter((seat) => seat.role === "owner");
     return owners.length > 0 && owners.every((seat) => !seat.present);
   });
-  if (viewer && ended) return <EndedScreen why={ended} />;
+  if (guest && ended) return <EndedScreen why={ended} />;
   return (
     <StoreContext.Provider value={store}>
       {/* The notice takes a strip of its own at the bottom, so the window shrinks above it instead of being covered. */}
@@ -265,12 +264,8 @@ export interface SessionApi {
   cursorOptions: CursorOptions;
   /** Leaves this window's Session to attach to another of the server's, with the Sessions grant. */
   attach: (session: string) => Promise<void>;
-  /** Leaves this window's Session for the one a join link opens. */
-  joinLink: (link: string) => void;
-  /** The way out of a Session this window did not start, to a Session of its own. */
+  /** Ends a Guest's visit or returns an attached Owner to a Session of its own. */
   leave: () => void;
-  /** Forgets the notice about how the last session ended. */
-  dismiss: () => void;
   /** Exploring Guest: goes back to the presenter's view. */
   follow: () => Promise<void>;
   setCursorOptions: (options: CursorOptions) => void;
@@ -289,7 +284,7 @@ export function useSession(): SessionApi {
   const mode = useSelect((state) => state.seat?.mode ?? null);
   const id = useSelect((state) => state.session);
   const you = useSelect((state) => state.you);
-  const attached = useSelect((state) => state.attached && state.seat?.access === "owner");
+  const attached = useSelect((state) => state.entry === "attach" && state.seat?.access === "owner");
   const connection = useSelect((state) => state.connection);
   const ended = useSelect((state) => state.ended);
   const cursorOptions = useSelect((state) => state.cursorOptions);
@@ -305,9 +300,7 @@ export function useSession(): SessionApi {
       mode,
       cursorOptions,
       attach: (session) => store.attach(session),
-      joinLink: (text) => store.joinLink(text),
       leave: () => store.leave(),
-      dismiss: () => store.dismiss(),
       follow: () => store.follow(),
       setCursorOptions: (options) => store.setCursorOptions(options),
       moveCursor: (at) => store.moveCursor(at),

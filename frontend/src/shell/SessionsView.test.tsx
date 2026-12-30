@@ -2,25 +2,27 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { AccessContext } from "../client/access";
 import { ChangesProvider } from "../client/resource";
-import { FakeSocket } from "../session/fakeSession";
+import type { RemoteAccessRequest, RemoteAccessState, SessionSummary } from "../generated/api";
+import { FakeSocket, openJoinLink } from "../session/fakeSession";
 import { SessionProvider } from "../session/session";
-import { EMPTY_VIEW } from "../session/views";
 import { SessionsView } from "./SessionsView";
 import { ShareControl } from "./ShareControl";
 import { installFakeSession } from "./shellHarness";
 
 const writeText = vi.fn(async () => {});
 
+function listSession(id: string) {
+  const sessions: SessionSummary[] = [{ id, ownerPresent: true, participants: 1, seat: "owner" }];
+  const remote: RemoteAccessState = { enabled: false, controllable: false, configured: false };
+  vi.stubGlobal("fetch", async (url: string) =>
+    Response.json(url === "/api/sessions" ? sessions : remote),
+  );
+}
+
 installFakeSession({
   beforeEach: () => {
     vi.stubGlobal("navigator", { clipboard: { writeText } });
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => ({
-        ok: true,
-        json: async () => [{ id: "ann", ownerPresent: true, participants: 1, seat: "owner" }],
-      })),
-    );
+    listSession("ann");
   },
   afterEach: () => writeText.mockClear(),
 });
@@ -97,24 +99,8 @@ describe("sessions view", () => {
     });
 
     // A backend other machines cannot reach has no link, and says why.
-    act(() =>
-      FakeSocket.latest.emit({
-        type: "seat",
-        rev: 1,
-        docRev: 0,
-        presenterRev: 0,
-        access: "owner",
-        can: { view: true, content: true, host: true, control: true },
-        mode: "following",
-        sharing: {
-          access: "explore",
-          pluginViews: false,
-          linkProblem: "cannot listen on 0.0.0.0:7340: in use",
-        },
-        view: EMPTY_VIEW,
-        viewsDone: 0,
-      }),
-    );
+    room.linkProblem = "cannot listen on 0.0.0.0:7340: in use";
+    act(() => room.share());
     expect(session.getByRole("button", { name: "Copy join link" }).hasAttribute("disabled")).toBe(
       true,
     );
@@ -124,22 +110,17 @@ describe("sessions view", () => {
     expect(await own().findByRole("button", { name: "Start sharing" })).toBeTruthy();
   });
 
-  it("continues another Session as an Owner seat with its full controls, and Leave goes back to one of its own", async () => {
+  it("continues another Session as an Owner and can still Leave after a reload", async () => {
     const room = FakeSocket.host("watch");
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => ({
-        ok: true,
-        json: async () => [{ id: room.id, ownerPresent: true, participants: 1, seat: "owner" }],
-      })),
-    );
-    render(
+    listSession(room.id);
+    const app = (
       <AccessContext value={{ owner: true }}>
         <SessionProvider>
           <SessionsView />
         </SessionProvider>
-      </AccessContext>,
+      </AccessContext>
     );
+    const page = render(app);
     fireEvent.click(await screen.findByRole("button", { name: `Continue Session ${room.id}` }));
     expect(await screen.findByRole("button", { name: "Stop sharing" })).toBeTruthy();
     expect(room.seats.filter((seat) => seat.owner)).toHaveLength(2);
@@ -147,19 +128,15 @@ describe("sessions view", () => {
     await act(async () => {});
     expect(room.access).toBe("explore");
 
-    fireEvent.click(screen.getByRole("button", { name: "Leave" }));
+    page.unmount();
+    render(app);
+    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
     expect(await screen.findByRole("button", { name: "Start sharing" })).toBeTruthy();
     expect(room.seats.filter((seat) => seat.owner)).toHaveLength(1);
   });
 
   it("stays in its own Session when continuing another is refused", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => ({
-        ok: true,
-        json: async () => [{ id: "gone", ownerPresent: true, participants: 1, seat: "owner" }],
-      })),
-    );
+    listSession("gone");
     render(
       <AccessContext value={{ owner: true }}>
         <SessionProvider>
@@ -177,12 +154,12 @@ describe("sessions view", () => {
     expect(FakeSocket.sockets[0]!.received.some((message) => message.type === "leave")).toBe(false);
   });
 
-  it("shows a Guest whose presentation it is and offers Follow presenter while it explores", async () => {
+  it("lets a Guest follow the presenter and leave without asking for an Owner seat", async () => {
+    FakeSocket.serverPassword = "owner";
+    const disconnect = vi.fn(async () => {});
+    vi.stubGlobal("axDevilWindow", { disconnect });
     const room = FakeSocket.host("explore");
-    window.sessionStorage.setItem(
-      "ax-devil.credential",
-      JSON.stringify({ kind: "join", session: room.id, secret: room.secret }),
-    );
+    openJoinLink(room.link);
     render(
       <SessionProvider>
         <ShareControl onStartSharing={() => {}} />
@@ -191,7 +168,6 @@ describe("sessions view", () => {
     );
     expect((await screen.findByText(/Presenting:/)).textContent).toBe("Presenting: Guest 1");
     expect(screen.queryByRole("button", { name: "Follow presenter" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Leave" })).toBeTruthy();
     expect(screen.queryByRole("checkbox")).toBeNull();
 
     act(() => {
@@ -201,14 +177,19 @@ describe("sessions view", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Follow presenter" }));
     await act(async () => {});
     expect(screen.queryByRole("button", { name: "Follow presenter" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Leave" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("You left the session.");
+    expect(room.seats).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+    expect(disconnect).toHaveBeenCalledOnce();
+    expect(FakeSocket.sockets).toHaveLength(1);
   });
+
   it("opens the Guest's join link in the app and closes the menu, with nothing said if no app takes the link", async () => {
     const room = FakeSocket.host("explore");
-    const secret = `${room.id}.${room.secret}`;
-    window.sessionStorage.setItem(
-      "ax-devil.credential",
-      JSON.stringify({ kind: "join", session: room.id, secret: room.secret }),
-    );
+    openJoinLink(room.link);
     const assign = vi.fn();
     const { origin, pathname } = window.location;
     vi.stubGlobal("location", { href: window.location.href, origin, pathname, assign });
@@ -220,7 +201,7 @@ describe("sessions view", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Session" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Open in app" }));
 
-    const joinLink = `${origin}${pathname}#join=${encodeURIComponent(secret)}`;
+    const joinLink = `${origin}${pathname}#join=${encodeURIComponent(room.link)}`;
     expect(assign).toHaveBeenCalledExactlyOnceWith(
       `ax-devil://open?url=${encodeURIComponent(joinLink)}`,
     );
@@ -231,18 +212,17 @@ describe("sessions view", () => {
   });
 
   it("toggles remote access, shows the owner link, and regenerates or disables it", async () => {
-    let state = {
+    let state: RemoteAccessState = {
       enabled: false,
       controllable: true,
       configured: false,
-      link: null as string | null,
-      problem: null as string | null,
     };
     let generation = 0;
-    const fetched = vi.fn(async (url: string, init?: RequestInit) => {
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
       if (url === "/api/remote-access" && init?.method === "POST") {
-        const { action } = JSON.parse(init.body as string) as { action: string };
-        if (action === "enable" || action === "regenerate") {
+        const { action } = JSON.parse(init.body as string) as RemoteAccessRequest;
+        // Enabling an already open listener preserves its current Owner password.
+        if ((action === "enable" && !state.enabled) || action === "regenerate") {
           generation += 1;
           state = {
             ...state,
@@ -250,14 +230,11 @@ describe("sessions view", () => {
             link: `http://192.168.1.10:7340/#password=secret-${generation}`,
           };
         } else if (action === "disable") {
-          state = { ...state, enabled: false, link: null };
+          state = { ...state, enabled: false, link: undefined };
         }
-        return { ok: true, json: async () => state };
       }
-      if (url === "/api/remote-access") return { ok: true, json: async () => state };
-      return { ok: true, json: async () => [] };
+      return Response.json(url === "/api/remote-access" ? state : []);
     });
-    vi.stubGlobal("fetch", fetched);
     render(
       <AccessContext value={{ owner: true }}>
         <ChangesProvider>
@@ -292,23 +269,14 @@ describe("sessions view", () => {
   });
 
   it("hides Regenerate when remote access uses a configured Settings password", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string) => {
-        if (url === "/api/remote-access") {
-          return {
-            ok: true,
-            json: async () => ({
-              enabled: true,
-              controllable: true,
-              configured: true,
-              link: "http://192.168.1.10:7340",
-              problem: null,
-            }),
-          };
-        }
-        return { ok: true, json: async () => [] };
-      }),
+    const remote: RemoteAccessState = {
+      enabled: true,
+      controllable: true,
+      configured: true,
+      link: "http://192.168.1.10:7340",
+    };
+    vi.stubGlobal("fetch", async (url: string) =>
+      Response.json(url === "/api/remote-access" ? remote : []),
     );
     render(
       <AccessContext value={{ owner: true }}>

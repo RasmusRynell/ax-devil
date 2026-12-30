@@ -12,11 +12,9 @@ export type Entry =
   /** `link` is the join link's `<id>.<secret>`. */
   | { kind: "join"; link: string };
 
-/**
- * Why a connection is over for good. The first three are what the session itself says; the rest are what the
- * server answered with, or that the session cannot be found any more.
- */
+/** Why a connection is over for good, including a Guest leaving voluntarily. */
 export type Ending =
+  | "left"
   | "stopped"
   | "ownerGone"
   | "replaced"

@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { holdPassword } from "../client/access";
+import { apiFetch } from "../client/api";
 import type { SidebarView, View } from "../generated/api";
-import { scenario, seatAccess } from "./fakeScenario";
+import { scenario } from "./fakeScenario";
 import { SessionStore } from "./store";
 import { EMPTY_VIEW } from "./views";
-import { FakeSocket, type Room } from "./fakeSession";
+import { FakeSocket, openJoinLink, type Room } from "./fakeSession";
 import {
   SessionProvider,
   useCan,
@@ -68,15 +70,20 @@ const view = (sidebar: SidebarView): View => ({
 });
 
 /** Someone else's session, which this tab joined by its link. */
-function watch(access: "watch" | "explore"): Room {
+function watch(access: "watch" | "explore", pluginViews = false): Room {
   const room = FakeSocket.host(access);
   room.presenter = view("bookmarks");
-  window.sessionStorage.setItem(
-    "ax-devil.credential",
-    JSON.stringify({ kind: "join", session: room.id, secret: room.secret }),
-  );
+  room.pluginViews = pluginViews;
+  openJoinLink(room.link);
   render(app);
   return room;
+}
+
+async function pluginHeaders() {
+  const sent = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({ grants: [] }));
+  vi.stubGlobal("fetch", sent);
+  await apiFetch("/api/plugins/grants/recent?plugin=example");
+  return new Headers(sent.mock.calls[0]?.[1]?.headers);
 }
 
 beforeEach(() => {
@@ -151,32 +158,31 @@ describe("session", () => {
     expect(screen.getByText("bookmarks open read-only")).toBeTruthy();
   });
 
-  it("holds a part that points at a Doc it has not got until the Doc arrives", async () => {
+  it("resumes only a seat belonging to the current role and session", async () => {
+    FakeSocket.serverPassword = "owner";
+    holdPassword("owner");
     render(app);
     await screen.findByText("workspace open editable");
-    const socket = FakeSocket.latest;
-    const part = { ...view("live"), active: undefined };
-    const seat = {
-      type: "seat" as const,
-      rev: 9,
-      docRev: 9,
-      presenterRev: 9,
-      access: "owner" as const,
-      can: seatAccess().owner,
-      mode: "following" as const,
-      view: part,
-      viewsDone: 0,
-    };
-    act(() => socket.emit(seat));
-    expect(screen.getByText("workspace open editable")).toBeTruthy();
-    act(() =>
-      socket.emit({
-        type: "doc",
-        docRev: 9,
-        doc: scenario("empty").doc(),
-      }),
-    );
-    expect(screen.getByText("live open editable")).toBeTruthy();
+    const own = FakeSocket.rooms.get("room-1")!;
+    act(() => own.allow("watch"));
+    cleanup();
+
+    openJoinLink(own.link);
+    render(app);
+    await screen.findByText("workspace open read-only");
+    cleanup();
+
+    const other = FakeSocket.host();
+    other.presenter = view("live");
+    openJoinLink(other.link);
+    expect((await pluginHeaders()).has("X-Seat-Token")).toBe(false);
+    render(app);
+    await screen.findByText("live open read-only");
+    cleanup();
+
+    holdPassword("owner");
+    render(app);
+    expect(await screen.findByText("workspace open editable")).toBeTruthy();
   });
 
   it("cancels only the released viewer's queued request while offline", async () => {
@@ -204,11 +210,16 @@ describe("session", () => {
     ).toEqual([{ type: "requestTicket", key: { ...key, viewer: 9 }, release: [] }]);
   }, 5000);
 
-  it("takes the seat back after a drop, with the rotated token, and sends the change that was on its way again", async () => {
-    const room = watch("explore");
+  it("sends the current Guest token on plugin reads and replays the pending view once after reconnecting", async () => {
+    const room = watch("explore", true);
     await screen.findByText("bookmarks open editable");
     const first = FakeSocket.latest;
     const token = room.seats[1]!.resume;
+    const before = await pluginHeaders();
+    expect(before.get("X-Join-Link")).toBe(room.link);
+    expect(before.get("X-Seat-Token")).toBe(token);
+    // Regenerating the link leaves this Guest's seat valid.
+    room.secret = "regenerated";
     // The change is on its way when the connection drops.
     first.defer = true;
     click("Hide sidebar");
@@ -219,34 +230,39 @@ describe("session", () => {
     expect(screen.getByRole("status").textContent).toContain("Reconnecting");
     await act(() => vi.advanceTimersByTimeAsync(600));
     const second = FakeSocket.latest;
-    expect(second.received[0]).toMatchObject({ type: "hello", resume: token });
-    // Five echoed round trips to know the backend's clock, again on every connection.
-    expect(second.received.filter((message) => message.type === "timeSync")).toHaveLength(5);
+    const rotated = room.seats[1]!.resume;
+    expect(rotated).not.toBe(token);
+    expect((await pluginHeaders()).get("X-Seat-Token")).toBe(rotated);
     expect(screen.queryByRole("status")).toBeNull();
     expect(screen.getByText("bookmarks closed editable")).toBeTruthy();
 
     flushFrames();
-    const resent = second.received.filter((message) => message.type === "view");
-    expect(resent).toHaveLength(1);
-    expect(resent[0]).toMatchObject({ seq: 2 });
-    expect(screen.getByText("bookmarks closed editable")).toBeTruthy();
+    expect(second.received.filter((message) => message.type === "view")).toHaveLength(1);
     expect(room.seats[1]?.view?.sidebar.open).toBe(false);
+
+    // Another reload interrupts admission. Only the rotated token can recover the view with the stale link.
+    cleanup();
+    render(app);
+    FakeSocket.latest.defer = true;
+    await act(async () => {});
+    expect(screen.getByRole("status").textContent).toContain("Connecting");
+    cleanup();
+    render(app);
+    await act(async () => {});
+    expect(screen.getByText("bookmarks closed editable")).toBeTruthy();
+
+    act(() => FakeSocket.latest.endWith(4404, "stopped"));
+    expect((await pluginHeaders()).has("X-Seat-Token")).toBe(false);
   });
 
   it("does not retry a refused link", async () => {
-    const room = watch("watch");
-    await screen.findByText(/^bookmarks/);
-    cleanup();
-    window.sessionStorage.clear();
-    window.sessionStorage.setItem(
-      "ax-devil.credential",
-      JSON.stringify({ kind: "join", session: room.id, secret: "wrong" }),
-    );
+    const room = FakeSocket.host();
+    openJoinLink(`${room.id}.wrong`);
     render(app);
     vi.useFakeTimers();
     await act(() => vi.advanceTimersByTimeAsync(10_000));
     expect(screen.getByRole("alert").textContent).toContain("not valid");
-    expect(FakeSocket.sockets).toHaveLength(2);
+    expect(FakeSocket.sockets).toHaveLength(1);
   });
 
   it("tells the cursor store, not the shell, when a participant's cursor moves", async () => {

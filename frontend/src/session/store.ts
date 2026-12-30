@@ -5,7 +5,6 @@ import type {
   CursorOptions,
   CursorPoint,
   DocWire,
-  SeatInfo,
   SessionCommand,
   SessionServerMessage,
   ContentRef,
@@ -13,10 +12,10 @@ import type {
   View,
 } from "../generated/api";
 import { OffsetEstimator } from "./timeSync";
-import { connect, type Connection, type Ending, type Entry, type Status } from "./connection";
+import { connect, type Connection, type Entry, type Status } from "./connection";
 import { Cursors } from "./cursors";
-import { STORED_SEAT, readStoredSeat } from "./storedSeat";
-import type { SeatPart, SessionState } from "./sessionState";
+import { STORED_SEAT, readStoredSeat, type StoredSeat } from "./storedSeat";
+import type { SessionState } from "./sessionState";
 import { EMPTY_VIEW, canDo, shareView, shownView, type Pending } from "./views";
 
 /** Round trips at each connect, then one per period. */
@@ -62,7 +61,7 @@ export class SessionStore {
     ended: null,
     session: null,
     you: null,
-    attached: false,
+    entry: "own",
     doc: null,
     seat: null,
     roster: [],
@@ -77,8 +76,6 @@ export class SessionStore {
   /** The connection of an `attach` that is not admitted yet; the window stays in its seat until it is. */
   #candidate: Connection | null = null;
   #doc: { rev: number; wire: DocWire } | null = null;
-  /** A seat part whose Doc has not arrived; the backend sends the Doc first, so this only guards the order. */
-  #waiting: SeatPart | null = null;
   #pending: Pending | null = null;
   /** The highest view number this window has used, and the highest it has sent. */
   #seq = 0;
@@ -87,7 +84,6 @@ export class SessionStore {
   /** The parts of the Presenter View (`clock`, `viewport`) the window has looked at, by viewer, in this Session. */
   #seen = new Set<string>();
   #cancelFrame: (() => void) | null = null;
-  #own = true;
   #estimator = new OffsetEstimator();
   #syncId = 0;
   #syncLeft = 0;
@@ -126,16 +122,14 @@ export class SessionStore {
    */
   start(): void {
     const held = credential();
-    const stored = readStoredSeat();
-    const link = held?.kind === "join" ? `${held.session}.${held.secret}` : null;
-    const resume =
-      stored && (held?.kind !== "join" || held.session === stored.session) ? stored : null;
-    const entry: Entry | null = link
-      ? { kind: "join", link }
-      : resume && !resume.own
-        ? null
-        : { kind: "own" };
-    this.#begin(entry, resume?.token, resume?.own ?? true);
+    const resume = readStoredSeat(held);
+    const entry: Entry | null =
+      held?.kind === "join"
+        ? { kind: "join", link: `${held.session}.${held.secret}` }
+        : resume?.entry === "attach"
+          ? null
+          : { kind: "own" };
+    this.#begin(entry, resume?.token);
   }
 
   /** Ends the connection without telling the session; the seat stays for its grace period. */
@@ -179,22 +173,18 @@ export class SessionStore {
     });
   }
 
-  /** Leaves this window's Session for the one a join link opens: its `<id>.<secret>`, or the whole link. */
-  joinLink(link: string): void {
-    this.#leaveSession();
-    const secret = decodeURIComponent(link.trim().replace(/^.*#join=/, ""));
-    this.#begin({ kind: "join", link: secret }, undefined, false);
-  }
-
-  /** The way out of a Session this window did not start, to a new Session of its own. */
+  /** Ends a Guest's visit. An attached Owner goes back to a Session of its own. */
   leave(): void {
     this.#leaveSession();
-    this.#begin({ kind: "own" }, undefined, true);
+    if (this.#state.entry === "join") {
+      this.#connection?.close();
+      this.#onStatus({ state: "ended", why: "left" });
+    } else this.#begin({ kind: "own" });
   }
 
-  /** Forgets the notice about how the session ended and starts a new Session of its own. */
+  /** An Owner can dismiss the notice and start a new Session. A Join Link grants no such access. */
   dismiss(): void {
-    if (this.#state.ended) this.#begin({ kind: "own" }, undefined, true);
+    if (this.#state.ended && this.#state.entry !== "join") this.#begin({ kind: "own" });
   }
 
   /** What the window shows right now. */
@@ -321,8 +311,11 @@ export class SessionStore {
     this.#connection?.send({ type: "leave" });
   }
 
-  #begin(entry: Entry | null, resume: string | undefined, own: boolean): void {
-    this.#reset(own);
+  #begin(entry: Entry | null, resume?: string): void {
+    // Only an attached Owner resumes without a fallback entry.
+    this.#reset(entry?.kind ?? "attach");
+    // A second reload can interrupt admission. Keep a matching token until Welcome or a terminal refusal.
+    if (resume === undefined) window.sessionStorage.removeItem(STORED_SEAT);
     const held = credential();
     this.#state = { ...this.#state, connection: "connecting", ended: null };
     this.#connection = this.#deps.connect({
@@ -338,22 +331,20 @@ export class SessionStore {
 
   /** Makes an admitted `attach` connection the window's, in place of the one it leaves. */
   #adopt(connection: Connection): void {
-    this.#reset(false);
+    this.#reset("attach");
     this.#state = { ...this.#state, connection: "online", ended: null };
     this.#connection = connection;
   }
 
   /** Drops the window's connection and Session, for the one that replaces it. */
-  #reset(own: boolean): void {
+  #reset(entry: Entry["kind"]): void {
     this.#candidate?.close();
     this.#candidate = null;
     this.#connection?.close();
     clearTimeout(this.#syncTimer);
     this.#refuse(new Error("The session changed."));
-    window.sessionStorage.removeItem(STORED_SEAT);
-    this.#own = own;
     this.#clear();
-    this.#state = { ...this.#state, attached: !own };
+    this.#state = { ...this.#state, entry };
   }
 
   /** Forgets everything of the session this window was in. */
@@ -361,7 +352,6 @@ export class SessionStore {
     this.#cancelFrame?.();
     this.#cancelFrame = null;
     this.#doc = null;
-    this.#waiting = null;
     this.#pending = null;
     this.#dropName();
     this.#seen.clear();
@@ -407,12 +397,9 @@ export class SessionStore {
         // A name typed for the workspace that was replaced must not rename its replacement.
         if (this.#doc?.wire.workspace.epoch !== message.doc.workspace.epoch) this.#dropName();
         this.#doc = { rev: message.docRev, wire: message.doc };
-        if (this.#waiting && this.#waiting.docRev <= message.docRev) this.#takeSeat(this.#waiting);
         break;
       case "seat":
-        // The Doc comes first on the wire; a part that points at a newer Doc than this one waits for it.
-        if (message.docRev > (this.#doc?.rev ?? -1)) this.#waiting = message;
-        else this.#takeSeat(message);
+        this.#state = { ...this.#state, seat: message };
         break;
       case "roster":
         this.cursors.keepOnly(message.participants.map((participant) => participant.id));
@@ -438,18 +425,17 @@ export class SessionStore {
     this.#publish();
   }
 
-  #takeSeat(seat: SeatPart): void {
-    this.#waiting = null;
-    this.#state = { ...this.#state, seat };
-  }
-
   #welcome(message: Extract<SessionServerMessage, { type: "welcome" }>): void {
     this.#freshNotice = true;
     if (message.session !== this.#state.session) {
       // Not the Session this window was in: nothing of the old one carries over.
       this.#clear();
     }
-    const stored = { session: message.session, token: message.resume, own: this.#own };
+    const stored: StoredSeat = {
+      session: message.session,
+      token: message.resume,
+      entry: this.#state.entry,
+    };
     window.sessionStorage.setItem(STORED_SEAT, JSON.stringify(stored));
     // Views numbered up to `viewsDone` are settled, and the backend's count outlives a reload. The newest change
     // that is not settled goes out again under a number above it.
