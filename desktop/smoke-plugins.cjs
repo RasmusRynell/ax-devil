@@ -59,9 +59,11 @@ async function checkFrontend(window) {
           assert.ok(
             await js(`(() => {
               const bar = document.querySelector('nav[aria-label=Activity]');
-              return bar.scrollWidth <= bar.clientWidth && bar.scrollHeight <= bar.clientHeight;
+              const panel = document.querySelector('[data-testid="derived-demo-state"]');
+              return bar.scrollWidth <= bar.clientWidth && bar.scrollHeight <= bar.clientHeight &&
+                panel.scrollWidth <= panel.clientWidth;
             })()`),
-            `Activity bar with a plugin fits at ${zoom * 100}% zoom`,
+            `Activity bar and plugin content fit at ${zoom * 100}% zoom`,
           );
         }
       }

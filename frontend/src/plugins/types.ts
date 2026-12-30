@@ -1,14 +1,42 @@
-import type {
-  DerivedLaneWire,
-  GrantEntry,
-  GrantInfo,
-  GrantKind,
-  GrantListing,
-  On,
-  TaskProgressInfo,
-} from "../generated/api";
-import type { BoundViewer } from "../viewer/bound";
-import type { BusEntity } from "../viewer/sceneSources";
+/** API 1. Keep this contract independent of the application's generated transport and player. */
+export type GrantKind = "file" | "folder";
+export interface GrantInfo {
+  grant: string;
+  kind: GrantKind;
+  name: string;
+}
+export interface GrantEntry {
+  path: string;
+  name: string;
+  kind: GrantKind;
+  size?: number;
+}
+export interface GrantListing {
+  entries: GrantEntry[];
+  truncated: boolean;
+}
+export interface TaskProgress {
+  done?: number;
+  total?: number;
+  text?: string;
+}
+export interface DerivedLane {
+  label: string;
+  handler: string;
+  options: Record<string, unknown>;
+  lanes: Record<string, string>;
+  video: boolean;
+}
+
+/** One entity extracted from a lane's currently shown sample for plugin views. */
+export interface BusEntity {
+  id: string;
+  className: string | null;
+  /** Normalized `[left, top, right, bottom]` in `[0, 1]`. */
+  box: [number, number, number, number];
+  score: number | null;
+  confidence: number | null;
+}
 
 /** Refusal codes returned by plugin host APIs. */
 export type Refusal = "not_found" | "too_large" | "invalid" | "refused" | "failed";
@@ -30,6 +58,8 @@ export interface PluginSource {
   entry: string;
   label: string;
   kind: "live" | "video";
+  /** One source per open viewer, or null for a closed item. */
+  viewer: number | null;
   open: boolean;
   lanes: readonly { slot: string; label: string }[];
 }
@@ -47,9 +77,15 @@ export interface EntitySnapshotResult {
   timestampUs: number;
 }
 
-/** A `(item, slot)` pair to watch for live or playback scene entities. */
-export interface SceneWatchTarget {
+/** The identity of one open view. A viewer can switch to another entry. */
+export interface ViewerTarget {
+  viewer: number;
   item: string;
+  entry: string;
+}
+
+/** One lane in one view. Closing or switching entries clears the subscription. */
+export interface SceneWatchTarget extends ViewerTarget {
   slot: string;
 }
 
@@ -94,10 +130,10 @@ export interface MountContext {
   signal: AbortSignal;
 }
 
-/** Playhead snapshot of the front-most active viewer. */
-export interface PlayheadState {
+/** Frame and timestamp of the same presented picture, even while a seek is pending. */
+export interface PlayheadState extends ViewerTarget {
   frame: number;
-  timeUs: number | null;
+  timeUs: number;
   playing: boolean;
 }
 
@@ -116,20 +152,21 @@ export interface VideoMountContext {
   entry: string;
   slot: string;
   live: boolean;
-  viewer: OverlayViewer;
+  viewer: PluginViewer;
   pictureRect: {
     get: () => PictureRect;
     onChange: (fn: (rect: PictureRect) => void) => () => void;
   };
   setCapture: (enabled: boolean) => void;
-  /** Live video has no seekable timeline. */
-  seek?: (frame: number) => void;
 }
 
-/** A live overlay gets only the shared viewer operations, not playback transport controls. */
-export type OverlayViewer = Pick<BoundViewer, "item" | "entry" | "viewer"> & {
-  stream: Pick<BoundViewer["stream"], "getSnapshot" | "shown" | "subscribe" | "seek">;
-};
+/** Actions expire when the viewer closes, changes entry or the plugin is disposed. */
+export interface PluginViewer extends ViewerTarget {
+  snapshot: () => { playhead: PlayheadState | null; lanes: PluginSource["lanes"] } | null;
+  onChange: (listener: () => void) => () => void;
+  /** Only present for seekable video when the seat may control playback. */
+  seek?: (frame: number) => void;
+}
 
 /** A sidebar panel contributed by a frontend plugin. */
 export interface SidebarMount {
@@ -169,12 +206,13 @@ export interface AmbientMount {
 export interface RuntimeCommandDef {
   id: string;
   title: string;
-  on?: On;
+  on?: "app" | "item" | "lane";
   run: (at?: RunAt) => void | Promise<void>;
 }
 
 /** The API passed to a frontend plugin's `activate(ctx)` entry point. */
 export interface PluginContext {
+  readonly apiVersion: 1;
   readonly pluginId: string;
   /** True when running in a shared Guest seat: mutating and Owner-only operations are refused. */
   readonly readOnly: boolean;
@@ -222,21 +260,21 @@ export interface PluginContext {
     ) => Promise<EntitySnapshotResult | null>;
     watchScenes: (
       targets: readonly SceneWatchTarget[],
-      onScene: (item: string, slot: string, entities: readonly BusEntity[]) => void,
-      onSnapshots?: (item: string, revision: number) => void,
+      onScene: (target: SceneWatchTarget, entities: readonly BusEntity[]) => void,
+      onSnapshots?: (target: SceneWatchTarget, revision: number) => void,
     ) => () => void;
     onChange: (fn: () => void) => () => void;
-    onPlayhead: (fn: (playhead: PlayheadState) => void) => () => void;
+    onPlayhead: (fn: (playhead: PlayheadState | null) => void) => () => void;
   };
   readonly viewer: {
-    front: () => BoundViewer | undefined;
+    front: () => PluginViewer | undefined;
     readScenes: (
       target: { item: string; entry: string },
       slot: string,
       from: number,
       count: number,
     ) => Promise<string>;
-    setLane: (item: string, slot: string, lane: DerivedLaneWire | null) => Promise<void>;
+    setLane: (item: string, slot: string, lane: DerivedLane | null) => Promise<void>;
   };
   readonly tasks: {
     run: (
@@ -244,7 +282,7 @@ export interface PluginContext {
       options?: {
         item?: string | null;
         entry?: string | null;
-        onProgress?: (progress: TaskProgressInfo) => void;
+        onProgress?: (progress: TaskProgress) => void;
         signal?: AbortSignal;
       },
     ) => Promise<unknown>;
@@ -261,5 +299,3 @@ export interface PluginContext {
 export interface PluginModule {
   activate?: (ctx: PluginContext) => void | (() => void) | Promise<void | (() => void)>;
 }
-
-export type { GrantEntry, GrantInfo, GrantListing };
