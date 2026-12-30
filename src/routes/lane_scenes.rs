@@ -23,7 +23,7 @@ pub(super) async fn get(
     Query(query): Query<LaneScenesQuery>,
 ) -> Result<Response, Failure> {
     let audience = audience(principal);
-    let overlay = find_entry(&state, &query.item, &query.entry)
+    let overlay = find_entry(&state, &query.session, &query.item, &query.entry)
         .and_then(|entry| {
             entry
                 .lane(&query.slot)

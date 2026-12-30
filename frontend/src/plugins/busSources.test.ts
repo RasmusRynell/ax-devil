@@ -1,95 +1,51 @@
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import type { ItemState } from "../generated/api";
+import { expect, it, vi } from "vite-plus/test";
+import { entriesOf, scenario } from "../session/fakeScenario";
 import { registerSceneSource } from "../viewer/sceneSources";
 import { fetchSourceSnapshot } from "./busSources";
-import { addPluginStyleSheet, pluginRegistry, setPluginTokens } from "./registry";
 
-afterEach(() => {
-  pluginRegistry.reset();
-});
-
-describe("plugin sources and registry", () => {
-  it("defaults playlist snapshots to the open viewer's entry before falling back to the first", async () => {
-    const urls: string[] = [];
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
-      urls.push(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
-      return Promise.resolve(
-        new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/jpeg" } }),
-      );
+it("requests snapshots in the current session for a playlist entry or live stream", async () => {
+  const doc = scenario("playlist").doc();
+  const items = doc.workspace.items;
+  const item = items[0].id;
+  const [first, second] = entriesOf(doc);
+  const session = "sess-1";
+  const queries: Record<string, string>[] = [];
+  const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = input instanceof Request ? input.url : input;
+    queries.push(Object.fromEntries(new URL(url, location.href).searchParams));
+    return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/jpeg" } });
+  });
+  const snapshot = () =>
+    fetchSourceSnapshot(items, session, item, undefined, new AbortController().signal);
+  try {
+    const unregister = registerSceneSource({
+      viewer: 1,
+      item,
+      entry: second.id,
+      lanes: () => [],
+      shownBySlot: () => undefined,
+      subscribeShown: () => () => {},
     });
-    const items = [
-      {
-        id: "pl-1",
-        label: "Runs",
-        resolution: {
-          status: "Resolved",
-          content: {
-            kind: "Playlist",
-            entries: [{ id: "e1" }, { id: "e2" }],
-          },
-        },
-      },
-    ] as unknown as ItemState[];
-
     try {
-      const unregister = registerSceneSource({
-        viewer: 1,
-        item: "pl-1",
-        entry: "e2",
-        lanes: () => [],
-        shownBySlot: () => undefined,
-        subscribeShown: () => () => {},
-      });
-      try {
-        await fetchSourceSnapshot(items, "sess-1", "pl-1", undefined, new AbortController().signal);
-        expect(urls.at(-1)).toContain("entry=e2");
-      } finally {
-        unregister();
-      }
-      await fetchSourceSnapshot(items, "sess-1", "pl-1", undefined, new AbortController().signal);
-      expect(urls.at(-1)).toContain("entry=e1");
+      await snapshot();
     } finally {
-      fetchSpy.mockRestore();
+      unregister();
     }
-  });
-
-  it("registers and disposes mounts, commands, stylesheets, and CSS tokens cleanly", () => {
-    const disposeMain = pluginRegistry.addMain("acme", {
-      id: "map",
-      title: "3D Map",
-      render: () => {},
-    });
-    const disposeAmbient = pluginRegistry.addAmbient("acme", {
-      id: "snow",
-      render: () => {},
-    });
-    const disposeCmd = pluginRegistry.addCommand("acme", {
-      id: "toggle",
-      title: "Toggle Snow",
-      run: () => {},
-    });
-
-    expect(pluginRegistry.getSnapshot().main).toHaveLength(1);
-    expect(pluginRegistry.getSnapshot().ambient).toHaveLength(1);
-    expect(pluginRegistry.getSnapshot().commands).toHaveLength(1);
-
-    document.documentElement.style.setProperty("--accent", "#123456");
-    const restoreTokens = setPluginTokens({ "--accent": "#ff0000", "--holiday-glow": "1" });
-    expect(document.documentElement.style.getPropertyValue("--accent")).toBe("#ff0000");
-    expect(document.documentElement.style.getPropertyValue("--holiday-glow")).toBe("1");
-
-    const removeSheet = addPluginStyleSheet("acme", ".holiday { color: red; }");
-    removeSheet();
-    restoreTokens();
-    expect(document.documentElement.style.getPropertyValue("--accent")).toBe("#123456");
-    expect(document.documentElement.style.getPropertyValue("--holiday-glow")).toBe("");
-    document.documentElement.style.removeProperty("--accent");
-
-    disposeMain();
-    disposeAmbient();
-    disposeCmd();
-    expect(pluginRegistry.getSnapshot().main).toHaveLength(0);
-    expect(pluginRegistry.getSnapshot().ambient).toHaveLength(0);
-    expect(pluginRegistry.getSnapshot().commands).toHaveLength(0);
-  });
+    await snapshot();
+    const live = scenario("streams");
+    await fetchSourceSnapshot(
+      live.doc("lobby-open").workspace.items,
+      session,
+      live.ids.lobby,
+      undefined,
+      new AbortController().signal,
+    );
+    expect(queries).toEqual([
+      { session, entry: second.id },
+      { session, entry: first.id },
+      { session, entry: live.ids.lobby },
+    ]);
+  } finally {
+    fetchSpy.mockRestore();
+  }
 });

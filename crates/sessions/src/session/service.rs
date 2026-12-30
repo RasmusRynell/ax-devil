@@ -324,14 +324,6 @@ impl Service {
         result
     }
 
-    /// The item `id` of whichever session holds it. Item ids are unique across sessions.
-    pub fn find_item(&self, id: ItemId) -> Option<HeldItem> {
-        let sessions = common::locked(&self.inner.sessions);
-        sessions
-            .values()
-            .find_map(|live| held_item(&live.state, id))
-    }
-
     /// The item `id` if the session `session` holds it.
     pub fn find_item_in(&self, session: SessionId, id: ItemId) -> Option<HeldItem> {
         let sessions = common::locked(&self.inner.sessions);

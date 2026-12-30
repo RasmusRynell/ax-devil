@@ -93,7 +93,7 @@ head?: number,
  * saved login, as it does when the stream is added (see `workspace::intake::NewLive::like`), so the question
  * authenticates as the stream will and no literal password reaches the client.
  */
-like?: string, };
+like?: LiveItemRef, };
 
 /**
  * The stream sizes one camera head lists of its own.
@@ -107,6 +107,19 @@ head: number,
  * The sizes, in the camera's order; none when the head's list holds no valid size.
  */
 resolutions: Array<LiveResolution>, };
+
+/**
+ * A saved stream for a login check or a camera question. Two sessions can open the same workspace file.
+ */
+export type LiveItemRef = { 
+/**
+ * The session holding the stream.
+ */
+session: string, 
+/**
+ * The workspace item.
+ */
+item: string, };
 
 /**
  * A physical lens, independent of the viewer's digital zoom.

@@ -1,17 +1,7 @@
-//! What the sidebar asks the backend about a stream's camera beyond the scan: whether the login saved with a stream
-//! gets in, and what the references in the Add Live Stream form show. No password is in any of these.
+//! What the references in the Add Live Stream form show. No password is in any of these.
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
-
-/// The body of `POST /api/live/check`: the stream whose own login is checked. The answer is the camera as a scan would
-/// report it (`NetworkRow`), or no content when nothing is known: the stream is not resolved, the user has not started
-/// or confirmed its host, its host is not an IPv4 address, it has no user, or no Axis camera answered.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
-pub struct LiveCheckRequest {
-    /// The workspace item.
-    pub item: String,
-}
 
 /// The body of `POST /api/live/expansions`: the host texts of the Add Live Stream form as typed (blank takes the
 /// configured default, whose references are the ones answered).

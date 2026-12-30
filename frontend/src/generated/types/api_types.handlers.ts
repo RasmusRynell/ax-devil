@@ -218,6 +218,10 @@ options: Array<Field>, };
  */
 export type LaneScenesQuery = { 
 /**
+ * The session holding the item.
+ */
+session: string, 
+/**
  * The item that holds the entry.
  */
 item: string, 
@@ -484,6 +488,10 @@ text?: string, };
  * the task reads them under, plus options and optional plugin-owned file/folder grants for path options.
  */
 export type TaskRunRequest = { 
+/**
+ * The session holding the item, required when the task reads lanes or video.
+ */
+session?: string, 
 /**
  * The item that holds the entry; omitted when the task reads neither lanes nor video.
  */

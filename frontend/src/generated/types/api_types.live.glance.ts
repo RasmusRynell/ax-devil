@@ -15,17 +15,6 @@ host?: string,
 broker_host?: string, };
 
 /**
- * The body of `POST /api/live/check`: the stream whose own login is checked. The answer is the camera as a scan would
- * report it (`NetworkRow`), or no content when nothing is known: the stream is not resolved, the user has not started
- * or confirmed its host, its host is not an IPv4 address, it has no user, or no Axis camera answered.
- */
-export type LiveCheckRequest = { 
-/**
- * The workspace item.
- */
-item: string, };
-
-/**
  * What the references of the default connection texts show. A field is `null` unless its default is a `$NAME`
  * reference; a variable that is not set is an empty text, and a password only says whether it is set.
  */

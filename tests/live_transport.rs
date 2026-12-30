@@ -192,13 +192,16 @@ async fn camera_accepts(
         .unwrap();
     let router = app(state.clone());
     for _ in 0..200 {
-        let held = state.sessions.find_item(id);
+        let held = state.sessions.find_item_in(handle.session(), id);
         if held.is_some_and(|held| held.open && held.content.is_some()) {
-            let request = Request::get(format!("/api/live/snapshot/{id}"))
-                .header(header::HOST, "127.0.0.1")
-                .header(header::AUTHORIZATION, "Bearer local")
-                .body(Body::empty())
-                .unwrap();
+            let request = Request::get(format!(
+                "/api/thumbnail?session={}&entry={id}",
+                handle.session()
+            ))
+            .header(header::HOST, "127.0.0.1")
+            .header(header::AUTHORIZATION, "Bearer local")
+            .body(Body::empty())
+            .unwrap();
             let response = router.clone().oneshot(request).await.unwrap();
             return response.status() == StatusCode::OK && signed.load(Ordering::SeqCst) > 0;
         }

@@ -16,7 +16,7 @@ import {
 } from "../live/rows";
 import { useStreamStatuses } from "../live/streamState";
 import { useSettings } from "../client/settings";
-import { useCan, useCommand, useDoc } from "../session/session";
+import { useCan, useCommand, useDoc, useSessionId } from "../session/session";
 import { writeClipboard } from "../tools/table/clipboard";
 import { useShow, useShownItems } from "../viewer/useViewers";
 import { CameraInspector } from "./CameraInspector";
@@ -39,6 +39,8 @@ const NO_FACETS: ReadonlySet<string> = new Set();
  */
 export function LiveView({ onAdd }: { onAdd: (seed: AddSeed) => void }) {
   const scans = useAccess().owner;
+  const session = useSessionId();
+  const ownerSession = scans ? session : null;
   const mayAct = useCan("content");
   const { values } = useSettings();
   const items = useDoc()?.workspace.items;
@@ -70,7 +72,7 @@ export function LiveView({ onAdd }: { onAdd: (seed: AddSeed) => void }) {
   }, [items]);
   const checks = useLoginChecks(
     cameras,
-    scans && values["scan.sign_in"] !== false,
+    values["scan.sign_in"] !== false ? ownerSession : null,
     snapshot?.scan ?? 0,
   );
   const sections = useMemo(
@@ -81,11 +83,11 @@ export function LiveView({ onAdd }: { onAdd: (seed: AddSeed) => void }) {
         scanned: snapshot !== null && (snapshot.scan > 0 || snapshot.scanning),
         reported,
         checks,
-        thumbnails: scans,
+        session: ownerSession,
         viewed,
         order,
       }),
-    [cameras, snapshot, reported, checks, scans, viewed, order],
+    [cameras, snapshot, reported, checks, ownerSession, viewed, order],
   );
   const views = useMemo(() => viewsOf(sections, query, hidden), [sections, query, hidden]);
   const facets = useMemo(() => offeredFacets(sections, hidden), [sections, hidden]);
@@ -131,12 +133,15 @@ export function LiveView({ onAdd }: { onAdd: (seed: AddSeed) => void }) {
         if (stream) inform(informationOf(stream, checks.get(item) ?? owner?.scan ?? null));
       } else if (camera) inform(cameraInformation(camera, row.scan));
       else if (found) inform(networkCameraInformation(found));
-    } else if (action === "inspect" && camera && like) {
+    } else if (action === "inspect" && camera && like && ownerSession) {
       const recipe = camera.streams.find(({ id }) => id === like)?.recipe;
       // The backend signs in with the login saved with `like`; none reaches the window.
       if (recipe) {
         const { host, protocol, port } = recipe;
-        setInspecting({ name: camera.name, connection: { host, protocol, port, like } });
+        setInspecting({
+          name: camera.name,
+          connection: { host, protocol, port, like: { session: ownerSession, item: like } },
+        });
       }
     } else if (action === "edit" && item) {
       const stored = items?.find(({ id }) => id === item);

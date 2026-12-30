@@ -96,14 +96,16 @@ pub(super) fn not_found(what: &str) -> (StatusCode, UserError) {
     )
 }
 
-/// The entry `entry` of the item `item`, in whichever session holds the item.
+/// A saved workspace keeps its item and entry ids when opened in another session.
 pub(super) fn find_entry(
     state: &AppState,
+    session: &str,
     item: &str,
     entry: &str,
 ) -> Result<Entry, (StatusCode, UserError)> {
+    let session = session.parse().map_err(|_| not_found("session"))?;
     let held = ItemId::parse(item)
-        .and_then(|id| state.sessions.find_item(id))
+        .and_then(|id| state.sessions.find_item_in(session, id))
         .ok_or_else(|| not_found("item"))?;
     let content = held.content.ok_or_else(|| not_found("item"))?;
     content
@@ -207,13 +209,6 @@ pub(crate) const ROUTES: &[Route] = &[
     json::<api::ReadOptics>(Who::Owner, |m| on(m, live::optics)),
     json::<api::ListResolutions>(Who::Owner, |m| on(m, live::resolutions)),
     json::<api::ListSources>(Who::Owner, |m| on(m, live::sources)),
-    raw(
-        MethodFilter::GET,
-        "/api/live/snapshot/{item}",
-        EVERY,
-        Who::PluginViewRead,
-        |m| on(m, glance::snapshot),
-    ),
     raw(
         MethodFilter::GET,
         "/api/live/snapshot/network/{address}",

@@ -91,6 +91,35 @@ export function listWorkspaceSources(items: readonly ItemState[]): PluginSource[
   return out;
 }
 
+/** A snapshot always belongs to an entry of this session, including a live stream's own item. */
+function snapshotQuery(
+  items: readonly ItemState[],
+  sessionId: string | null,
+  itemId: string,
+  entry: string | undefined,
+): URLSearchParams {
+  if (!sessionId) throw new PluginRefusal("not_found", "No active session");
+  const found = items.find(({ id }) => id === itemId);
+  if (!found || found.resolution.status !== "Resolved") {
+    throw new PluginRefusal("not_found", `No resolved source ${itemId}`);
+  }
+  const { content } = found.resolution;
+  let target: string | undefined;
+  if (content.kind === "Playlist") {
+    const openEntry = sceneSourceFor(itemId)?.entry;
+    target = entry
+      ? content.entries.find(({ id }) => id === entry)?.id
+      : (content.entries.find(({ id }) => id === openEntry)?.id ?? content.entries[0]?.id);
+  } else {
+    target = content.kind === "LiveVideo" ? itemId : content.entry.id;
+    if (entry !== undefined && entry !== target) {
+      throw new PluginRefusal("not_found", `No entry ${entry} in source ${itemId}`);
+    }
+  }
+  if (!target) throw new PluginRefusal("not_found", "No entry available for this source");
+  return new URLSearchParams({ session: sessionId, entry: target });
+}
+
 /** Fetches a JPEG snapshot for a resolved workspace media source, validating `entry` when given. */
 export async function fetchSourceSnapshot(
   items: readonly ItemState[],
@@ -99,37 +128,8 @@ export async function fetchSourceSnapshot(
   entry: string | undefined,
   signal: AbortSignal,
 ): Promise<SnapshotResult> {
-  const found = items.find(({ id }) => id === itemId);
-  if (!found || found.resolution.status !== "Resolved") {
-    throw new PluginRefusal("not_found", `No resolved source ${itemId}`);
-  }
-  const { content } = found.resolution;
-  let url: string;
-  if (content.kind === "LiveVideo") {
-    if (entry !== undefined && entry !== itemId) {
-      throw new PluginRefusal("not_found", `No entry ${entry} in source ${itemId}`);
-    }
-    url = `/api/live/snapshot/${encodeURIComponent(itemId)}`;
-  } else {
-    let targetEntry: string | undefined;
-    if (content.kind === "SeekableVideo") {
-      if (entry !== undefined && entry !== content.entry.id) {
-        throw new PluginRefusal("not_found", `No entry ${entry} in source ${itemId}`);
-      }
-      targetEntry = content.entry.id;
-    } else {
-      const openEntry = sceneSourceFor(itemId)?.entry;
-      const defaultEntry =
-        (openEntry && content.entries.find(({ id }) => id === openEntry)?.id) ||
-        content.entries[0]?.id;
-      targetEntry = entry ? content.entries.find(({ id }) => id === entry)?.id : defaultEntry;
-    }
-    if (!targetEntry || !sessionId) {
-      throw new PluginRefusal("not_found", "No snapshot available for this source");
-    }
-    url = `/api/thumbnail?${new URLSearchParams({ session: sessionId, entry: targetEntry })}`;
-  }
-  const response = await apiFetch(url, { signal });
+  const query = snapshotQuery(items, sessionId, itemId, entry);
+  const response = await apiFetch(`/api/thumbnail?${query}`, { signal });
   if (!response.ok) {
     throw refusalFromStatus(response.status, await readErrorReason(response));
   }
@@ -148,34 +148,8 @@ export async function fetchEntitySnapshot(
   slot: string | undefined,
   signal: AbortSignal,
 ): Promise<EntitySnapshotResult | null> {
-  if (!sessionId) throw new PluginRefusal("not_found", "No active session");
-  const found = items.find(({ id }) => id === itemId);
-  if (!found || found.resolution.status !== "Resolved") {
-    throw new PluginRefusal("not_found", `No resolved source ${itemId}`);
-  }
-  const { content } = found.resolution;
-  let targetEntry: string | undefined;
-  if (content.kind === "LiveVideo") {
-    if (entry !== undefined && entry !== itemId) {
-      throw new PluginRefusal("not_found", `No entry ${entry} in source ${itemId}`);
-    }
-    targetEntry = itemId;
-  } else if (content.kind === "SeekableVideo") {
-    if (entry !== undefined && entry !== content.entry.id) {
-      throw new PluginRefusal("not_found", `No entry ${entry} in source ${itemId}`);
-    }
-    targetEntry = content.entry.id;
-  } else {
-    const openEntry = sceneSourceFor(itemId)?.entry;
-    const defaultEntry =
-      (openEntry && content.entries.find(({ id }) => id === openEntry)?.id) ||
-      content.entries[0]?.id;
-    targetEntry = entry ? content.entries.find(({ id }) => id === entry)?.id : defaultEntry;
-  }
-  if (!targetEntry) {
-    throw new PluginRefusal("not_found", "No entry available for this source");
-  }
-  const query = new URLSearchParams({ session: sessionId, entry: targetEntry, entity });
+  const query = snapshotQuery(items, sessionId, itemId, entry);
+  query.set("entity", entity);
   if (slot !== undefined) query.set("slot", slot);
   const response = await apiFetch(`/api/entity-snapshot?${query}`, { signal });
   if (response.status === 404 || response.status === 503) return null;

@@ -7,54 +7,79 @@
 import { useEffect, useRef, useState } from "react";
 import { ask } from "../client/ask";
 import type { NetworkRow } from "../generated/api";
-import type { Camera } from "./cameras";
+import type { Camera, Stream } from "./cameras";
 
 /** What signing in with each stream's own login found, by item; a stream the backend knows nothing of has none. */
 export type Checks = ReadonlyMap<string, NetworkRow>;
 
 const NONE: Checks = new Map();
 
-/** The row of the stream's check; none when the backend sent no content or refused. */
-const check = (item: string): Promise<NetworkRow | null> =>
-  ask("POST /api/live/check", { request: { item } }).then(
-    (answer) => (answer.ok && answer.value) || null,
-  );
+type Check = {
+  session: string;
+  generation: number;
+  open: boolean;
+  scan: number;
+  controller: AbortController;
+};
 
 /**
- * Checks each resolved stream of `cameras` that has a recipe (so its seat may), when `enabled`: again when it is
- * resolved anew, started or stopped, and when a new scan starts (`scan`), which is how Rescan signs in again.
+ * Checks each resolved stream with a recipe, again when it is resolved anew, started, stopped or rescanned.
+ * A null session disables checks.
  */
-export function useLoginChecks(cameras: readonly Camera[], enabled: boolean, scan: number): Checks {
+export function useLoginChecks(
+  cameras: readonly Camera[],
+  session: string | null,
+  scan: number,
+): Checks {
   const [checks, setChecks] = useState<Checks>(NONE);
-  const asked = useRef(new Map<string, string>());
+  const asked = useRef(new Map<string, Check>());
   useEffect(() => {
-    if (!enabled) return;
-    // A stream resolving anew or without a recipe has no check: an answer still on its way is out of date.
-    const streams = cameras
-      .flatMap(({ streams }) => streams)
-      .filter((stream) => stream.state === "ready" && stream.recipe);
-    const ids = new Set(streams.map(({ id }) => id));
-    for (const id of asked.current.keys()) if (!ids.has(id)) asked.current.delete(id);
-    setChecks((now) =>
-      [...now.keys()].every((id) => ids.has(id))
-        ? now
-        : new Map([...now].filter(([id]) => ids.has(id))),
-    );
-    for (const stream of streams) {
-      const key = `${stream.generation}:${stream.open}:${scan}`;
-      if (asked.current.get(stream.id) === key) continue;
-      asked.current.set(stream.id, key);
-      void check(stream.id).then((row) => {
-        // An answer to a question since asked again is out of date.
-        if (asked.current.get(stream.id) !== key) return;
-        setChecks((now) => {
-          const next = new Map(now);
-          if (row) next.set(stream.id, row);
-          else next.delete(stream.id);
-          return next;
-        });
-      });
+    const active = asked.current;
+    return () => {
+      for (const { controller } of active.values()) controller.abort();
+      active.clear();
+    };
+  }, []);
+  useEffect(() => {
+    const wanted = new Map<string, Stream>();
+    if (session)
+      for (const stream of cameras.flatMap(({ streams }) => streams)) {
+        if (stream.state === "ready" && stream.recipe) wanted.set(stream.id, stream);
+      }
+    const obsolete = new Set<string>();
+    for (const [item, prior] of asked.current) {
+      const stream = wanted.get(item);
+      // A refresh keeps a refusal in force. Even a password-only edit gets a new generation.
+      if (stream && prior.session === session && prior.generation === stream.generation) {
+        if (prior.open === stream.open && prior.scan === scan) continue;
+      } else obsolete.add(item);
+      prior.controller.abort();
+      asked.current.delete(item);
     }
-  }, [cameras, enabled, scan]);
-  return enabled ? checks : NONE;
+    if (obsolete.size)
+      setChecks((now) => new Map([...now].filter(([item]) => !obsolete.has(item))));
+    if (!session) return;
+    for (const [item, { generation, open }] of wanted) {
+      if (asked.current.has(item)) continue;
+      const controller = new AbortController();
+      asked.current.set(item, { session, generation, open, scan, controller });
+      void ask("POST /api/live/check", {
+        request: { session, item },
+        signal: controller.signal,
+      }).then(
+        (answer) => {
+          // A stop and restart can reuse the same generation, but never the same request.
+          if (controller.signal.aborted || !answer.ok) return;
+          setChecks((now) => {
+            const next = new Map(now);
+            if (answer.value) next.set(item, answer.value);
+            else next.delete(item);
+            return next;
+          });
+        },
+        () => undefined, // The request was aborted.
+      );
+    }
+  }, [cameras, session, scan]);
+  return session ? checks : NONE;
 }
