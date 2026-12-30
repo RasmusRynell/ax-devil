@@ -291,8 +291,8 @@ fn a_plugin_provides_decoders_and_resolvers_skips_unknown_kinds_and_refuses_a_ha
         .iter()
         .map(|d| d.spec().id.as_str())
         .collect();
-    assert_eq!(ids, ["acme", "acme_times"]);
-    assert_eq!(plugin.resolvers[0].spec().id, "acme_runs");
+    assert_eq!(ids, ["acme.acme", "acme.acme_times"]);
+    assert_eq!(plugin.resolvers[0].spec().id, "acme.acme_runs");
     let skipped: Vec<_> = plugin
         .skipped
         .iter()

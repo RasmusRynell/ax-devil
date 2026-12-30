@@ -110,6 +110,7 @@ impl handler_api::Decoder for Acme {
 
 pub(super) fn overlay(path: &Path, handler: Option<&str>) -> NewOverlay {
     NewOverlay {
+        slot: None,
         path: path.to_owned(),
         handler: handler.map(str::to_owned),
         label: None,
@@ -363,8 +364,8 @@ fn a_playlist_resolves_to_entries_whose_ids_are_the_same_every_time() {
     assert_eq!(
         ids,
         [
-            format!("{}/MOT Challenge/SEQ-01", item.id),
-            format!("{}/MOT Challenge/SEQ-02", item.id)
+            format!("{}/mot_challenge/SEQ-01", item.id),
+            format!("{}/mot_challenge/SEQ-02", item.id)
         ]
     );
     let [span] = first.playlists.as_slice() else {
@@ -372,12 +373,12 @@ fn a_playlist_resolves_to_entries_whose_ids_are_the_same_every_time() {
     };
     assert_eq!(
         (span.id.to_string(), span.name.as_str(), span.entries),
-        (format!("{}/MOT Challenge", item.id), "MOT Challenge", 2)
+        (format!("{}/mot_challenge", item.id), "MOT Challenge", 2)
     );
     assert_eq!(first.entries[0].lane_labels(), ["GT"]);
     assert!(
         Content::Playlist(first)
-            .entry(&ContentId::of_entry(&item.id, "MOT Challenge", "SEQ-02"))
+            .entry(&ContentId::of_entry(&item.id, "mot_challenge", "SEQ-02"))
             .is_some_and(|entry| entry.label == "SEQ-02")
     );
 }

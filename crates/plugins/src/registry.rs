@@ -2,6 +2,7 @@
 //! folders.
 
 use std::{
+    collections::HashSet,
     fs::{self, File, OpenOptions},
     io::{self, Write},
     path::{Path, PathBuf},
@@ -11,10 +12,25 @@ use std::{
 use handler_api::Settings;
 use serde_json::{Map, Value, json};
 
-use crate::{
-    manifest::{MANIFEST_FILE, Manifest, ManifestError},
-    reserved::Reserved,
-};
+use crate::manifest::{MANIFEST_FILE, Manifest, ManifestError};
+
+/// Handler names belong to a plugin, so only plugin ids compete across manifests.
+/// Installation and replacement use the same order as startup.
+pub(super) fn claim_in_order(
+    manifests: impl IntoIterator<Item = Result<Manifest, ManifestError>>,
+) -> impl Iterator<Item = Result<Manifest, ManifestError>> {
+    let mut taken = HashSet::new();
+    manifests.into_iter().map(move |manifest| {
+        let manifest = manifest?;
+        if !taken.insert(manifest.id.clone()) {
+            return Err(ManifestError::new(
+                "id",
+                format!("'{}' is already taken by an installed plugin", manifest.id),
+            ));
+        }
+        Ok(manifest)
+    })
+}
 
 /// The registry file version this build reads and writes.
 const VERSION: u64 = 2;
@@ -120,15 +136,12 @@ impl Registry {
     }
 
     /// Adds the plugin at `path`, a folder holding `ax-devil-plugin.json` or the manifest itself. Nothing is written
-    /// until [`save`](Self::save). `reserved` holds the ids the built-ins take.
-    ///
-    /// The plugin id and every handler id must be new: an installed plugin that has one, or a reserved one, refuses
-    /// it.
-    pub fn install(&mut self, path: &Path, reserved: &Reserved) -> Result<Manifest, ManifestError> {
+    /// until [`save`](Self::save). The plugin id must be unique.
+    pub fn install(&mut self, path: &Path) -> Result<Manifest, ManifestError> {
         let (file, manifest) = read_manifest(path)?;
         let mut manifests = self.load_all();
         manifests.push(Ok(manifest.clone()));
-        if let Some(Err(error)) = reserved.claim_in_order(manifests).last() {
+        if let Some(Err(error)) = claim_in_order(manifests).last() {
             return Err(error);
         }
         self.entries.push(entry_of(&file));
@@ -166,18 +179,13 @@ impl Registry {
     /// order, after reading and validating its manifest again. The whole registry is claimed in load order, as `load`
     /// does, with and without the replacement. It is refused when the new manifest does not load in its place, or
     /// when any plugin that loads today would stop loading.
-    pub fn update(
-        &mut self,
-        index: usize,
-        path: &Path,
-        reserved: &Reserved,
-    ) -> Result<Manifest, ManifestError> {
+    pub fn update(&mut self, index: usize, path: &Path) -> Result<Manifest, ManifestError> {
         let (file, manifest) = read_manifest(path)?;
         let today = self.load_all();
         let mut replaced = today.clone();
         replaced[index] = Ok(manifest.clone());
-        let before: Vec<_> = reserved.claim_in_order(today).collect();
-        let after: Vec<_> = reserved.claim_in_order(replaced).collect();
+        let before: Vec<_> = claim_in_order(today).collect();
+        let after: Vec<_> = claim_in_order(replaced).collect();
         if let Err(error) = &after[index] {
             return Err(error.clone());
         }

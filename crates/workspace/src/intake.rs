@@ -37,6 +37,10 @@ pub struct NewOverlay {
     /// another file of the same name in another folder.
     #[serde(default)]
     pub label: Option<String>,
+    /// Omit for a new lane. An edit carries back the existing slot even when the file changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub slot: Option<String>,
     /// Options handed to the decoder, checked against its form when the lane opens.
     #[serde(default)]
     #[ts(type = "Record<string, unknown>")]
@@ -140,6 +144,10 @@ fn overlay_recipe(
         path,
         handler,
         label,
+        slot: overlay
+            .slot
+            .clone()
+            .unwrap_or_else(|| ItemId::generate().to_string()),
         options,
     })
 }

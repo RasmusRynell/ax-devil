@@ -2,8 +2,7 @@ import { useContext, useEffect, useRef, useState, useSyncExternalStore } from "r
 import { usePickPath } from "../client/pickPath";
 import { useSettings } from "../client/settings";
 import { useCommand, useDoc, useSession } from "../session/session";
-import { useBoundViewer } from "../viewer/bound";
-import { subscribeSceneSources } from "../viewer/sceneSources";
+import { sceneSource, subscribeSceneSources } from "../viewer/sceneSources";
 import { useShow, useViewers } from "../viewer/useViewers";
 import {
   createPluginContext,
@@ -14,10 +13,8 @@ import {
 import { usePluginListing, usePluginMode, type PluginFrontend } from "./listing";
 import { pluginRegistry } from "./registry";
 import { RunCommandContext } from "./RunDialog";
-import type { PlayheadState, PluginModule } from "./types";
-
-const unchanging = () => () => {};
-const noSnapshot = () => undefined;
+import type { PluginModule } from "./types";
+import { presented } from "./viewer";
 
 /** Function that dynamically imports a plugin frontend module by URL; overridable in tests. */
 export type PluginLoader = (url: string) => Promise<PluginModule>;
@@ -66,19 +63,7 @@ export function PluginHost({ loader = defaultLoader }: { loader?: PluginLoader }
   const { values: appSettings } = useSettings();
   const run = useContext(RunCommandContext);
   const { active: frontViewer } = useViewers();
-  const boundFront = useBoundViewer(frontViewer?.id);
-  const frontStream = boundFront?.stream;
-  const playing = useSyncExternalStore(
-    frontStream ? frontStream.subscribe : unchanging,
-    frontStream ? frontStream.getSnapshot : noSnapshot,
-  );
-  const playheadFrame = playing?.playhead;
-  const playheadTimeUs = playing?.shown?.timestampUs ?? null;
-  const playheadPlaying = playing?.playing ?? false;
-  const currentPlayhead: PlayheadState | null =
-    playheadFrame !== undefined
-      ? { frame: playheadFrame, timeUs: playheadTimeUs, playing: playheadPlaying }
-      : null;
+  const front = useSyncExternalStore(subscribeSceneSources, () => sceneSource(frontViewer?.id));
   const show = useShow();
   const pickPath = usePickPath();
 
@@ -91,8 +76,7 @@ export function PluginHost({ loader = defaultLoader }: { loader?: PluginLoader }
     sessionId,
     theme,
     run,
-    frontId: frontViewer?.id,
-    playhead: currentPlayhead,
+    front,
     show,
     pickPath,
   });
@@ -104,8 +88,7 @@ export function PluginHost({ loader = defaultLoader }: { loader?: PluginLoader }
     sessionId,
     theme,
     run,
-    frontId: frontViewer?.id,
-    playhead: currentPlayhead,
+    front,
     show,
     pickPath,
   };
@@ -202,18 +185,26 @@ export function PluginHost({ loader = defaultLoader }: { loader?: PluginLoader }
     }
   }, [theme]);
 
-  // Notify playhead listeners when the front viewer's playhead changes.
+  // A change of viewer or entry matters even if both show the same frame and time.
   useEffect(() => {
-    if (playheadFrame === undefined) return;
-    const state: PlayheadState = {
-      frame: playheadFrame,
-      timeUs: playheadTimeUs,
-      playing: playheadPlaying,
+    let last: ReturnType<typeof presented> | undefined;
+    const publish = () => {
+      const current = presented(front);
+      if (
+        last !== undefined &&
+        last?.frame === current?.frame &&
+        last?.timeUs === current?.timeUs &&
+        last?.playing === current?.playing
+      )
+        return;
+      last = current;
+      for (const entry of activeRef.current.values()) {
+        for (const listener of entry.playheadListeners) listener(current && { ...current });
+      }
     };
-    for (const entry of activeRef.current.values()) {
-      for (const listener of entry.playheadListeners) listener(state);
-    }
-  }, [playheadFrame, playheadTimeUs, playheadPlaying]);
+    publish();
+    return front?.subscribe(publish);
+  }, [front]);
 
   // Tear down all active plugins on unmount.
   useEffect(

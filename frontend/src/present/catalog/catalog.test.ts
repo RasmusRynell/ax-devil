@@ -49,19 +49,11 @@ describe("rules and variables", () => {
     ]);
   });
 
-  it("lets a theme replace a default but not a rule", () => {
-    const text = JSON.stringify({
-      schema: 4,
-      name: "T",
-      description: "d",
-      vars: { color: "#111111" },
-      themes: { dark: { color: "#222222" } },
-      rules: [
-        { when: "class == 'car'", set: { color: "#333333" } },
-        { when: "class != null", set: { color: "#444444" } },
-      ],
-      layers: [{ marks: [{ mark: "box", stroke: "color" }] }],
-    });
+  it("keeps theme defaults and rule precedence in a released user catalog", () => {
+    const text = readFileSync(
+      new URL("../../../../fixtures/compat/catalog-v4.json", import.meta.url),
+      "utf8",
+    );
     expect(colors(text)).toEqual([0x444444ff, 0x444444ff, 0x444444ff, 0x111111ff, 0x444444ff]);
     expect(colors(text, "dark")[3]).toBe(0x222222ff);
   });

@@ -4,6 +4,24 @@ ax-devil is a Rust backend and a React frontend. The desktop app is an Electron 
 loads the frontend from it; the same frontend also runs in a browser, locally or against a shared server. Where code goes is in the
 [module map](module-map.md); the rules it must keep are in the [invariants](../domain/invariants.md).
 
+## Release compatibility
+
+A newer rewrite release must still open earlier work and run documented commands, links, catalogs and plugins.
+Keep explicit selections, option keys and defaults meaningful. Help text, UI labels and automatic detection can
+evolve. If a provider is missing, keep its references intact and name it in the error.
+
+Keep file formats separate from current request types. Prefer additive changes. For an incompatible change, read
+the old version into the new model at the file boundary, following the [settings example](../../crates/settings/README.md#changing-the-format).
+Refuse unsupported data before any write, including automatic recovery and background updates.
+
+Keep an input from the shipping build in the owning suite. Exercise it unchanged with the new reader, edit and
+reopen it, and check the target and effect. Keep old fixtures when adding a version. The
+[workspace and favorites examples](../../fixtures/compat) illustrate this rule.
+
+The paired frontend and backend, private transport, caches and internal models can change together. A remote
+desktop shell can be older than the server, so detect optional bridge features and change the bridge version for
+incompatible ones. The [plugin contracts](../../.agents/skills/write-plugin/reference.md) evolve independently.
+
 ## Processes
 
 | Process | Owns |

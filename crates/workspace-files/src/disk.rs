@@ -1,6 +1,6 @@
 //! Reading and atomically writing one workspace file.
 
-use crate::document::{from_document, normalize, to_document};
+use crate::document::{Destination, from_document, normalize, to_document};
 use foundation::{ErrorCode, HostPath, UserError};
 use serde_json::Value;
 use std::{
@@ -16,12 +16,12 @@ pub fn load(path: &Path) -> Result<Workspace, UserError> {
     read_file(path).map(|(workspace, _)| workspace)
 }
 
-/// `workspace` as the document a file holds, with every path absolute, for handing it to another process.
-pub fn to_json(workspace: &Workspace) -> Value {
-    to_document(workspace, None, None)
+/// A local launch sent directly to the running backend. Contains session credentials. Never write it to disk.
+pub fn for_handoff(workspace: &Workspace) -> Value {
+    to_document(workspace, Destination::HandOff)
 }
 
-/// The workspace in a document [`to_json`] made.
+/// The workspace in a document [`for_handoff`] made.
 pub fn from_json(document: &Value) -> Result<Workspace, String> {
     let bytes = serde_json::to_vec(document).map_err(|error| error.to_string())?;
     from_document(&bytes, "the hand-off", Path::new("")).map(|(workspace, _)| workspace)
@@ -38,7 +38,7 @@ pub fn save(workspace: &Workspace, path: &Path) -> Result<(), UserError> {
         .at(HostPath::new(path))
     };
     let backing = backing(path).map_err(|error| fail(&error))?;
-    let document = to_document(workspace, normalize(&backing).parent(), None);
+    let document = to_document(workspace, Destination::File(normalize(&backing).parent()));
     write_file(&backing, &document).map_err(|error| fail(&error))
 }
 

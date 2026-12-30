@@ -2,4 +2,5 @@
 
 mod disk;
 mod format;
+mod logins;
 mod recovery;

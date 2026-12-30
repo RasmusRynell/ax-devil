@@ -350,6 +350,7 @@ impl Backend {
         let overlays: Vec<_> = overlays
             .iter()
             .map(|(path, handler, options)| NewOverlay {
+                slot: None,
                 path: path.clone(),
                 handler: handler.map(str::to_owned),
                 label: None,

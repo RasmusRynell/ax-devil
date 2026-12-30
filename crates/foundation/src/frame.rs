@@ -101,6 +101,12 @@ impl VideoFrame {
         })
     }
 
+    /// Numbers a decoded picture in delivery order without changing its capture timestamp.
+    pub fn with_sequence_id(mut self, sequence_id: u64) -> Self {
+        self.id.sequence_id = sequence_id;
+        self
+    }
+
     /// Sets the duration the decoder reported for this frame.
     pub fn with_duration(mut self, duration: Option<MediaTime>) -> Self {
         self.duration = duration;

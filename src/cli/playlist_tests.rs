@@ -99,7 +99,7 @@ fn an_installed_resolver_is_a_playlist_subcommand_with_its_settings_as_arguments
     let Some(Command::Playlist { resolver, settings }) = cli.command else {
         panic!("a playlist command opens a playlist");
     };
-    assert_eq!(resolver, "python-runs");
+    assert_eq!(resolver, "python-runs.python-runs");
     assert_eq!(
         Value::Object(settings),
         json!({ "root": root, "runs": ["a", "b"] })
@@ -108,6 +108,8 @@ fn an_installed_resolver_is_a_playlist_subcommand_with_its_settings_as_arguments
     // A required decoder-options setting needs no flag: a decoder without options has none to give.
     let folder = tempfile::tempdir().unwrap();
     let mut manifest: Value = serde_json::from_slice(&std::fs::read(&manifest).unwrap()).unwrap();
+    // A plugin can share a local name with a built-in. Only the two qualified commands remain.
+    manifest["handlers"][0]["id"] = json!("mot_challenge");
     manifest["handlers"][0]["settings"]
         .as_array_mut()
         .unwrap()
@@ -126,21 +128,27 @@ fn an_installed_resolver_is_a_playlist_subcommand_with_its_settings_as_arguments
             .iter()
             .map(|resolver| Arc::clone(resolver) as Arc<dyn handler_api::PlaylistResolver>),
     );
+    let open = |name| args::try_parse_from(&handlers, ["ax-devil", "playlist", name, &root]);
+    assert!(open("mot_challenge").is_err());
+    assert!(matches!(open("builtin.mot_challenge").unwrap().command,
+        Some(Command::Playlist { resolver, .. }) if resolver == "mot_challenge"));
     let cli = args::try_parse_from(
         &handlers,
         [
             "ax-devil",
             "playlist",
-            "python-runs",
+            "python-runs.mot_challenge",
             &root,
             "--decoder",
-            "MOT_FILE",
+            "builtin.MOT_FILE",
         ],
     )
     .unwrap();
-    let Some(Command::Playlist { settings, .. }) = cli.command else {
+    let Some(Command::Playlist { resolver, settings }) = cli.command else {
         panic!("a playlist command opens a playlist");
     };
+    assert_eq!(resolver, "python-runs.mot_challenge");
+    assert_eq!(settings["decoder"], "MOT_FILE");
     assert_eq!(settings["options"], json!({}));
 
     // A setting may not repeat an argument every command takes; the plugins crate keeps that list.

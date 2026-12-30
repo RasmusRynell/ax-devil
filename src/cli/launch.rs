@@ -123,6 +123,7 @@ pub(super) fn launch_items(
                 let options = args::overlay_settings(handlers, &path, handler.as_deref(), given)
                     .map_err(|error| describe(&error))?;
                 overlays.push(NewOverlay {
+                    slot: None,
                     path,
                     handler,
                     label: None,

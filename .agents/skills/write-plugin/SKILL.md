@@ -21,12 +21,13 @@ development work. The contract is in
    file besides geometry.
 3. Create a folder with `ax-devil-plugin.json` and the program; ids are lowercase `a-z 0-9 _ -`. Start from
    `fixtures/plugins/python-tracks` (Python, every Scene part) or `fixtures/plugins/shell-times` (sh and awk, time
-   keys, `replace`); a resolver from `fixtures/plugins/python-runs`. A resolver prints absolute paths and names a decoder id for each overlay.
+   keys, `replace`); a resolver from `fixtures/plugins/python-runs`. A resolver prints stable playlist and entry keys,
+   absolute paths and a qualified decoder id for each overlay.
 4. Install it and prove it on the user's real file, not only a toy one:
 
    ```bash
    ax-devil plugins install FOLDER
-   ax-devil plugins check HANDLER FILE [--option KEY=VALUE]
+   ax-devil plugins check PLUGIN.HANDLER FILE [--option KEY=VALUE]
    ```
 
    `check` prints the sample count, the key kind and range, the warnings and why a run stopped early. It exits 1

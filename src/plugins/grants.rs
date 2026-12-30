@@ -53,6 +53,7 @@ pub(crate) struct ReadGrant {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct StoredGrant {
     id: String,
     plugin: String,
@@ -61,6 +62,7 @@ struct StoredGrant {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct GrantFile {
     version: u32,
     grants: Vec<StoredGrant>,
@@ -74,25 +76,29 @@ pub(crate) struct GrantStore {
 }
 
 impl GrantStore {
-    /// Loads persisted grants from `file` when present, or starts empty.
+    /// With no backing file, grants last only for this process.
     pub(crate) fn new(file: Option<PathBuf>) -> Self {
-        let grants = file
-            .as_deref()
-            .and_then(|path| load_grants(path).transpose())
-            .transpose()
-            .unwrap_or_else(|error| {
-                tracing::warn!("Could not load plugin grants: {error}");
-                None
-            })
-            .unwrap_or_default();
         Self {
             file,
-            grants: Mutex::new(grants),
+            grants: Mutex::new(Vec::new()),
         }
     }
 
-    fn lock(&self) -> MutexGuard<'_, Vec<StoredGrant>> {
-        self.grants.lock().unwrap_or_else(PoisonError::into_inner)
+    /// Check the current file before every use, including revocations and recency writes.
+    /// No grant remains usable after the file is replaced with one we cannot read.
+    fn load(&self) -> Result<MutexGuard<'_, Vec<StoredGrant>>, GrantError> {
+        let mut grants = self.grants.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(path) = &self.file {
+            grants.clear();
+            *grants = load_grants(path).map_err(|error| {
+                tracing::warn!("Could not load plugin grants: {error}");
+                GrantError::Internal(UserError::new(
+                    ErrorCode::FileUnreadable,
+                    format!("Could not read plugin grants: {error}"),
+                ))
+            })?;
+        }
+        Ok(grants)
     }
 
     /// Creates (or reuses) a grant for `plugin` pointing at the absolute host `path`.
@@ -127,8 +133,7 @@ impl GrantStore {
         }
 
         let name = display_name(&canonical);
-        let mut grants = self.lock();
-        self.sync_from_disk(&mut grants);
+        let mut grants = self.load()?;
         if let Some(pos) = grants.iter().position(|entry| {
             entry.plugin == plugin && entry.kind == kind && entry.path == canonical
         }) {
@@ -164,8 +169,7 @@ impl GrantStore {
     /// Reloads persisted grants from disk (picking up external revocations) and, when `active` is known, drops any
     /// grants belonging to plugins not in `active`.
     pub(crate) fn reconcile(&self, active: Option<&[String]>) {
-        let mut grants = self.lock();
-        self.sync_from_disk(&mut grants);
+        let Ok(mut grants) = self.load() else { return };
         if let Some(active) = active {
             let before = grants.len();
             grants.retain(|entry| active.iter().any(|id| id == &entry.plugin));
@@ -180,7 +184,9 @@ impl GrantStore {
     /// Returns existing grants owned by `plugin`, ordered most-recently-used first.
     pub(crate) fn list_for_plugin(&self, plugin: &str) -> Vec<GrantInfo> {
         let candidates: Vec<_> = {
-            let grants = self.lock();
+            let Ok(grants) = self.load() else {
+                return Vec::new();
+            };
             grants
                 .iter()
                 .rev()
@@ -213,8 +219,7 @@ impl GrantStore {
     /// Drops grants for the named plugins while preserving all others (used when removing a plugin while another
     /// installed plugin is temporarily failing to load).
     pub(crate) fn revoke_plugins(&self, ids: &[String]) {
-        let mut grants = self.lock();
-        self.sync_from_disk(&mut grants);
+        let Ok(mut grants) = self.load() else { return };
         if ids.is_empty() {
             return;
         }
@@ -224,17 +229,6 @@ impl GrantStore {
             && let Err(error) = self.save(&grants)
         {
             tracing::warn!("Could not persist plugin grants after revoke: {error:?}");
-        }
-    }
-
-    fn sync_from_disk(&self, grants: &mut Vec<StoredGrant>) {
-        let Some(path) = self.file.as_deref() else {
-            return;
-        };
-        match load_grants(path) {
-            Ok(Some(loaded)) => *grants = loaded,
-            Ok(None) => grants.clear(),
-            Err(error) => tracing::warn!("Could not reload plugin grants: {error}"),
         }
     }
 
@@ -412,26 +406,19 @@ impl GrantStore {
     }
 
     fn touch(&self, plugin: &str, grant_id: &str) {
-        let mut grants = self.lock();
-        let already_newest = grants
-            .iter()
-            .position(|entry| entry.id == grant_id && entry.plugin == plugin)
-            .is_none_or(|pos| {
-                let kind = grants[pos].kind;
-                grants[pos + 1..]
-                    .iter()
-                    .all(|entry| entry.plugin != plugin || entry.kind != kind)
-            });
-        if already_newest {
-            return;
-        }
-        self.sync_from_disk(&mut grants);
+        let Ok(mut grants) = self.load() else { return };
         let Some(pos) = grants
             .iter()
             .position(|entry| entry.id == grant_id && entry.plugin == plugin)
         else {
             return;
         };
+        if grants[pos + 1..]
+            .iter()
+            .all(|entry| entry.plugin != plugin || entry.kind != grants[pos].kind)
+        {
+            return;
+        }
         let entry = grants.remove(pos);
         grants.push(entry);
         if let Err(error) = self.save(&grants) {
@@ -440,7 +427,7 @@ impl GrantStore {
     }
 
     fn lookup(&self, plugin: &str, grant_id: &str) -> Result<StoredGrant, GrantError> {
-        self.lock()
+        self.load()?
             .iter()
             .find(|entry| entry.id == grant_id && entry.plugin == plugin)
             .cloned()
@@ -478,19 +465,38 @@ impl GrantStore {
     }
 }
 
-fn load_grants(path: &Path) -> io::Result<Option<Vec<StoredGrant>>> {
-    match fs::read_to_string(path) {
-        Ok(text) => {
-            let parsed: GrantFile = serde_json::from_str(&text)
-                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-            if parsed.version != VERSION {
-                return Ok(None);
-            }
-            Ok(Some(parsed.grants))
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error),
+fn load_grants(path: &Path) -> io::Result<Vec<StoredGrant>> {
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
+    };
+    #[derive(Deserialize)]
+    struct Header {
+        version: u32,
     }
+    let Header { version } = serde_json::from_slice(&bytes)?;
+    if version != VERSION {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            format!("Unsupported plugin grants version {version}"),
+        ));
+    }
+    let file: GrantFile = serde_json::from_slice(&bytes)?;
+    let mut ids = HashSet::new();
+    for grant in &file.grants {
+        if grant.id.is_empty()
+            || grant.plugin.is_empty()
+            || !grant.path.is_absolute()
+            || !ids.insert(&grant.id)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Invalid plugin grant",
+            ));
+        }
+    }
+    Ok(file.grants)
 }
 
 fn enforce_plugin_cap(grants: &mut Vec<StoredGrant>, plugin: &str, kind: GrantKind) {

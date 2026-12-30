@@ -14,7 +14,7 @@ use common::{Backend, Event, fixture};
 use foundation::{CancelToken, ErrorCode};
 use handler_api::{LaneSource, OverlayRef};
 use handlers::Handlers;
-use plugins::{Registry, Reserved};
+use plugins::Registry;
 use scene::MatchBasis;
 use scene_store::{TrackRead, TrackRegistry};
 use std::{
@@ -72,9 +72,7 @@ fn ax_devil(home: &Path, args: &[&std::ffi::OsStr]) -> Output {
 pub(crate) fn install(home: &Path, name: &str) -> PathBuf {
     let file = home.join("data/ax-devil/plugins.json");
     let mut registry = Registry::read(&file).unwrap();
-    registry
-        .install(&plugin(name), &Reserved::default())
-        .unwrap();
+    registry.install(&plugin(name)).unwrap();
     registry.save().unwrap();
     file
 }
@@ -197,7 +195,7 @@ fn a_plugin_that_writes_out_of_order_has_its_samples_sorted_and_the_replaced_one
         label: "times".into(),
         slot: "times".into(),
         source: LaneSource::File(plugin("shell-times/sample.times.txt")),
-        handler: "shell-times".into(),
+        handler: "shell-times.shell-times".into(),
         options: Default::default(),
         metadata: Default::default(),
     };
@@ -243,7 +241,7 @@ fn a_records_plugin_reads_a_file_line_by_line_and_a_bad_line_costs_one_record() 
         label: "records".into(),
         slot: "records".into(),
         source: LaneSource::File(plugin("shell-records/sample.records.txt")),
-        handler: "shell-records".into(),
+        handler: "shell-records.shell-records".into(),
         options: Default::default(),
         metadata: Default::default(),
     };
@@ -347,22 +345,25 @@ async fn a_plugin_installed_while_the_app_runs_is_used_and_one_removed_ends_only
     let file = home.path().join("data/ax-devil/plugins.json");
     let plugins = Plugins::new(Ok(file.clone()), Handlers::built_in());
     let backend = started(&plugins).await;
-    let decoders = |handlers: serde_json::Value| -> Vec<String> {
-        let ids = handlers["decoders"].as_array().unwrap().iter();
-        ids.map(|decoder| decoder["handler"].as_str().unwrap().to_owned())
-            .collect()
+    let has = |handlers: serde_json::Value, id: &str| {
+        handlers["decoders"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["handler"] == id)
     };
-    assert!(!decoders(get(&backend, "/api/handlers").await).contains(&"shell-times".into()));
+    let original = "shell-times.shell-times";
+    assert!(!has(get(&backend, "/api/handlers").await, original));
 
-    // Another process installs it, as the command line does; the app notices on its next look.
+    // Install from outside the running app.
     install(home.path(), "shell-times");
     assert!(plugins.refresh());
-    assert!(decoders(get(&backend, "/api/handlers").await).contains(&"shell-times".into()));
+    assert!(has(get(&backend, "/api/handlers").await, original));
 
-    // `.txt` is also a MOT file, so the plugin is named.
     let overlays = [workspace::intake::NewOverlay {
+        slot: None,
         path: plugin("shell-times/sample.times.txt"),
-        handler: Some("shell-times".into()),
+        handler: Some(original.into()),
         label: None,
         options: Default::default(),
     }];
@@ -373,10 +374,27 @@ async fn a_plugin_installed_while_the_app_runs_is_used_and_one_removed_ends_only
     let mut viewer = backend.viewer().await;
     viewer.open(&added.ticket(), None).await;
     viewer.opened().await;
+
+    // A replacement with the same local id cannot take over an existing selection.
+    let folder = home.path().join("other");
+    std::fs::create_dir(&folder).unwrap();
+    let manifest = folder.join("ax-devil-plugin.json");
+    let text = std::fs::read_to_string(plugin("shell-times/ax-devil-plugin.json")).unwrap();
+    let mut spec: serde_json::Value = serde_json::from_str(&text).unwrap();
+    spec["id"] = "other".into();
+    std::fs::write(&manifest, spec.to_string()).unwrap();
+    let script = folder.join("convert.sh");
+    let bytes = std::fs::read(plugin("shell-times/convert.sh")).unwrap();
+    std::fs::write(&script, &bytes).unwrap();
     let mut registry = Registry::read(&file).unwrap();
+    registry.install(&folder).unwrap();
     assert_eq!(registry.remove("shell-times"), Ok(true));
     registry.save().unwrap();
     assert!(plugins.refresh());
+    assert!(has(
+        get(&backend, "/api/handlers").await,
+        "other.shell-times"
+    ));
     let ingest = loop {
         match viewer.next().await {
             Event::Message(ServerMessage::LaneStatus {
@@ -391,24 +409,10 @@ async fn a_plugin_installed_while_the_app_runs_is_used_and_one_removed_ends_only
     let refused = workspace::intake::video(&video, &overlays, &plugins.handlers());
     assert_eq!(refused.unwrap_err().code, ErrorCode::UnknownHandler);
 
-    // A manifest edited before its script is copied fails to load; the script appearing brings the plugin back
-    // without touching the manifest again.
-    let folder = home.path().join("shell-times");
-    std::fs::create_dir(&folder).unwrap();
-    for name in ["ax-devil-plugin.json", "convert.sh"] {
-        std::fs::copy(plugin("shell-times").join(name), folder.join(name)).unwrap();
-    }
-    let mut registry = Registry::read(&file).unwrap();
-    registry.install(&folder, &Reserved::default()).unwrap();
-    registry.save().unwrap();
-    assert!(plugins.refresh());
-    let script = std::fs::read(folder.join("convert.sh")).unwrap();
-    std::fs::remove_file(folder.join("convert.sh")).unwrap();
-    let manifest = folder.join("ax-devil-plugin.json");
-    let edited = std::fs::read_to_string(&manifest)
-        .unwrap()
-        .replace("1.0.0", "1.0.1");
-    std::fs::write(&manifest, edited).unwrap();
+    // A failed update recovers when its script appears, with no further manifest change.
+    std::fs::remove_file(&script).unwrap();
+    spec["version"] = "1.0.1".into();
+    std::fs::write(&manifest, spec.to_string()).unwrap();
     let failed = |plugins: &Plugins| {
         let info = plugins.info();
         matches!(
@@ -421,7 +425,7 @@ async fn a_plugin_installed_while_the_app_runs_is_used_and_one_removed_ends_only
         !plugins.refresh(),
         "a plugin that stays failed is not reloaded again"
     );
-    std::fs::write(folder.join("convert.sh"), script).unwrap();
+    std::fs::write(script, bytes).unwrap();
     // Retries back off, but never past 30 looks.
     assert!((0..30).any(|_| plugins.refresh()) && !failed(&plugins));
 }
@@ -453,8 +457,9 @@ async fn a_lane_over_a_plugin_that_defaults_to_time_is_matched_by_time_without_b
     let backend = started(&plugins).await;
     // `.txt` is also a MOT file, so the plugin is named.
     let overlays = [workspace::intake::NewOverlay {
+        slot: None,
         path: plugin("shell-times/sample.times.txt"),
-        handler: Some("shell-times".into()),
+        handler: Some("shell-times.shell-times".into()),
         label: None,
         options: Default::default(),
     }];

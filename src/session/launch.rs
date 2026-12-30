@@ -31,7 +31,7 @@ pub enum Launch {
 pub enum HandOff {
     /// The workspace file at this absolute path.
     Open(PathBuf),
-    /// The items of this workspace document, as `workspace_files::to_json` wrote it.
+    /// The items of this in-memory launch, including session credentials.
     Items(Value),
 }
 
@@ -41,7 +41,7 @@ impl HandOff {
         match launch {
             Launch::Restore => None,
             Launch::Open { path, .. } => Some(Self::Open(path.clone())),
-            Launch::Items(items) => Some(Self::Items(workspace_files::to_json(&Workspace {
+            Launch::Items(items) => Some(Self::Items(workspace_files::for_handoff(&Workspace {
                 items: items.clone(),
                 ..Workspace::default()
             }))),

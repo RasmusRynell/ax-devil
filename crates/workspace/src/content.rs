@@ -4,6 +4,7 @@ use foundation::{ErrorCode, ItemId, UserError, Warning};
 use handler_api::ResolvedPlaylists;
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 use std::{
+    borrow::Cow,
     collections::{HashMap, HashSet},
     fmt,
     sync::OnceLock,
@@ -12,11 +13,18 @@ use std::{
 pub use handler_api::{ImageSequence, LaneSource, OverlayRef, Settings, VideoRef};
 
 /// Names one Content, one playlist of a playlist item, or one entry of a playlist, for as long as its item exists.
-/// Derived from the item id (and the playlist and entry names), so it names the same thing after the item resolves
-/// again. It travels as its text, and text that is
-/// not a Content or entry id does not deserialize.
+/// Derived from the item id and stable resolver keys, so a change of display name or order leaves it intact.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ContentId(String);
+
+// Escape only the separator and the escape character. An arbitrary key, even "%2F", stays one unique segment.
+fn segment(key: &str) -> Cow<'_, str> {
+    if key.contains(['/', '%']) {
+        Cow::Owned(key.replace('%', "%25").replace('/', "%2F"))
+    } else {
+        Cow::Borrowed(key)
+    }
+}
 
 impl ContentId {
     /// The id of the Content a single-Content item resolves to.
@@ -24,25 +32,23 @@ impl ContentId {
         Self(item.to_string())
     }
 
-    /// The id of the playlist `name` of the playlist item `item`: `{item}/{name}`. `name` is the numbered name, so
-    /// the ids of one item differ.
-    pub fn of_playlist(item: &ItemId, name: &str) -> Self {
-        Self(format!("{item}/{name}"))
+    /// The id of the playlist with this resolver key within `item`.
+    pub fn of_playlist(item: &ItemId, key: &str) -> Self {
+        Self(format!("{item}/{}", segment(key)))
     }
 
-    /// The id of the entry `entry` of the playlist `playlist` of the item `item`: `{item}/{playlist}/{entry}`. The
-    /// playlist is part of it, so it stays the same when the resolver later returns a second playlist.
+    /// The entry's key is scoped to its playlist even when the item only has one playlist.
     pub fn of_entry(item: &ItemId, playlist: &str, entry: &str) -> Self {
-        Self(format!("{item}/{playlist}/{entry}"))
+        Self(format!("{item}/{}/{}", segment(playlist), segment(entry)))
     }
 
-    /// This id with the item it names replaced by `item`; the playlist and entry names stay.
+    /// This id with the item it names replaced by `item`; the playlist and entry keys stay.
     fn of_other_item(&self, item: &ItemId) -> Self {
         let rest = self.0.find('/').map_or("", |slash| &self.0[slash..]);
         Self(format!("{item}{rest}"))
     }
 
-    /// Whether this id names the item `item` or something inside it: ids are the item's id, then `/` and the names
+    /// Whether this id names the item `item` or something inside it: ids are the item's id, then `/` and the keys
     /// inside it.
     pub fn names_item(&self, item: &ItemId) -> bool {
         let own = item.to_string();
@@ -157,7 +163,7 @@ pub struct SeekableVideoContent {
 /// One playlist of a [`PlaylistContent`]: the next run of its entries.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlaylistSpan {
-    /// Names the playlist: `{item}/{name}`.
+    /// Identifies the playlist within its item.
     pub id: ContentId,
     /// What rows show: the name the resolver gave it, numbered ` (2)`, ` (3)` when another playlist of the item has
     /// the same name.
@@ -226,7 +232,22 @@ pub struct PlaylistContent {
 }
 
 impl PlaylistContent {
-    /// This Content as the item `item` resolves to: every id is `item`'s, with the same playlist and entry names. A
+    /// What to show for a resolved entry when the playlist is not already its heading.
+    pub(crate) fn entry_label(&self, position: usize) -> String {
+        let entry = &self.entries[position];
+        if self.playlists.len() > 1 {
+            let mut end = 0;
+            for span in &self.playlists {
+                end += span.entries;
+                if position < end {
+                    return format!("{}/{}", span.name, entry.label);
+                }
+            }
+        }
+        entry.label.clone()
+    }
+
+    /// This Content as the item `item` resolves to: every id is `item`'s, with the same playlist and entry keys. A
     /// playlist resolved before the item it is for exists takes the id of the item it replaces this way.
     #[must_use]
     pub fn rebound(mut self, item: &ItemId) -> Self {
@@ -352,11 +373,8 @@ impl Content {
     }
 }
 
-/// Builds the Content of the playlist item `item` from what the resolver `resolver` returned. Playlists that
-/// share a name are numbered ` (2)`, ` (3)` (skipping suffixes already taken), and so are entries of a playlist
-/// that share a name; the numbered names give the ids `{item}/{playlist}` and `{item}/{playlist}/{entry}`. Fails when
-/// the resolver returned no playlist or an empty one, when two ids of the item collide (a `/` in a name can do
-/// that), naming the entry, or when two overlays of an entry share a lane label.
+/// Builds the playlist item's Content. Only display names are numbered. An ambiguous key fails the run so
+/// bookmarks and reviewed marks cannot silently follow another entry.
 pub(crate) fn playlist_content(
     item: &ItemId,
     resolver: &str,
@@ -373,18 +391,29 @@ pub(crate) fn playlist_content(
     let mut ids = HashSet::new();
     let mut entries = Vec::new();
     let mut spans = Vec::with_capacity(names.len());
+    let check_key = |key: &str, kind: &str| {
+        if key.trim().is_empty() || key.len() > 1024 {
+            return Err(UserError::new(
+                ErrorCode::PlaylistInvalid,
+                format!("The {kind} key must be nonblank and at most 1024 bytes."),
+            )
+            .at(*item));
+        }
+        Ok(())
+    };
     for (playlist, name) in resolved.playlists.into_iter().zip(names) {
-        let id = ContentId::of_playlist(item, &name);
+        check_key(&playlist.key, "playlist")?;
+        let id = ContentId::of_playlist(item, &playlist.key);
         if !ids.insert(id.clone()) {
             return Err(UserError::new(
                 ErrorCode::PlaylistInvalid,
-                format!("Two playlists have the same name: {name}"),
+                format!("Duplicate playlist key: {}", playlist.key),
             )
             .at(*item));
         }
         spans.push(PlaylistSpan {
             id,
-            name: name.clone(),
+            name,
             entries: playlist.entries.len(),
             matches: playlist.matches,
             sequence_groups: playlist.sequence_groups,
@@ -392,11 +421,15 @@ pub(crate) fn playlist_content(
         });
         let entry_names = numbered(playlist.entries.iter().map(|entry| entry.name.as_str()));
         for (entry, entry_name) in playlist.entries.into_iter().zip(entry_names) {
-            let id = ContentId::of_entry(item, &name, &entry_name);
+            check_key(&entry.key, "entry")?;
+            let id = ContentId::of_entry(item, &playlist.key, &entry.key);
             if !ids.insert(id.clone()) {
                 return Err(UserError::new(
                     ErrorCode::PlaylistInvalid,
-                    format!("Two entries of the item have the same id: {entry_name}"),
+                    format!(
+                        "Duplicate entry key in playlist '{}': {}",
+                        playlist.key, entry.key
+                    ),
                 )
                 .at(*item));
             }
@@ -457,7 +490,17 @@ pub(crate) fn check_unique_lanes(item: &ItemId, entry: &Entry) -> Result<(), Use
     let mut labels = HashSet::new();
     let mut slots = HashSet::new();
     for overlay in &entry.overlays {
-        if !labels.insert(overlay.label.as_str()) || !slots.insert(overlay.slot.as_str()) {
+        if overlay.slot.trim().is_empty() || !slots.insert(overlay.slot.as_str()) {
+            return Err(UserError::new(
+                ErrorCode::OverlayInvalid,
+                format!(
+                    "Missing or duplicate slot in {} for overlay: {}",
+                    entry.label, overlay.label
+                ),
+            )
+            .at(*item));
+        }
+        if !labels.insert(overlay.label.as_str()) {
             return Err(UserError::new(
                 ErrorCode::OverlayInvalid,
                 format!(

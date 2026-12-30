@@ -1,0 +1,28 @@
+{
+  "version": 3,
+  "name": "Gate review",
+  "items": [
+    {
+      "kind": "video", "id": "20000000-0000-4000-8000-000000000001", "label": "Gate",
+      "video": "gate.mp4",
+      "overlays": [
+        {"path": "truth.xml", "decoder": "builtin.ONVIF_XML", "label": "Manual", "slot": "reference"},
+        {"path": "out.xml", "decoder": "builtin.ONVIF_XML", "label": "Predictions", "slot": "model"}
+      ],
+      "lane_matching": {"reference": {"tolerance": "Exact", "sticky": {"enabled": false, "timeout": null}}},
+      "derived": [
+        {"slot": "both", "label": "Combined", "handler": "derived-demo.derived-union",
+         "lanes": {"truth": "reference", "model": "model"}}
+      ]
+    },
+    {
+      "kind": "playlist", "id": "20000000-0000-4000-8000-000000000002", "label": "Runs",
+      "resolver": "builtin.mot_challenge", "settings": {"root": "/data/mot"}
+    }
+  ],
+  "bookmarks": [
+    {"id": "30000000-0000-4000-8000-000000000001", "item": "20000000-0000-4000-8000-000000000002",
+     "entry": "mot_challenge/MINI-02", "frame": 7, "time_us": 700000, "kind": "issue", "note": "Missed track"}
+  ],
+  "reviewed": [{"item": "20000000-0000-4000-8000-000000000002", "entry": "mot_challenge/MINI-02"}]
+}

@@ -59,6 +59,7 @@ fn every_file_is_checked_before_any_decoder_is_looked_up() {
                         path: HostPath::new(path),
                         handler: (*handler).to_owned(),
                         label: file_name(path),
+                        slot: file_name(path),
                         options: Settings::new(),
                     })
                     .collect(),

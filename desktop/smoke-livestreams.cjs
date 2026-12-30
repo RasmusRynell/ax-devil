@@ -20,7 +20,7 @@ const STREAM = {
   rtsp_port: 554,
 };
 const WORKSPACE = {
-  version: 2,
+  version: 3,
   name: null,
   items: [
     {

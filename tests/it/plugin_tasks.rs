@@ -60,7 +60,7 @@ async fn a_task_streams_its_progress_and_its_error_and_a_lane_is_read_in_part() 
         })
         .to_string()
     };
-    let path = "/api/tasks/derived-count/run";
+    let path = "/api/tasks/derived-demo.derived-count/run";
     let out = home.path().join("out");
     let lines = json_lines(&request(&backend, "POST", path, &run(&out)).await);
     assert_eq!(lines.len(), 3, "{lines:?}");

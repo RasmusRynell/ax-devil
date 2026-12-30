@@ -3,7 +3,8 @@ import { ask } from "../client/ask";
 import { reasonOf } from "../client/errors";
 import { chooseFile, chooseFolder, type PickPath } from "../client/pickPath";
 import type { DocWire, ErrorWire, PluginsInfo, SessionCommand } from "../generated/api";
-import { boundViewers } from "../viewer/bound";
+import type { OpenSource } from "../viewer/sceneSources";
+import { pluginViewer, presented } from "./viewer";
 import type { Show } from "../viewer/useViewers";
 import {
   fetchEntitySnapshot,
@@ -37,8 +38,7 @@ export interface HostSnapshot {
   sessionId: string | null;
   theme: "dark" | "light";
   run: (id: string, at?: { item?: string; entry?: string; slot?: string }) => void;
-  frontId: number | undefined;
-  playhead: PlayheadState | null;
+  front: OpenSource | undefined;
   show: (item: string, entry?: string, how?: Show) => Promise<void>;
   pickPath: PickPath | undefined;
 }
@@ -53,7 +53,7 @@ export interface ActivePlugin {
   stateListeners: Set<(values: Record<string, unknown>) => void>;
   themeListeners: Set<(theme: "dark" | "light") => void>;
   workspaceListeners: Set<() => void>;
-  playheadListeners: Set<(playhead: PlayheadState) => void>;
+  playheadListeners: Set<(playhead: PlayheadState | null) => void>;
   lastSettings: Record<string, unknown>;
   lastState: Record<string, unknown>;
 }
@@ -148,7 +148,9 @@ export function createPluginContext(
     };
 
   const base = assetBaseOf(fe.url);
+  const handlerId = (id: string) => (id.includes(".") ? id : `${pluginId}.${id}`);
   const ctx: PluginContext = {
+    apiVersion: 1,
     pluginId,
     readOnly: entry.readOnly,
     signal: controller.signal,
@@ -294,15 +296,14 @@ export function createPluginContext(
       onPlayhead: (fn) => {
         if (controller.signal.aborted) return () => {};
         entry.playheadListeners.add(fn);
-        const playhead = getLatest().playhead;
-        if (playhead) fn(playhead);
+        fn(presented(getLatest().front));
         return () => entry.playheadListeners.delete(fn);
       },
     },
     viewer: {
       front: () => {
-        const viewers = boundViewers(getLatest().frontId);
-        return viewers[0];
+        const { front } = getLatest();
+        return front && pluginViewer(front, AbortSignal.any([controller.signal, front.signal]));
       },
       readScenes: ownerOnly(
         "Reading lane scenes",
@@ -323,7 +324,12 @@ export function createPluginContext(
       setLane: ownerOnly("Setting a derived lane", async (item, slot, lane) => {
         await getLatest().command({
           type: "content",
-          command: { type: "setDerivedLane", item, slot, lane },
+          command: {
+            type: "setDerivedLane",
+            item,
+            slot,
+            lane: lane && { ...lane, handler: handlerId(lane.handler) },
+          },
         });
       }),
     },
@@ -334,7 +340,7 @@ export function createPluginContext(
           : controller.signal;
         return streamTask(
           { item: options?.item ?? null, entry: options?.entry ?? null },
-          task,
+          { ...task, handler: handlerId(task.handler) },
           options?.onProgress ?? (() => {}),
           signal,
         );

@@ -81,8 +81,8 @@ fn built_in(id: String, rows: Vec<ContributionRow>) -> PluginInfo {
     PluginInfo {
         source: PluginSource::BuiltIn,
         status: PluginStatus::Loaded {
-            name: id.clone(),
-            id,
+            id: format!("builtin.{id}"),
+            name: id,
             version: env!("CARGO_PKG_VERSION").to_owned(),
             rows,
             settings: Vec::new(),
@@ -161,7 +161,7 @@ fn loaded_status(plugin: &LoadedPlugin, token: &str) -> PluginStatus {
             Handler::Decoder(decoder) => (&decoder.name, decoder.extensions.join(" ")),
             Handler::DerivedLane(deriver) => {
                 readers.push(LaneReaderInfo {
-                    id: deriver.id.clone(),
+                    id: manifest.qualified(&deriver.id),
                     kind: ReaderKind::DerivedLane,
                     name: deriver.name.clone(),
                     lanes: deriver.inputs.lanes.clone(),
@@ -176,7 +176,7 @@ fn loaded_status(plugin: &LoadedPlugin, token: &str) -> PluginStatus {
             Handler::PlaylistResolver(resolver) => (&resolver.name, String::new()),
             Handler::Task(task) => {
                 readers.push(LaneReaderInfo {
-                    id: task.id.clone(),
+                    id: manifest.qualified(&task.id),
                     kind: ReaderKind::Task,
                     name: task.name.clone(),
                     lanes: task.inputs.lanes.clone(),
@@ -187,11 +187,11 @@ fn loaded_status(plugin: &LoadedPlugin, token: &str) -> PluginStatus {
             }
             Handler::Command(command) => {
                 commands.push(CommandInfo {
-                    id: format!("{}.{}", manifest.id, command.id),
+                    id: manifest.qualified(&command.id),
                     title: command.title.clone(),
                     on: command.on,
                     key: command.shortcut.clone(),
-                    runs: command.runs.clone(),
+                    runs: manifest.qualified(&command.runs),
                 });
                 (
                     &command.title,

@@ -52,7 +52,10 @@
                       "lanes": [
                         ""
                       ],
-                      "metadata": []
+                      "metadata": [],
+                      "slots": [
+                        "unnamed"
+                      ]
                     }
                   ],
                   "generation": 3,
@@ -219,7 +222,10 @@
                       "lanes": [
                         ""
                       ],
-                      "metadata": []
+                      "metadata": [],
+                      "slots": [
+                        "unnamed"
+                      ]
                     }
                   ],
                   "generation": 3,
@@ -503,7 +509,10 @@
                       "lanes": [
                         ""
                       ],
-                      "metadata": []
+                      "metadata": [],
+                      "slots": [
+                        "unnamed"
+                      ]
                     }
                   ],
                   "generation": 3,
@@ -670,7 +679,10 @@
                       "lanes": [
                         ""
                       ],
-                      "metadata": []
+                      "metadata": [],
+                      "slots": [
+                        "unnamed"
+                      ]
                     }
                   ],
                   "generation": 3,

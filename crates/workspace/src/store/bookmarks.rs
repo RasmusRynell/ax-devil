@@ -60,8 +60,8 @@ pub struct BookmarkGroup {
     pub target: BookmarkTarget,
     /// The item's name.
     pub item_name: String,
-    /// How the entry is shown under its item; empty for a video. The entry's label, with its playlist's name only when
-    /// the item has several playlists or the entry is gone.
+    /// The entry's display label, prefixed with its playlist when several are present. An
+    /// unavailable entry falls back to its saved key. A standalone video has no entry label.
     pub entry: String,
     /// Whether the target is marked reviewed.
     pub reviewed: bool,
@@ -189,20 +189,15 @@ pub fn groups(state: &WorkspaceState) -> Vec<BookmarkGroup> {
         targets.sort_by_key(|target| position(target));
         for target in targets {
             let found = open_entry(state, target);
-            let several = matches!(
-                resolution,
-                Some(Resolution::Resolved { content: Content::Playlist(playlist), .. })
-                    if playlist.playlists.len() > 1
-            );
-            let entry = match (&found, &target.entry, resolution) {
-                (Some((id, _)), Some(_), Some(Resolution::Resolved { content, .. }))
-                    if !several =>
-                {
-                    content
-                        .entry(id)
-                        .map_or_else(String::new, |e| e.label.clone())
-                }
-                (_, text, _) => text.clone().unwrap_or_default(),
+            let entry = match (&found, resolution) {
+                (
+                    Some((_, position)),
+                    Some(Resolution::Resolved {
+                        content: Content::Playlist(playlist),
+                        ..
+                    }),
+                ) => playlist.entry_label(*position),
+                _ => target.entry.clone().unwrap_or_default(),
             };
             let mut bookmarks: Vec<Bookmark> = workspace
                 .bookmarks
@@ -483,7 +478,7 @@ mod tests {
             let command = BookmarkCommand::Add {
                 id: BookmarkId::generate(),
                 item: id,
-                entry: ContentId::of_entry(&id, "MOT Challenge", entry),
+                entry: ContentId::of_entry(&id, "mot_challenge", entry),
                 frame: 3,
                 time: MediaTime::from_us(120_000),
             };
@@ -500,7 +495,7 @@ mod tests {
             id: BookmarkId::generate(),
             target: BookmarkTarget {
                 item: id,
-                entry: Some("MOT Challenge/SEQ-00".into()),
+                entry: Some("mot_challenge/SEQ-00".into()),
             },
             frame: 1,
             time: MediaTime::ZERO,
@@ -519,12 +514,12 @@ mod tests {
             [
                 ("SEQ-01", false),
                 ("SEQ-02", false),
-                ("MOT Challenge/SEQ-00", true)
+                ("mot_challenge/SEQ-00", true)
             ]
         );
         assert_eq!(
             listed[0].target.entry.as_deref(),
-            Some("MOT Challenge/SEQ-01")
+            Some("mot_challenge/SEQ-01")
         );
     }
 }

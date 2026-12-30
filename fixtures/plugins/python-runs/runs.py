@@ -30,7 +30,7 @@ if request["op"] == "scan":
         emit({"choice": {"value": name, "detail": f"{len(os.listdir(os.path.join(root, name)))} files"}})
 elif request["op"] == "resolve":
     chosen = request["settings"].get("runs")
-    emit({"playlist": {"name": os.path.basename(root)}})
+    emit({"playlist": {"key": "runs", "name": os.path.basename(root)}})
     for name in runs(root):
         if chosen is not None and name not in chosen:
             continue
@@ -38,9 +38,9 @@ elif request["op"] == "resolve":
         truth = os.path.join(folder, "gt.txt")
         overlays = []
         if os.path.isfile(truth):
-            overlays.append({"label": "GT", "slot": "gt", "path": truth, "handler": "MOT_FILE"})
+            overlays.append({"label": "GT", "slot": "gt", "path": truth, "handler": "builtin.MOT_FILE"})
         else:
             emit({"warning": {"problem": f"{name} has no gt.txt", "consequence": "It opens without overlays."}})
-        emit({"entry": {"name": name, "video": {"file": os.path.join(folder, "video.mp4")}, "overlays": overlays}})
+        emit({"entry": {"key": name, "name": name, "video": {"file": os.path.join(folder, "video.mp4")}, "overlays": overlays}})
 else:
     emit({"error": {"reason": f"Unknown operation {request['op']}"}})

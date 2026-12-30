@@ -13,20 +13,17 @@ const CANCEL_EVERY: u32 = 4096;
 /// Frames are `u32`: a video past `u32::MAX` frames is placed up to that frame.
 pub struct Placement {
     frames: u32,
-    /// The frames that show a sample, ascending, and the sample each shows. Selection never shows an older sample on
-    /// a later frame, so `shown_samples` ascends too.
-    shown_frames: Vec<u32>,
-    shown_samples: Vec<u32>,
-    /// The frames that show nothing: no sample, or a dense file's empty frame.
-    blank_frames: Vec<u32>,
+    /// (Sample, frame) pairs in sample order, then frame order within a sample.
+    by_sample: Vec<(u32, u32)>,
+    /// When both orders agree, only blank frames can interrupt a sample run. With shuffled
+    /// samples any other sample can intervene, so those queries use the exact frame ids instead.
+    blank_frames: Option<Vec<u32>>,
 }
 
 impl Placement {
     /// About how much memory the placement holds, in bytes.
     pub fn bytes(&self) -> usize {
-        size_of_val(self.shown_frames.as_slice())
-            + size_of_val(self.shown_samples.as_slice())
-            + size_of_val(self.blank_frames.as_slice())
+        size_of_val(self.by_sample.as_slice()) + self.blank_frames.as_deref().map_or(0, size_of_val)
     }
 
     /// Selects the sample of every frame of `timeline`. Cancellation is checked as it goes.
@@ -38,13 +35,9 @@ impl Placement {
         cancel: &CancelToken,
     ) -> Result<Self, Cancelled> {
         let frames = u32::try_from(timeline.len()).unwrap_or(u32::MAX);
-        let mut placement = Self {
-            frames,
-            shown_frames: Vec::new(),
-            shown_samples: Vec::new(),
-            blank_frames: Vec::new(),
-        };
         let mut cursor = SelectCursor::new();
+        let mut by_sample = Vec::new();
+        let mut blanks = Vec::new();
         for frame in 0..frames {
             if frame % CANCEL_EVERY == 0 {
                 cancel.check()?;
@@ -54,28 +47,46 @@ impl Placement {
             };
             match cursor.select(keys, coverage, id, timeline, policy) {
                 Selection::Sample { index, .. } => {
-                    placement.shown_frames.push(frame);
-                    placement.shown_samples.push(index as u32);
+                    by_sample.push((index as u32, frame));
                 }
-                Selection::None | Selection::Empty => placement.blank_frames.push(frame),
+                Selection::None | Selection::Empty => blanks.push(frame),
             }
         }
-        Ok(placement)
+        let blank_frames = if by_sample.is_sorted() {
+            Some(blanks)
+        } else {
+            by_sample.sort_unstable();
+            cancel.check()?;
+            None
+        };
+        Ok(Self {
+            frames,
+            by_sample,
+            blank_frames,
+        })
     }
 
     /// The frames showing the samples of `runs` (first and last sample of each), as spans of consecutive frames
-    /// `[first, last]`. A run is the frames from the first that shows one of its samples to the last, less the blank
-    /// frames inside; spans that touch are one.
+    /// `[first, last]`. Spans that touch are one, even across runs.
     pub(crate) fn spans(&self, runs: &[[u32; 2]]) -> Vec<[u32; 2]> {
-        let mut spans: Vec<[u32; 2]> = Vec::new();
+        let mut spans = Vec::new();
+        let Some(blanks) = &self.blank_frames else {
+            let mut frames: Vec<_> = self.matching_frames(runs).collect();
+            frames.sort_unstable();
+            for frame in frames {
+                push_span(&mut spans, [frame, frame]);
+            }
+            return spans;
+        };
         for &run in runs {
-            let Some((first, last)) = self.frames_of(run) else {
+            let frames = self.frames_of(run);
+            let (Some(&(_, first)), Some(&(_, last))) = (frames.first(), frames.last()) else {
                 continue;
             };
-            let from = self.blank_frames.partition_point(|&blank| blank <= first);
-            let to = self.blank_frames.partition_point(|&blank| blank < last);
+            let from = blanks.partition_point(|&blank| blank <= first);
+            let to = blanks.partition_point(|&blank| blank < last);
             let mut start = first;
-            for &blank in &self.blank_frames[from..to] {
+            for &blank in &blanks[from..to] {
                 if blank > start {
                     push_span(&mut spans, [start, blank - 1]);
                 }
@@ -88,16 +99,30 @@ impl Placement {
 
     /// The first and last frame showing any sample of `runs`, or `None` when no frame shows one.
     pub(crate) fn bounds(&self, runs: &[[u32; 2]]) -> Option<(u32, u32)> {
-        let first = runs.iter().find_map(|&run| self.frames_of(run))?.0;
-        let last = runs.iter().rev().find_map(|&run| self.frames_of(run))?.1;
-        Some((first, last))
+        let mut frames = self.matching_frames(runs);
+        let first = frames.next()?;
+        if self.blank_frames.is_some() {
+            return Some((first, frames.next_back().unwrap_or(first)));
+        }
+        Some(frames.fold((first, first), |(lo, hi), frame| {
+            (lo.min(frame), hi.max(frame))
+        }))
     }
 
-    /// The first and last frame that shows a sample from `run`, if any.
-    fn frames_of(&self, [first, last]: [u32; 2]) -> Option<(u32, u32)> {
-        let start = self.shown_samples.partition_point(|&sample| sample < first);
-        let stop = self.shown_samples.partition_point(|&sample| sample <= last);
-        (start < stop).then(|| (self.shown_frames[start], self.shown_frames[stop - 1]))
+    fn matching_frames(&self, runs: &[[u32; 2]]) -> impl DoubleEndedIterator<Item = u32> {
+        runs.iter()
+            .flat_map(|&run| self.frames_of(run))
+            .map(|&(_, frame)| frame)
+    }
+
+    fn frames_of(&self, [first, last]: [u32; 2]) -> &[(u32, u32)] {
+        let start = self
+            .by_sample
+            .partition_point(|&(sample, _)| sample < first);
+        let stop = self
+            .by_sample
+            .partition_point(|&(sample, _)| sample <= last);
+        &self.by_sample[start..stop]
     }
 
     /// The frames of `spans` for a strip of at most `bins` marks: gaps shorter than `frames / bins` are closed, so

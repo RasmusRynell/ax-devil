@@ -237,7 +237,7 @@ mod tests {
                 })
                 .expect("the plugin is listed")
         };
-        assert_eq!(handler_ids("alpha"), ["beta"]);
-        assert_eq!(handler_ids("beta"), ["alpha"]);
+        assert_eq!(handler_ids("builtin.alpha"), ["beta"]);
+        assert_eq!(handler_ids("builtin.beta"), ["alpha"]);
     }
 }

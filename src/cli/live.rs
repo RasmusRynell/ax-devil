@@ -88,6 +88,22 @@ pub(super) struct LiveArgs {
 }
 
 impl LiveArgs {
+    pub(super) fn resolve_handlers(&mut self, names: &super::names::Names) -> Result<(), String> {
+        if let Some(handler) = &mut self.handler_type {
+            *handler = names.resolve(handler)?;
+        }
+        for extra in &mut self.extra_datahub {
+            if let NewLiveOverlay::DataHub {
+                handler: Some(handler),
+                ..
+            } = extra
+            {
+                *handler = names.resolve(handler)?;
+            }
+        }
+        Ok(())
+    }
+
     /// The stream these flags ask for. The overlay is the one `--overlay` names, else the one the settings name, and
     /// the overlay flags that apply to it are the ones given; the rest of the item comes from `defaults`.
     pub(super) fn into_new_live(self, defaults: &LiveDefaults) -> NewLive {

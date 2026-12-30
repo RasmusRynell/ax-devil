@@ -1,6 +1,6 @@
-//! The `live` item of the workspace file: a camera's connection settings, with passwords and `$NAME` references as
-//! entered.
+//! The live item shared by workspace files, recovery copies and local launches.
 
+use crate::document::Destination;
 use foundation::ItemId;
 use scene::matching::MatchPolicy;
 use serde::{Deserialize, Serialize};
@@ -10,7 +10,45 @@ use workspace::{
     Secret, Source, StreamUrl,
 };
 
-/// A live stream, with passwords and references as entered.
+impl Destination<'_> {
+    fn password(self, secret: &Secret) -> String {
+        match self {
+            Self::HandOff => secret.expose(),
+            Self::File(_) | Self::Recovery(_) => secret.as_reference().unwrap_or_default(),
+        }
+        .to_owned()
+    }
+
+    fn url(self, url: &StreamUrl) -> StreamUrl {
+        match self {
+            Self::HandOff => url.clone(),
+            Self::File(_) | Self::Recovery(_) => url.without_password(),
+        }
+    }
+}
+
+/// Unreadable items round-trip verbatim. Reject one carrying a literal login before the
+/// store can put it in a recovery copy, even when another field failed to parse.
+pub(super) fn contains_literal_login(item: &serde_json::Value) -> bool {
+    use serde_json::Value;
+    let literal = |value: &Value| {
+        value
+            .as_str()
+            .is_some_and(|s| !s.is_empty() && Secret::new(s).as_reference().is_none())
+    };
+    item["kind"] == "live"
+        && (literal(&item["password"])
+            || item["url"]
+                .as_str()
+                .is_some_and(|url| foundation::url_without_password(url) != url.trim())
+            || literal(&item["overlay"]["broker_pass"])
+            || literal(&item["kept"]["mqtt"]["broker_pass"])
+            || item["extra_overlays"]
+                .as_array()
+                .is_some_and(|extra| extra.iter().any(|o| literal(&o["broker_pass"]))))
+}
+
+/// A live stream with credentials projected for its destination.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LiveItem {
@@ -20,7 +58,7 @@ pub(crate) struct LiveItem {
     host: String,
     #[serde(default)]
     username: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     password: String,
     protocol: Protocol,
     #[serde(default)]
@@ -67,7 +105,7 @@ struct MqttDto {
     broker_port: i64,
     #[serde(default)]
     broker_user: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     broker_pass: String,
     source_key: String,
 }
@@ -79,14 +117,14 @@ struct DataHubDto {
     channel: i64,
 }
 
-impl From<&KeptTransports> for KeptDto {
-    fn from(kept: &KeptTransports) -> Self {
+impl KeptDto {
+    fn new(kept: &KeptTransports, destination: Destination<'_>) -> Self {
         Self {
             mqtt: kept.mqtt.as_ref().map(|mqtt| MqttDto {
                 broker_host: mqtt.broker_host.clone(),
                 broker_port: mqtt.broker_port,
                 broker_user: mqtt.broker_user.clone(),
-                broker_pass: mqtt.broker_pass.expose().to_owned(),
+                broker_pass: destination.password(&mqtt.broker_pass),
                 source_key: mqtt.source_key.clone(),
             }),
             datahub: kept.datahub.as_ref().map(|hub| DataHubDto {
@@ -124,27 +162,30 @@ fn is_direct(route: &RtspRoute) -> bool {
 enum LiveOverlayDto {
     None,
     Rtsp {
+        #[serde(with = "crate::handler")]
         handler: String,
     },
     Mqtt {
+        #[serde(with = "crate::handler")]
         handler: String,
         broker_host: String,
         broker_port: u16,
         #[serde(default)]
         broker_user: String,
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "String::is_empty")]
         broker_pass: String,
         source_key: String,
     },
     Datahub {
+        #[serde(with = "crate::handler")]
         handler: String,
         topic: String,
         channel: u32,
     },
 }
 
-impl From<&LiveOverlay> for LiveOverlayDto {
-    fn from(overlay: &LiveOverlay) -> Self {
+impl LiveOverlayDto {
+    fn new(overlay: &LiveOverlay, destination: Destination<'_>) -> Self {
         match overlay {
             LiveOverlay::None => Self::None,
             LiveOverlay::Rtsp { handler } => Self::Rtsp {
@@ -162,7 +203,7 @@ impl From<&LiveOverlay> for LiveOverlayDto {
                 broker_host: broker_host.clone(),
                 broker_port: *broker_port,
                 broker_user: broker_user.clone(),
-                broker_pass: broker_pass.expose().to_owned(),
+                broker_pass: destination.password(broker_pass),
                 source_key: source_key.clone(),
             },
             LiveOverlay::DataHub {
@@ -218,6 +259,7 @@ impl LiveItem {
         label: String,
         recipe: &LiveRecipe,
         lane_matching: BTreeMap<String, MatchPolicy>,
+        destination: Destination<'_>,
     ) -> Self {
         Self {
             kind: "live".into(),
@@ -225,17 +267,21 @@ impl LiveItem {
             label,
             host: recipe.host.clone(),
             username: recipe.username.clone(),
-            password: recipe.password.expose().to_owned(),
+            password: destination.password(&recipe.password),
             protocol: recipe.protocol,
             port: recipe.port,
             head: recipe.head,
             rtsp_port: recipe.rtsp_port,
             rtsp_route: recipe.rtsp_route,
             resolution: recipe.resolution.clone(),
-            url: recipe.url.clone(),
-            overlay: (&recipe.overlay).into(),
-            extra_overlays: recipe.extra_overlays.iter().map(Into::into).collect(),
-            kept: (&recipe.kept).into(),
+            url: recipe.url.as_ref().map(|url| destination.url(url)),
+            overlay: LiveOverlayDto::new(&recipe.overlay, destination),
+            extra_overlays: recipe
+                .extra_overlays
+                .iter()
+                .map(|overlay| LiveOverlayDto::new(overlay, destination))
+                .collect(),
+            kept: KeptDto::new(&recipe.kept, destination),
             lane_matching,
         }
     }

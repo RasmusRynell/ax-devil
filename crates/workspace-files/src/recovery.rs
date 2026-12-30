@@ -3,7 +3,7 @@
 use crate::{
     SUFFIX,
     disk::{file_name, read_file, write_file},
-    document::{normalize, to_document},
+    document::{Destination, normalize, to_document},
 };
 use foundation::{ErrorCode, HostPath, UserError};
 use std::{
@@ -155,7 +155,7 @@ impl RecoveryCopy {
         recovers: Option<&Path>,
         writer: impl FnOnce(&Path, &serde_json::Value) -> io::Result<()>,
     ) -> Result<(), UserError> {
-        let document = to_document(workspace, None, Some(recovers));
+        let document = to_document(workspace, Destination::Recovery(recovers));
         writer(&self.path, &document).map_err(|error| {
             let reason = format!("Could not save {}: {error}", file_name(&self.path));
             UserError::new(ErrorCode::SaveFailed, reason).at(HostPath::new(&self.path))
