@@ -1,5 +1,5 @@
 use super::*;
-use crate::{MAX_CATALOG_BYTES, MAX_USER_CATALOGS};
+use crate::MAX_USER_CATALOGS;
 use std::{fs, path::Path};
 
 fn served(library: &Library, file: &str) -> Served {
@@ -14,15 +14,20 @@ fn document(name: &str, padding: usize) -> String {
     )
 }
 
-fn revision(served: &Served) -> u32 {
-    served.revision()
+fn user_info(library: &Library, file: &str) -> CatalogInfo {
+    let id = CatalogId::User(file.into());
+    library
+        .documents()
+        .into_iter()
+        .find(|info| info.id == id)
+        .unwrap()
 }
 
 fn user_ids(library: &Library) -> Vec<String> {
     library
         .documents()
         .into_iter()
-        .filter(|info| matches!(info.id, CatalogId::User(_)))
+        .skip_while(|info| matches!(info.id, CatalogId::BuiltIn(_)))
         .map(|info| info.id.to_string())
         .collect()
 }
@@ -80,20 +85,18 @@ fn the_built_ins_are_listed_by_their_own_names_and_served_at_revision_one() {
 }
 
 #[test]
-fn the_folder_lists_its_json_files_after_the_built_ins_and_serves_what_each_holds_without_writing()
-{
+fn the_folder_lists_and_serves_catalogs_up_to_one_mib_without_writing() {
+    const LIMIT: usize = 1 << 20;
     let folder = tempfile::tempdir().unwrap();
     let root = folder.path();
-    fs::write(root.join("night.json"), document("Night", 0)).unwrap();
+    let mut night = document("Night", 0);
+    night.extend(std::iter::repeat_n(' ', LIMIT - night.len()));
+    fs::write(root.join("night.json"), &night).unwrap();
     fs::write(root.join("plain.json"), "{}").unwrap();
     fs::write(root.join("broken.json"), "{ not json").unwrap();
     fs::write(root.join("notes.txt"), "not a catalog").unwrap();
     fs::create_dir(root.join("folder.json")).unwrap();
-    fs::write(
-        root.join("big.json"),
-        vec![b' '; MAX_CATALOG_BYTES as usize + 1],
-    )
-    .unwrap();
+    fs::write(root.join("big.json"), vec![b' '; LIMIT + 1]).unwrap();
     fs::write(root.join("binary.json"), [0xff, 0xfe, 0x00]).unwrap();
     let before = entries(root);
 
@@ -109,15 +112,8 @@ fn the_folder_lists_its_json_files_after_the_built_ins_and_serves_what_each_hold
             "user:plain.json"
         ]
     );
-    let listed = library.documents();
-    assert_eq!(listed[0].id.to_string(), "built-in:standard");
-    let info = |file: &str| {
-        listed
-            .iter()
-            .find(|info| info.id.to_string() == format!("user:{file}"))
-            .unwrap()
-            .clone()
-    };
+    assert_eq!(library.documents()[0].id, CatalogId::BuiltIn("standard"));
+    let info = |file| user_info(&library, file);
     assert_eq!(
         (info("night.json").name, info("night.json").description),
         ("Night".to_owned(), "About Night".to_owned())
@@ -137,14 +133,15 @@ fn the_folder_lists_its_json_files_after_the_built_ins_and_serves_what_each_hold
         Some("The catalog has no name")
     );
     assert_eq!(info("night.json").problem, None);
-    assert!(matches!(
-        served(&library, "night.json"),
-        Served::Document { .. }
-    ));
-    assert!(matches!(
-        served(&library, "broken.json"),
-        Served::Document { .. }
-    ));
+    assert!(matches!(served(&library, "night.json"),
+        Served::Document { text, .. } if text.as_ref() == night));
+    assert!(matches!(served(&library, "broken.json"),
+        Served::Document { text, .. } if text.as_ref() == "{ not json"));
+    let problem = info("big.json").problem.unwrap();
+    assert!(
+        problem.contains("1048577") && problem.contains("1048576"),
+        "{problem}"
+    );
     for unreadable in ["big.json", "binary.json"] {
         let Served::Unreadable { problem, .. } = served(&library, unreadable) else {
             panic!("{unreadable} cannot be served");
@@ -166,14 +163,14 @@ fn a_changed_file_is_served_only_after_it_stayed_the_same_for_a_poll_and_revisio
     fs::write(&file, document("Night", 0)).unwrap();
     let library = Library::with_folder(folder.path().to_path_buf());
     let mut changes = library.changes();
-    let first = revision(&served(&library, "night.json"));
+    let first = served(&library, "night.json").revision();
     assert!(first > 1);
 
     // The same bytes, touched, are no change.
     fs::write(&file, document("Night", 0)).unwrap();
     assert!(!library.rescan());
     assert!(!library.rescan());
-    assert_eq!(revision(&served(&library, "night.json")), first);
+    assert_eq!(served(&library, "night.json").revision(), first);
     assert!(!changes.has_changed().unwrap());
 
     // A save that is still going on: each poll sees another size, and the old document stays served.
@@ -182,16 +179,16 @@ fn a_changed_file_is_served_only_after_it_stayed_the_same_for_a_poll_and_revisio
     assert!(!library.rescan());
     fs::write(&file, document("Dusk", 4)).unwrap();
     assert!(!library.rescan());
-    assert_eq!(library.documents()[6].name, "Night");
+    assert_eq!(user_info(&library, "night.json").name, "Night");
     assert!(matches!(served(&library, "night.json"),
         Served::Document { text, .. } if text.contains("Night")));
     assert!(!changes.has_changed().unwrap());
 
     // It stayed as it was for one poll: now it is read.
     assert!(library.rescan());
-    let second = revision(&served(&library, "night.json"));
+    let second = served(&library, "night.json").revision();
     assert!(second > first);
-    assert_eq!(library.documents()[6].name, "Dusk");
+    assert_eq!(user_info(&library, "night.json").name, "Dusk");
     assert!(changes.has_changed().unwrap());
     changes.mark_unchanged();
 
@@ -201,7 +198,7 @@ fn a_changed_file_is_served_only_after_it_stayed_the_same_for_a_poll_and_revisio
     assert_eq!(user_ids(&library), ["user:night.json"]);
     assert!(library.rescan());
     assert_eq!(user_ids(&library), ["user:dawn.json", "user:night.json"]);
-    assert!(revision(&served(&library, "dawn.json")) > second);
+    assert!(served(&library, "dawn.json").revision() > second);
     assert!(changes.has_changed().unwrap());
 
     // A file that is missing for one poll, as while an editor swaps it, is still served.
@@ -214,7 +211,7 @@ fn a_changed_file_is_served_only_after_it_stayed_the_same_for_a_poll_and_revisio
     fs::write(&file, document("Night again", 3)).unwrap();
     assert!(!library.rescan());
     assert!(library.rescan());
-    let swapped = revision(&served(&library, "night.json"));
+    let swapped = served(&library, "night.json").revision();
     assert!(swapped > second);
 
     // One that stays missing is gone, at a revision above any it had, and a file of the same name starts above that.
@@ -229,11 +226,11 @@ fn a_changed_file_is_served_only_after_it_stayed_the_same_for_a_poll_and_revisio
     fs::write(&file, document("Night", 0)).unwrap();
     assert!(!library.rescan());
     assert!(library.rescan());
-    assert!(revision(&served(&library, "night.json")) > deleted);
+    assert!(served(&library, "night.json").revision() > deleted);
 
     // Another library over the same folder, as after a restart of the poller, starts above every revision given.
     let later = Library::with_folder(folder.path().to_path_buf());
-    assert!(revision(&served(&later, "dawn.json")) > revision(&served(&library, "dawn.json")));
+    assert!(served(&later, "dawn.json").revision() > served(&library, "dawn.json").revision());
 }
 
 #[test]
@@ -296,7 +293,6 @@ fn a_copy_keeps_the_text_of_the_source_is_listed_at_once_and_never_replaces_a_fi
     let root = parent.path().join("catalogs");
     let library = Library::with_folder(root.clone());
     let standard = CatalogId::BuiltIn("standard");
-    let source = crate::built_in::DOCUMENTS[0].1;
 
     let first = library.copy(&standard, "  Night Shift ").unwrap();
 
@@ -308,37 +304,24 @@ fn a_copy_keeps_the_text_of_the_source_is_listed_at_once_and_never_replaces_a_fi
         fs::read_to_string(root.join("night-shift.json")).unwrap(),
         *text
     );
-    let key_order = |text: &str| -> Vec<String> {
-        crate::copy::Members::deserialize(&mut serde_json::Deserializer::from_str(text))
-            .unwrap()
-            .0
-            .into_iter()
-            .map(|(key, raw)| format!("{key}={}", raw.get()))
-            .collect()
-    };
     let origin = serde_json::from_str::<serde_json::Value>(&text).unwrap()["origin"]
         .as_str()
         .unwrap()
         .to_owned();
     assert!(origin.starts_with("built-in:standard@"), "{origin}");
-    let mut expected = key_order(source);
-    expected[1] = r#"name="Night Shift""#.into();
-    expected[2] = r#"description="Based on Standard.""#.into();
-    expected.insert(3, format!(r#"origin="{origin}""#));
-    assert_eq!(key_order(&text), expected);
-    let info = library
-        .documents()
-        .into_iter()
-        .find(|info| info.id == first)
-        .unwrap();
+    let info = user_info(&library, "night-shift.json");
     assert_eq!((info.name.as_str(), info.problem), ("Night Shift", None));
     assert_eq!(info.description, "Based on Standard.");
+    assert!(!library.rescan());
+    assert!(!library.rescan());
+    assert_eq!(library.document(&first).revision(), revision);
 
-    // The same name again, and a copy of a copy, which keeps the origin it has.
-    let second = library.copy(&standard, "Night Shift").unwrap();
+    // Even an unpolled file must survive a name collision.
+    let collision = root.join("night-shift-2.json");
+    fs::write(&collision, "unsaved work").unwrap();
     let third = library.copy(&first, "Night Shift").unwrap();
-    assert_eq!(second, CatalogId::User("night-shift-2.json".into()));
     assert_eq!(third, CatalogId::User("night-shift-3.json".into()));
+    assert_eq!(fs::read_to_string(collision).unwrap(), "unsaved work");
     let Served::Document {
         text: third_text, ..
     } = library.document(&third)
@@ -354,10 +337,19 @@ fn a_copy_keeps_the_text_of_the_source_is_listed_at_once_and_never_replaces_a_fi
         "no temporary file stays"
     );
 
-    // The polls read what was written and find nothing new.
-    assert!(!library.rescan());
-    assert!(!library.rescan());
-    assert_eq!(library.document(&first).revision(), revision);
+    // Raw nested values and the original field order survive a copy.
+    let source = r#"{"name":"Day","layers":[{"z": 0.2500, "a": []}],"description":"","schema":4}"#;
+    let id = library.copy_document(source, "Dawn").unwrap();
+    let Served::Document { text, .. } = library.document(&id) else {
+        panic!("imported document is served");
+    };
+    assert!(text.contains(r#"[{"z": 0.2500, "a": []}]"#));
+    let fields = ["name", "layers", "description", "schema"];
+    assert!(
+        fields
+            .map(|key| text.find(&format!(r#""{key}""#)).unwrap())
+            .is_sorted()
+    );
 
     for refused in ["  ", ""] {
         assert!(library.copy(&standard, refused).is_err());
@@ -380,27 +372,36 @@ fn overwrite_unnoticed(path: &Path, text: &str) {
 }
 
 #[test]
-fn a_reread_reads_a_file_the_polls_cannot_tell_has_changed() {
-    let parent = tempfile::tempdir().unwrap();
-    let root = parent.path().join("catalogs");
-    fs::create_dir(&root).unwrap();
-    let before = document("Alpha", 0);
-    fs::write(root.join("a.json"), &before).unwrap();
-    let library = Library::with_folder(root.clone());
+fn a_reread_picks_up_an_unnoticed_edit_or_deletion_immediately() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("a.json"), document("Alpha", 0)).unwrap();
+    fs::write(root.join("b.json"), document("Beta", 0)).unwrap();
+    let library = Library::with_folder(root.to_path_buf());
     let id = CatalogId::User("a.json".into());
-    let first = revision(&served(&library, "a.json"));
+    let first = served(&library, "a.json").revision();
 
     overwrite_unnoticed(&root.join("a.json"), &document("Omega", 0));
 
     assert!(!library.rescan());
     assert!(!library.rescan());
-    assert_eq!(revision(&served(&library, "a.json")), first);
+    assert_eq!(served(&library, "a.json").revision(), first);
     assert!(library.reread(&id));
     let Served::Document { revision, text } = served(&library, "a.json") else {
         panic!("served");
     };
     assert!(revision > first && text.contains("Omega"));
     assert!(!library.reread(&id), "nothing changed since");
+
+    fs::remove_file(root.join("a.json")).unwrap();
+    fs::remove_file(root.join("b.json")).unwrap();
+    assert!(library.reread(&id));
+    assert!(matches!(library.document(&id), Served::Missing { revision: gone } if gone > revision));
+    assert_eq!(
+        user_ids(&library),
+        ["user:b.json"],
+        "only the requested file was reloaded"
+    );
 }
 
 #[test]
@@ -431,15 +432,18 @@ fn a_copy_judged_at_one_revision_is_refused_once_the_source_has_another() {
 
 #[test]
 fn a_copy_is_refused_for_a_document_that_is_no_object_or_repeats_a_key() {
+    let folder = tempfile::tempdir().unwrap();
+    let library = Library::with_folder(folder.path().to_path_buf());
     for (text, why) in [
         ("[]", "object"),
         (r#"{"name":"a","name":"b","description":""}"#, "twice"),
         (r#"{"name":"a"}"#, "description"),
         (r#"{"description":"a"}"#, "name"),
     ] {
-        let error = crate::copy::copy_of(text, "A", "B", None).unwrap_err();
+        let error = library.copy_document(text, "B").unwrap_err();
         assert!(error.reason.contains(why), "{text}: {}", error.reason);
     }
+    assert!(entries(folder.path()).is_empty());
 }
 
 #[test]
@@ -451,7 +455,7 @@ fn a_deleted_catalog_is_missing_at_once_and_a_built_in_cannot_be_deleted() {
     fs::write(root.join("odd\u{1}.json"), document("Odd", 0)).unwrap();
     let library = Library::with_folder(root.to_path_buf());
     let night = CatalogId::User("night.json".into());
-    let before = revision(&library.document(&night));
+    let before = library.document(&night).revision();
 
     library.delete(&night).unwrap();
 
@@ -502,11 +506,10 @@ fn user_catalogs_follow_the_built_ins_sorted_by_case_folded_name_and_invalid_one
         fs::write(root.join(file), text).unwrap();
     }
 
-    let listed = Library::with_folder(root.to_path_buf()).documents();
+    let library = Library::with_folder(root.to_path_buf());
 
-    let ids: Vec<String> = listed.iter().map(|info| info.id.to_string()).collect();
     assert_eq!(
-        ids[6..],
+        user_ids(&library),
         [
             "user:2.json",
             "user:3.json",
@@ -519,7 +522,11 @@ fn user_catalogs_follow_the_built_ins_sorted_by_case_folded_name_and_invalid_one
             "user:empty.json"
         ]
     );
-    let problems: Vec<bool> = listed.iter().map(|info| info.problem.is_some()).collect();
-    assert_eq!(problems[..13], [false; 13]);
-    assert_eq!(problems[13..], [true; 2]);
+    let problems: Vec<_> = library
+        .documents()
+        .into_iter()
+        .filter(|info| info.problem.is_some())
+        .map(|info| info.id.to_string())
+        .collect();
+    assert_eq!(problems, ["user:a-broken.json", "user:empty.json"]);
 }

@@ -2,7 +2,7 @@
 
 use foundation::{CancelToken, Interrupt};
 use handler_api::{DecodeSummary, Settings};
-use scene::{Classification, Coverage, Geometry, Scene, Value};
+use scene::{Classification, Coverage, Geometry, Scene, SceneTime, Value};
 
 use crate::common;
 
@@ -157,7 +157,9 @@ fn attributes_group_ids_and_unmapped_elements_survive_into_the_scene() {
         .replace(r#"z_order="1""#, r#"z_order="1" group_id="0""#)
         .replace(
             r#"<attribute name="color">blue</attribute>"#,
-            r#"<attribute name="color" origin="review">blue</attribute><extra><value unit="m">12</value></extra>"#,
+            r#"<attribute name="color" origin="review">blue</attribute>
+            <extra vendor="A">  leading text <value>first</value> tail <empty/>
+              <value unit="m">12</value> discarded </extra>"#,
         );
     let (scenes, _) = decode(&xml);
 
@@ -189,26 +191,44 @@ fn attributes_group_ids_and_unmapped_elements_survive_into_the_scene() {
         at(raw, &["shape", "attribute", "@attributes", "origin"]).as_str(),
         Some("review")
     );
-    assert_eq!(
-        at(raw, &["shape", "extra", "value", "@attributes", "unit"]).as_str(),
-        Some("m")
-    );
+    let extra = at(raw, &["shape", "extra"]);
+    let keys: Vec<_> = extra
+        .as_map()
+        .unwrap()
+        .iter()
+        .map(|(key, _)| key.as_ref())
+        .collect();
+    assert_eq!(keys, ["@attributes", "value", "empty", "#text"]);
+    assert_eq!(at(extra, &["@attributes", "vendor"]).as_str(), Some("A"));
+    assert_eq!(at(extra, &["#text"]).as_str(), Some("leading text"));
+    assert_eq!(at(extra, &["empty"]), &Value::Map(Vec::new()));
+    let [first, second] = at(extra, &["value"]).as_list().unwrap() else {
+        panic!("expected both values")
+    };
+    assert_eq!(first.as_str(), Some("first"));
+    assert_eq!(at(second, &["@attributes", "unit"]).as_str(), Some("m"));
+    assert_eq!(at(second, &["#text"]).as_str(), Some("12"));
 }
 
 const IMAGES: &str = r#"<annotations><version>1.1</version><meta><task><size>3</size></task></meta>
-<image id="0" name="frame.jpg" width="200" height="100" subset="validation">
+<image id="2" name="frame.jpg" width="200" height="100" subset="validation">
   <box label="Car" group_id="3" xtl="20" ytl="10" xbr="60" ybr="30"/>
   <points label="Person" points="5,6" custom="kept"/>
 </image>
-<image id="1" name="next.jpg" width="200" height="100"><box label="Car" outside="1" xtl="20" ytl="10" xbr="60" ybr="30"/></image>
-<image id="2" name="empty.jpg" width="200" height="100"/></annotations>"#;
+<image id="5" name="next.jpg" width="200" height="100"><box label="Car" outside="1" xtl="20" ytl="10" xbr="60" ybr="30"/></image>
+<image id="9" name="empty.jpg" width="200" height="100"/></annotations>"#;
 
 #[test]
 fn image_documents_size_shapes_by_the_image_and_keep_what_is_not_drawn() {
     let (scenes, summary) = decode(IMAGES);
 
-    assert_eq!(scenes.len(), 3);
+    let frames: Vec<_> = scenes.iter().map(|scene| scene.time().start()).collect();
+    assert_eq!(frames, [2, 5, 9].map(SceneTime::Frame));
     assert_eq!(ids(&scenes[0]), ["cvat_shape_0"]);
+    assert_eq!(
+        scenes[0].entities()[0].observations()[0].time,
+        SceneTime::Frame(2).into()
+    );
     [0.1, 0.1, 0.3, 0.3]
         .iter()
         .zip(bounds(&scenes[0], "cvat_shape_0"))

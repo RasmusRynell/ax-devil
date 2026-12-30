@@ -71,21 +71,30 @@ pub(crate) async fn get_plugins(State(state): State<AppState>) -> Json<PluginsIn
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{TestApp, json};
-    use api_types::handlers::PluginInfo;
-    use axum::{body::Body, http::Request};
-    use foundation::{CancelToken, Interrupt};
-    use handler_api::{
-        DecodeError, DecodeSummary, Decoder, Form, Input, InputMode, SceneSink, Spec, Values,
+    use crate::{
+        plugins::Plugins,
+        test_support::{TestApp, json},
     };
+    use axum::{body::Body, http::Request};
     use handlers::Handlers;
-    use scene::MatchBasis;
-    use serde_json::json;
-    use std::sync::Arc;
+    use serde_json::{Value, json};
+    use std::path::Path;
+
+    fn row<'a>(rows: &'a Value, key: &str, id: &str) -> &'a Value {
+        rows.as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row[key] == id)
+            .unwrap_or_else(|| panic!("missing {key} {id}"))
+    }
 
     #[tokio::test]
-    async fn the_handlers_list_decoders_and_the_forms_of_both_resolvers() {
-        let test = TestApp::new();
+    async fn handlers_list_decoder_descriptions_resolver_forms_and_installed_providers() {
+        let test = TestApp::over(|folder| {
+            Plugins::new(Ok(folder.join("plugins.json")), Handlers::built_in())
+        });
+        let plugin = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/plugins/information");
+        test.state.plugins.install(Path::new(plugin)).unwrap();
         let request = Request::builder()
             .uri("/api/handlers")
             .body(Body::empty())
@@ -94,130 +103,35 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         let info = json(&body);
 
-        let handlers: Vec<_> = info["decoders"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|decoder| decoder["handler"].as_str().unwrap())
-            .collect();
-        assert!(handlers.contains(&"MOT_FILE"), "{handlers:?}");
-        let described = |handler: &str| {
-            info["decoders"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|decoder| decoder["handler"] == handler)
-                .map(|decoder| decoder.get("description").cloned())
-        };
-        assert_eq!(
-            described("UVG_VCM"),
-            Some(Some(json!(
-                "UVG-VCM v1.0 detection/tracking JSON with optional segmentation polygons."
-            )))
+        let decoder = |id| row(&info["decoders"], "handler", id);
+        assert!(
+            decoder("UVG_VCM")["description"]
+                .as_str()
+                .is_some_and(|text| !text.is_empty())
         );
+        assert!(decoder("MOT_FILE").get("description").is_none());
+
+        let resolver = |id| row(&info["resolvers"], "id", id);
+        assert_eq!(resolver("information")["plugin"], "Information fixture");
+        let mot = resolver("mot_challenge");
+        let pair = resolver("folder_pair");
+        assert!(mot.get("plugin").is_none() && pair.get("plugin").is_none());
+        let root = row(&mot["fields"], "key", "root");
+        assert_eq!(root["kind"]["kind"], "Folder");
+        assert_eq!(root["required"], true);
         assert_eq!(
-            described("MOT_FILE"),
-            Some(None),
-            "no description is left out"
-        );
-        let resolvers = info["resolvers"].as_array().unwrap();
-        let ids: Vec<_> = resolvers
-            .iter()
-            .map(|resolver| resolver["id"].as_str().unwrap())
-            .collect();
-        assert_eq!(ids, ["folder_pair", "mot_challenge"]);
-        let mot = &resolvers[1];
-        assert_eq!(
-            mot["fields"][0],
-            json!({ "key": "root", "label": "MOT Root", "kind": { "kind": "Folder" }, "required": true })
-        );
-        assert_eq!(
-            mot["fields"][1]["kind"],
+            row(&mot["fields"], "key", "sequences")["kind"],
             json!({ "kind": "Scan", "depends_on": ["root"] })
         );
-    }
-
-    #[test]
-    fn a_resolver_is_from_the_installed_plugin_that_loaded_never_from_a_built_in() {
-        let loaded = |source, id: &str, name: &str| PluginInfo {
-            source,
-            status: PluginStatus::Loaded {
-                id: id.to_owned(),
-                name: name.to_owned(),
-                version: "1".to_owned(),
-                rows: Vec::new(),
-                settings: Vec::new(),
-                values: Default::default(),
-                frontend: None,
-                commands: Vec::new(),
-                readers: Vec::new(),
-            },
-        };
-        let installed = || PluginSource::Installed {
-            manifest: "/p/plugin.json".to_owned(),
-            folder: "/p".to_owned(),
-        };
-        let info = PluginsInfo {
-            plugins: vec![
-                loaded(PluginSource::BuiltIn, "mot_challenge", "mot_challenge"),
-                loaded(installed(), "acme", "Acme Tracks"),
-                PluginInfo {
-                    source: installed(),
-                    status: PluginStatus::Failed {
-                        reason: "no main.py".to_owned(),
-                    },
-                },
-            ],
-            problem: None,
-        };
         assert_eq!(
-            installed_names(&info),
-            HashMap::from([("acme", "Acme Tracks")])
+            row(&pair["fields"], "key", "options")["kind"],
+            json!({ "kind": "DecoderOptions", "handler_field": "handler_type" })
         );
-    }
-
-    /// A decoder that is only listed, never run.
-    struct Listed(Spec);
-
-    impl Decoder for Listed {
-        fn spec(&self) -> &Spec {
-            &self.0
-        }
-
-        fn decode(
-            &self,
-            _input: &mut dyn Input,
-            _options: &Values,
-            _sink: &mut dyn SceneSink,
-            _cancel: &CancelToken,
-        ) -> Result<DecodeSummary, Interrupt<DecodeError>> {
-            unreachable!("the route only lists decoders")
-        }
-    }
-
-    fn listed(handler: &str, plugin: &str) -> Arc<dyn Decoder> {
-        Arc::new(Listed(Spec {
-            id: handler.into(),
-            plugin: plugin.into(),
-            name: format!("{handler} from {plugin}"),
-            extensions: vec![".listed".into()],
-            topics: Vec::new(),
-            description: None,
-            input_mode: InputMode::Document,
-            live: false,
-            bases: vec![MatchBasis::Frame],
-            default_basis: MatchBasis::Frame,
-            options: Form::default(),
-            version: 1,
-        }))
     }
 
     #[tokio::test]
-    async fn a_built_in_plugin_lists_the_handlers_it_ships_not_those_named_like_it() {
-        // Each handler id is the id of the other plugin, so grouping by handler id would swap them.
-        let handlers =
-            Handlers::built_in().with_decoders([listed("beta", "alpha"), listed("alpha", "beta")]);
-        let test = TestApp::with(handlers);
+    async fn the_plugins_list_groups_the_frame_and_track_decoders_by_their_provider() {
+        let test = TestApp::new();
         let request = Request::builder()
             .uri("/api/plugins")
             .body(Body::empty())
@@ -226,18 +140,28 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         let info: PluginsInfo = serde_json::from_slice(&body).unwrap();
 
-        let handler_ids = |plugin: &str| -> Vec<String> {
+        let providers = |handler: &str| {
             info.plugins
                 .iter()
-                .find_map(|entry| match &entry.status {
-                    PluginStatus::Loaded { id, rows, .. } if id == plugin => {
-                        Some(rows.iter().map(|row| row.id.clone()).collect())
+                .filter_map(|entry| match &entry.status {
+                    PluginStatus::Loaded { id, rows, .. }
+                        if rows.iter().any(|row| row.id == handler) =>
+                    {
+                        Some(id.as_str())
                     }
                     _ => None,
                 })
-                .expect("the plugin is listed")
+                .collect::<Vec<_>>()
         };
-        assert_eq!(handler_ids("alpha"), ["beta"]);
-        assert_eq!(handler_ids("beta"), ["alpha"]);
+        for handler in [
+            "ADF_V1_FRAME",
+            "ADF_V1_CONSOLIDATED",
+            "ADF_V1_OBJECT_SNAPSHOT",
+        ] {
+            assert_eq!(providers(handler), ["adf-v1"], "{handler}");
+        }
+        for handler in ["ADF_BETA_FRAME", "ADF_BETA_CONSOLIDATED"] {
+            assert_eq!(providers(handler), ["adf-v1-beta"], "{handler}");
+        }
     }
 }

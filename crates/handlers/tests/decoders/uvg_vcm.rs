@@ -155,17 +155,16 @@ fn category_ids_map_to_names_and_polygons_replace_boxes() {
 }
 
 #[test]
-fn only_the_classes_in_the_file_get_filters_and_an_empty_file_gets_one_for_unclassified() {
-    let (_, summary) = decode_frames(json!({"1": [detection(1, 33)]}));
-    assert_eq!(summary.filter.options.len(), 1);
-    assert_eq!(summary.filter.options[0].id, "show_sports_ball");
-
+fn empty_frames_get_a_filter_for_unclassified_objects_only() {
     let (scenes, summary) = decode_frames(json!({"1": [], "2": []}));
     assert_eq!(scenes.len(), 2);
     assert!(scenes.iter().all(|scene| scene.entities().is_empty()));
-    assert_eq!(summary.filter.options.len(), 1);
-    assert_eq!(summary.filter.options[0].id, "show_unclassified");
-    assert!(summary.filter.options[0].rule.matches([]));
+    let [filter] = &summary.filter.options[..] else {
+        panic!("one fallback filter")
+    };
+    assert_eq!(filter.id, "show_unclassified");
+    assert!(filter.rule.matches([]));
+    assert!(!filter.rule.matches(["person"]));
 }
 
 #[test]

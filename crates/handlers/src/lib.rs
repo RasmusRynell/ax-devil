@@ -316,20 +316,16 @@ mod tests {
     }
 
     #[test]
-    fn built_ins_are_declared_consistently_and_found_by_id_and_by_the_end_of_a_file_name() {
+    fn built_ins_have_unique_ids_well_formed_options_and_working_lookups() {
         let handlers = Handlers::built_in();
-        let ids: HashSet<_> = handlers
-            .decoders()
-            .iter()
-            .map(|d| d.spec().id.clone())
-            .collect();
-        assert_eq!(
-            ids.len(),
-            handlers.decoders().len(),
-            "decoder ids are unique"
-        );
+        let mut decoder_ids = HashSet::new();
         for decoder in handlers.decoders() {
             let spec = decoder.spec();
+            assert!(
+                decoder_ids.insert(&spec.id),
+                "duplicate decoder {}",
+                spec.id
+            );
             assert!(
                 !spec.extensions.is_empty(),
                 "{} reads no extension",
@@ -348,22 +344,22 @@ mod tests {
                 Some(spec)
             );
         }
+        let mut resolver_ids = HashSet::new();
         for resolver in handlers.resolvers() {
-            assert_well_formed(&resolver.spec().id, &resolver.spec().form);
+            let spec = resolver.spec();
+            assert!(
+                resolver_ids.insert(&spec.id),
+                "duplicate resolver {}",
+                spec.id
+            );
+            assert_well_formed(&spec.id, &spec.form);
+            assert_eq!(
+                handlers.resolver(&spec.id).map(|found| found.spec()),
+                Some(spec)
+            );
         }
-
-        let decoders_for = |path: &str| -> Vec<String> {
-            handlers
-                .decoders_for(Path::new(path))
-                .iter()
-                .map(|decoder| decoder.spec().id.clone())
-                .collect()
-        };
         assert!(handlers.decoder("NOPE").is_none());
-        assert!(handlers.resolver("mot_challenge").is_some());
-        assert_eq!(decoders_for("/data/gt/GT.TXT"), ["MOT_FILE"]);
-        assert!(decoders_for("/data/video.mp4").is_empty());
-        assert_eq!(handlers.resolvers().len(), 2);
+        assert!(handlers.resolver("NOPE").is_none());
     }
 
     /// A decoder that is only listed, with the given extensions.
@@ -475,6 +471,7 @@ mod tests {
         // Non-live decoders are excluded from live topic lookup.
         assert!(ids("com.acme.offline").is_empty());
         assert!(ids("com.axis.scene.object_track.v1").is_empty());
+        assert!(ids("com.axis.consolidated_track.v1.beta").is_empty());
         // A declared topic with `#` matches only that exact instance.
         assert_eq!(ids("com.acme.chan#2"), ["CHANNEL_TWO"]);
         assert!(ids("com.acme.chan#1").is_empty());

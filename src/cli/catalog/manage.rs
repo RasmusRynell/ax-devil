@@ -177,14 +177,18 @@ fn checked(home: &Home, library: &Library, id: &CatalogId) -> Result<Option<Repo
 /// The check of the user catalog `id`, once the library serves it: a file the app would not serve (a link, a file too
 /// large to read) is refused with the library's reason, however well its content checks.
 pub fn check_listed(home: &Home, library: &Library, id: &CatalogId) -> Result<Report, String> {
-    served(home, library, id)?;
-    check_target(&home.target(id.clone()))
+    through_listed(home, library, id, check_target)
 }
 
-/// Whether the library serves the user catalog `id`, else why not.
-pub fn served(home: &Home, library: &Library, id: &CatalogId) -> Result<(), String> {
+fn through_listed(
+    home: &Home,
+    library: &Library,
+    id: &CatalogId,
+    check: impl FnOnce(&Target) -> Result<Report, String>,
+) -> Result<Report, String> {
     match library.document(id) {
-        Served::Document { .. } => Ok(()),
+        // Library::copy uses this snapshot even if an editor has since replaced the file.
+        Served::Document { text, .. } => through_text(&text, &home.shown(id), check),
         Served::Unreadable { problem, .. } => Err(format!("{id} cannot be used: {problem}")),
         Served::Missing { .. } => Err(format!("{id} is not in {}", home.folder.display())),
     }
@@ -259,19 +263,21 @@ fn read_outside(file: &Path) -> Result<String, String> {
 /// The check of the catalog document `text`, which was read from `file`, as `check` reports it for that file. The
 /// text read is the text checked.
 pub(super) fn check_text(text: &str, file: &Path) -> Result<Report, String> {
-    let scratch = tempfile::tempdir().map_err(|error| {
-        format!(
-            "Cannot make a folder to check {} in: {error}",
-            file.display()
-        )
-    })?;
+    through_text(text, &file.display().to_string(), check_target)
+}
+
+fn through_text(
+    text: &str,
+    shown: &str,
+    check: impl FnOnce(&Target) -> Result<Report, String>,
+) -> Result<Report, String> {
+    let scratch = tempfile::tempdir()
+        .map_err(|error| format!("Cannot make a folder to check {shown} in: {error}"))?;
     let checked = scratch.path().join("catalog.json");
     fs::write(&checked, text)
         .map_err(|error| format!("Cannot write {}: {error}", checked.display()))?;
-    let mut report = check_target(&Target::File(checked.clone()))?;
-    report.text = report
-        .text
-        .replace(&checked.display().to_string(), &file.display().to_string());
+    let mut report = check(&Target::File(checked.clone()))?;
+    report.text = report.text.replace(&checked.display().to_string(), shown);
     Ok(report)
 }
 
@@ -296,4 +302,81 @@ fn same_file(a: &Path, b: &Path) -> bool {
 #[cfg(not(unix))]
 fn same_file(a: &Path, b: &Path) -> bool {
     matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn home(dir: &Path) -> Home {
+        Home {
+            folder: dir.join("catalogs"),
+            settings: Settings::load(&dir.join("settings.json")).unwrap(),
+        }
+    }
+
+    #[test]
+    fn an_outside_catalog_cannot_replace_the_default_or_create_a_catalog_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = home(dir.path());
+        let outside = dir.path().join("outside.json");
+        fs::write(&outside, r#"{"name":"Outside","description":"Elsewhere"}"#).unwrap();
+        use_catalog(&home, Path::new("built-in:tracking")).unwrap();
+        let before = fs::read(home.settings.path()).unwrap();
+        let reason = use_catalog(&home, &outside).unwrap_err();
+        assert!(reason.contains("catalog folder"), "{reason}");
+        assert_eq!(fs::read(home.settings.path()).unwrap(), before);
+        assert!(!home.folder.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_the_library_will_not_serve_cannot_replace_the_default() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = home(dir.path());
+        fs::create_dir(&home.folder).unwrap();
+        let target = dir.path().join("elsewhere.json");
+        fs::write(&target, r#"{"name":"Linked","description":"A link"}"#).unwrap();
+        std::os::unix::fs::symlink(&target, home.folder.join("linked.json")).unwrap();
+        use_catalog(&home, Path::new("built-in:tracking")).unwrap();
+        let before = fs::read(home.settings.path()).unwrap();
+        let reason = use_catalog(&home, Path::new("user:linked.json")).unwrap_err();
+        assert!(reason.contains("linked.json"), "{reason}");
+        assert_eq!(fs::read(home.settings.path()).unwrap(), before);
+    }
+
+    #[test]
+    fn a_listed_copy_checks_the_document_it_copies_even_after_the_file_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = home(dir.path());
+        fs::create_dir(&home.folder).unwrap();
+        let id = CatalogId::User("source.json".into());
+        let source = home.folder.join("source.json");
+        fs::write(&source, r#"{"name":"Source","description":"","schema":3}"#).unwrap();
+        let library = Library::with_folder(home.folder.clone());
+        fs::write(&source, r#"{"name":"Source","description":"","schema":4}"#).unwrap();
+
+        let mut checked = None;
+        let report = through_listed(&home, &library, &id, |target| {
+            let Target::File(path) = target else {
+                panic!("expected a user document");
+            };
+            let document: serde_json::Value =
+                serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+            checked = document["schema"].as_u64();
+            Ok(Report {
+                text: path.display().to_string(),
+                ok: true,
+            })
+        })
+        .unwrap();
+        assert_eq!(report.text, source.display().to_string());
+        let copy = library.copy(&id, "Copy").unwrap();
+        let Served::Document { text, .. } = library.document(&copy) else {
+            panic!("expected the saved copy");
+        };
+        let copied: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(copied["schema"], 3);
+        assert_eq!(checked, copied["schema"].as_u64());
+    }
 }

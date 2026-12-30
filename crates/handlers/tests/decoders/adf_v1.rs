@@ -1,41 +1,13 @@
 //! The ADF v1 decoders, through the registry as the host uses it.
 
-use foundation::{CancelToken, Interrupt, MediaTime};
-use handler_api::Settings;
-use scene::{Event, Scene, SceneTime, Value};
+use foundation::MediaTime;
+use handler_api::OnEqualKey;
+use scene::{Scene, SceneTime, Value};
 use serde_json::{Value as Json, json};
 
-use crate::common;
+use crate::common::{Collected, decode, delete, failure, rename};
 
 const NOON: i64 = 1_719_835_200_000_000;
-
-/// The Scenes and skipped lines of a file whose lines are `lines`.
-fn decode(id: &str, lines: &[String]) -> (Vec<Scene>, Vec<(u64, String)>) {
-    let text = lines.join("\n");
-    let (gave, result) = common::run_input(
-        &*common::decoder(id),
-        &mut common::lines(text.as_bytes()),
-        &Settings::new(),
-        &CancelToken::new(),
-    );
-    result.expect("a bad line never fails the file");
-    (gave.scenes, gave.skipped)
-}
-
-/// Why a file fails as a whole.
-fn failure(id: &str, lines: &[String]) -> String {
-    let text = lines.join("\n");
-    let (_, result) = common::run_input(
-        &*common::decoder(id),
-        &mut common::lines(text.as_bytes()),
-        &Settings::new(),
-        &CancelToken::new(),
-    );
-    let Err(Interrupt::Failed(error)) = result else {
-        panic!("the file should fail");
-    };
-    error.0
-}
 
 fn time(micros: i64) -> SceneTime {
     SceneTime::Timestamp(MediaTime(NOON + micros))
@@ -66,7 +38,13 @@ fn a_frame_gives_its_time_boxes_classes_and_movement_wrapped_or_not() {
         format!("2024-07-01T12:00:00Z\t{}", moving(json!(false))),
         moving(json!("false")).to_string(),
     ];
-    let (scenes, skipped) = decode("ADF_V1_FRAME", &lines);
+    let Collected {
+        scenes,
+        skipped,
+        policies,
+        ..
+    } = decode("ADF_V1_FRAME", &lines);
+    assert_eq!(policies, [OnEqualKey::Replace; 3]);
 
     assert!(skipped.is_empty(), "{skipped:?}");
     let states: Vec<_> = scenes
@@ -96,11 +74,15 @@ fn track_events_become_delete_and_rename() {
         json!({"type": "TrackEnded", "object_track_id": "old-track"}),
         json!({"type": "Rename", "from_id": "a-1", "to_id": "b-2"}),
     ];
-    let (scenes, skipped) = decode("ADF_V1_FRAME", &[frame(vec![], events).to_string()]);
+    let Collected {
+        scenes, skipped, ..
+    } = decode("ADF_V1_FRAME", &[frame(vec![], events).to_string()]);
 
     assert!(skipped.is_empty(), "{skipped:?}");
-    let labels: Vec<_> = scenes[0].events().iter().map(Event::label).collect();
-    assert_eq!(labels, ["Delete old-track", "Rename a-1 → b-2"]);
+    assert_eq!(
+        scenes[0].events(),
+        [delete(time(0), "old-track"), rename(time(0), "a-1", "b-2")]
+    );
 }
 
 #[test]
@@ -128,7 +110,9 @@ fn a_bad_line_is_skipped_by_its_line_number_and_the_rest_are_read() {
         frame(vec![unknown_class], vec![]).to_string(),
         frame(vec![detection("2")], vec![]).to_string(),
     ];
-    let (scenes, skipped) = decode("ADF_V1_FRAME", &lines);
+    let Collected {
+        scenes, skipped, ..
+    } = decode("ADF_V1_FRAME", &lines);
 
     assert_eq!(scenes.len(), 2);
     let positions: Vec<_> = skipped.iter().map(|(position, _)| *position).collect();
@@ -180,7 +164,9 @@ fn a_frame_reads_numbers_written_as_text_and_names_classes_by_its_own_table() {
         class("Person", json!({"score": true})).to_string(),
         class("Person", json!({"score": false})).to_string(),
     ];
-    let (scenes, skipped) = decode("ADF_V1_FRAME", &lines);
+    let Collected {
+        scenes, skipped, ..
+    } = decode("ADF_V1_FRAME", &lines);
 
     let classes: Vec<_> = scenes
         .iter()
@@ -221,7 +207,7 @@ fn carries_bag_is_true_as_python_counts_truth() {
     let carries = |value: Json| {
         let mut one = detection("1");
         one["class"]["carries_bag"] = value;
-        decode("ADF_V1_FRAME", &[frame(vec![one], vec![]).to_string()]).0[0].entities()[0]
+        decode("ADF_V1_FRAME", &[frame(vec![one], vec![]).to_string()]).scenes[0].entities()[0]
             .observations()[0]
             .classifications[0]
             .attribute("carries_bag")
@@ -283,7 +269,9 @@ fn a_consolidated_track_becomes_one_scene_per_observation_time() {
     one["end_reason"] = json!("lost");
     let two = track("t2", &[("2024-07-01T12:00:01Z", 0.5)], "Bike");
     let document = json!({"version": "1.0.0", "tracks": [two, null, one]});
-    let (scenes, skipped) = decode("ADF_V1_CONSOLIDATED", &[document.to_string()]);
+    let Collected {
+        scenes, skipped, ..
+    } = decode("ADF_V1_CONSOLIDATED", &[document.to_string()]);
 
     assert!(skipped.is_empty(), "{skipped:?}");
     let times: Vec<_> = scenes.iter().map(|scene| scene.time().start()).collect();
@@ -345,7 +333,9 @@ fn a_v1_track_takes_any_version_a_zero_id_and_no_duration_and_of_one_id_the_last
         zero,
         track("a", &[("2024-07-01T12:00:01Z", 0.2)], "Bike"),
     ]});
-    let (scenes, skipped) = decode("ADF_V1_CONSOLIDATED", &[document.to_string()]);
+    let Collected {
+        scenes, skipped, ..
+    } = decode("ADF_V1_CONSOLIDATED", &[document.to_string()]);
 
     assert!(skipped.is_empty(), "{skipped:?}");
     assert_eq!(scenes.len(), 2);
@@ -382,7 +372,7 @@ fn an_object_snapshot_gives_its_entity_image_crop_box_and_optional_class() {
     let wrapped = json!({
         "object_snapshot": {
             "object_track_id": "track-7",
-            "timestamp": "2024-07-01T12:00:01Z",
+            "timestamp": "2024-07-01T12:00:00Z",
             "data": "aW1nMg==",
             "crop_box": {"left": 0.2, "top": 0.3, "right": 0.6, "bottom": 0.7}
         }
@@ -393,7 +383,13 @@ fn an_object_snapshot_gives_its_entity_image_crop_box_and_optional_class() {
         wrapped.to_string(),
         bad.to_string(),
     ];
-    let (scenes, skipped) = decode("ADF_V1_OBJECT_SNAPSHOT", &lines);
+    let Collected {
+        scenes,
+        skipped,
+        policies,
+        ..
+    } = decode("ADF_V1_OBJECT_SNAPSHOT", &lines);
+    assert_eq!(policies, [OnEqualKey::Merge; 2]);
 
     assert_eq!(scenes.len(), 2);
     assert_eq!(skipped.len(), 1);
@@ -410,5 +406,5 @@ fn an_object_snapshot_gives_its_entity_image_crop_box_and_optional_class() {
     let second = scenes[1].entity("track-7").expect("track-7");
     assert_eq!(second.images[0].data.as_ref(), b"img2");
     assert!(second.observations()[0].classifications.is_empty());
-    assert!(common::decoder("ADF_V1_OBJECT_SNAPSHOT").spec().live);
+    assert_eq!(scenes[1].time().start(), time(0));
 }

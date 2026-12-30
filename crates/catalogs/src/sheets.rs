@@ -115,23 +115,45 @@ fn overview_scene() -> Result<Scene, SceneError> {
 mod tests {
     use super::*;
 
-    fn word(item: &[u8], index: usize) -> u32 {
-        u32::from_le_bytes(
-            item[index * 4..index * 4 + 4]
-                .try_into()
-                .expect("four bytes"),
-        )
-    }
-
     #[test]
-    fn the_overview_is_an_item_of_every_class_and_one_relation() {
-        let item = overview().expect("the sheet builds");
-        // The envelope sends an item as whole words, which the receiver views in place.
-        assert_eq!(item.len() % 8, 0);
-        assert_eq!(&item[..4], b"AXSI");
-        assert_eq!(word(&item, 1), scene::serial::columns::VERSION);
-        // The counts of entities and relations.
-        assert_eq!(word(&item, 2) as usize, classes().len());
-        assert_eq!(word(&item, 3), 1);
+    fn the_overview_shows_every_class_and_links_the_human_to_its_head() {
+        let scene = overview_scene().unwrap();
+        let mut classes: Vec<_> = scene
+            .entities()
+            .iter()
+            .map(|entity| {
+                entity.observations()[0].classifications[0]
+                    .class_type
+                    .as_str()
+            })
+            .collect();
+        classes.sort_unstable();
+        assert_eq!(
+            classes,
+            [
+                "?99",
+                "animal",
+                "bag",
+                "bicycle",
+                "bike",
+                "bus",
+                "car",
+                "face",
+                "head",
+                "human",
+                "license_plate",
+                "truck",
+                "unknown",
+                "vehicle",
+                "vehicle_other",
+            ]
+        );
+        let [part] = scene.relations() else {
+            panic!("expected one relation")
+        };
+        assert_eq!(
+            (part.kind(), part.source().as_str(), part.target().as_str()),
+            ("has_part", "human", "head")
+        );
     }
 }
