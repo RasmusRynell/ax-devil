@@ -153,7 +153,7 @@ fn decoder_threads_share_the_cores_between_all_decoders_of_all_open_sources() {
 }
 
 #[test]
-fn all_intra_frames_coalesce_into_short_spans_instead_of_single_frame_seeks() {
+fn short_keyframe_groups_coalesce_without_planning_the_same_frame_twice() {
     let video = spec(40, 1);
     let planned = plan(
         &video,
@@ -163,4 +163,11 @@ fn all_intra_frames_coalesce_into_short_spans_instead_of_single_frame_seeks() {
         &[],
     );
     assert_eq!(spans(&planned), [(0, 0..=7), (8, 8..=15)]);
+
+    // The group at 6..=8 straddles the bucket boundary. Two viewers need 8..=14 and 9..=15.
+    let wants = [want(8, 6, 0, Forward), want(9, 6, 0, Forward)];
+    let planned = plan(&spec(40, 3), &wants, 14, &FrameSet::new(), &[]);
+    let mut frames: Vec<_> = planned.into_iter().flat_map(|span| span.keep).collect();
+    frames.sort_unstable();
+    assert_eq!(frames, (8..=15).collect::<Vec<_>>());
 }
