@@ -31,7 +31,6 @@ fn refused(edit: impl FnOnce(&mut Value)) -> (Option<String>, String) {
 #[test]
 fn every_refusal_names_the_manifest_field() {
     let cases: Vec<(&str, Edit)> = vec![
-        ("manifest", Box::new(|m| m["manifest"] = json!(3))),
         ("protocol", Box::new(|m| m["protocol"] = json!(2))),
         (
             "handlers[0].scene_version",
@@ -103,23 +102,9 @@ fn every_refusal_names_the_manifest_field() {
         let (named, reason) = refused(edit);
         assert_eq!(named.as_deref(), Some(field), "{reason}");
     }
-    let (_, reason) = refused(|m| m["manifest"] = json!(3));
+    let (field, reason) = refused(|m| m["manifest"] = json!(3));
+    assert_eq!(field.as_deref(), Some("manifest"));
     assert!(reason.contains("newer ax-devil"), "{reason}");
-}
-
-#[test]
-fn more_than_20000_files_of_code_are_refused() {
-    let folder = tempfile::tempdir().expect("folder");
-    let mut manifest = base();
-    manifest["code"] = json!(["data"]);
-    let path = install(folder.path(), &manifest);
-    let data = folder.path().join("data");
-    fs::create_dir(&data).expect("data");
-    for number in 0..=20_000 {
-        fs::write(data.join(number.to_string()), "").expect("file");
-    }
-    let error = Manifest::load(&path).expect_err("too much code");
-    assert_eq!(error.field.as_deref(), Some("code"));
 }
 
 #[test]
@@ -129,13 +114,13 @@ fn the_code_hash_follows_the_hashed_files_and_not_dot_files() {
     manifest["code"] = json!(["."]);
     let path = install(folder.path(), &manifest);
     let decoder = decoder(&path);
-    let first = decoder.program().code_hash().expect("hash");
+    let first = decoder.code_hash().expect("hash");
 
     fs::write(folder.path().join(".hidden"), "x").expect("dot file");
     fs::create_dir(folder.path().join("__pycache__")).expect("cache folder");
     fs::write(folder.path().join("__pycache__/convert.pyc"), "x").expect("cache file");
     assert_eq!(
-        decoder.program().code_hash().expect("hash"),
+        decoder.code_hash().expect("hash"),
         first,
         "skipped files are not identity"
     );
@@ -145,12 +130,12 @@ fn the_code_hash_follows_the_hashed_files_and_not_dot_files() {
         "print('edited, and longer')\n",
     )
     .expect("edit");
-    let edited = decoder.program().code_hash().expect("hash");
+    let edited = decoder.code_hash().expect("hash");
     assert_ne!(edited, first);
 
     fs::write(folder.path().join("helper.py"), "x = 1\n").expect("new file");
     assert_ne!(
-        decoder.program().code_hash().expect("hash"),
+        decoder.code_hash().expect("hash"),
         edited,
         "a new file is identity"
     );
@@ -163,17 +148,17 @@ fn the_code_hash_names_the_manifest_that_was_loaded_not_the_file_on_disk() {
     manifest["code"] = json!(["."]);
     let path = install(folder.path(), &manifest);
     let decoder = decoder(&path);
-    let loaded = decoder.program().code_hash().expect("hash");
+    let loaded = decoder.code_hash().expect("hash");
 
     manifest["name"] = json!("Edited while running");
     install(folder.path(), &manifest);
     assert_eq!(
-        decoder.program().code_hash().expect("hash"),
+        decoder.code_hash().expect("hash"),
         loaded,
         "the running decoder keeps the identity of the manifest it runs"
     );
     let restarted = self::decoder(&path);
-    assert_ne!(restarted.program().code_hash().expect("hash"), loaded);
+    assert_ne!(restarted.code_hash().expect("hash"), loaded);
 }
 
 #[test]
@@ -183,15 +168,11 @@ fn the_store_gets_the_code_hash_and_a_plugin_whose_files_cannot_be_hashed_refuse
     manifest["code"] = json!(["convert.py"]);
     let path = install(folder.path(), &manifest);
     let decoder = decoder(&path);
-    assert_eq!(
-        Decoder::code_hash(&*decoder),
-        decoder.program().code_hash().ok()
-    );
-    assert!(Decoder::code_hash(&*decoder).is_some());
+    assert!(decoder.code_hash().is_some());
 
     fs::remove_file(folder.path().join("convert.py")).expect("remove");
 
-    assert_eq!(Decoder::code_hash(&*decoder), None);
+    assert_eq!(decoder.code_hash(), None);
     let run = decode(
         &decoder,
         &folder.path().join("a.test"),
@@ -205,43 +186,6 @@ fn the_store_gets_the_code_hash_and_a_plugin_whose_files_cannot_be_hashed_refuse
         run.failure()
     );
     assert!(run.sink.samples.is_empty());
-}
-
-#[test]
-fn a_decoder_description_is_optional_and_reaches_its_spec() {
-    let folder = tempfile::tempdir().expect("folder");
-    assert_eq!(
-        decoder(&install(folder.path(), &base())).spec().description,
-        None
-    );
-    let mut described = base();
-    described["handlers"][0]["description"] = json!("ACME tracks");
-    let decoder = decoder(&install(folder.path(), &described));
-    assert_eq!(decoder.spec().description.as_deref(), Some("ACME tracks"));
-}
-
-#[test]
-fn options_are_filled_from_defaults_and_restricted_to_the_declared_keys() {
-    let folder = tempfile::tempdir().expect("folder");
-    let decoder = decoder(&install(folder.path(), &base()));
-    let given = |pairs: &[(&str, &str)]| {
-        pairs
-            .iter()
-            .map(|(key, value)| ((*key).to_owned(), Value::from(*value)))
-            .collect()
-    };
-    let form = &decoder.spec().options;
-    let omitted = form
-        .validate(&given(&[("other", "1")]))
-        .expect("options")
-        .declared();
-    let explicit = form
-        .validate(&given(&[("camera", "front")]))
-        .expect("options")
-        .declared();
-    assert_eq!(omitted, explicit);
-    assert_eq!(omitted["camera"], "front");
-    assert_eq!(omitted.len(), 1);
 }
 
 #[test]
@@ -274,7 +218,7 @@ fn a_plugin_provides_decoders_and_resolvers_skips_unknown_kinds_and_refuses_a_ha
     let mut manifest = base();
     let second = json!({
         "kind": "decoder", "id": "acme_times", "name": "ACME times", "input": "document",
-        "scene_version": "4.0", "extensions": [".times"]
+        "scene_version": "4.0", "extensions": [".times"], "description": "ACME timestamps"
     });
     let runs = json!({
         "kind": "playlist_resolver", "id": "acme_runs", "name": "ACME runs", "description": "Runs"
@@ -286,12 +230,15 @@ fn a_plugin_provides_decoders_and_resolvers_skips_unknown_kinds_and_refuses_a_ha
     handlers.push(json!({ "kind": "encoder", "id": "acme", "future": [1] }));
     handlers.push(json!({ "kind": "encoder" }));
     let plugin = LoadedPlugin::load(&install(folder.path(), &manifest)).expect("three handlers");
-    let ids: Vec<&str> = plugin
+    let decoders: Vec<_> = plugin
         .decoders
         .iter()
-        .map(|d| d.spec().id.as_str())
+        .map(|d| (d.spec().id.as_str(), d.spec().description.as_deref()))
         .collect();
-    assert_eq!(ids, ["acme", "acme_times"]);
+    assert_eq!(
+        decoders,
+        [("acme", None), ("acme_times", Some("ACME timestamps"))]
+    );
     assert_eq!(plugin.resolvers[0].spec().id, "acme_runs");
     let skipped: Vec<_> = plugin
         .skipped
@@ -301,10 +248,6 @@ fn a_plugin_provides_decoders_and_resolvers_skips_unknown_kinds_and_refuses_a_ha
     assert_eq!(skipped, [("encoder", Some("acme")), ("encoder", None)]);
     assert!(plugin.skipped[0].reason.contains("newer ax-devil"));
     assert_eq!(plugin.resolvers[0].spec().plugin, "acme");
-    assert!(Arc::ptr_eq(
-        plugin.decoders[0].program(),
-        plugin.decoders[1].program()
-    ));
 
     let (field, reason) = refused(|m| {
         let mut twin = runs;

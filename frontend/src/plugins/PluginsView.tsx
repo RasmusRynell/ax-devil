@@ -132,11 +132,17 @@ function SettingsForm({
   busy: boolean;
   onSave: (values: Settings) => void;
 }) {
-  const [draft, setDraft] = useState(() => textOf(fields, values));
+  const initial = textOf(fields, values);
+  const [draft, setDraft] = useState(initial);
   const form = plainForm(draft, setDraft);
   const sent = settingsOf(fields, draft);
-  const unchanged =
-    JSON.stringify(sent) === JSON.stringify(settingsOf(fields, textOf(fields, values)));
+  // The listing includes defaults. Send only edits so untouched settings follow new defaults.
+  const edits: Settings = {};
+  for (const { key, default: fallback } of fields) {
+    if (draft[key] === initial[key]) continue;
+    const next = sent[key] ?? fallback;
+    if (next !== (values[key] ?? fallback)) edits[key] = next === fallback ? null : next;
+  }
   const incomplete = fields.some(
     (field) => misread(field, draft) || (needsValue(field) && sent[field.key] === undefined),
   );
@@ -146,7 +152,7 @@ function SettingsForm({
       className="flex flex-col gap-s"
       onSubmit={(event) => {
         event.preventDefault();
-        onSave(sent);
+        onSave(edits);
       }}
     >
       {fields.map((field) => (
@@ -157,7 +163,7 @@ function SettingsForm({
         primary={false}
         size="small"
         className="self-end"
-        disabled={busy || unchanged || incomplete}
+        disabled={busy || Object.keys(edits).length === 0 || incomplete}
         aria-label={`Save ${name} settings`}
       >
         Save
@@ -229,7 +235,7 @@ function Row({
       {installed && status.state === "loaded" && status.settings.length > 0 && (
         <SettingsForm
           // Shows what the plugin runs with whenever that changes, such as after a save or in another window.
-          key={JSON.stringify(status.values)}
+          key={JSON.stringify([status.id, status.values])}
           name={name}
           fields={status.settings}
           values={status.values}
@@ -373,7 +379,7 @@ export function PluginsView() {
                       }
                       busy={busy}
                       onSave={(plugin, values) =>
-                        void change("POST /api/plugins/settings", { plugin, values })
+                        void change("POST /api/plugins/settings", { plugin, values, merge: true })
                       }
                       onChange={
                         mayChange

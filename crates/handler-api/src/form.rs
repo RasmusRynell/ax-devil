@@ -151,6 +151,18 @@ pub struct Values {
 }
 
 impl Form {
+    /// Keeps just the stored overrides that still fit this form, without filling defaults or requiring new fields.
+    pub fn compatible_overrides(&self, raw: &Map<String, Value>) -> Map<String, Value> {
+        self.fields
+            .iter()
+            .filter_map(|field| {
+                let value = raw.get(&field.key)?;
+                check(field, value).ok()?;
+                Some((field.key.clone(), value.clone()))
+            })
+            .collect()
+    }
+
     /// `raw` checked against the form: a missing or null value becomes the default, a required one without either
     /// is an error, and the rest must have its field's kind. The error names the key.
     pub fn validate(&self, raw: &Map<String, Value>) -> Result<Values, UserError> {

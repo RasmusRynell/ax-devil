@@ -1,6 +1,6 @@
 //! What the last load of the plugins read, which tells whether and when to load again.
 
-use plugins::Registry;
+use plugins::{Registry, SettingsOwners};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -41,6 +41,7 @@ impl Stamp {
 /// plugins' folders, so a failure that may never clear by itself is retried less and less often.
 pub(super) struct Seen {
     pub(super) stamp: Stamp,
+    pub(super) owners: SettingsOwners,
     /// `WATCH_POLL`s between retries.
     pub(super) wait: u32,
     /// `WATCH_POLL`s since the last load.
@@ -51,6 +52,7 @@ impl Default for Seen {
     fn default() -> Self {
         Self {
             stamp: Stamp::default(),
+            owners: SettingsOwners::default(),
             wait: 1,
             waited: 0,
         }

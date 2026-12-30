@@ -5,8 +5,8 @@ use crate::common;
 use std::{fs, path::Path};
 
 use common::{base, install};
-use handler_api::Settings;
-use plugins::{Registry, Reserved, load};
+use handler_api::{Decoder, Settings};
+use plugins::{LoadedPlugin, Registry, Reserved, SettingsOwners, load};
 use serde_json::{Value, json};
 
 /// The ids a build with these built-ins would have taken.
@@ -15,6 +15,11 @@ fn reserved(plugin: &str, handler: &str) -> Reserved {
         plugins: [plugin.to_owned()].into(),
         handlers: [handler.to_owned()].into(),
     }
+}
+
+fn first_plugin(path: &Path, owners: &mut SettingsOwners) -> LoadedPlugin {
+    let mut loaded = load(path, &Reserved::default(), owners);
+    loaded.entries.remove(0).plugin.unwrap()
 }
 
 #[test]
@@ -30,19 +35,20 @@ fn the_registry_installs_lists_removes_and_keeps_unknown_keys() {
         .install(&first, &reserved("mot", "MOT_FILE"))
         .expect("installs");
     assert_eq!(manifest.id, "acme");
-    let field = |taken: Reserved| {
-        let error = registry.clone().install(&first, &taken).expect_err("taken");
-        error.field
-    };
-    assert_eq!(field(Reserved::default()).as_deref(), Some("id"));
-    assert_eq!(field(reserved("acme", "")).as_deref(), Some("id"));
+    let error = registry
+        .install(&first, &Reserved::default())
+        .expect_err("duplicate");
+    assert_eq!(error.field.as_deref(), Some("id"));
     // Plugin ids and handler ids are separate: only a taken handler id refuses the handler.
     let mut elsewhere = Registry::read(&registry_path).expect("empty");
+    let error = elsewhere
+        .install(&first, &reserved("acme", ""))
+        .expect_err("reserved plugin");
+    assert_eq!(error.field.as_deref(), Some("id"));
     let error = elsewhere
         .install(&first, &reserved("mot", "acme"))
         .expect_err("the handler id is reserved");
     assert_eq!(error.field.as_deref(), Some("handlers[0].id"));
-    fs::create_dir_all(registry_path.parent().expect("parent")).expect("folder");
     registry.save().expect("saves");
 
     let mut text: Value =
@@ -60,39 +66,14 @@ fn the_registry_installs_lists_removes_and_keeps_unknown_keys() {
     assert_eq!(registry.manifests().len(), 2);
     // An update claims ids as loading does, from the earlier plugins only: the one that loads can be updated, and
     // the later duplicate cannot take the id.
-    let (first_path, second_path) = (registry.manifests()[0].clone(), second.clone());
     registry
-        .clone()
-        .update(0, &first_path, &Reserved::default())
+        .update(0, &first, &Reserved::default())
         .expect("the plugin that loads updates");
     let error = registry
-        .clone()
-        .update(1, &second_path, &Reserved::default())
+        .update(1, &second, &Reserved::default())
         .expect_err("the duplicate stays refused");
     assert_eq!(error.field.as_deref(), Some("id"));
-    // It is also refused when its manifest takes the id of a later plugin that loads, which would stop loading.
-    let mut beta_manifest = base();
-    beta_manifest["id"] = json!("beta");
-    beta_manifest["handlers"][0]["id"] = json!("beta_tracks");
-    let beta = install(&root.path().join("beta"), &beta_manifest);
-    let mut taking = base();
-    taking["handlers"][0]["id"] = json!("beta_tracks");
-    let taking = install(&root.path().join("taking"), &taking);
-    let mut with_beta = registry.clone();
-    with_beta
-        .install(&beta, &Reserved::default())
-        .expect("beta installs");
-    let before = with_beta.manifests();
-    let error = with_beta
-        .update(0, &taking, &Reserved::default())
-        .expect_err("beta would stop loading");
-    assert!(
-        error.reason.contains("beta") && error.reason.contains("beta_tracks"),
-        "{error}"
-    );
-    assert_eq!(with_beta.manifests(), before);
-    // Releasing an id can make a plugin that fails today load, and take an id from one that loads: A owns `x`, B
-    // wants `x` and `y` and fails, C owns `y`. Updating A to drop `x` would load B and stop C.
+    // A owns x, so B cannot load and C owns y. A cannot take y itself or release x and let B take y.
     let owning = |id: &str, handlers: &[&str]| {
         let mut manifest = base();
         manifest["id"] = json!(id);
@@ -125,14 +106,16 @@ fn the_registry_installs_lists_removes_and_keeps_unknown_keys() {
     .expect("registry");
     let mut abc = Registry::read(&abc_path).expect("reads");
     let before = abc.manifests();
-    let error = abc
-        .update(0, &owning("a", &["z"]), &Reserved::default())
-        .expect_err("c would stop loading");
-    assert!(
-        error.reason.contains("'c'") && error.reason.contains("'y'"),
-        "{error}"
-    );
-    assert_eq!(abc.manifests(), before);
+    for replacement in ["y", "z"] {
+        let error = abc
+            .update(0, &owning("a", &[replacement]), &Reserved::default())
+            .expect_err("c would stop loading");
+        assert!(
+            error.reason.contains("'c'") && error.reason.contains("'y'"),
+            "{error}"
+        );
+        assert_eq!(abc.manifests(), before);
+    }
     let error = registry.remove("acme").expect_err("the id names two");
     assert!(error.0.contains("declared by 2 plugins"), "{error}");
     assert_eq!(registry.manifests().len(), 2);
@@ -173,7 +156,8 @@ fn a_broken_registry_or_plugin_loads_the_rest_and_is_listed() {
     )
     .expect("registry");
 
-    let loaded = load(&registry_path, &Reserved::default());
+    let mut owners = SettingsOwners::default();
+    let loaded = load(&registry_path, &Reserved::default(), &mut owners);
     assert!(loaded.registry.is_none());
     let outcome: Vec<Option<&str>> = loaded
         .entries
@@ -190,11 +174,11 @@ fn a_broken_registry_or_plugin_loads_the_rest_and_is_listed() {
     assert_eq!(loaded.decoders().len(), 1);
 
     fs::write(&registry_path, "{ not json").expect("registry");
-    let loaded = load(&registry_path, &Reserved::default());
+    let loaded = load(&registry_path, &Reserved::default(), &mut owners);
     assert!(loaded.registry.is_some() && loaded.entries.is_empty() && loaded.decoders().is_empty());
 
     fs::write(&registry_path, r#"{"version":3,"plugins":[]}"#).expect("registry");
-    let reason = load(&registry_path, &Reserved::default())
+    let reason = load(&registry_path, &Reserved::default(), &mut owners)
         .registry
         .expect("refused")
         .0;
@@ -207,30 +191,88 @@ fn a_plugins_settings_are_stored_in_its_entry_and_change_its_code_identity() {
     let registry_path = root.path().join("plugins.json");
     let mut manifest = base();
     manifest["settings"] = json!([{ "key": "model", "label": "Model", "kind": "file" }]);
-    install(&root.path().join("acme"), &manifest);
-    let mut registry = Registry::read(&registry_path).expect("empty");
-    registry
-        .install(&root.path().join("acme"), &Reserved::default())
-        .expect("installs");
-    let identity = |registry_path: &Path| {
-        let loaded = load(registry_path, &Reserved::default());
-        let plugin = loaded.entries[0].plugin.as_ref().expect("loads");
-        plugin.decoders[0].program().code_hash().expect("hash")
+    let file = install(&root.path().join("acme"), &manifest);
+    let reserved = Reserved::default();
+    let fresh = || first_plugin(&registry_path, &mut SettingsOwners::default());
+    let identity = |plugin: LoadedPlugin| plugin.decoders[0].code_hash().unwrap();
+    // A v2 registry that saved settings before they carried their plugin id.
+    let settings = json!({"model": "/models/a.onnx"});
+    let document = json!({"version": 2, "plugins": [
+        {"manifest": file, "settings": settings, "future": {"kept": true}}
+    ]})
+    .to_string();
+    fs::write(&registry_path, &document).unwrap();
+    let mut owners = SettingsOwners::default();
+    let configured = identity(first_plugin(&registry_path, &mut owners));
+    manifest["id"] = json!("replacement");
+    fs::write(&file, manifest.to_string()).unwrap();
+    let replaced = first_plugin(&registry_path, &mut owners);
+    assert!(replaced.settings.declared().is_empty());
+    assert_eq!(fs::read_to_string(&registry_path).unwrap(), document);
+    let mut registry = owners.read(&registry_path).unwrap();
+    registry.save().unwrap();
+    assert!(fresh().settings.declared().is_empty());
+    manifest["id"] = json!("acme");
+    fs::write(&file, manifest.to_string()).unwrap();
+    registry.update(0, &file, &reserved).unwrap();
+    registry.save().unwrap();
+    let saved: Value = serde_json::from_slice(&fs::read(&registry_path).unwrap()).unwrap();
+    assert_eq!(saved["plugins"][0]["settings"], settings);
+    assert_eq!(saved["plugins"][0]["future"], json!({"kept": true}));
+    assert_eq!(identity(fresh()), configured);
+    registry.set_settings(0, Settings::new(), false).unwrap();
+    registry.save().expect("saves");
+    assert_ne!(identity(fresh()), configured);
+}
+
+#[test]
+fn a_changed_form_keeps_only_compatible_overrides_for_the_same_plugin() {
+    let root = tempfile::tempdir().unwrap();
+    let registry_path = root.path().join("plugins.json");
+    let reserved = Reserved::default();
+    let mut registry = Registry::read(&registry_path).unwrap();
+    let mut manifest = base();
+    manifest["settings"] = json!([
+        { "key": "model", "label": "Model", "kind": "file" },
+        { "key": "depth", "label": "Depth", "kind": "integer", "default": 4 },
+        { "key": "camera", "label": "Camera", "kind": "text" }
+    ]);
+    let original = install(&root.path().join("first"), &manifest);
+    registry.install(&original, &reserved).unwrap();
+    let values = serde_json::from_value(json!({"model": "$HOME/a", "depth": 2})).unwrap();
+    registry.set_settings(0, values, false).unwrap();
+    registry.save().unwrap();
+    let effective = || {
+        let plugin = first_plugin(&registry_path, &mut SettingsOwners::default());
+        Value::Object(plugin.settings.declared())
     };
-    registry.save().expect("saves");
-    let unset = identity(&registry_path);
 
-    let mut settings = Settings::new();
-    settings.insert("model".to_owned(), "/models/a.onnx".into());
-    registry.set_settings(0, settings.clone());
-    registry.save().expect("saves");
+    manifest["settings"][1]["min"] = json!(3);
+    fs::write(&original, manifest.to_string()).unwrap();
+    assert_eq!(effective(), json!({"model": "$HOME/a", "depth": 4}));
 
-    assert_eq!(
-        Registry::read(&registry_path).expect("reads").settings(0),
-        &settings
-    );
-    assert_ne!(identity(&registry_path), unset);
-    registry.set_settings(0, Settings::new());
-    registry.save().expect("saves");
-    assert_eq!(identity(&registry_path), unset);
+    // A stale saved value must not block a valid edit or pin the current default.
+    let patch = Settings::from_iter([("camera".into(), json!("side"))]);
+    registry.set_settings(0, patch, true).unwrap();
+    registry.save().unwrap();
+    assert_eq!(effective()["camera"], "side");
+    manifest["settings"][1]["min"] = json!(0);
+    manifest["settings"][1]["default"] = json!(6);
+    manifest["settings"][2]["kind"] = json!("integer");
+    let moved = install(&root.path().join("next"), &manifest);
+    registry.update(0, &moved, &reserved).unwrap();
+    registry.save().unwrap();
+    // Both overrides would be valid again. Neither the merge nor the update kept a stale value.
+    manifest["settings"][2]["kind"] = json!("text");
+    fs::write(&moved, manifest.to_string()).unwrap();
+    assert_eq!(effective(), json!({"model": "$HOME/a", "depth": 6}));
+
+    manifest["id"] = json!("other");
+    fs::write(&moved, manifest.to_string()).unwrap();
+    assert_eq!(effective(), json!({"depth": 6}));
+    registry.update(0, &moved, &reserved).unwrap();
+    registry.save().unwrap();
+    manifest["id"] = json!("acme");
+    fs::write(&moved, manifest.to_string()).unwrap();
+    assert_eq!(effective(), json!({"depth": 6}));
 }

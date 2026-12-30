@@ -16,7 +16,7 @@ use grants::GrantStore;
 use handler_api::Settings;
 use handlers::{HandlerSet, Handlers};
 use info::{Installed, built_in_info, guest_frontends, installed_info};
-use plugins::{Manifest, PluginTask, Registry, Reserved};
+use plugins::{PluginTask, Registry, Reserved};
 use problems::log_new_problems;
 use seen::{Seen, Stamp};
 use std::{
@@ -308,22 +308,7 @@ impl Plugins {
             let Some(index) = installed.find(target).map_err(ambiguous)? else {
                 return Ok(false);
             };
-            let manifest = Manifest::load(&installed.manifests()[index])
-                .map_err(|error| UserError::new(ErrorCode::PluginInvalid, error.capitalised()))?;
-            let next = if merge {
-                let mut merged = installed.settings(index).clone();
-                for (key, value) in values {
-                    if value.is_null() {
-                        merged.remove(&key);
-                    } else {
-                        merged.insert(key, value);
-                    }
-                }
-                merged
-            } else {
-                values
-            };
-            installed.set_settings(index, manifest.stored_settings(next)?);
+            installed.set_settings(index, values, merge)?;
             Ok(true)
         })
     }
@@ -378,7 +363,9 @@ impl Plugins {
         let mut seen = self.locked();
         let _lock = Registry::try_lock(registry)
             .map_err(|error| UserError::new(ErrorCode::PluginInvalid, error.to_string()))?;
-        let mut installed = Registry::read(registry)
+        let mut installed = seen
+            .owners
+            .read(registry)
             .map_err(|error| UserError::new(ErrorCode::PluginInvalid, error.to_string()))?;
         let Some(rotated) = edit(&mut installed, &reserved(&self.built_in))? else {
             return Err(UserError::new(
@@ -413,9 +400,10 @@ impl Plugins {
         // Before the files are read, so a change made meanwhile is seen by the next refresh.
         *seen = Seen {
             stamp: Stamp::of(registry),
+            owners: std::mem::take(&mut seen.owners),
             ..Seen::default()
         };
-        let loaded = plugins::load(registry, &reserved(&self.built_in));
+        let loaded = plugins::load(registry, &reserved(&self.built_in), &mut seen.owners);
         let Installed {
             plugins: installed,
             tasks,
