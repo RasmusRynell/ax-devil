@@ -162,16 +162,22 @@ module.exports.run = async ({ window }) => {
           );
         }
       }
-      // The reel mirrors the two panes. Adding a video and choosing a resolver both start at the same button.
+      // Same-named panes stay distinguishable. Escape must return to the menu button even without hover.
       await setView(window, [1200, 800], 1);
       await showSources(window, "Thumbnails");
-      const stills = `document.querySelectorAll('aside [aria-label=Open] img')`;
-      await wait(`${stills}.length === 2 && [...${stills}].every(image => image.naturalWidth)`);
-      assert.equal(
-        await js("document.querySelectorAll('aside img').length"),
-        2,
-        "Open recordings aren't repeated",
-      );
+      const open = "document.querySelector('aside section[aria-label=Open]')";
+      const panes = `[...${open}.querySelectorAll('button[aria-current]')]`;
+      await wait(`${panes}.length === 2`);
+      for (const site of ["north", "south"])
+        assert.ok(await js(`${panes}.some(b => b.innerText.includes('${site}'))`), site);
+      const actions = `${open}.querySelector('[aria-haspopup=menu]')`;
+      await js(`${panes}[0].focus()`);
+      pressShortcut(window, "Tab");
+      await wait(`document.activeElement === ${actions}`);
+      pressShortcut(window, "Enter", { character: true });
+      await wait("document.activeElement?.closest('[role=menu]')");
+      pressShortcut(window, "Escape");
+      await wait(`!document.querySelector('[role=menu]') && document.activeElement === ${actions}`);
       const add = `document.querySelector('aside button[aria-label="Add source"]')`;
       const choice = (name) =>
         `[...document.querySelectorAll('[role=menuitem]')].find(b=>b.textContent===${JSON.stringify(name)})`;

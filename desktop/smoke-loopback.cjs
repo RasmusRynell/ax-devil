@@ -171,7 +171,7 @@ module.exports.run = async () => {
             await wait(`${toolbar}?.textContent.includes('Live')`);
             await picture("red");
             await wait(
-              "document.querySelector('aside section[aria-label=Open] img')?.naturalWidth > 0",
+              "document.querySelector('aside section[aria-label=Open] [aria-current=true]')?.innerText.includes('Loopback')",
             );
             await second.wait(`${toolbar}?.textContent.includes('Live')`);
             await hover();

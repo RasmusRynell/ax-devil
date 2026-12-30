@@ -22,7 +22,7 @@ const CAN: TreeCan = { edit: true, remove: true, info: false, menu: true };
  * The icon in front of a row and its colour: its kind's, a warning when unavailable, muted when hidden or pending; a
  * live item's is its stream's state, idle while no viewer reports one.
  */
-function iconOf({ info, itemKind, stream, playlist, dimmed }: TreeRow): {
+export function iconOf({ info, itemKind, stream, playlist, dimmed }: TreeRow): {
   icon: IconName;
   className: string;
 } {

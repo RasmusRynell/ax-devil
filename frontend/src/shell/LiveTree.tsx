@@ -1,7 +1,7 @@
 import { useId, useMemo, useRef, useState } from "react";
 import { SourceHeading } from "./SourceHeading";
 import { isPluginCommand } from "../client/commands";
-import { OpenPanes, type Pictures } from "./OpenPanes";
+import { OpenPanes, type SourcePanes } from "./OpenPanes";
 import type { RowActions } from "./useRowActions";
 import type { MenuEntry } from "../kit/Menu";
 import { ACTIONS, type Row, type RowAction, type SectionView } from "../live/rows";
@@ -39,7 +39,7 @@ interface Props {
   views: readonly SectionView[];
   /** Whether the search is on, which unfolds what it finds. */
   query: string;
-  pictures: Pictures;
+  panes: SourcePanes;
   actions: RowActions;
   mayAct: boolean;
   /** Enter or a double click on a row: start its stream, or bring its viewer to the front. */
@@ -53,16 +53,7 @@ interface Props {
  * lines, closing the one open before. A section opens again for a search that finds something in it, and for a stream
  * that turns open until the stream closes or the user folds it.
  */
-export function LiveTree({
-  views,
-  query,
-  pictures,
-  actions,
-  mayAct,
-  onOpen,
-  onRemove,
-  onAct,
-}: Props) {
+export function LiveTree({ views, query, panes, actions, mayAct, onOpen, onRemove, onAct }: Props) {
   const prefix = useId();
   const searching = Boolean(query.trim());
   const [folded, setFolded] = useKept("live:folded", NO_FOLDED);
@@ -129,7 +120,7 @@ export function LiveTree({
 
   return (
     <div ref={scroller} className="mt-s flex min-h-0 flex-1 flex-col gap-s source-scroll">
-      <OpenPanes key={String(searching)} pictures={pictures} searching={searching} />
+      <OpenPanes key={String(searching)} panes={panes} searching={searching} />
       {sections.map(({ view: { section, shown, filteredOut }, rows }) => {
         const go = (to: number | "first" | "last") => {
           const index = to === "first" ? 0 : to === "last" ? rows.length - 1 : to;

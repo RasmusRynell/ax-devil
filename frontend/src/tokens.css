@@ -229,7 +229,7 @@
   overflow-y: auto;
   scrollbar-width: thin;
 }
-/* Use the gap above the picture or thumbnail, so the mark never paints over the footage. */
+/* Use the gap above the picture so the mark never paints over the footage. */
 @utility picture-edge {
   &[aria-current="true"] {
     box-shadow: 0 calc(-1 * var(--spacing-xs)) var(--color-canvas-accent);

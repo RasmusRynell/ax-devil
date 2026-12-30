@@ -3,8 +3,8 @@ import { IconButton } from "../kit/IconButton";
 import { Refusal } from "../kit/Refusal";
 import { withKey } from "../kit/sets";
 import { SourceHeading } from "./SourceHeading";
-import { useCan, useSession } from "../session/session";
-import { OpenPanes, usePictures } from "./OpenPanes";
+import { useSession } from "../session/session";
+import { OpenPanes, useSourcePanes } from "./OpenPanes";
 import { RecordingReel } from "./RecordingReel";
 import { SourceToolbar } from "./SourceToolbar";
 import { useKept } from "../kit/keptState";
@@ -48,13 +48,13 @@ export function WorkspaceTree({
   empty: string;
 }) {
   const actions = useRowActions();
-  // Pictures need the Files grant, which the backend checks too.
-  const files = useCan("host");
-  const session = useSession().session?.id;
   const { tree, openKeys, powers, problem, dialogs, open, stop, toggleHidden, editRow, removeRow } =
     actions;
-  const pictures = usePictures(actions);
-  const { menu } = pictures;
+  // Pictures need the Files grant, which the backend checks too.
+  const session = useSession().session?.id;
+  const pictureSession = powers.host && session ? session : null;
+  const panes = useSourcePanes(actions);
+  const { menu } = panes;
   const [reelFolds, setReelFolds] = useKept("offline:groups", NO_CLOSED);
   const [thumbnails, setThumbnails] = useKept("offline:thumbnails", true);
   // What the user set up in this view stays while the window shows another view or hides the sidebar.
@@ -103,10 +103,10 @@ export function WorkspaceTree({
               collapsed: folds,
               open: openKeys,
               hides: powers.content,
-              session: (files && session) || null,
+              session: pictureSession,
             }),
           ),
-    [thumbnails, sections, folds, openKeys, powers.content, files, session],
+    [thumbnails, sections, folds, openKeys, powers.content, pictureSession],
   );
 
   // The rows of the unfolded sections in the order the keyboard walks them, and where each section's begin.
@@ -206,7 +206,7 @@ export function WorkspaceTree({
         </div>
       )}
       <div ref={scroller} className="flex min-h-0 flex-1 flex-col source-scroll">
-        <OpenPanes key={String(searching)} pictures={pictures} searching={searching} />
+        <OpenPanes key={String(searching)} panes={panes} searching={searching} />
         <div className="mb-xs flex shrink-0 items-center gap-xs pl-s">
           <h2 className="mr-auto min-w-0 truncate text-aside font-semibold">Recordings</h2>
           <IconButton
@@ -232,7 +232,8 @@ export function WorkspaceTree({
             sections={groups}
             folded={folds}
             onFold={setCollapsedState}
-            pictures={pictures}
+            panes={panes}
+            session={pictureSession}
             actions={actions}
             scroller={scroller}
             query={query}

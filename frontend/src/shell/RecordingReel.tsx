@@ -1,9 +1,10 @@
 import { useLayoutEffect, useMemo, useRef, type KeyboardEvent, type RefObject } from "react";
 import { Icon } from "../kit/Icon";
 import { QUIET } from "../kit/look";
-import type { Pictures } from "./OpenPanes";
+import type { SourcePanes } from "./OpenPanes";
 import { recordings } from "./recordings";
-import { RowMenuButton, SourcePicture } from "./SourcePicture";
+import { sourceMenu } from "./SourceMenu";
+import { SourcePicture } from "./SourcePicture";
 import type { TreeRow, TreeSection } from "./treeModel";
 import type { RowActions } from "./useRowActions";
 import { useSpanWindow } from "./useSpanWindow";
@@ -36,7 +37,8 @@ function Match({ row, lanes }: { row: TreeRow; lanes: TreeRow[] }) {
 /** One scroll surface for the whole reel, including long playlists. Arrow keys move across virtual row boundaries. */
 export function RecordingReel({
   sections,
-  pictures,
+  panes,
+  session,
   actions,
   query,
   showHidden,
@@ -45,7 +47,8 @@ export function RecordingReel({
   onFold,
 }: {
   sections: readonly TreeSection[];
-  pictures: Pictures;
+  panes: SourcePanes;
+  session: string | null;
   actions: RowActions;
   query: string;
   folded: ReadonlySet<string>;
@@ -54,7 +57,7 @@ export function RecordingReel({
   scroller: RefObject<HTMLDivElement | null>;
 }) {
   const searching = Boolean(query.trim());
-  const { opened, menu, session } = pictures;
+  const { opened, menu } = panes;
   const rows = useMemo(
     () =>
       recordings(
@@ -100,6 +103,7 @@ export function RecordingReel({
       {rows.slice(start, end).map((part, at) => {
         const { row } = part;
         const { key, label } = row.info;
+        const controls = sourceMenu(key, menu.open);
         const expanded = !folded.has(key);
         return (
           <div
@@ -110,18 +114,7 @@ export function RecordingReel({
             onKeyDown={(event) => keyDown(event, row, start + at)}
           >
             {part.kind === "group" ? (
-              <div
-                className="mb-xs flex min-w-0 items-center"
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  menu.open(
-                    key,
-                    event.clientX,
-                    event.clientY,
-                    event.currentTarget.querySelector("button") ?? event.currentTarget,
-                  );
-                }}
-              >
+              <div className="mb-xs flex min-w-0 items-center" {...controls.events}>
                 <button
                   type="button"
                   className={`${QUIET} min-w-0 flex-1 justify-start gap-s px-xs! text-small`}
@@ -134,17 +127,17 @@ export function RecordingReel({
                   <span className="truncate">{label}</span>
                   <span className="ml-auto text-muted tabular-nums">{part.count}</span>
                 </button>
-                <RowMenuButton row={row} onMenu={menu.open} />
+                {controls.trigger(label)}
               </div>
             ) : (
               <SourcePicture
                 row={row}
                 session={session}
-                onMenu={menu.open}
+                menu={controls}
                 match={searching ? <Match row={row} lanes={part.matches} /> : undefined}
                 onShow={(side) => {
                   const existing = opened.find((pane) => pane.row.info.key === key);
-                  if (existing && !side) pictures.focus(existing.id);
+                  if (existing && !side) panes.focus(existing.id);
                   else void actions.open(row, side);
                 }}
               />

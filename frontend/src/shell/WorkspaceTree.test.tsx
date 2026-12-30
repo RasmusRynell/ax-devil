@@ -341,7 +341,7 @@ describe("items", () => {
     const command = () =>
       screen.getByRole("menuitem", { name: "Export video" }) as HTMLButtonElement;
     try {
-      fireEvent.contextMenu(screen.getAllByRole("button", { name: "Focus v.mp4" })[1]);
+      fireEvent.contextMenu(screen.getByRole("button", { name: "Focus v.mp4, Pane 2" }));
       expect(command().disabled).toBe(true);
       act(() => {
         leave.push(registerExport(2, item, item, second));

@@ -25,7 +25,7 @@ import { SourceToolbar } from "./SourceToolbar";
 import type { MenuEntry } from "../kit/Menu";
 import { QUIET } from "../kit/look";
 import { useRowActions } from "./useRowActions";
-import { usePictures } from "./OpenPanes";
+import { useSourcePanes } from "./OpenPanes";
 import { LiveTree } from "./LiveTree";
 import { ScanSettings } from "./ScanSettings";
 import { Refusal } from "../kit/Refusal";
@@ -42,7 +42,7 @@ const NO_FACETS: ReadonlySet<string> = new Set();
 export function LiveView({ onAdd }: { onAdd: (seed: AddSeed) => void }) {
   const scans = useAccess().owner;
   const actions = useRowActions();
-  const pictures = usePictures(actions);
+  const panes = useSourcePanes(actions);
   const mayAct = useCan("content");
   const { values } = useSettings();
   const items = useDoc()?.workspace.items;
@@ -197,7 +197,7 @@ export function LiveView({ onAdd }: { onAdd: (seed: AddSeed) => void }) {
         key={query.trim()}
         views={views}
         query={query}
-        pictures={pictures}
+        panes={panes}
         actions={actions}
         mayAct={mayAct}
         onOpen={open}
@@ -208,7 +208,7 @@ export function LiveView({ onAdd }: { onAdd: (seed: AddSeed) => void }) {
       {dialogs}
       {actions.problem && <Refusal reason={actions.problem} />}
       {actions.dialogs}
-      {pictures.menu.popup}
+      {panes.menu.popup}
       {inspecting && <CameraInspector {...inspecting} onClose={() => setInspecting(null)} />}
     </div>
   );

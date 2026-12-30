@@ -1,29 +1,31 @@
 import { useMemo, useState } from "react";
+import { Icon } from "../kit/Icon";
+import { IconButton } from "../kit/IconButton";
 import { useKept } from "../kit/keptState";
-import { SourceHeading } from "./SourceHeading";
-import { useCan, useSession, useSetView, useView } from "../session/session";
+import { QUIET } from "../kit/look";
+import { useCan, useSetView, useView } from "../session/session";
 import { exportForPane, exportOf, useExportTargets } from "../viewer/exportTargets";
 import { leaves } from "../viewer/layout";
 import { focusViewer } from "../viewer/paneFocus";
 import { activated } from "../viewer/placement";
 import { useClosePanes, useHidden, useViewers } from "../viewer/useViewers";
 import { paneRow } from "./rowPicture";
-import { SourcePicture } from "./SourcePicture";
+import { SourceHeading } from "./SourceHeading";
+import { sourceMenu } from "./SourceMenu";
 import { useTreeMenu } from "./tree/useTreeMenu";
+import { tipOf } from "./treeModel";
 import type { RowActions } from "./useRowActions";
+import { iconOf } from "./workspaceLook";
 
-/** Resolve once for both the Open section and the recordings left in the reel. */
-export function usePictures(actions: RowActions) {
+/** Resolve the visible panes in layout order for both Open and the recordings left in the reel. */
+export function useSourcePanes(actions: RowActions) {
   const { viewers, active } = useViewers();
   const [layout] = useView("layout");
   const [shown] = useView("viewers");
   const hidden = useHidden();
   const setView = useSetView();
   const canView = useCan("view");
-  const canClose = useCan("content");
   const closePanes = useClosePanes();
-  const files = useCan("host");
-  const session = useSession().session?.id;
   const { tree } = actions;
   const opened = useMemo(
     () =>
@@ -61,26 +63,89 @@ export function usePictures(actions: RowActions) {
     focusViewer(id);
   };
   return {
-    session: files && session ? session : null,
     opened,
     active: active?.id,
     menu: { open: menuFor(), forPane: menuFor, popup },
     focus,
-    close: canClose ? (id: number) => closePanes([id]) : undefined,
+    close: actions.powers.content ? (id: number) => closePanes([id]) : undefined,
   };
 }
 
-export type Pictures = ReturnType<typeof usePictures>;
+export type SourcePanes = ReturnType<typeof useSourcePanes>;
 
-/** One still per hosted media pane, even when two panes show the same recording. */
-export function OpenPanes({ pictures, searching }: { pictures: Pictures; searching: boolean }) {
+// Prefer the workspace's distinguishing detail. Two views of the very same source need their position instead.
+function paneDetail(opened: SourcePanes["opened"], index: number) {
+  const { label, detail } = opened[index].row.info;
+  const others = opened.filter(({ row }, at) => at !== index && row.info.label === label);
+  if (!others.length) return;
+  return detail && others.every(({ row }) => row.info.detail !== detail)
+    ? detail
+    : `Pane ${index + 1}`;
+}
+
+function PaneRow({ panes, index }: { panes: SourcePanes; index: number }) {
+  const { opened, active, focus, menu, close } = panes;
+  const { id, row, pinned } = opened[index];
+  const { key, label, status, warnings } = row.info;
+  const detail = paneDetail(opened, index);
+  const name = detail ? `${label}, ${detail}` : label;
+  const mark = iconOf(row);
+  const current = id === active;
+  const pending = status.status === "Pending";
+  const controls = sourceMenu(key, menu.forPane(id));
+  return (
+    <div
+      data-cursor-id={`open:${id}`}
+      className={`group/open relative flex h-header min-w-0 items-center rounded-control ${current ? "bg-canvas-accent/15 hover:bg-canvas-accent/20 before:pointer-events-none before:absolute before:inset-y-s before:left-0 before:w-xs before:rounded-control before:bg-canvas-accent" : "hover:bg-hover"}`}
+      {...controls.events}
+    >
+      <button
+        type="button"
+        title={tipOf(row, true)}
+        aria-label={`Focus ${name}`}
+        aria-description={pinned ? "Pinned" : undefined}
+        aria-current={current}
+        aria-disabled={pending || undefined}
+        className={`${QUIET} h-full min-w-0 flex-1 justify-start gap-s! pr-0! pl-s! text-aside enabled:hover:bg-transparent! aria-current:font-medium`}
+        onClick={() => {
+          if (!pending) focus(id);
+        }}
+      >
+        <Icon name={mark.icon} className={mark.className} />
+        <span className="flex min-w-0 items-center gap-s">
+          <span className="min-w-0 truncate">{label}</span>
+          {detail && (
+            <span className="max-w-1/2 shrink-0 truncate text-small text-muted">{detail}</span>
+          )}
+          {warnings.length > 0 && <Icon name="triangle-alert" className="text-caution" />}
+          {pinned && <Icon name="pin-filled" className="size-(--text-small)! text-muted" />}
+        </span>
+      </button>
+      {/* Keep the buttons focusable while the menu has focus so Escape can return to its trigger. */}
+      <div className="flex w-0 shrink-0 items-center overflow-clip group-hover/open:w-auto group-focus-within/open:w-auto [@media(hover:none)]:w-auto">
+        {controls.trigger(name)}
+        {close && (
+          <IconButton
+            icon="x"
+            label={`Close ${name}`}
+            className="rounded-control"
+            onClick={() => close(id)}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** One row per hosted media pane, even when two panes show the same recording. */
+export function OpenPanes({ panes, searching }: { panes: SourcePanes; searching: boolean }) {
   const [folded, setFolded] = useKept("sources:openFolded", false);
   const [peek, setPeek] = useState(false);
-  const { session, opened, active, menu, focus, close } = pictures;
+  const { opened } = panes;
   if (!opened.length) return null;
   const expanded = searching ? peek : !folded;
   return (
-    <section aria-label="Open">
+    <section aria-label="Open" className="shrink-0 pb-s">
       <SourceHeading
         cursor="sources:open"
         label="Open"
@@ -88,17 +153,7 @@ export function OpenPanes({ pictures, searching }: { pictures: Pictures; searchi
         expanded={expanded}
         onToggle={() => (searching ? setPeek(!peek) : setFolded(!folded))}
       />
-      {expanded &&
-        opened.map(({ row, id, pinned }) => (
-          <SourcePicture
-            key={id}
-            row={row}
-            session={session}
-            onShow={() => focus(id)}
-            onMenu={menu.forPane(id)}
-            pane={{ id, active: id === active, pinned, onClose: close && (() => close(id)) }}
-          />
-        ))}
+      {expanded && opened.map(({ id }, index) => <PaneRow key={id} panes={panes} index={index} />)}
     </section>
   );
 }
