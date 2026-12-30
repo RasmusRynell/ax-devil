@@ -64,6 +64,18 @@ impl ImagePattern {
         } = self;
         PathBuf::from(format!("{before}{number:0width$}{after}"))
     }
+
+    /// A possible sequence name in the pattern's spelling, keeping the digits and padding of `name`.
+    /// A filesystem may change the case or Unicode representation of the literals, so use only the
+    /// digits to find a candidate. The caller must check that the names actually refer to one file.
+    pub fn candidate_path(&self, name: &str) -> Option<PathBuf> {
+        let count = |text: &str| text.bytes().filter(u8::is_ascii_digit).count();
+        let digits: String = name.chars().filter(char::is_ascii_digit).collect();
+        let end = digits.len().checked_sub(count(&self.after))?;
+        let number = digits.get(count(&self.before)..end)?;
+        (!number.is_empty())
+            .then(|| PathBuf::from(format!("{}{number}{}", self.before, self.after)))
+    }
 }
 
 #[cfg(test)]

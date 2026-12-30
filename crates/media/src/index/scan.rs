@@ -3,8 +3,8 @@
 use crate::ScanKind;
 use crate::ffi;
 use crate::source::{self, Opened};
-use ffmpeg_next::Packet;
 use ffmpeg_next::frame::Video;
+use ffmpeg_next::{Error, Packet};
 use foundation::{CancelToken, ErrorCode, Interrupt, UserError};
 use std::path::Path;
 use tracing::debug;
@@ -78,22 +78,38 @@ fn keyframes_of(flags: impl Iterator<Item = bool>) -> Vec<u64> {
     keyframes
 }
 
-/// Reports the share of the file read so far, when it grew by at least a hundredth.
-struct Reporter<'a> {
-    progress: &'a mut dyn FnMut(f32),
+/// Both scans must reach EOF. An interrupted or failed read would leave a partial index.
+fn read_packets(
+    path: &Path,
     file_size: u64,
-    read: u64,
-    reported: f32,
-}
-
-impl Reporter<'_> {
-    fn read(&mut self, bytes: usize) {
-        self.read = self.read.saturating_add(bytes as u64);
-        let share = (self.read as f64 / self.file_size.max(1) as f64).min(1.0) as f32;
-        if share - self.reported >= 0.01 {
-            self.reported = share;
-            (self.progress)(share);
+    cancel: &CancelToken,
+    progress: &mut dyn FnMut(f32),
+    mut read: impl FnMut(&mut Packet) -> Result<(), Error>,
+    mut visit: impl FnMut(&Packet),
+) -> Result<(), Interrupt<UserError>> {
+    let mut bytes = 0u64;
+    let mut reported = 0.0;
+    loop {
+        cancel.check()?;
+        let mut packet = Packet::empty();
+        if let Err(error) = read(&mut packet) {
+            cancel.check()?;
+            return match error {
+                Error::Eof => Ok(()),
+                _ => Err(Interrupt::Failed(source::error(
+                    ErrorCode::IndexingFailed,
+                    format!("The video cannot be read to the end: {error}"),
+                    path,
+                ))),
+            };
         }
+        bytes = bytes.saturating_add(packet.size() as u64);
+        let share = (bytes as f64 / file_size.max(1) as f64).min(1.0) as f32;
+        if share - reported >= 0.01 {
+            reported = share;
+            progress(share);
+        }
+        visit(&packet);
     }
 }
 
@@ -106,34 +122,19 @@ pub(super) fn packet_scan(
     cancel: &CancelToken,
     progress: &mut dyn FnMut(f32),
 ) -> Result<Option<Scanned>, Interrupt<UserError>> {
-    let mut reporter = Reporter {
-        progress,
-        file_size,
-        read: 0,
-        reported: 0.0,
-    };
     let mut packets = Vec::new();
-    loop {
-        cancel.check()?;
-        let mut packet = Packet::empty();
-        match packet.read(&mut opened.input) {
-            Ok(()) => {}
-            Err(ffmpeg_next::Error::Eof) => break,
-            Err(e) => {
-                // A read that FFmpeg gave up because of the cancel is no failure of the file.
-                cancel.check()?;
-                return Err(Interrupt::Failed(source::error(
-                    ErrorCode::IndexingFailed,
-                    format!("The video cannot be read to the end: {e}"),
-                    path,
-                )));
+    read_packets(
+        path,
+        file_size,
+        cancel,
+        progress,
+        |packet| packet.read(&mut opened.input),
+        |packet| {
+            if packet.stream() == opened.stream && !ffi::is_discard(packet) {
+                packets.push((packet.pts(), packet.is_key(), packet.duration()));
             }
-        }
-        reporter.read(packet.size());
-        if packet.stream() == opened.stream && !ffi::is_discard(&packet) {
-            packets.push((packet.pts(), packet.is_key(), packet.duration()));
-        }
-    }
+        },
+    )?;
     Ok(order(packets))
 }
 
@@ -150,12 +151,6 @@ pub(super) fn decode_scan(
         threads = decoder.threading().count,
         "opened video index decoder"
     );
-    let mut reporter = Reporter {
-        progress,
-        file_size,
-        read: 0,
-        reported: 0.0,
-    };
     let mut frames = Vec::new();
     let mut collect = |decoder: &mut ffmpeg_next::decoder::Video| {
         let mut frame = Video::empty();
@@ -163,23 +158,19 @@ pub(super) fn decode_scan(
             frames.push((ffi::frame_time(&frame), frame.is_key()));
         }
     };
-    loop {
-        cancel.check()?;
-        let mut packet = Packet::empty();
-        if packet.read(&mut opened.input).is_err() {
-            break;
-        }
-        reporter.read(packet.size());
-        if packet.stream() != opened.stream {
-            continue;
-        }
-        // A packet the decoder rejects costs its frame; the frames that do decode are still indexed.
-        if decoder.send_packet(&packet).is_ok() {
-            collect(&mut decoder);
-        }
-    }
-    // A read that FFmpeg gave up because of the cancel ends the loop like the end of the file does.
-    cancel.check()?;
+    read_packets(
+        path,
+        file_size,
+        cancel,
+        progress,
+        |packet| packet.read(&mut opened.input),
+        |packet| {
+            // A packet the decoder rejects costs its frame; the frames that do decode are still indexed.
+            if packet.stream() == opened.stream && decoder.send_packet(packet).is_ok() {
+                collect(&mut decoder);
+            }
+        },
+    )?;
     let _ = decoder.send_eof();
     collect(&mut decoder);
     decoded_frames(&frames).ok_or_else(|| {
@@ -220,4 +211,25 @@ pub(super) fn decoded_frames(frames: &[(Option<i64>, bool)]) -> Option<Scanned> 
         keyframes: keyframes_of(frames[..known].iter().map(|(_, key)| *key)),
         last_duration: 0,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_read_error_after_good_packets_fails_the_scan() {
+        let mut reads = [Ok(()), Err(Error::InvalidData)].into_iter();
+        let result = read_packets(
+            Path::new("damaged.mkv"),
+            100,
+            &CancelToken::new(),
+            &mut |_| {},
+            |_| reads.next().unwrap(),
+            |_| {},
+        );
+        assert!(
+            matches!(result, Err(Interrupt::Failed(error)) if error.code == ErrorCode::IndexingFailed)
+        );
+    }
 }

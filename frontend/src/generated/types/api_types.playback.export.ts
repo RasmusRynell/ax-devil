@@ -51,7 +51,7 @@ policy_revision: number,
 data_revision: number | null, };
 
 /**
- * How good the video is: H.264 constant quality, from the largest file to the smallest.
+ * H.264 export presets, from maximum quality to smallest file.
  */
 export type ExportQualityWire = "lossless" | "high" | "balanced" | "small";
 

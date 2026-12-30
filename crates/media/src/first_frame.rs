@@ -139,8 +139,7 @@ pub fn whole_jpeg(bytes: &[u8], edge: u32) -> bool {
 /// `edge` by `edge` pixels, or gives none.
 fn decodes_cleanly(bytes: &[u8], edge: u32) -> Result<(), Error> {
     let codec = decoder::find(codec::Id::MJPEG).ok_or(Error::DecoderNotFound)?;
-    // The decoder hides damage in the picture data by default; `explode` makes it fail instead. `max_pixels` makes
-    // it refuse a larger picture from its header, before it allocates for it.
+    // The decoder hides damage by default. Limit allocation by area before checking each decoded side.
     let mut options = Dictionary::new();
     options.set("err_detect", "explode");
     options.set(
@@ -154,7 +153,11 @@ fn decodes_cleanly(bytes: &[u8], edge: u32) -> Result<(), Error> {
     video.send_packet(&Packet::copy(bytes))?;
     video.send_eof()?;
     let picture = receive(&mut video)?.ok_or(Error::InvalidData)?;
-    if picture.is_corrupt() || picture.has_decode_errors() {
+    if picture.width() > edge
+        || picture.height() > edge
+        || picture.is_corrupt()
+        || picture.has_decode_errors()
+    {
         return Err(Error::InvalidData);
     }
     Ok(())

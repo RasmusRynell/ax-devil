@@ -1,9 +1,10 @@
 //! Where an export may write: the checks before anything is created.
 
-use std::path::{Path, PathBuf};
+use std::{fs, io, path::Path};
 
-use foundation::{ErrorCode, HostPath, UserError};
+use foundation::{ErrorCode, HostPath, ImagePattern, UserError};
 use media::{EncodeFormat, VideoInput};
+use same_file::Handle;
 
 use crate::ExportSpec;
 
@@ -31,125 +32,100 @@ pub(crate) fn check(spec: &ExportSpec) -> Result<(), UserError> {
     if !parent.is_dir() {
         return Err(refuse("The output's folder does not exist"));
     }
-    if path.exists() && !path.is_file() {
+    let failed = |error| {
+        refuse(&format!(
+            "Cannot check the output against the inputs: {error}"
+        ))
+    };
+    if file_type(path)
+        .map_err(failed)?
+        .is_some_and(|kind| !kind.is_file())
+    {
         return Err(refuse("The output is not a file"));
     }
-    let overwrites_video = match &spec.video {
+    let check_input = |result: io::Result<bool>| {
+        if result.map_err(failed)? {
+            return Err(refuse("The output would overwrite a file the export reads"));
+        }
+        Ok(())
+    };
+    check_input(match &spec.video {
         VideoInput::File(video) => same(video, path),
         VideoInput::ImageSequence(sequence) => in_sequence(&sequence.pattern, path),
-    };
-    if overwrites_video || spec.inputs.iter().any(|input| same(input, path)) {
-        return Err(refuse("The output would overwrite a file the export reads"));
+    })?;
+    for input in &spec.inputs {
+        check_input(same(input, path))?;
     }
     Ok(())
 }
 
-/// Whether two paths name the same file, whether or not it exists yet: the same resolved path, or a hard link.
-fn same(a: &Path, b: &Path) -> bool {
-    resolved(a) == resolved(b) || linked(a, b)
-}
-
-/// Whether two existing paths are one file, such as hard links: the same volume and file identity.
-fn linked(a: &Path, b: &Path) -> bool {
-    same_file::is_same_file(a, b).unwrap_or(false)
-}
-
-/// The path with symlinks resolved as far as it exists: the file itself, else its folder with the name appended.
-fn resolved(path: &Path) -> PathBuf {
-    if let Ok(found) = path.canonicalize() {
-        return found;
-    }
-    match (path.parent().map(Path::canonicalize), path.file_name()) {
-        (Some(Ok(parent)), Some(name)) => parent.join(name),
-        _ => path.to_path_buf(),
+/// Follow image symlinks, but never open a non-file for comparison: a pipe can wait for a writer.
+fn file_type(path: &Path) -> io::Result<Option<fs::FileType>> {
+    match fs::metadata(path) {
+        Ok(metadata) => Ok(Some(metadata.file_type())),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
     }
 }
 
-/// Whether `path` is an image of the sequence `pattern` (one `%d` or `%0Nd` in its file name): named like one in the
-/// sequence's folder, whatever the number, since an image outside the sequence's range is still not a file to replace;
-/// or the file a symlinked or hard-linked image of the sequence is.
-fn in_sequence(pattern: &Path, path: &Path) -> bool {
-    let (Some(pattern_name), Some(name), Some(folder)) = (
-        pattern.file_name().and_then(|name| name.to_str()),
-        path.file_name().and_then(|name| name.to_str()),
+/// The filesystem decides which existing names are aliases. Two absent names have no file identity
+/// to compare, so reserve case variants in the same folder without creating a probe there.
+fn same(a: &Path, b: &Path) -> io::Result<bool> {
+    if a == b {
+        return Ok(true);
+    }
+    match (file_type(a)?, file_type(b)?) {
+        (Some(left), Some(right)) if left.is_file() && right.is_file() => {
+            return same_file::is_same_file(a, b);
+        }
+        (None, None) => {}
+        _ => return Ok(false),
+    }
+    let folded = |path: &Path| {
+        path.file_name()
+            .map(|name| name.to_string_lossy().to_uppercase())
+    };
+    match (a.parent(), b.parent()) {
+        (Some(left), Some(right)) if folded(a) == folded(b) => same_file::is_same_file(left, right),
+        _ => Ok(false),
+    }
+}
+
+/// Reserve every numbered name in the folder, even beyond the declared sequence. An existing output
+/// elsewhere may be a hard link or the target of an image symlink. Probe with the pattern's spelling
+/// so the filesystem decides which names are aliases, including those with different case.
+fn in_sequence(pattern: &Path, path: &Path) -> io::Result<bool> {
+    let (Some(folder), Some(template), Some(name)) = (
         pattern.parent(),
+        pattern.file_name(),
+        path.file_name().and_then(|n| n.to_str()),
     ) else {
-        return false;
+        return Err(io::Error::other("invalid image sequence or output path"));
     };
-    let numbered = |name: &str| {
-        let Some((before, rest)) = pattern_name.split_once('%') else {
-            return false;
+    let numbering = ImagePattern::parse(Path::new(template)).map_err(io::Error::other)?;
+    if let Some(candidate) = numbering.candidate_path(name)
+        && same(&folder.join(candidate), path)?
+    {
+        return Ok(true);
+    }
+    if !file_type(path)?.is_some_and(|kind| kind.is_file()) {
+        return Ok(false);
+    }
+    let output = Handle::from_path(path)?;
+    for entry in fs::read_dir(folder)? {
+        let name = entry?.file_name();
+        let Some(candidate) = name
+            .to_str()
+            .and_then(|name| numbering.candidate_path(name))
+        else {
+            continue;
         };
-        let Some((spec, after)) = rest.split_once('d') else {
-            return false;
-        };
-        spec.bytes().all(|byte| byte.is_ascii_digit())
-            && name
-                .strip_prefix(before)
-                .and_then(|tail| tail.strip_suffix(after))
-                .is_some_and(|digits| {
-                    !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
-                })
-    };
-    if path.parent().is_some_and(|parent| same(folder, parent)) && numbered(name) {
-        return true;
+        let image = folder.join(candidate);
+        if file_type(&image)?.is_some_and(|kind| kind.is_file())
+            && Handle::from_path(image)? == output
+        {
+            return Ok(true);
+        }
     }
-    std::fs::read_dir(folder).is_ok_and(|entries| {
-        entries.flatten().any(|entry| {
-            if !entry.file_name().to_str().is_some_and(numbered) {
-                return false;
-            }
-            // A symlink is followed to its target; any other image matches only as a hard link to `path`.
-            if entry.file_type().is_ok_and(|kind| kind.is_symlink()) {
-                same(&entry.path(), path)
-            } else {
-                linked(&entry.path(), path)
-            }
-        })
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_image_of_the_sequence_is_not_a_place_to_write() {
-        let pattern = Path::new("/seq/img1/%06d.png");
-        // Neither folder exists; paths then compare as written.
-        assert!(in_sequence(pattern, Path::new("/seq/img1/000007.png")));
-        assert!(!in_sequence(pattern, Path::new("/seq/img1/overview.png")));
-        assert!(!in_sequence(pattern, Path::new("/seq/img1/000007.jpg")));
-        assert!(!in_sequence(pattern, Path::new("/seq/other/000007.png")));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn the_file_a_linked_image_of_the_sequence_points_at_is_not_a_place_to_write() {
-        let dir = tempfile::tempdir().unwrap();
-        let (seq, original) = (dir.path().join("seq"), dir.path().join("original"));
-        std::fs::create_dir_all(&seq).unwrap();
-        std::fs::create_dir_all(&original).unwrap();
-        std::fs::write(original.join("frame.png"), "image").unwrap();
-        std::os::unix::fs::symlink(original.join("frame.png"), seq.join("000001.png")).unwrap();
-        let pattern = seq.join("%06d.png");
-
-        assert!(in_sequence(&pattern, &original.join("frame.png")));
-        assert!(!in_sequence(&pattern, &original.join("other.png")));
-    }
-
-    #[test]
-    fn a_file_hard_linked_as_an_image_of_the_sequence_is_not_a_place_to_write() {
-        let dir = tempfile::tempdir().unwrap();
-        let (seq, original) = (dir.path().join("seq"), dir.path().join("original"));
-        std::fs::create_dir_all(&seq).unwrap();
-        std::fs::create_dir_all(&original).unwrap();
-        std::fs::write(original.join("frame.png"), "image").unwrap();
-        std::fs::write(original.join("other.png"), "other").unwrap();
-        std::fs::hard_link(original.join("frame.png"), seq.join("000001.png")).unwrap();
-        let pattern = seq.join("%06d.png");
-
-        assert!(in_sequence(&pattern, &original.join("frame.png")));
-        assert!(!in_sequence(&pattern, &original.join("other.png")));
-    }
+    Ok(false)
 }

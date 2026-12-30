@@ -78,19 +78,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reading_stops_between_images_once_cancelled_and_keeps_nothing_about_missing_ones() {
-        let folder = tempfile::tempdir().unwrap();
+    fn cancellation_stops_reading_before_the_next_image() {
         let sequence = ImageSequenceInput {
-            pattern: folder.path().join("%d.jpg"),
-            start_number: 0,
+            pattern: PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../fixtures/video/seq/%06d.jpg"),
+            start_number: 1,
             frame_rate: foundation::FrameRate::parse("30").unwrap(),
-            frame_count: u64::MAX,
+            frame_count: 2,
         };
         let mut files = ImageFiles::new(&sequence).unwrap();
         let cancel = CancelToken::new();
+        assert!(files.read(&cancel).is_some());
         cancel.cancel();
         assert!(files.read(&cancel).is_none());
-        assert_eq!(files.next, 0, "no image was looked at");
-        assert!(files.failure_of(7).unwrap().contains("7.jpg"));
+        assert!(
+            files.read(&CancelToken::new()).is_some(),
+            "the second image is still available"
+        );
     }
 }

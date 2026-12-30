@@ -1,8 +1,6 @@
 //! A decoder whose token is cancelled. The interruption of FFmpeg's own waiting is tested with the code that sets
 //! it up, in `src/source.rs`.
 
-#![cfg(unix)]
-
 use crate::common;
 
 use common::{fixture, index_of};
