@@ -375,7 +375,8 @@ function ShellBody({ version }: { version: string }) {
               Restored unsaved changes
             </Banner>
           )}
-          <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
+          {/* Keep resize handles and pane controls beneath the title bar's open menus. */}
+          <div className="isolate flex min-h-0 flex-1 flex-col sm:flex-row">
             {sidebar.open && (
               <Sidebar
                 view={sidebar.view}

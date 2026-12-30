@@ -128,10 +128,21 @@ module.exports.run = async ({ window }) => {
     await click(
       "[...document.querySelectorAll('[data-top]')].find((b) => b.textContent === 'File')",
     );
-    await wait("document.querySelector('[role=menu]')");
-    await click(
-      "[...document.querySelectorAll('[role=menuitem]')].find((b) => b.textContent.startsWith('Keyboard Shortcuts'))",
+    const shortcuts =
+      "[...document.querySelectorAll('[role=menuitem]')].find((b) => b.textContent.startsWith('Keyboard Shortcuts'))";
+    await wait(shortcuts);
+    // The sidebar divider can cross any part of the command, depending on the system font.
+    assert.ok(
+      await js(`(() => {
+        const item = ${shortcuts};
+        const { left, right, top, height } = item.getBoundingClientRect();
+        for (let x = Math.ceil(left); x < Math.floor(right); x++)
+          if (!item.contains(document.elementFromPoint(x, top + height / 2))) return false;
+        return true;
+      })()`),
+      "The whole File command must receive clicks over the sidebar",
     );
+    await click(shortcuts);
   };
   // Recovery writes may reorder recents after the title edits. Inspect the fixture by identity, not position.
   await reload(window);
