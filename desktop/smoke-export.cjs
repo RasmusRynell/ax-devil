@@ -1,7 +1,7 @@
-// The smoke test's export scenario on the video that is open: Ctrl+E opens the export dialog with the video's lane
-// ready, Export asks the native save dialog (answered by a stub here) and exports nothing when it is cancelled, and the
-// dialog fits the smallest window at 200% text size, in both themes.
+// The open video's export dialog, native picker cancellation, and a completed export on disk.
+const { app } = require("electron");
 const { pressShortcut } = require("./shortcut-input.cjs");
+const { chooseDropdown, fillInput } = require("./smoke-input.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const os = require("node:os");
@@ -32,11 +32,6 @@ module.exports.run = async ({ window }) =>
     const submit = "document.querySelector('dialog[open] button[type=submit]')";
     assert.equal(await js("document.querySelector('dialog[open] [role=group]')"), null);
     await wait(`!${submit}.disabled`);
-    assert.equal(
-      await js(`${submit}.disabled`),
-      false,
-      "Export must be possible with the lane ready",
-    );
 
     // Export asks the native save dialog for an .mp4 named after the video; cancelling it exports nothing.
     const asked = [];
@@ -86,7 +81,7 @@ module.exports.run = async ({ window }) =>
         );
         await saveScreenshot(
           window,
-          `export${suffix}-${shown}${zoom === 1 ? "" : "-150"}${size === "larger" ? "-larger" : ""}.webp`,
+          `export${suffix}-${shown}${zoom === 1 ? "" : `-${zoom * 100}`}${size === "larger" ? "-larger" : ""}.webp`,
         );
       }
       await js('document.documentElement.dataset.textSize = "system"');
@@ -94,18 +89,10 @@ module.exports.run = async ({ window }) =>
     await everywhere("idle", "");
     // A frame that is no number: the row says so on the label's line.
     const fromBox = "document.querySelector('dialog[open] input[aria-label=\"From frame\"]')";
-    await js(`(() => {
-    const input = ${fromBox};
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'abc');
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-  })()`);
+    await fillInput(window, fromBox, "abc");
     await wait(`${fromBox}.getAttribute('aria-invalid') === 'true'`);
     await everywhere("frame error", "-error");
-    await js(`(() => {
-    const input = ${fromBox};
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '0');
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-  })()`);
+    await fillInput(window, fromBox, "0");
     await wait(`!${submit}.disabled`);
     await setView(window, [1100, 720], 1);
     // Before an export starts Cancel is there, and closes the dialog like Escape.
@@ -114,17 +101,36 @@ module.exports.run = async ({ window }) =>
     );
     await wait("!document.querySelector('dialog')");
 
-    // A finished export: the bar and where the file went, with one Close button, fit the same way.
+    // The package and the codec-enabled source suite must encode MP4. Other
+    // source builds can exercise the same save path without an H.264 encoder.
+    const mp4 = app.isPackaged || !!process.env.AX_DEVIL_OPENH264;
     const folder = await fs.mkdtemp(path.join(os.tmpdir(), "ax-export-"));
+    const filePath = path.join(folder, mp4 ? "out.mp4" : "out.png");
     try {
       await withDialog(
         "showSaveDialog",
-        async () => ({ canceled: false, filePath: path.join(folder, "out.mp4") }),
+        async () => ({ canceled: false, filePath }),
         async () => {
           pressShortcut(window, "Ctrl+E");
           await wait(`${submit} && !${submit}.disabled`);
+          if (!mp4) {
+            await chooseDropdown(
+              window,
+              "[...document.querySelectorAll('dialog[open] label')].find((l) => l.textContent === 'Format')?.control",
+              "This frame PNG",
+            );
+            await wait(`!${submit}.disabled`);
+          }
           await js(`${submit}.click()`);
           await wait(`${submit}?.textContent === 'Close'`);
+          assert.equal(
+            await js(
+              "document.querySelector('dialog[open] :is([role=status], [role=alert])')?.textContent",
+            ),
+            `Done: ${filePath}`,
+          );
+          const output = await fs.stat(filePath);
+          assert.ok(output.isFile() && output.size > 0, "Export must write a nonempty file");
           await everywhere("finished", "-done");
           await js(`${submit}.click()`);
           await wait("!document.querySelector('dialog')");

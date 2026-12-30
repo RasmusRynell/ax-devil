@@ -108,7 +108,9 @@ function supervise(
         : spawnError?.message ||
           killed ||
           (owned.stopped ? `cancelled while running "${last}"` : "") ||
-          (verdict && verdict !== "PASS" ? verdict : `no verdict (exit ${code}), in "${last}"`);
+          (verdict === "PASS"
+            ? `exit ${child.signalCode ?? code} after PASS, in "${last}"`
+            : verdict || `no verdict (exit ${child.signalCode ?? code}), in "${last}"`);
       resolve({ ok, seconds, reason });
     };
     child.on("error", (error) => finish(null, error));

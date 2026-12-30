@@ -1,5 +1,5 @@
 // The smoke test's repeated-overlay scenario: one overlay file given twice for a video becomes two lanes, named after
-// the file and numbered, and both draw. Only the command line can give a video an overlay, so this runs a second
+// the file and numbered, and both draw. This runs a second
 // backend of its own, started like `ax-devil local --video V --overlay F --overlay F`, in a window of its own.
 const { app } = require("electron");
 const assert = require("node:assert/strict");
@@ -66,11 +66,16 @@ async function inBackendWindow(
 module.exports.inBackendWindow = inBackendWindow;
 module.exports.VIDEO = VIDEO;
 
-module.exports.run = async () => {
-  // ONVIF matches by time. Put the first box at the recording's zero, not in 2024.
-  const overlay = path.join(isolatedState(), "frames.xml");
+// ONVIF matches by time. Align the fixture to the recording's clock.
+async function recordingOverlay() {
   const xml = await fs.readFile(OVERLAY, "utf8");
-  await fs.writeFile(overlay, xml.replaceAll("2024-01-01", "1970-01-01"));
+  return xml.replaceAll("2024-01-01", "1970-01-01");
+}
+module.exports.recordingOverlay = recordingOverlay;
+
+module.exports.run = async () => {
+  const overlay = path.join(isolatedState(), "frames.xml");
+  await fs.writeFile(overlay, await recordingOverlay());
   await inBackendWindow(
     [
       "--video",
