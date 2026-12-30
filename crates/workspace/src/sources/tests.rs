@@ -53,6 +53,7 @@ fn a_video_watches_an_overlay_from_before_the_read_through_rewrites_and_removal(
     let folder = tempfile::tempdir().unwrap();
     let (video_file, overlay_file) = (folder.path().join("a.mp4"), folder.path().join("gt.txt"));
     let overlay = NewOverlay {
+        slot: None,
         path: overlay_file.clone(),
         handler: None,
         label: None,

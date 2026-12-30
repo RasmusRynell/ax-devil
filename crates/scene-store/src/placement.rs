@@ -3,7 +3,7 @@
 
 use foundation::{CancelToken, Cancelled, Timeline};
 use scene::Coverage;
-use scene::matching::{MatchPolicy, SampleKeys, Selection, select};
+use scene::matching::{MatchPolicy, SampleKeys, SelectCursor, Selection};
 
 use crate::query::sorted;
 
@@ -41,6 +41,7 @@ impl Placement {
         cancel: &CancelToken,
     ) -> Result<Self, Cancelled> {
         let frames = u32::try_from(timeline.len()).unwrap_or(u32::MAX);
+        let mut cursor = SelectCursor::new();
         let mut edges = Vec::new();
         for frame in 0..frames {
             if frame.is_multiple_of(CANCEL_EVERY) {
@@ -49,7 +50,8 @@ impl Placement {
             let Some(id) = timeline.frame(u64::from(frame)) else {
                 break;
             };
-            let Selection::Sample { index, .. } = select(keys, coverage, id, timeline, policy)
+            let Selection::Sample { index, .. } =
+                cursor.select(keys, coverage, id, timeline, policy)
             else {
                 continue;
             };

@@ -23,7 +23,7 @@ const stream = (port) => ({
   rtsp_port: port,
 });
 const workspace = (courtyardPort, yardPort, brokerPort) => ({
-  version: 2,
+  version: 3,
   name: null,
   items: [
     {

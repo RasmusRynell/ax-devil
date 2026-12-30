@@ -34,13 +34,12 @@ pub struct PluginTask {
 impl PluginTask {
     /// The task for `handler`, which `program`'s plugin declares.
     pub fn new(program: Arc<Program>, handler: &TaskHandler) -> Self {
-        Self {
-            program,
-            spec: handler.clone(),
-        }
+        let mut spec = handler.clone();
+        spec.id = program.manifest().qualified(&handler.id);
+        Self { program, spec }
     }
 
-    /// What the manifest declares about the task.
+    /// The task with its host-qualified id.
     pub fn spec(&self) -> &TaskHandler {
         &self.spec
     }

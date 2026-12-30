@@ -120,7 +120,7 @@ impl Handlers {
     /// The decoders that may read the file called `path`, in registry order: the candidates to offer when the
     /// user has not named one. A decoder named explicitly is taken whatever its extensions say.
     ///
-    /// A decoder with no extensions may read any file. Otherwise one of its extensions must match the lowercased
+    /// A decoder without extensions needs an explicit choice. One of the extensions must match the lowercased
     /// file name: an extension with a single dot (`.json`) must equal the name's final suffix, as Python's
     /// `Path.suffix` finds it (none for `.json` alone or `name.`); a compound extension (`.tar.gz`), which only a
     /// decoder that declares it can be found by, must end the name.
@@ -133,10 +133,9 @@ impl Handlers {
             .iter()
             .filter(|decoder| {
                 let extensions = &decoder.spec().extensions;
-                extensions.is_empty()
-                    || extensions
-                        .iter()
-                        .any(|extension| matches_extension(&name, extension))
+                extensions
+                    .iter()
+                    .any(|extension| matches_extension(&name, extension))
             })
             .collect()
     }
@@ -382,8 +381,7 @@ mod tests {
     }
 
     #[test]
-    fn candidates_are_found_by_final_suffix_or_declared_compound_and_no_extensions_reads_any_file()
-    {
+    fn automatic_candidates_require_a_matching_declared_extension() {
         let like = |id: &str, extensions: &[&str]| -> Arc<dyn Decoder> {
             let mot = Handlers::built_in()
                 .decoder("MOT_FILE")
@@ -406,15 +404,15 @@ mod tests {
                 .collect()
         };
 
-        // The wildcard comes after the built-ins, in registry order.
-        assert_eq!(found("gt.TXT"), ["MOT_FILE", "ANY"]);
-        assert_eq!(found("video.mp4"), ["ANY"]);
-        assert_eq!(found("a.TAR.GZ"), ["ANY", "ARCHIVE"]);
+        // Installing an explicit-only decoder leaves the unique automatic choice alone.
+        assert_eq!(found("gt.TXT"), ["MOT_FILE"]);
+        assert!(found("video.mp4").is_empty());
+        assert_eq!(found("a.TAR.GZ"), ["ARCHIVE"]);
         // Only the final suffix counts for a simple extension, and a name that is all extension has none.
-        assert_eq!(found("gt.txt.bak"), ["ANY"]);
-        assert_eq!(found(".txt"), ["ANY"]);
+        assert!(found("gt.txt.bak").is_empty());
+        assert!(found(".txt").is_empty());
         // A named decoder is taken without looking at its extensions.
-        assert!(handlers.decoder("MOT_FILE").is_some());
+        assert!(handlers.decoder("ANY").is_some());
     }
 
     #[test]

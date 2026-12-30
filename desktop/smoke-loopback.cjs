@@ -70,7 +70,7 @@ module.exports.run = async () => {
       await fs.writeFile(
         file,
         JSON.stringify({
-          version: 2,
+          version: 3,
           name: null,
           bookmarks: [],
           reviewed: [],

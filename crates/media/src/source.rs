@@ -106,6 +106,8 @@ pub(crate) fn open_input(
         )));
     }
     let stream = stream.index();
+    let mut input = input;
+    crate::ffi::discard_other_streams(&mut input, stream);
     Ok(Opened {
         input,
         stream,
@@ -154,16 +156,28 @@ pub(crate) fn open_decoder(
 
 /// Size, delivered pixel layout, colour and declared frame rate of the video stream.
 pub(crate) fn probe(opened: &Opened, path: &Path) -> Result<VideoInfo, UserError> {
-    let decoder = open_decoder(opened, 1, path)?;
-    let (width, height) = (decoder.width(), decoder.height());
-    if width == 0 || height == 0 {
-        return Err(error(
-            ErrorCode::UnsupportedFormat,
-            "The video has no picture size",
-            path,
-        ));
-    }
-    let source = decoder.format();
+    let (width, height, source, space, range) =
+        match crate::ffi::stream_video_probe(&opened.input, opened.stream) {
+            Some(probed) => probed,
+            None => {
+                let decoder = open_decoder(opened, 1, path)?;
+                let (width, height) = (decoder.width(), decoder.height());
+                if width == 0 || height == 0 {
+                    return Err(error(
+                        ErrorCode::UnsupportedFormat,
+                        "The video has no picture size",
+                        path,
+                    ));
+                }
+                (
+                    width,
+                    height,
+                    decoder.format(),
+                    decoder.color_space(),
+                    decoder.color_range(),
+                )
+            }
+        };
     let frame_rate = opened.input.stream(opened.stream).and_then(|stream| {
         [stream.avg_frame_rate(), stream.rate()]
             .into_iter()
@@ -180,7 +194,7 @@ pub(crate) fn probe(opened: &Opened, path: &Path) -> Result<VideoInfo, UserError
         height,
         frame_rate,
         format: delivered_format(source),
-        color: color_desc(decoder.color_space(), decoder.color_range(), source, height),
+        color: color_desc(space, range, source, height),
         encoded,
     })
 }

@@ -1,6 +1,8 @@
 import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 import { usePluginRegistry, type RegisteredAmbientMount } from "./registry";
-import type { MountContext, OverlayViewer, PictureRect, VideoMountContext } from "./types";
+import type { SceneSource } from "../viewer/sceneSources";
+import type { MountContext, PictureRect, VideoMountContext } from "./types";
+import { pluginViewer } from "./viewer";
 
 class MountErrorBoundary extends Component<
   { name: string; children: ReactNode },
@@ -109,7 +111,7 @@ export function VideoPluginMountHost({
 }: {
   name: string;
   render: (container: HTMLElement, ctx: VideoMountContext) => void | (() => void);
-  viewer: OverlayViewer;
+  viewer: SceneSource;
   live: boolean;
   slot: string;
   pictureRect: PictureRect;
@@ -149,7 +151,7 @@ export function VideoPluginMountHost({
         entry: viewer.entry,
         live,
         slot,
-        viewer,
+        viewer: pluginViewer(viewer, signal),
         pictureRect: {
           get: () => rectRef.current,
           onChange: (fn) => {
@@ -162,7 +164,6 @@ export function VideoPluginMountHost({
         setCapture: (enabled) => {
           if (!signal.aborted) setCapture(Boolean(enabled));
         },
-        seek: live ? undefined : (frame) => viewer.stream.seek(frame),
       });
     });
   }, [render, viewer, slot, live]);

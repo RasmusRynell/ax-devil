@@ -4,7 +4,9 @@ import { registerSceneSource, type SceneSource } from "./sceneSources";
 
 /** What a viewer's stream offers plugin views of the scene it presents. */
 export interface SceneFeed {
-  getSnapshot(): { readonly lanes: readonly { slot: string; label: string }[] };
+  getSnapshot: SceneSource["getSnapshot"];
+  subscribe: SceneSource["subscribe"];
+  seek(frame: number): void;
   shown(lane: number): LaneFrame | undefined;
   subscribeShown(listener: () => void): () => void;
   subscribeSnapshots?(listener: (revision: number) => void): () => void;
@@ -17,13 +19,16 @@ export function useSceneSource(
   item: string,
   entry: string,
   ready: boolean,
-): void {
+  canSeek: boolean,
+): SceneSource {
   const source = useMemo<SceneSource>(
     () => ({
       viewer,
       item,
       entry,
-      lanes: () => feed.getSnapshot().lanes.map(({ slot, label }) => ({ slot, label })),
+      getSnapshot: () => feed.getSnapshot(),
+      subscribe: (listener) => feed.subscribe(listener),
+      seek: canSeek ? (frame) => feed.seek(frame) : undefined,
       shownBySlot(slot) {
         const index = feed.getSnapshot().lanes.findIndex((lane) => lane.slot === slot);
         return index >= 0 ? feed.shown(index) : undefined;
@@ -31,7 +36,8 @@ export function useSceneSource(
       subscribeShown: (listener) => feed.subscribeShown(listener),
       subscribeSnapshots: feed.subscribeSnapshots?.bind(feed),
     }),
-    [viewer, item, entry, feed],
+    [viewer, item, entry, feed, canSeek],
   );
   useEffect(() => (ready ? registerSceneSource(source) : undefined), [ready, source]);
+  return source;
 }

@@ -14,7 +14,7 @@ use scene::SCENE_VERSION;
 
 use crate::{
     Admission, TrackKey,
-    format::{Identity, Index, Sections, Tail, write_tail},
+    format::{Identity, Index, Tail, write_tail_after_history},
     ingest::{First, Job, Target, TrackSpec, Tuning, spawn},
     io::user_error,
     output::{persist, temporary_beside},
@@ -204,17 +204,18 @@ pub(crate) fn republish(
     let mut temp = temporary_beside(path)?;
     {
         let mut out = BufWriter::with_capacity(1 << 20, temp.as_file_mut());
-        let mut records = old.try_clone()?;
-        records.seek(SeekFrom::Start(0))?;
-        io::copy(&mut records.take(tail.records_end), &mut out)?;
+        let mut prefix = old.try_clone()?;
+        prefix.seek(SeekFrom::Start(0))?;
+        io::copy(&mut prefix.take(tail.index_at), &mut out)?;
         let identity = identity.to_bytes()?;
-        write_tail(
+        let sections = tail.sections();
+        write_tail_after_history(
             &mut out,
             tail.records_end,
-            Sections {
-                identity: &identity,
-                ..tail.sections()
-            },
+            tail.index_at,
+            sections.index,
+            sections.summary,
+            &identity,
         )?;
         io::Write::flush(&mut out)?;
     }

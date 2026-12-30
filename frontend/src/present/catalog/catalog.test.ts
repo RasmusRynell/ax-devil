@@ -20,19 +20,11 @@ function compiled(text: string) {
 describe("rules and variables", () => {
   const SAMPLE = makeSample([{ id: "c", class: "car" }, { id: "h", class: "human" }, { id: "n" }]);
 
-  it("uses the last matching rule ahead of either the default or its theme override", () => {
-    const text = JSON.stringify({
-      schema: 4,
-      name: "T",
-      description: "d",
-      vars: { color: "#111111" },
-      themes: { dark: { color: "#222222" } },
-      rules: [
-        { when: "class == 'car'", set: { color: "#333333" } },
-        { when: "class != null", set: { color: "#444444" } },
-      ],
-      layers: [{ marks: [{ mark: "box", stroke: "color" }] }],
-    });
+  it("keeps theme defaults and rule precedence in a released user catalog", () => {
+    const text = readFileSync(
+      new URL("../../../../fixtures/compat/catalog-v4.json", import.meta.url),
+      "utf8",
+    );
     const catalog = compiled(text);
     catalog.ctx.bind(SAMPLE);
     const stroke = catalog.layers[0].marks[0].fields.stroke;

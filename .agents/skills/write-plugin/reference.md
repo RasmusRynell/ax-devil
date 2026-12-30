@@ -1,13 +1,8 @@
 # Plugin reference
 
-The one specification of the plugin contract (protocol 3). Code that enforces it: `crates/plugins`. The model plugin
-is `fixtures/plugins/python-tracks`; a second, in POSIX shell and awk, is `fixtures/plugins/shell-times`. The model
-resolver is `fixtures/plugins/python-runs`.
-
-A plugin is a program and/or an in-process `"frontend"` ES module with a manifest that lists the **handlers** it
-provides: `decoder` (an overlay file in, Scenes out), `playlist_resolver` (settings in, playlists out), `task`
-(lanes in, a side effect out), or `command` (a menu/shortcut entry). Frontend modules and commands are documented in
-[views.md](views.md). One handler call is one run of the program.
+Protocol 3 examples in `fixtures/plugins` include `python-tracks` and `shell-times` (decoders), `python-runs`
+(playlist resolver) and `derived-demo` (derived lane, task, command and [frontend module](views.md)).
+Each backend handler call runs the program once.
 
 ## Manifest `ax-devil-plugin.json`
 
@@ -17,21 +12,23 @@ field by its path, such as `handlers[1].options[0].kind`.
 | Field | Required | Meaning |
 |-------|----------|---------|
 | `manifest` | yes | `2` |
-| `id` | yes | The plugin id: 1-64 characters of `a-z 0-9 _ -` (no dot), starting with a letter or digit. Must differ from every built-in and installed plugin id |
+| `id` | yes | Unique plugin id, 1–64 characters of `a-z 0-9 _ -`, starting with a letter or digit. `builtin` is reserved |
 | `name`, `version` | yes | Shown to the user; `version` is free text |
 | `protocol` | yes | `3`; any other value does not load |
-| `program` | yes, unless only views and commands | Program and arguments. A program containing `/` is relative to the folder and must be executable; otherwise it is looked up on `PATH`. Later items that name a file or folder of the plugin become absolute; items starting with `-` are passed as written. Nothing is appended: the request carries the path |
+| `frontend` | no | Entry module relative to the plugin folder. See [frontend modules](views.md) |
+| `program` | for process handlers | Program and arguments. A program containing `/` is relative to the folder and must be executable; otherwise it is looked up on `PATH`. Later items that name a file or folder of the plugin become absolute; items starting with `-` are passed as written. Nothing is appended: the request carries the path |
 | `env` | no | Names of environment variables to pass through besides the standard few. `AX_DEVIL_*` is refused |
 | `code` | no | Paths in the folder (files or folders, no `..`) whose bytes identify the plugin; default the whole folder. Dot-names and `__pycache__` are skipped; at most 20,000 files and 256 MiB |
 | `idle_timeout_s` | no | 1 to 86,400; default 120. Seconds the plugin may print nothing before it is killed |
 | `settings` | no | A list of fields, below, of kind `text`, `choice`, `file`, `folder` or `integer`; the user's values are sent in every `decode` and `task` request as `settings`, literally (no `$NAME`), and are part of the code hash |
-| `handlers` | yes | A non-empty list of handlers, below |
+| `handlers` | unless there is a frontend | A list of handlers. A frontend can stand alone |
 
-Every handler has `kind` and `id` (same characters as the plugin id; it may equal the plugin's own id; `--handler-type`
-takes it) and `name`. The id of a decoder, playlist resolver or task must differ from that of every other such handler,
-built-in or installed; a `view` or `command` id only within its plugin (outside it, `<plugin id>.<id>`). A
-`kind` this ax-devil does not know is skipped, unread and without an id, and listed under the plugin as needing
-a newer ax-devil; the plugin's other handlers work, and a plugin left with none fails.
+Each handler has a `kind` and a unique local `id` (same characters as a plugin id). Use that id in the
+manifest and expect it in program requests. Elsewhere use `<plugin>.<id>` or `builtin.<id>`. The CLI accepts
+unambiguous short names. Unknown kinds are skipped and listed as needing a newer host.
+
+A `command` declares a `title`, `on` (`app`, `item` or `lane`), optional `shortcut` and `runs`, the local id
+of a `task` or `derived_lane` in the same manifest. See the [working example](views.md).
 
 Decoder handler (`"kind": "decoder"`):
 
@@ -48,7 +45,7 @@ Decoder handler (`"kind": "decoder"`):
 Task handler (`"kind": "task"`): `id`, `name`, optional `description`, `lanes` (may be empty `[]` when the task reads no lanes) and `video` as under [Lanes](#lanes), and `options`
 as a decoder's. Its output has no Scenes: `{"progress":{"done"?,"total"?,"text"?}}`, `warning`, `error` and
 `{"done":{"result"?}}`; the exit code decides the end, and the user dropping the run kills the program. A task writes where
-its own `folder` option or setting says, and any JSON `result` in `done` is returned to a view calling `task.run`.
+its own `folder` option or setting says, and any JSON `result` in `done` is returned to a view calling `tasks.run`.
 
 Playlist resolver handler (`"kind": "playlist_resolver"`): an `id` other than `help`, `description` (one sentence, required) and `settings`, an
 optional list of fields, below. The settings become a form in the app and arguments of `ax-devil playlist ID`.
@@ -69,16 +66,8 @@ starts with a letter or digit, and in a resolver is not `help`, `config`, `cache
 | `decoder_options` | a map of that decoder's options | `handler_field`: the key of the `handler` field it belongs to |
 | `scan` | a list of values the plugin's `scan` found; left out means all | `depends_on` (optional): keys of the other settings the scan reads, not a `scan` or `decoder_options`; `count` (optional): `{"missing","found","none"}` sentences, `found` containing `{count}`, which make the scan only report how many values it found: the setting then holds no value; at most one scan per resolver has it |
 
-The cache of a file's samples is keyed by the handler id, the SHA-256 of the manifest, the plugin's settings and its `code` files,
-the declared options (defaults filled in; undeclared keys are dropped with a warning). Editing a code file reruns the
-plugin the next time the file opens, and a lane already open keeps what it read.
-
-## Registry `$XDG_DATA_HOME/ax-devil/plugins.json`
-
-`{"version": 2, "plugins": [{"manifest": "/absolute/path/ax-devil-plugin.json"}]}` (default
-`~/.local/share/ax-devil/plugins.json`). `plugins install`, `update` and `remove` write it atomically; a plugin is
-never found by scanning folders. A running app rereads it when it or a listed manifest changes. A broken registry
-loads no plugin; a broken entry fails alone. Both are listed by `plugins list`.
+After a change to the manifest, settings or `code` files, the next open rebuilds the lane. An open lane
+keeps what it read. See [installation](../../../docs/plugins.md#installing) for the plugin registry.
 
 ## Running
 
@@ -106,10 +95,9 @@ key, or a video not declared, fails the run before the program starts. The reque
 {"protocol":3,"op":"derive","handler":"acme_iou","input":{"lanes":{"truth":"/abs/a.jsonl","model":"/abs/b.jsonl"},"video":"/abs/v.mp4"},"options":{},"settings":{}}
 ```
 
-(`"op":"task"` for a task.) A lane file is JSON Lines: `{"lane":{"basis","coverage","metadata"}}`, then one `{"sample": Scene}`
-per stored sample, keyed `{"frame":N}` or `{"us":N}`. A decoder prints Scenes as usual, and a lane that changes any
-input is recomputed. A Guest's open of such a lane never runs the program: it fails as Not Built unless the result is
-stored. `fixtures/plugins/derived-demo` is the model.
+Use `"op":"task"` for a task. Protocol 3 supplies JSON Lines, first `{"lane":{"basis","coverage","metadata"}}`,
+then one `{"sample": Scene}` per stored sample, keyed `{"frame":N}` or `{"us":N}`. Ignore additional fields.
+Incompatible changes to this input require a new protocol. A Guest can only open a result already built.
 
 ### Stream
 
@@ -177,9 +165,20 @@ which a form shows at that setting.
 | Line | Op | Meaning |
 |------|----|---------|
 | `{"choice": {"value","label"?,"detail"?}}` | scan | One value of the `field`; `label` defaults to `value` |
-| `{"playlist": {"name","matches"?,"sequence_groups"?,"metadata"?}}` | resolve | Starts a playlist; the entries after it belong to it. May come any number of times, with the same names in the same order on every run. Entries before the first one form a playlist named like the resolver. A shared playlist name, and a shared entry name within a playlist, gets ` (2)`, ` (3)`. `matches` and `sequence_groups` are whole numbers up to 2^53-1 shown in Information, and so is `metadata`, a JSON object of free-form facts, read as the entry line says |
-| `{"entry": {"name","video","overlays"?,"considered"?,"metadata"?}}` | resolve | One video. `video` is `{"file": "/abs/v.mp4"}` or `{"image_sequence": {"pattern": "/abs/img1/%06d.jpg","start_number","frame_rate": {"num","den"},"width","height","frame_count"}}`. An overlay is `{"label","slot","path","handler","options"?,"considered"?,"metadata"?}`: `slot` is the lane's identity, the same in every entry that has that lane; `handler` is a decoder id. `considered` (default `true`) `false` starts the entry or overlay hidden until the user shows it. `metadata` (a playlist's, an entry's or an overlay's) is shown in Information, sorted by key: `true` and `false` as Yes and No, decimals with at most three digits, a list joined by commas (`(empty)` when empty), `{}` for an empty object. A metadata object may take 16 KiB of JSON and all of a resolve's 2 MiB, or the run fails; Information shows 32 rows of at most 200 characters, the last of them "N more" when there are more keys |
+| `{"playlist": {"key","name","matches"?,"sequence_groups"?,"metadata"?}}` | resolve | Starts a playlist. Entries before the first header form a playlist with key `default`. The two counts are whole numbers up to 2^53-1. Duplicate display names are numbered |
+| `{"entry": {"key","name","video","overlays"?,"considered"?,"metadata"?}}` | resolve | One video with optional overlays. `"considered": false` starts an entry or overlay hidden |
 | `{"watch": "/abs/file"}` | watch | A file, besides the settings' folders and files and the overlays, whose change in place makes the playlist stale, such as a descriptor the entries are read from. Need not exist yet; at most 50,000 files and 2 MiB of path text. Only `watch`, `warning` and `error` lines are allowed |
+
+Use `{"file": "/abs/v.mp4"}` or
+`{"image_sequence": {"pattern": "/abs/img1/%06d.jpg","start_number","frame_rate": {"num","den"},"width","height","frame_count"}}`
+for `video`. An overlay has `{"label","slot","path","handler","options"?,"considered"?,"metadata"?}`.
+Optional `metadata` on a playlist, entry or overlay is an object of facts shown in Information.
+The host accepts up to 16 KiB of JSON per metadata object and 2 MiB per resolve.
+
+Give each playlist a stable `key` within the result and each entry a stable `key` within its playlist.
+Keys are nonblank strings of at most 1,024 UTF-8 bytes. Duplicates fail the resolve. Use a persistent source id,
+never a display name or list position. Bookmarks and review marks depend on it. Keep each overlay's `slot`
+stable across entries and renames. Use a qualified decoder id for `handler`.
 
 The request `{"protocol":3,"op":"watch","handler":"acme_runs","settings":{...}}` is sent before every resolve, with the
 resolve's settings, and only to a handler whose manifest says `watches`. It runs while the item is opened, so keep it

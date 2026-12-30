@@ -2,13 +2,12 @@ use foundation::{BookmarkId, ItemId, MediaTime};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// What is reviewed or bookmarked: a video item (`entry: None`) or one entry of a playlist item, by its playlist and entry name.
+/// A video item or one entry of a playlist item, including one no longer available.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BookmarkTarget {
     /// The item.
     pub item: ItemId,
-    /// The playlist entry as `{playlist name}/{entry name}`, the playlist name numbered as its item numbers it; `None`
-    /// for a video item. The entry may have left the playlist since.
+    /// The escaped playlist and entry keys from the content id, or `None` for a video item.
     pub entry: Option<String>,
 }
 

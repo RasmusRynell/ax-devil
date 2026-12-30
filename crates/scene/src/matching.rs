@@ -15,7 +15,7 @@ use crate::MatchBasis;
 
 pub use alignment::{Alignment, Verdict, alignment};
 pub use keys::{CHUNK_KEYS, KeyChunks};
-pub use select::select;
+pub use select::{SelectCursor, select};
 
 /// The frame number a sample is found by and the sample it names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

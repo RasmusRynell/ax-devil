@@ -44,7 +44,8 @@ async fn windows(backend: &Backend) -> [Added; 2] {
             &fixture("cfr_h264_gop10_bf2.mp4"),
             &[NewOverlay {
                 path,
-                label: Some("tracks".into()),
+                label: Some("Objects".into()),
+                slot: Some("tracks".into()),
                 handler: None,
                 options: mot_options(MOT_SIZE),
             }],
@@ -101,7 +102,8 @@ async fn a_task_counts_samples_in_its_session_and_reports_plugin_errors() {
             "lanes": { "lane": "tracks" }, "options": { "out": home.path().join(out) },
         })
         .to_string();
-        let mut lines = request(&backend, "POST", "/api/tasks/derived-count/run", &body).await;
+        let path = "/api/tasks/derived-demo.derived-count/run";
+        let mut lines = request(&backend, "POST", path, &body).await;
         for line in &lines {
             assert_eq!(line.as_object().unwrap().len(), 1, "{line}");
         }

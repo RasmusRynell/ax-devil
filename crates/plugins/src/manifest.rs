@@ -137,7 +137,7 @@ pub enum Handler {
 }
 
 impl Handler {
-    /// The handler id, which selects it (`--handler-type`).
+    /// The handler id local to this manifest.
     pub fn id(&self) -> &str {
         match self {
             Self::Decoder(decoder) => &decoder.id,
@@ -157,12 +157,6 @@ impl Handler {
             Self::Task(_) => "task",
             Self::Command(_) => "command",
         }
-    }
-
-    /// Whether the app selects the handler by its id alone, so no other plugin or built-in may use it. A command is
-    /// named with its plugin's id in front, so its id only has to differ within the plugin.
-    pub(crate) fn claims_id(&self) -> bool {
-        !matches!(self, Self::Command(_))
     }
 
     /// Whether the handler runs the plugin's program, which the manifest must then give a `program` for.
@@ -187,7 +181,7 @@ pub struct DecoderHandler {
     pub description: Option<String>,
     /// The Scene model version the decoder writes.
     pub scene_version: SceneVersion,
-    /// File name endings the decoder reads: lowercase, with the dot; empty means any file.
+    /// File name endings the decoder reads: lowercase, with the dot; empty requires explicit selection.
     pub extensions: Vec<String>,
     /// Live topics or data source keys the decoder guarantees it can decode, ordered by preference (most preferred
     /// first); empty means no topic preference.
@@ -224,7 +218,7 @@ pub struct DerivedLaneHandler {
 /// A playlist resolver the plugin declares.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResolverHandler {
-    /// The handler id, which `playlist <id>` and workspaces name the resolver by.
+    /// The local handler id, qualified by the plugin id when used outside this manifest.
     pub id: String,
     /// What the user reads.
     pub name: String,
@@ -237,6 +231,11 @@ pub struct ResolverHandler {
 }
 
 impl Manifest {
+    /// A handler's host id. Manifest and process protocol ids remain local to the plugin.
+    pub fn qualified(&self, local: &str) -> String {
+        format!("{}.{local}", self.id)
+    }
+
     /// The folder the manifest is in.
     pub fn folder(&self) -> &Path {
         self.path.parent().unwrap_or_else(|| Path::new("."))
@@ -326,6 +325,12 @@ impl Manifest {
             }
         }
         let id = read.id("id")?;
+        if id == "builtin" {
+            return Err(ManifestError::new(
+                "id",
+                "the builtin namespace is reserved",
+            ));
+        }
         let name = read.non_empty("name")?;
         let version = read.non_empty("version")?;
         let protocol = read.number("protocol")?;

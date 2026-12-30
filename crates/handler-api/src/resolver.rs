@@ -36,9 +36,8 @@ pub struct Choice {
 
 /// Turns settings into playlists.
 ///
-/// A playlist's entry names are unique, and so are the overlay labels and slots within an entry: the name is the
-/// identity of an entry, the slot that of a lane. A playlist's name is its identity too, so a resolver returns the
-/// same names in the same order on every run.
+/// Keep playlist and entry keys stable across renames and reordering. Within each entry, overlay
+/// labels and slots must be unique. Use the same slot for the same lane across entries.
 pub trait PlaylistResolver: Send + Sync {
     /// What the host needs to know about the resolver.
     fn spec(&self) -> &ResolverSpec;
@@ -90,7 +89,9 @@ pub struct ResolvedPlaylists {
 /// A resolved playlist: one video per entry.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ResolvedPlaylist {
-    /// What the user reads, and the identity of the playlist among its item's.
+    /// Stable within the item across relabeling, reordering and changes in membership.
+    pub key: String,
+    /// What the user reads.
     pub name: String,
     /// The entries in playlist order.
     pub entries: Vec<ResolvedEntry>,
@@ -105,6 +106,8 @@ pub struct ResolvedPlaylist {
 /// One video and the overlays drawn on it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ResolvedEntry {
+    /// Stable within the playlist. A removed entry's key must never be reassigned to another video.
+    pub key: String,
     /// What the user reads.
     pub name: String,
     /// The video.

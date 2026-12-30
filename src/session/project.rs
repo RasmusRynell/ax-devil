@@ -346,6 +346,7 @@ pub(super) fn item_recipe(label: &str, source: &Source, audience: Audience) -> O
                     ),
                     handler: Some(overlay.handler.clone()),
                     label: Some(overlay.label.clone()),
+                    slot: Some(overlay.slot.clone()),
                     options: overlay.options.clone(),
                 })
                 .collect(),

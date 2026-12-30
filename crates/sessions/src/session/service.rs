@@ -7,7 +7,7 @@ mod jobs;
 mod seats;
 
 use super::{
-    Command, GrantId, Handle, Lease, Overlays, Refusal, Runner, SeatId, SessionState, Spawn,
+    Command, GrantId, Handle, Lease, Overlays, Refusal, Runner, Seat, SeatId, SessionState, Spawn,
     Ticket, View,
     handle::{Entry, StreamLease},
     roster::{Identity, Presence, RosterEntry, build},
@@ -85,6 +85,26 @@ pub(super) struct Live {
     streams: BTreeMap<GrantId, watch::Sender<Authority>>,
 }
 
+/// True if any roster-visible seat field (`kind`, `mode`, `present`, or seat membership) changed between two
+/// snapshots. Skips rebuilding N heap-allocated roster strings on view/viewport/doc updates.
+fn roster_seats_changed(
+    before: &Arc<BTreeMap<SeatId, Seat>>,
+    after: &Arc<BTreeMap<SeatId, Seat>>,
+) -> bool {
+    if Arc::ptr_eq(before, after) {
+        return false;
+    }
+    if before.len() != after.len() {
+        return true;
+    }
+    before
+        .iter()
+        .zip(after.iter())
+        .any(|((id_a, a), (id_b, b))| {
+            id_a != id_b || a.kind != b.kind || a.mode() != b.mode() || a.present != b.present
+        })
+}
+
 /// Applies `input` in place when `state` is uniquely owned and `input` only mutates tickets/grants; otherwise falls
 /// back to [`transition`] and replaces `*state`. Returns `(visibly_changed, effects)`.
 fn apply_to(state: &mut Arc<SessionState>, input: Input) -> Result<(bool, Effects), Refusal> {
@@ -119,6 +139,7 @@ impl Live {
             Input::Release { grant } => Some(*grant),
             _ => None,
         };
+        let prev_seats = Arc::clone(&self.state.seats);
         let (changed, effects) = apply_to(&mut self.state, input)?;
         let Effects {
             spawn,
@@ -173,7 +194,9 @@ impl Live {
         }
         if changed {
             self.tx.send_replace(Arc::clone(&self.state));
-            self.publish_roster();
+            if roster_seats_changed(&prev_seats, &self.state.seats) {
+                self.publish_roster();
+            }
         }
         Ok(Applied { outcome, stream })
     }

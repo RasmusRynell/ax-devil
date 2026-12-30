@@ -1,18 +1,21 @@
 import { describe, expect, it } from "vite-plus/test";
+import { TextAtlas } from "./atlas";
 import { OverlayPainter, type LaneDrawing } from "./painter";
 import { LaneQuads } from "../present";
 
 /** Simulate allocation and draw failures and observe the state left for the next lane. */
 function recordingContext() {
+  let textureUnit: unknown;
   const state = {
     failure: "",
     enabled: new Set<unknown>(),
     framebuffer: null as unknown,
+    textures: new Map<unknown, unknown>(),
     writes: [true, true, true, true],
     targets: new Set<unknown>(),
   };
   const gl = new Proxy(
-    { drawingBufferWidth: 100, drawingBufferHeight: 100 },
+    { drawingBufferWidth: 100, drawingBufferHeight: 100, TEXTURE0: 0 },
     {
       get(target, name: string) {
         if (name in target) return target[name as keyof typeof target];
@@ -35,6 +38,8 @@ function recordingContext() {
           if (name === "enable") state.enabled.add(args[0]);
           if (name === "disable") state.enabled.delete(args[0]);
           if (name === "bindFramebuffer") state.framebuffer = args[1];
+          if (name === "activeTexture") textureUnit = args[0];
+          if (name === "bindTexture") state.textures.set(textureUnit, args[1]);
           if (name === "colorMask") state.writes = args.map(Boolean);
           return name.startsWith("get") ? true : {};
         };
@@ -86,4 +91,30 @@ describe("OverlayPainter", () => {
       expect(state.enabled.size).toBe(0);
     },
   );
+
+  it("restores the atlas texture binding on sync even when no new glyphs need uploading", () => {
+    const { gl, state } = recordingContext();
+    const painter = new OverlayPainter(gl);
+    const atlas = new TextAtlas(
+      {
+        metrics: () => ({ ascent: 8, descent: 2, capHeight: 7, lineHeight: 10 }),
+        measure: () => ({ advance: 5, left: 0, top: -8, right: 5, bottom: 2 }),
+        draw: () => undefined,
+        read: (_x, _y, w, h) => new Uint8Array(w * h),
+        clear: () => undefined,
+      },
+      64,
+    );
+    atlas.glyph(atlas.font("", 10, 0), 65);
+    painter.sync(atlas);
+    const unit = gl.TEXTURE0 + 3;
+    const page = state.textures.get(unit);
+    expect(state.targets.has(page)).toBe(true);
+    gl.activeTexture(unit);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.activeTexture(gl.TEXTURE0);
+
+    painter.sync(atlas);
+    expect(state.textures.get(unit)).toBe(page);
+  });
 });

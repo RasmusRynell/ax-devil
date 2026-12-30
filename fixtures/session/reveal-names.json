@@ -124,7 +124,8 @@
                       "height": 48,
                       "width": 64
                     },
-                    "path": "/data/v/GT.txt"
+                    "path": "/data/v/GT.txt",
+                    "slot": "GT"
                   }
                 ],
                 "path": "/data/v/v.mp4",

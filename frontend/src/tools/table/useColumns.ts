@@ -125,11 +125,11 @@ export function useColumns<Row>(
     [scroller, remembered],
   );
 
-  // After every render: the rows in view may have changed what the columns need.
+  // Re-measure only when columns or rows change; avoids 60Hz layout work during unrelated parent re-renders.
   useLayoutEffect(() => {
     current.current = { columns, rows };
     refit();
-  });
+  }, [columns, rows, refit]);
   // The room changes with the table's size (the window or its zoom), the scroller's (a scrollbar appearing) or the
   // header's (a font size); the faces change when a font finishes loading.
   useLayoutEffect(() => {

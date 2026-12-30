@@ -180,6 +180,21 @@ fn samples_are_sorted_by_key_and_a_repeated_key_keeps_the_last_record() {
                 timeout: None,
             },
         };
+        if basis == MatchBasis::Frame {
+            let placement = crate::Placement::new(
+                &keys,
+                track.coverage(),
+                &timeline,
+                &policy,
+                &CancelToken::new(),
+            )
+            .unwrap();
+            assert_eq!(placement.bounds(&[[0, 0]]), Some((3, 3)));
+            assert_eq!(placement.bounds(&[[0, 0], [2, 2]]), Some((0, 3)));
+            let spans = placement.spans(&[[0, 0], [2, 2]]);
+            assert_eq!(placement.presence(&spans, 4), [[0, 0], [3, 3]]);
+            assert_eq!(placement.spans(&[[0, 2]]), [[0, 0], [2, 3]]);
+        }
         (0..4)
             .map(|frame| {
                 let id = timeline.frame(frame).expect("frame");

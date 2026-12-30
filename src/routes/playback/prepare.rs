@@ -110,6 +110,7 @@ mod tests {
             ),
             overlays: vec![OverlayRecipe {
                 label: "times".into(),
+                slot: "timestamps".into(),
                 path: HostPath::new(&file),
                 handler: decoder.spec().id.clone(),
                 options: Default::default(),

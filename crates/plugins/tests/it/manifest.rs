@@ -237,9 +237,12 @@ fn a_plugin_provides_decoders_and_resolvers_skips_unknown_kinds_and_refuses_a_ha
         .collect();
     assert_eq!(
         decoders,
-        [("acme", None), ("acme_times", Some("ACME timestamps"))]
+        [
+            ("acme.acme", None),
+            ("acme.acme_times", Some("ACME timestamps"))
+        ]
     );
-    assert_eq!(plugin.resolvers[0].spec().id, "acme_runs");
+    assert_eq!(plugin.resolvers[0].spec().id, "acme.acme_runs");
     let skipped: Vec<_> = plugin
         .skipped
         .iter()

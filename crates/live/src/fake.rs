@@ -220,7 +220,7 @@ impl Connector for FakeConnector {
 }
 
 /// A codec for units that are one byte: the luma of a 2x2 picture. A unit without a byte cannot be decoded. A unit of
-/// two bytes (see [`held_back`]) is a picture the codec keeps until the next unit, as one reordering frames does.
+/// two bytes (see [`held_back`]) waits for the next two-byte unit, so other pictures can pass it.
 #[derive(Default)]
 struct FakeCodec {
     held: Option<(u8, FrameId)>,
@@ -233,15 +233,13 @@ impl UnitDecoder for FakeCodec {
         id: FrameId,
     ) -> Pin<Box<dyn Future<Output = Decoded> + Send + 'a>> {
         Box::pin(async move {
-            let (unit, id) = match (unit.len(), self.held.take()) {
-                (2, held) => {
-                    self.held = Some((unit[0], id));
-                    match held {
-                        Some((luma, id)) => (Bytes::from(vec![luma]), id),
-                        None => return Ok(None),
-                    }
-                }
-                (_, _) => (unit, id),
+            let (unit, id) = if unit.len() == 2 {
+                let Some((luma, held)) = self.held.replace((unit[0], id)) else {
+                    return Ok(None);
+                };
+                (Bytes::from(vec![luma]), held)
+            } else {
+                (unit, id)
             };
             if unit.is_empty() {
                 return Err(FrameFailure {
@@ -281,7 +279,7 @@ pub(crate) fn damaged(epoch: u32, capture_us: i64) -> AccessUnit {
     }
 }
 
-/// Like [`unit`], but its picture comes out of the decoder with the next unit, under its own id.
+/// Like [`unit`], but its picture comes out with the next held unit, under its original id.
 #[cfg(test)]
 pub(crate) fn held_back(epoch: u32, capture_us: i64, luma: u8) -> AccessUnit {
     AccessUnit {

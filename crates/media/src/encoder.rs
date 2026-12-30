@@ -299,6 +299,8 @@ pub fn optional_openh264() -> bool {
 struct Mp4 {
     output: Output,
     encoder: encoder::Video,
+    /// Scratch YUV420P frame reused across `write` calls via `av_frame_make_writable`.
+    picture: frame::Video,
     stream_time_base: Rational,
     /// Durations of the pictures sent and not yet returned as packets, in order: with no B-frames packets come out
     /// in the order pictures went in.
@@ -369,9 +371,11 @@ impl Mp4 {
         let stream_time_base = output
             .stream(0)
             .map_or(TIME_BASE, |stream| stream.time_base());
+        let picture = frame::Video::new(Pixel::YUV420P, opened.width(), opened.height());
         Ok(Self {
             output,
             encoder: opened,
+            picture,
             stream_time_base,
             durations: VecDeque::new(),
             first_pts: None,
@@ -385,14 +389,13 @@ impl Mp4 {
         pts_us: i64,
         dur_us: i64,
     ) -> Result<(), Error> {
-        let mut picture =
-            frame::Video::new(Pixel::YUV420P, self.encoder.width(), self.encoder.height());
+        crate::ffi::make_writable(&mut self.picture)?;
         for (index, (source, stride, width, height)) in planes.into_iter().enumerate() {
-            copy_plane(&mut picture, index, (source, stride), (width, height))?;
+            copy_plane(&mut self.picture, index, (source, stride), (width, height))?;
         }
         let first = *self.first_pts.get_or_insert(pts_us);
-        picture.set_pts(Some(pts_us - first));
-        self.encoder.send_frame(&picture)?;
+        self.picture.set_pts(Some(pts_us - first));
+        self.encoder.send_frame(&self.picture)?;
         self.last_pts = Some(pts_us);
         self.durations.push_back(dur_us);
         self.drain()

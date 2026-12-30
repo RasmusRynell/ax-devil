@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "favorites": [
+    {
+      "id": "lobby",
+      "name": "Lobby",
+      "launch": {
+        "kind": "live",
+        "host": "$CAMERA",
+        "password": "$PASSWORD",
+        "overlay": { "mode": "mqtt", "broker": { "host": "broker", "password": "$MQTT" } },
+        "kept_datahub": { "topic": "events", "channel": 2 }
+      }
+    },
+    {
+      "id": "tracks",
+      "name": "Count vehicles",
+      "launch": {
+        "kind": "plugin",
+        "command": "missing.count",
+        "lanes": { "input": "ground-truth" },
+        "options": { "class": "car" }
+      }
+    },
+    {
+      "id": "playlist",
+      "name": "Runs",
+      "launch": { "kind": "playlist", "resolver": "python-runs.python-runs", "settings": { "runs": ["a"] } }
+    },
+    {
+      "id": "clip",
+      "name": "Clip",
+      "launch": {
+        "kind": "video",
+        "path": "clip.mp4",
+        "overlays": [
+          { "path": "gt.txt", "slot": "ground-truth", "label": "Truth", "decoder": "builtin.MOT_FILE", "options": {} }
+        ]
+      }
+    }
+  ]
+}

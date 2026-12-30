@@ -26,21 +26,22 @@ fn playlist_of(item: &WorkspaceItem, entries: &[(&str, bool)]) -> crate::Content
             metadata: Default::default(),
         })
         .collect();
-    crate::Content::Playlist(crate::PlaylistContent {
-        id: crate::ContentId::of_item(&item.id),
-        item_id: item.id,
-        display_name: "P".into(),
-        playlists: vec![crate::PlaylistSpan {
+    let count = entries.len();
+    crate::Content::Playlist(crate::PlaylistContent::from_parts(
+        crate::ContentId::of_item(&item.id),
+        item.id,
+        "P".into(),
+        entries,
+        vec![crate::PlaylistSpan {
             id: crate::ContentId::of_playlist(&item.id, "P"),
             name: "P".into(),
-            entries: entries.len(),
+            entries: count,
             matches: None,
             sequence_groups: None,
             metadata: Default::default(),
         }],
-        entries,
-        warnings: Vec::new(),
-    })
+        Vec::new(),
+    ))
 }
 
 #[test]

@@ -248,8 +248,7 @@ impl LiveViewer {
                 .extend(lane.take_gap().map(MediaTime::as_us));
             return Some(Update::Events(Box::new(events?)));
         };
-        // A decoder that holds pictures back answers a unit with an earlier picture: the lane matches that one's own
-        // id, not the unit's.
+        // The delivery id belongs to both the map and the picture. Capture time selects the overlay.
         let id = frame.id();
         self.shown = Some((Arc::clone(snapshot), id.sequence_id));
         let out = Some(lane.release(id, snapshot, &self.policy));

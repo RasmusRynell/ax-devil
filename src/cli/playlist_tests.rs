@@ -93,7 +93,7 @@ fn an_installed_resolver_is_a_playlist_subcommand_with_its_settings_as_arguments
     let Some(Command::Playlist { resolver, settings }) = cli.command else {
         panic!("a playlist command opens a playlist");
     };
-    assert_eq!(resolver, "python-runs");
+    assert_eq!(resolver, "python-runs.python-runs");
     assert_eq!(
         Value::Object(settings),
         json!({ "root": root, "runs": ["a", "b"] })
@@ -102,6 +102,8 @@ fn an_installed_resolver_is_a_playlist_subcommand_with_its_settings_as_arguments
     // A required decoder-options setting needs no flag: a decoder without options has none to give.
     let folder = tempfile::tempdir().unwrap();
     let mut manifest: Value = serde_json::from_slice(&std::fs::read(&manifest).unwrap()).unwrap();
+    // A plugin can share a local name with a built-in. Only the two qualified commands remain.
+    manifest["handlers"][0]["id"] = json!("mot_challenge");
     manifest["handlers"][0]["settings"]
         .as_array_mut()
         .unwrap()
@@ -121,15 +123,21 @@ fn an_installed_resolver_is_a_playlist_subcommand_with_its_settings_as_arguments
             .iter()
             .map(|resolver| Arc::clone(resolver) as Arc<dyn handler_api::PlaylistResolver>),
     );
+    let open = |name| args::try_parse_from(&handlers, ["ax-devil", "playlist", name, &root]);
+    assert!(open("mot_challenge").is_err());
+    assert!(matches!(open("builtin.mot_challenge").unwrap().command,
+        Some(Command::Playlist { resolver, .. }) if resolver == "mot_challenge"));
+
+    let qualified = "python-runs.mot_challenge";
     let args = [
         "ax-devil",
         "--config",
         "global.json",
         "playlist",
-        "python-runs",
+        qualified,
         &root,
         "--decoder",
-        "CVAT",
+        "builtin.CVAT",
         "--local-config",
         "plugin-value",
     ];
@@ -143,11 +151,13 @@ fn an_installed_resolver_is_a_playlist_subcommand_with_its_settings_as_arguments
         let Source::Playlist(recipe) = &opened[0].recipe.source else {
             panic!("expected an installed playlist");
         };
+        assert_eq!(recipe.resolver, qualified);
+        assert_eq!(recipe.settings["decoder"], "CVAT");
         assert_eq!(recipe.settings["local_config"], "plugin-value");
         assert_eq!(recipe.settings["options"], json!({}));
     }
 
-    let help = args::try_parse_from(&handlers, ["ax-devil", "playlist", "python-runs", "--help"])
+    let help = args::try_parse_from(&handlers, ["ax-devil", "playlist", qualified, "--help"])
         .err()
         .expect("resolver help");
     assert_eq!(help.kind(), clap::error::ErrorKind::DisplayHelp);

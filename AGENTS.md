@@ -15,11 +15,11 @@ Work out from the request which of two people you are helping; it decides what t
 Plugins belong to both. A plugin for the user's own data is a separate package outside this repository. A plugin
 shipped with ax-devil is development.
 
-## Pre-Release Priority
+## Compatibility
 
-- Optimize for the current code working correctly.
-- Remove unused behavior and unsupported config shapes instead of carrying extra branches.
-- Keep names, docs, comments, and tests aligned when shared terminology changes.
+Before changing a saved format, identity, CLI, link or plugin contract, read
+[release compatibility](docs/architecture/overview.md#release-compatibility). Remove obsolete internals and
+never-released shapes freely. Preserve the meaning of released inputs.
 
 ## Agent Skills
 

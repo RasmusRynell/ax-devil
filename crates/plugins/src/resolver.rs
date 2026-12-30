@@ -27,7 +27,7 @@ impl PluginResolver {
     /// The resolver for `handler`, which `program`'s plugin declares.
     pub fn new(program: Arc<Program>, handler: &ResolverHandler) -> Self {
         let spec = ResolverSpec {
-            id: handler.id.clone(),
+            id: program.manifest().qualified(&handler.id),
             plugin: program.manifest().id.clone(),
             name: handler.name.clone(),
             description: handler.description.clone(),
@@ -106,7 +106,7 @@ impl PlaylistResolver for PluginResolver {
         let request = json!({
             "protocol": PROTOCOL,
             "op": "scan",
-            "handler": self.spec.id,
+            "handler": handler_api::id::local(&self.spec.id),
             "field": field,
             "settings": settings.declared(),
         });
@@ -125,7 +125,7 @@ impl PlaylistResolver for PluginResolver {
         let request = json!({
             "protocol": PROTOCOL,
             "op": "watch",
-            "handler": self.spec.id,
+            "handler": handler_api::id::local(&self.spec.id),
             "settings": settings.declared(),
         });
         let mut collected = Collected::new(Op::Watch);
@@ -151,7 +151,7 @@ impl PlaylistResolver for PluginResolver {
         let request = json!({
             "protocol": PROTOCOL,
             "op": "resolve",
-            "handler": self.spec.id,
+            "handler": handler_api::id::local(&self.spec.id),
             "settings": settings.declared(),
         });
         self.call(Op::Resolve(&self.spec.name), &request, cancel)

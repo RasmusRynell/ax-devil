@@ -231,10 +231,10 @@ export function VideoCanvas({
     ask(next);
   };
 
+  live.current = { objectDetails, onViewport, onHover, onSelect, onDrawn };
   useEffect(() => {
-    live.current = { objectDetails, onViewport, onHover, onSelect, onDrawn };
     hover();
-  });
+  }, [objectDetails]);
   useEffect(() => {
     shown.current = viewport;
     renderer.current?.setViewport(viewport);

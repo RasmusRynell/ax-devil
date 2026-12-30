@@ -1,15 +1,16 @@
 import { apiFetch } from "../client/api";
 import type { ErrorWire, ItemState } from "../generated/api";
+import type { LaneFrame } from "../lanes/contract";
+import { laneNames } from "./viewer";
 import {
   allSceneSources,
-  extractEntities,
-  sceneSourceFor,
+  sceneSource,
   subscribeSceneSources,
-  type BusEntity,
   type SceneSource,
 } from "../viewer/sceneSources";
 import {
   PluginRefusal,
+  type BusEntity,
   type EntitySnapshotResult,
   type PluginSource,
   type Refusal,
@@ -46,46 +47,42 @@ export async function readErrorReason(response: Response): Promise<string> {
 
 /** Lists resolved workspace media sources (live cameras and videos) without paths or credentials. */
 export function listWorkspaceSources(items: readonly ItemState[]): PluginSource[] {
-  const openByItem = new Map<string, SceneSource>();
-  for (const src of allSceneSources()) {
-    if (!openByItem.has(src.item)) openByItem.set(src.item, src);
+  const open = new Map<string, SceneSource[]>();
+  for (const source of allSceneSources()) {
+    const group = open.get(source.item) ?? [];
+    group.push(source);
+    open.set(source.item, group);
   }
   const out: PluginSource[] = [];
   for (const item of items) {
     if (item.resolution.status !== "Resolved") continue;
     const { content } = item.resolution;
-    const openSrc = openByItem.get(item.id);
-    if (content.kind === "LiveVideo") {
-      out.push({
-        item: item.id,
-        entry: item.id,
-        label: item.label,
-        kind: "live",
-        open: openSrc !== undefined,
-        lanes: openSrc
-          ? openSrc.lanes()
-          : [{ slot: content.slot, label: content.lanes[0] ?? "Live" }],
-      });
-    } else if (content.kind === "SeekableVideo") {
-      out.push({
-        item: item.id,
-        entry: content.entry.id,
-        label: item.label,
-        kind: "video",
-        open: openSrc !== undefined,
-        lanes: openSrc ? openSrc.lanes() : [],
-      });
-    } else if (content.kind === "Playlist") {
-      const entry = openSrc?.entry ?? content.entries[0]?.id;
+    const kind = content.kind === "LiveVideo" ? "live" : "video";
+    const shared = { item: item.id, label: item.label, kind } as const;
+    const views = open.get(item.id);
+    if (views) {
+      for (const source of views) {
+        out.push({
+          ...shared,
+          entry: source.entry,
+          viewer: source.viewer,
+          open: true,
+          lanes: laneNames(source),
+        });
+      }
+    } else {
+      const entry =
+        content.kind === "LiveVideo"
+          ? item.id
+          : content.kind === "SeekableVideo"
+            ? content.entry.id
+            : content.entries[0]?.id;
       if (!entry) continue;
-      out.push({
-        item: item.id,
-        entry,
-        label: item.label,
-        kind: "video",
-        open: openSrc !== undefined,
-        lanes: openSrc ? openSrc.lanes() : [],
-      });
+      const lanes =
+        content.kind === "LiveVideo"
+          ? [{ slot: content.slot, label: content.lanes[0] ?? "Live" }]
+          : [];
+      out.push({ ...shared, entry, viewer: null, open: false, lanes });
     }
   }
   return out;
@@ -104,20 +101,26 @@ function snapshotQuery(
     throw new PluginRefusal("not_found", `No resolved source ${itemId}`);
   }
   const { content } = found.resolution;
-  let target: string | undefined;
-  if (content.kind === "Playlist") {
-    const openEntry = sceneSourceFor(itemId)?.entry;
-    target = entry
-      ? content.entries.find(({ id }) => id === entry)?.id
-      : (content.entries.find(({ id }) => id === openEntry)?.id ?? content.entries[0]?.id);
-  } else {
-    target = content.kind === "LiveVideo" ? itemId : content.entry.id;
-    if (entry !== undefined && entry !== target) {
-      throw new PluginRefusal("not_found", `No entry ${entry} in source ${itemId}`);
+  let id: string | undefined;
+  if (content.kind === "LiveVideo") id = itemId;
+  else if (content.kind === "SeekableVideo") id = content.entry.id;
+  else {
+    if (entry === undefined) {
+      const open = new Set(
+        allSceneSources()
+          .filter((s) => s.item === itemId)
+          .map((s) => s.entry),
+      );
+      if (open.size > 1)
+        throw new PluginRefusal("invalid", "Choose an entry when several are open");
+      entry = open.values().next().value ?? content.entries[0]?.id;
     }
+    id = content.entries.find((candidate) => candidate.id === entry)?.id;
   }
-  if (!target) throw new PluginRefusal("not_found", "No entry available for this source");
-  return new URLSearchParams({ session: sessionId, entry: target });
+  if (!id || (entry !== undefined && entry !== id)) {
+    throw new PluginRefusal("not_found", `No such entry in source ${itemId}`);
+  }
+  return new URLSearchParams({ session: sessionId, entry: id });
 }
 
 /** Fetches a JPEG snapshot for a resolved workspace media source, validating `entry` when given. */
@@ -162,57 +165,78 @@ export async function fetchEntitySnapshot(
   return { bytes, mime, timestampUs };
 }
 
-/** Subscribes to currently presented entities for a set of `(item, slot)` workspace sources. */
+/** Reads every entity with a finite bounding box from `frame`'s columnar SampleView. */
+function extractEntities(frame: LaneFrame | undefined): BusEntity[] {
+  if (!frame) return [];
+  const { columns } = frame;
+  const { rows, entityId, classId, box, score, confidence, strings } = columns;
+  const out: BusEntity[] = [];
+  for (let i = 0; i < rows; i++) {
+    const base = i * 4;
+    const left = box[base];
+    const top = box[base + 1];
+    const right = box[base + 2];
+    const bottom = box[base + 3];
+    if (
+      !Number.isFinite(left) ||
+      !Number.isFinite(top) ||
+      !Number.isFinite(right) ||
+      !Number.isFinite(bottom)
+    )
+      continue;
+    const rawId = entityId[i];
+    const id = rawId >= 0 ? strings.string(rawId) : String(i);
+    const rawClass = classId[i];
+    const className = rawClass >= 0 ? strings.string(rawClass) : null;
+    const s = score[i];
+    const c = confidence[i];
+    out.push({
+      id,
+      className,
+      box: [left, top, right, bottom],
+      score: Number.isFinite(s) ? s : null,
+      confidence: Number.isFinite(c) ? c : null,
+    });
+  }
+  return out;
+}
+
+/** Each subscription stays pinned to its original viewer, entry and lane. */
 export function watchSceneSources(
   targets: readonly SceneWatchTarget[],
-  onScene: (item: string, slot: string, entities: readonly BusEntity[]) => void,
-  onSnapshots?: (item: string, revision: number) => void,
+  onScene: (target: SceneWatchTarget, entities: readonly BusEntity[]) => void,
+  onSnapshots?: (target: SceneWatchTarget, revision: number) => void,
 ): () => void {
-  const slotsByItem = new Map<string, string[]>();
-  for (const { item, slot } of targets) {
-    const list = slotsByItem.get(item) ?? [];
-    list.push(slot);
-    slotsByItem.set(item, list);
-  }
-  const attached = new Map<string, { src: SceneSource; unsub: () => void }>();
-  const emit = (item: string, src: SceneSource | undefined) => {
-    for (const slot of slotsByItem.get(item) ?? []) {
-      onScene(item, slot, src ? extractEntities(src.shownBySlot(slot)) : []);
-    }
-  };
+  const watches = targets.map(({ viewer, item, entry, slot }) => {
+    const target = { viewer, item, entry, slot };
+    let attached: SceneSource | null | undefined;
+    let stop = () => {};
+    const sync = () => {
+      const source = sceneSource(viewer);
+      const current = source?.item === item && source.entry === entry ? source : null;
+      if (attached === current) return;
+      stop();
+      attached = current;
+      const emit = () => onScene({ ...target }, extractEntities(current?.shownBySlot(slot)));
+      const stopShown = current?.subscribeShown(emit);
+      const stopSnapshots =
+        onSnapshots &&
+        current?.subscribeSnapshots?.((revision) => onSnapshots({ ...target }, revision));
+      stop = () => {
+        stopShown?.();
+        stopSnapshots?.();
+      };
+      emit();
+    };
+    return { sync, dispose: () => stop() };
+  });
   const sync = () => {
-    for (const [item] of slotsByItem) {
-      const current = sceneSourceFor(item);
-      const prev = attached.get(item);
-      if (prev && prev.src === current) continue;
-      if (prev) {
-        prev.unsub();
-        attached.delete(item);
-      }
-      if (current) {
-        const unsubShown = current.subscribeShown(() => emit(item, current));
-        const unsubSnaps =
-          onSnapshots && current.subscribeSnapshots
-            ? current.subscribeSnapshots((revision) => onSnapshots(item, revision))
-            : undefined;
-        attached.set(item, {
-          src: current,
-          unsub: () => {
-            unsubShown();
-            unsubSnaps?.();
-          },
-        });
-        emit(item, current);
-      } else {
-        emit(item, undefined);
-      }
-    }
+    for (const watch of watches) watch.sync();
   };
-  const unsubRegistry = subscribeSceneSources(sync);
+  const unsubscribe = subscribeSceneSources(sync);
   sync();
   return () => {
-    unsubRegistry();
-    for (const { unsub } of attached.values()) unsub();
-    attached.clear();
+    unsubscribe();
+    for (const watch of watches) watch.dispose();
   };
 }

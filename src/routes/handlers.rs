@@ -9,8 +9,7 @@ use axum::{Json, extract::State, http::StatusCode};
 use foundation::UserError;
 use std::collections::HashMap;
 
-/// A refused request: the status and `error` as the host sees it. The routes that use it need the `Files` grant, so
-/// the caller may read the host's paths and reasons.
+/// A refusal for Owner routes, including the host's paths and reasons.
 pub(super) fn refuse(status: StatusCode, error: &UserError) -> Failure {
     (status, Json(api_types::project(error, Audience::HOST)))
 }
@@ -51,8 +50,10 @@ pub(crate) async fn get_handlers(State(state): State<AppState>) -> Json<Handlers
             id: spec.id.clone(),
             display_name: spec.name.clone(),
             description: spec.description.clone(),
-            plugin: names
-                .get(spec.plugin.as_str())
+            plugin: spec
+                .id
+                .split_once('.')
+                .and_then(|(provider, _)| names.get(provider))
                 .map(|name| (*name).to_owned()),
             fields: spec.form.fields.clone(),
         }
@@ -78,7 +79,6 @@ mod tests {
     use axum::{body::Body, http::Request};
     use handlers::Handlers;
     use serde_json::{Value, json};
-    use std::path::Path;
 
     fn row<'a>(rows: &'a Value, key: &str, id: &str) -> &'a Value {
         rows.as_array()
@@ -91,10 +91,19 @@ mod tests {
     #[tokio::test]
     async fn handlers_list_decoder_descriptions_resolver_forms_and_installed_providers() {
         let test = TestApp::over(|folder| {
-            Plugins::new(Ok(folder.join("plugins.json")), Handlers::built_in())
+            // An installed plugin can share a built-in resolver's name without providing it.
+            let manifest = json!({
+                "manifest": 2, "protocol": 3, "id": "folder_pair", "name": "Custom pairs",
+                "version": "1", "program": ["python3"], "handlers": [{
+                    "kind": "playlist_resolver", "id": "pairs", "name": "Pairs", "description": "Custom pairs"
+                }]
+            });
+            let file = folder.join("ax-devil-plugin.json");
+            std::fs::write(&file, manifest.to_string()).unwrap();
+            let plugins = Plugins::new(Ok(folder.join("plugins.json")), Handlers::built_in());
+            plugins.install(&file).unwrap();
+            plugins
         });
-        let plugin = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/plugins/information");
-        test.state.plugins.install(Path::new(plugin)).unwrap();
         let request = Request::builder()
             .uri("/api/handlers")
             .body(Body::empty())
@@ -112,7 +121,7 @@ mod tests {
         assert!(decoder("MOT_FILE").get("description").is_none());
 
         let resolver = |id| row(&info["resolvers"], "id", id);
-        assert_eq!(resolver("information")["plugin"], "Information fixture");
+        assert_eq!(resolver("folder_pair.pairs")["plugin"], "Custom pairs");
         let mot = resolver("mot_challenge");
         let pair = resolver("folder_pair");
         assert!(mot.get("plugin").is_none() && pair.get("plugin").is_none());
@@ -158,10 +167,10 @@ mod tests {
             "ADF_V1_CONSOLIDATED",
             "ADF_V1_OBJECT_SNAPSHOT",
         ] {
-            assert_eq!(providers(handler), ["adf-v1"], "{handler}");
+            assert_eq!(providers(handler), ["builtin.adf-v1"], "{handler}");
         }
         for handler in ["ADF_BETA_FRAME", "ADF_BETA_CONSOLIDATED"] {
-            assert_eq!(providers(handler), ["adf-v1-beta"], "{handler}");
+            assert_eq!(providers(handler), ["builtin.adf-v1-beta"], "{handler}");
         }
     }
 }

@@ -195,7 +195,12 @@ impl VideoTask {
     /// Publishes the unit's place in time with the picture it decodes to, if any. Every unit is published, so the
     /// Events list does not depend on pictures: not on a viewer being unpaused, nor on the unit being decodable.
     async fn show(&mut self, id: FrameId, unit: AccessUnit) {
-        let frame = self.decode(id, unit).await.map(SharedFrame::new);
+        // The gate releases in order, but a decoder can return an earlier unit's picture. The client
+        // retires maps by delivery id. Match the picture by its own capture time even after renumbering.
+        let frame = self
+            .decode(id, unit)
+            .await
+            .map(|picture| SharedFrame::new(picture.with_sequence_id(id.sequence_id)));
         if let Some(picture) = &frame {
             self.shared.picture.send_replace(Some(picture.clone()));
         }

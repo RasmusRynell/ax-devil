@@ -4,7 +4,6 @@ use std::{sync::Arc, sync::atomic::Ordering, time::Duration};
 
 use api_types::live::{LiveFeedStatus, LiveReason, LiveStatusWire};
 use camera::{CameraError, ErrorKind, Status};
-use foundation::MediaTime;
 use handlers::Handlers;
 use overlays::NONE_CELL;
 use scene_store::Admission;
@@ -15,6 +14,7 @@ mod admission;
 mod alternatives;
 mod gate;
 mod latest;
+mod matching;
 mod pause;
 mod picture;
 mod retry;
@@ -22,8 +22,8 @@ mod retry;
 use super::{
     LiveSources, LiveViewer, Shown, Update,
     fake::{
-        FakeConnector, Hold, TestDecoder, content, doc, held_back, matching, mqtt,
-        mqtt_with_handler, rtsp, unit,
+        FakeConnector, Hold, TestDecoder, content, doc, matching, mqtt, mqtt_with_handler, rtsp,
+        unit,
     },
     feed::Feed,
     source::Spec,
@@ -104,70 +104,6 @@ fn lost() -> Status {
         error: CameraError::fake(ErrorKind::Lost, ""),
         next_in: Duration::from_millis(250),
     }
-}
-
-#[tokio::test]
-async fn a_frame_is_paired_with_the_overlay_sample_of_its_capture_time() {
-    let rig = rig();
-    let mut viewer = rig.open(&content("cam", rtsp())).await;
-    let video = rig.fake.videos()[0].clone();
-    let docs = video.docs.clone().expect("metadata was asked for");
-    video.status.send(Status::Live { epoch: 1 }).unwrap();
-
-    // The frame at 1 ms waits for the overlay to pass it, and gets the sample at 1 ms with its item.
-    delivering(&mut viewer, &docs, doc(1, "1000")).await;
-    video.units.send(unit(1, Some(1_000), 20)).await.unwrap();
-    docs.send(doc(1, "2000")).await.unwrap();
-    let shown = frame(&mut viewer).await;
-    let out = shown.out.as_ref().unwrap();
-    assert_eq!((luma(&shown), out.map.samples.clone()), (20, vec![0]));
-    assert_eq!(out.items.len(), 1);
-    assert_eq!(shown.frame.id().timestamp, MediaTime(1_000));
-    assert_eq!(
-        shown.frame.id().sequence_id,
-        1,
-        "the first picture shown is frame 1"
-    );
-    assert_eq!(out.map.first, shown.frame.id().sequence_id);
-
-    // Only the sample the viewer was sent can be inspected, not another one of the same snapshot.
-    let revision = viewer.lane_ready().unwrap().data_revision;
-    assert!(viewer.inspect_target(0, revision, 0).is_some());
-    assert!(viewer.inspect_target(0, revision, 1).is_none());
-
-    // A frame far from every sample has no cell.
-    video.units.send(unit(1, Some(500_000), 21)).await.unwrap();
-    docs.send(doc(1, "600000 empty")).await.unwrap();
-    docs.send(doc(1, "700000")).await.unwrap();
-    let shown = frame(&mut viewer).await;
-    assert_eq!(
-        (luma(&shown), shown.out.unwrap().map.samples),
-        (21, vec![NONE_CELL])
-    );
-}
-
-#[tokio::test]
-async fn a_picture_a_decoder_held_back_is_paired_with_its_own_overlay_sample() {
-    let rig = rig();
-    let mut viewer = rig.open(&content("cam", rtsp())).await;
-    let video = rig.fake.videos()[0].clone();
-    let docs = video.docs.clone().expect("metadata was asked for");
-    video.status.send(Status::Live { epoch: 1 }).unwrap();
-
-    // The picture of the unit at 1 ms comes out with the unit at 5 ms, which has a sample of its own.
-    delivering(&mut viewer, &docs, doc(1, "1000")).await;
-    video.units.send(held_back(1, 1_000, 20)).await.unwrap();
-    video.units.send(held_back(1, 5_000, 21)).await.unwrap();
-    for time in ["5000", "9000"] {
-        docs.send(doc(1, time)).await.unwrap();
-    }
-    let shown = frame(&mut viewer).await;
-    let out = shown.out.as_ref().unwrap();
-    assert_eq!(shown.frame.id().timestamp, MediaTime(1_000));
-    assert_eq!((luma(&shown), out.map.samples.clone()), (20, vec![0]));
-    assert_eq!(out.map.first, shown.frame.id().sequence_id);
-    let revision = viewer.lane_ready().unwrap().data_revision;
-    assert!(viewer.inspect_target(0, revision, 0).is_some());
 }
 
 #[tokio::test]

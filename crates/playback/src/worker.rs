@@ -181,7 +181,7 @@ impl Source {
         covered: &mut RangeInclusive<u64>,
     ) {
         if worker.decoder.is_none() {
-            let threads = decode_threads(self.cores(), self.cache.sources_open());
+            let threads = decode_threads(self.cores(), self.cache.sources_open(), worker.index);
             match (self.factory)(&self.cancel, threads) {
                 Ok(decoder) => worker.decoder = Some(decoder),
                 Err(error) => {
@@ -194,8 +194,13 @@ impl Source {
         let Some(decoder) = worker.decoder.as_mut() else {
             return;
         };
+        let seek_keyframe = self
+            .spec
+            .keyframes
+            .at_or_before(shared.start())
+            .max(keyframe);
         if !reads_on(&self.spec.keyframes, decoder.position(), shared.start())
-            && let Err(error) = decoder.seek_to_keyframe(keyframe)
+            && let Err(error) = decoder.seek_to_keyframe(seek_keyframe)
         {
             self.fail_range(covered.clone(), &error);
             return;
@@ -348,8 +353,9 @@ fn fail_missing(
     range: RangeInclusive<u64>,
     error: &UserError,
 ) {
+    let cached = cache.ranges();
     for id in range {
-        if !cache.contains(id) && !state.failed.contains_key(&id) {
+        if !cached.contains(id) && !state.failed.contains_key(&id) {
             state.failed.insert(
                 id,
                 FrameFailure {

@@ -61,6 +61,59 @@ pub fn select(
     selected.unwrap_or(Selection::None)
 }
 
+/// Stateful cursor for sequential ascending scans over `timeline`, turning `O(F log S)` per-frame binary searches
+/// into an `O(F + S)` two-pointer sweep with results identical to [`select`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SelectCursor {
+    /// Next candidate index strictly after the last key `<=` the previous frame's key (equivalent to `partition_point`).
+    next: usize,
+}
+
+impl SelectCursor {
+    /// Creates a cursor positioned at the start of the sample keys.
+    pub fn new() -> Self {
+        Self { next: 0 }
+    }
+
+    /// Selects the sample for `frame`, advancing monotonically. `frame` must not precede earlier frames given to this
+    /// cursor on `policy`'s match basis (guaranteed when iterating `0..timeline.len()`).
+    pub fn select(
+        &mut self,
+        keys: &SampleKeys,
+        coverage: Coverage,
+        frame: FrameId,
+        timeline: &Timeline,
+        policy: &MatchPolicy,
+    ) -> Selection {
+        let selected = match policy.basis.unwrap_or_default() {
+            MatchBasis::Frame => keys.frames.as_ref().map(|keys| {
+                while self.next < keys.len()
+                    && keys
+                        .get(self.next)
+                        .is_some_and(|k| k.frame <= frame.sequence_id)
+                {
+                    self.next += 1;
+                }
+                let latest = self.next.checked_sub(1).and_then(|rank| keys.get(rank));
+                select_frame(latest, coverage, frame, timeline, policy.sticky)
+            }),
+            MatchBasis::Time => keys.times.as_ref().map(|keys| {
+                while self.next < keys.len()
+                    && keys.get(self.next).is_some_and(|k| k <= frame.timestamp)
+                {
+                    self.next += 1;
+                }
+                let latest = self
+                    .next
+                    .checked_sub(1)
+                    .and_then(|index| Some((index, keys.get(index)?)));
+                select_time(latest, frame.timestamp, policy)
+            }),
+        };
+        selected.unwrap_or(Selection::None)
+    }
+}
+
 fn by_frame(
     keys: &KeyChunks<FrameKey>,
     coverage: Coverage,
@@ -73,6 +126,16 @@ fn by_frame(
         .partition_point(|key| key.frame <= frame.sequence_id)
         .checked_sub(1)
         .and_then(|rank| keys.get(rank));
+    select_frame(latest, coverage, frame, timeline, sticky)
+}
+
+fn select_frame(
+    latest: Option<FrameKey>,
+    coverage: Coverage,
+    frame: FrameId,
+    timeline: &Timeline,
+    sticky: Sticky,
+) -> Selection {
     let Some(FrameKey {
         frame: key,
         sample: index,
@@ -98,6 +161,14 @@ fn by_time(keys: &KeyChunks<MediaTime>, time: MediaTime, policy: &MatchPolicy) -
         .partition_point(|&key| key <= time)
         .checked_sub(1)
         .and_then(|index| Some((index, keys.get(index)?)));
+    select_time(latest, time, policy)
+}
+
+fn select_time(
+    latest: Option<(usize, MediaTime)>,
+    time: MediaTime,
+    policy: &MatchPolicy,
+) -> Selection {
     let Some((index, key)) = latest else {
         return Selection::None;
     };

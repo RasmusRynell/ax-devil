@@ -217,20 +217,20 @@ describe("PluginMountHost", () => {
   it("releases a failed video overlay and its picture listeners before the next resize", () => {
     const aborted = vi.fn();
     const resized = vi.fn();
+    const detached = vi.fn();
     const viewer = {
       viewer: 1,
       item: "item",
       entry: "entry",
-      stream: {
-        getSnapshot: () => INITIAL_VIEW,
-        shown: () => undefined,
-        subscribe: () => () => {},
-        seek: vi.fn(),
-      },
+      getSnapshot: () => INITIAL_VIEW,
+      shownBySlot: () => undefined,
+      subscribe: () => detached,
+      subscribeShown: () => () => {},
     };
     const broken = (el: HTMLElement, ctx: VideoMountContext) => {
       ctx.signal.addEventListener("abort", aborted);
       ctx.pictureRect.onChange(resized);
+      ctx.viewer.onChange(() => {});
       ctx.setCapture(true);
       el.textContent = "partial";
       throw new Error("overlay failed");
@@ -248,6 +248,7 @@ describe("PluginMountHost", () => {
     const { rerender } = render(overlay(100));
     expect(screen.getByRole("alert").textContent).toContain("overlay failed");
     expect(aborted).toHaveBeenCalledOnce();
+    expect(detached).toHaveBeenCalledOnce();
     expect(screen.queryByText("partial")).toBeNull();
     rerender(overlay(200));
     expect(resized).not.toHaveBeenCalled();

@@ -473,20 +473,48 @@ pub(crate) async fn info(principal: Principal, State(state): State<AppState>) ->
 }
 
 #[cfg(feature = "embed-assets")]
-pub(crate) async fn asset(uri: Uri) -> Response {
+pub(crate) async fn asset(uri: Uri, headers: axum::http::HeaderMap) -> Response {
     let path = uri.path().trim_start_matches('/');
     let path = if path.is_empty() { "index.html" } else { path };
-    match Assets::get(path) {
-        Some(file) => (
-            [(
+    let Some(file) = Assets::get(path) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let etag = format!("\"{}\"", foundation::hex(&file.metadata.sha256_hash()));
+    let cache_control = if path.starts_with("assets/") {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
+    if headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value == etag)
+    {
+        return (
+            StatusCode::NOT_MODIFIED,
+            [
+                (header::ETAG, etag.as_str()),
+                (header::CACHE_CONTROL, cache_control),
+            ],
+        )
+            .into_response();
+    }
+    let body = match file.data {
+        std::borrow::Cow::Borrowed(bytes) => axum::body::Body::from(bytes),
+        std::borrow::Cow::Owned(bytes) => axum::body::Body::from(bytes),
+    };
+    (
+        [
+            (
                 header::CONTENT_TYPE,
                 mime_guess::from_path(path).first_or_octet_stream().as_ref(),
-            )],
-            file.data.to_vec(),
-        )
-            .into_response(),
-        None => StatusCode::NOT_FOUND.into_response(),
-    }
+            ),
+            (header::ETAG, etag.as_str()),
+            (header::CACHE_CONTROL, cache_control),
+        ],
+        body,
+    )
+        .into_response()
 }
 
 #[cfg(test)]

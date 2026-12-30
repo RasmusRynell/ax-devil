@@ -103,7 +103,10 @@ export class OverlayPainter {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    } else gl.bindTexture(gl.TEXTURE_2D, this.#page);
+    } else {
+      gl.bindTexture(gl.TEXTURE_2D, this.#page);
+      if (!atlas.hasUploads) return;
+    }
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     // A reset needs no work here: every lane is laid out again on the new page before it is drawn.
     for (const upload of atlas.takeUploads())
@@ -148,14 +151,21 @@ export class OverlayPainter {
     try {
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       if (faded) this.#fade.begin(gl);
-      for (const target of [this.#fills, this.#quads]) {
-        if (target !== this.#quads && quads.fills.length === 0) continue;
-        gl.useProgram(target.program);
-        gl.uniform2f(target.canvas, canvasWidth, canvasHeight);
-        gl.uniform2f(target.offset, picture.x, picture.y);
-        gl.uniform2f(target.scale, picture.width / view.width, picture.height / view.height);
+      const scaleX = picture.width / view.width;
+      const scaleY = picture.height / view.height;
+      if (quads.fills.length > 0) {
+        gl.useProgram(this.#fills.program);
+        gl.uniform2f(this.#fills.canvas, canvasWidth, canvasHeight);
+        gl.uniform2f(this.#fills.offset, picture.x, picture.y);
+        gl.uniform2f(this.#fills.scale, scaleX, scaleY);
       }
-      gl.uniform2f(this.#uniforms.atlas, 1 / this.#pageSize, view.dpr);
+      if (count > 0) {
+        gl.useProgram(this.#quads.program);
+        gl.uniform2f(this.#quads.canvas, canvasWidth, canvasHeight);
+        gl.uniform2f(this.#quads.offset, picture.x, picture.y);
+        gl.uniform2f(this.#quads.scale, scaleX, scaleY);
+        gl.uniform2f(this.#uniforms.atlas, 1 / this.#pageSize, view.dpr);
+      }
       const drawn = this.#drawFills(buffers, quads, view.width / picture.width);
       this.#drawQuads(buffers, drawn, count);
       gl.bindVertexArray(null);
@@ -205,10 +215,14 @@ export class OverlayPainter {
       this.#lanes.set(lane, held);
     }
     if (held.source !== quads || held.version !== version) {
-      gl.bindBuffer(gl.ARRAY_BUFFER, held.quads);
-      gl.bufferData(gl.ARRAY_BUFFER, quads.quads.subarray(), gl.DYNAMIC_DRAW);
-      gl.bindBuffer(gl.ARRAY_BUFFER, held.fills);
-      gl.bufferData(gl.ARRAY_BUFFER, quads.fills.view(), gl.DYNAMIC_DRAW);
+      if (quads.quads.count > 0) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, held.quads);
+        gl.bufferData(gl.ARRAY_BUFFER, quads.quads.subarray(), gl.DYNAMIC_DRAW);
+      }
+      if (quads.fills.length > 0) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, held.fills);
+        gl.bufferData(gl.ARRAY_BUFFER, quads.fills.view(), gl.DYNAMIC_DRAW);
+      }
       held.source = quads;
       held.version = version;
     }

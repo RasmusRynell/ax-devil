@@ -122,7 +122,8 @@ export function FrameDisplay({
     () => comparisonNames(items?.find(({ id }) => id === item)?.recipe),
     [items, item],
   );
-  const inspectable = useOwnerSeat() || objectDetails;
+  const owner = useOwnerSeat();
+  const inspectable = owner || objectDetails;
   const pane = useRef<HTMLDivElement>(null);
   const objects = useRef<ObjectLayerHandle>(null);
   const geometry = useRef<Geometry | null>(null);
@@ -168,11 +169,7 @@ export function FrameDisplay({
     [source, tools, objectDetails, inspector.pins],
   );
   const ready = view.status === "ready";
-  useSceneSource(source, viewer, item, entry, ready);
-  const bound = useMemo(
-    () => ({ viewer, item, entry, stream: source }),
-    [viewer, item, entry, source],
-  );
+  const bound = useSceneSource(source, viewer, item, entry, ready, owner && canSeek);
   const zoom = useCallback(
     (factor: number) => {
       const next = geometry.current?.zoomAt(shownViewport.current, factor);

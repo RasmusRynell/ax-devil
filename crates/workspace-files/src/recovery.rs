@@ -3,7 +3,7 @@
 use crate::{
     SUFFIX,
     disk::{file_name, read_file, write_atomically, write_json},
-    document::{normalize, to_document},
+    document::{Destination, normalize, to_document},
 };
 use foundation::{ErrorCode, HostPath, UserError};
 use std::{
@@ -141,7 +141,7 @@ impl RecoveryCopy {
     /// Replaces the copy with `workspace` atomically. Paths are written absolute; `recovers` is the workspace file
     /// the copy belongs to, `None` for Untitled.
     pub fn write(&self, workspace: &Workspace, recovers: Option<&Path>) -> Result<(), UserError> {
-        let document = to_document(workspace, None, Some(recovers));
+        let document = to_document(workspace, Destination::Recovery(recovers));
         self.write_with(|file| write_json(file, &document))
     }
 

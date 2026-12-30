@@ -1,6 +1,4 @@
-//! Routes that install, remove and configure plugins. Installing, removing and updating run code on this machine, so
-//! they need Full access; the settings of a plugin already installed are the Owner's (see the route table). Listing is
-//! in [`super::handlers`].
+//! Owner routes that install, remove and configure plugins. Listing is in [`super::handlers`].
 
 use crate::{AppState, Failure, access::Principal};
 use api_types::{
@@ -40,8 +38,7 @@ async fn changed(
     }
 }
 
-/// Stores the settings of an installed plugin, which the plugin's form must accept, and rebuilds what depends on
-/// them. An Owner without Full access gets no host reasons or paths in a refusal.
+/// Validates the settings of an installed plugin and reloads its handlers with the new values.
 pub(crate) async fn settings(
     principal: Principal,
     State(state): State<AppState>,
@@ -202,15 +199,19 @@ mod tests {
             listed["commands"][0]["id"],
             "derived-demo.derived-count-run"
         );
-        assert_eq!(listed["readers"].as_array().unwrap().len(), 2);
         assert!(listed["frontend"].is_string());
-        assert!(test.state.plugins.task("derived-count").is_some());
+        let task = "derived-demo.derived-count";
+        assert_eq!(listed["commands"][0]["runs"], task);
+        let readers = listed["readers"].as_array().unwrap();
+        assert_eq!(readers.len(), 2);
+        assert!(readers.iter().any(|reader| reader["id"] == task));
+        assert!(test.state.plugins.task(task).is_some());
 
         let code_hash = || {
             test.state
                 .plugins
                 .handlers()
-                .deriver("derived-union")
+                .deriver("derived-demo.derived-union")
                 .unwrap()
                 .code_hash()
                 .unwrap()

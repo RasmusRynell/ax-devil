@@ -1,11 +1,13 @@
 //! The one pure step: a state and an input make the next state and the effects to run after the lock.
 
+mod view;
+
 use super::{
-    Command, Completion, GrantId, JobId, Lease, Refusal, SeatId, SessionState, Spawn, Ticket, Use,
-    authorize::{Standing, authorize, standing},
-    commands::{self, Scope, set_workspace},
+    Command, Completion, GrantId, JobId, Lease, Refusal, SeatId, SessionState, Spawn, Ticket,
+    authorize::authorize,
+    commands::{self, set_workspace},
     jobs,
-    layout::{Layout, ViewerId},
+    layout::ViewerId,
     state::{Seat, SeatKind},
     streams,
     views::{View, restrict},
@@ -19,11 +21,9 @@ use std::{
     sync::Arc,
 };
 use tokio::time::Instant;
+use view::{presenter_streams_changed, set_view};
 use workspace::store::{DocCommand, Reload, complete};
 use workspace::{Content, ContentId, Entry, ItemId};
-
-/// The server's furthest-back time a presenter's clock intent may claim, in microseconds before it is received.
-const INTENT_MAX_AGE_US: i64 = 2_000_000;
 
 /// What a transition cannot make up itself: a secret for whatever it mints, and the time.
 #[derive(Clone, Debug)]
@@ -191,20 +191,29 @@ pub struct Effects {
 }
 
 /// True if `input` can affect other tickets or grants.
-fn needs_stream_sweep(input: &Input) -> bool {
-    !matches!(
-        input,
+fn needs_stream_sweep(state: &SessionState, input: &Input) -> bool {
+    match input {
         Input::Join { .. }
-            | Input::Attach
-            | Input::Disconnect { .. }
-            | Input::Redeem { .. }
-            | Input::Release { .. }
-            | Input::ReleaseStreams { .. }
-            | Input::Command {
-                command: Command::RequestTicket(..),
-                ..
-            }
-    )
+        | Input::Attach
+        | Input::Disconnect { .. }
+        | Input::Redeem { .. }
+        | Input::Release { .. }
+        | Input::ReleaseStreams { .. }
+        | Input::Command {
+            command:
+                Command::RequestTicket(..) | Command::SetViewport { .. } | Command::SetOverlay { .. },
+            ..
+        } => false,
+        // An already-exploring Guest updating its own view keeps Own authority on every open item; nothing changes.
+        Input::View { seat, .. }
+            if state.seats.get(seat).is_some_and(|seat| {
+                matches!(seat.kind, SeatKind::Guest { .. }) && seat.view.is_some()
+            }) =>
+        {
+            false
+        }
+        _ => true,
+    }
 }
 
 /// Applies a stream-only `input` directly to a uniquely owned `state`.
@@ -222,10 +231,21 @@ pub fn transition(state: &SessionState, input: Input) -> Result<(SessionState, E
     if state.ended.is_some() {
         return Err(Refusal::SeatGone);
     }
-    let sweep_streams = needs_stream_sweep(&input);
+    let owner_view = matches!(
+        &input,
+        Input::View { seat, .. }
+            if state
+                .seats
+                .get(seat)
+                .is_some_and(|seat| matches!(seat.kind, SeatKind::Owner))
+    );
+    let mut sweep_streams = needs_stream_sweep(state, &input);
     let mut next = state.clone();
     let mut fx = Effects::default();
     apply(&mut next, &mut fx, input)?;
+    if owner_view {
+        sweep_streams = presenter_streams_changed(&state.presenter, &next.presenter);
+    }
     settle(&mut next, &mut fx, state.doc_rev, sweep_streams)?;
     if next.visibly_differs(state) {
         next.revision += 1;
@@ -373,110 +393,6 @@ pub(super) fn admission(state: &SessionState) -> Result<SeatKind, Refusal> {
         return Err(Refusal::Full);
     }
     Ok(SeatKind::Owner)
-}
-
-/// Settles `seq` and applies the view if the seat may set one, else reports the refusal in the outcome. Only a seat
-/// that is gone is refused outright: it has no sequence number to settle.
-fn set_view(
-    next: &mut SessionState,
-    fx: &mut Effects,
-    seat: SeatId,
-    lease: Lease,
-    view: View,
-    seq: u64,
-    now_us: i64,
-) -> Result<(), Refusal> {
-    let standing = standing(next, seat, lease)?;
-    let allowed = authorize(next, seat, lease, Use::Command(Scope::View)).and_then(|()| {
-        // A layout beyond the pane limit, or one that is not a tree of distinct viewers, is not shown by anyone.
-        if view.layout.as_ref().is_none_or(Layout::is_valid) {
-            Ok(())
-        } else {
-            Err(Refusal::Invalid)
-        }
-    });
-    let current = Arc::make_mut(&mut next.seats)
-        .get_mut(&seat)
-        .ok_or(Refusal::SeatGone)?;
-    if seq <= current.views_done {
-        // Overwritten by a later view already finished.
-        return Ok(());
-    }
-    current.views_done = seq;
-    if let Err(refusal) = allowed {
-        fx.outcome = Outcome::ViewRefused(refusal);
-        return Ok(());
-    }
-    match standing {
-        Standing::Owner => {
-            // Owner views are whole snapshots: concurrent updates can undo another Owner's pane change.
-            // Distinguishing a close from a stale omission needs a base revision or explicit pane operations;
-            // an incoming view therefore never closes an item just because it omits its pane.
-            let view = keep_overlays(
-                keep_viewports(
-                    clamp_intents(view, &next.presenter, now_us),
-                    &next.presenter,
-                ),
-                &next.presenter,
-            );
-            let published = restrict(&view, &next.doc);
-            if published != *next.presenter {
-                next.presenter = Arc::new(published);
-                next.presenter_rev += 1;
-                next.presenter_by = Some(seat);
-            }
-        }
-        Standing::Following | Standing::Exploring => {
-            let stored = next.seats.get(&seat).and_then(|seat| seat.view.as_ref());
-            let kept = stored.unwrap_or(&next.presenter);
-            let own = Arc::new(restrict(
-                &keep_overlays(keep_viewports(view, kept), kept),
-                &next.doc,
-            ));
-            if let Some(seat) = Arc::make_mut(&mut next.seats).get_mut(&seat) {
-                seat.view = Some(own);
-            }
-        }
-        // Refused above.
-        Standing::Watching => {}
-    }
-    Ok(())
-}
-
-/// The presenter's clock intents are stamped in server time, so none may claim to be from the future or from long
-/// ago. An intent the presenter already had is kept as it was stored: the window re-sends the current intent with
-/// every other view change, and only a changed one carries a new stamp.
-fn clamp_intents(mut view: View, published: &View, now_us: i64) -> View {
-    for (id, viewer) in &mut view.viewers {
-        let stored = published.viewers.get(id).and_then(|viewer| viewer.clock);
-        if let Some(clock) = &mut viewer.clock
-            && stored != Some(*clock)
-        {
-            clock.at_us = clock
-                .at_us
-                .clamp(now_us.saturating_sub(INTENT_MAX_AGE_US), now_us);
-        }
-    }
-    view
-}
-
-/// Every viewer of `view` shows the viewport `stored` has for the same item: a viewport changes only through its own
-/// command, and a view sent whole is built from a copy that may be older than another seat's zoom.
-fn keep_viewports(mut view: View, stored: &View) -> View {
-    for (id, viewer) in &mut view.viewers {
-        viewer.viewport = stored
-            .viewers
-            .get(id)
-            .filter(|kept| kept.item == viewer.item)
-            .and_then(|kept| kept.viewport);
-    }
-    view
-}
-
-/// `view` with the overlays `stored` has: they change only through their own command.
-fn keep_overlays(mut view: View, stored: &View) -> View {
-    view.overlays = stored.overlays;
-    view
 }
 
 /// Entries surviving settlement under the replacement Content that still need validation.

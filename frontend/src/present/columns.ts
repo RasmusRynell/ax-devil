@@ -29,9 +29,46 @@ export const Motion = { None: 0, Moving: 1, Stationary: 2, Unknown: 3 } as const
 export const MOTION_STATES = ["moving", "stationary", "unknown"] as const;
 
 const encoder = new TextEncoder();
-const strict = new TextDecoder("utf-8", { fatal: true });
 // A leading U+FEFF belongs to the string, including when it is part of an entity id.
 const lenient = new TextDecoder("utf-8", { ignoreBOM: true });
+const MOTION_STATE_BYTES = MOTION_STATES.map((name) => encoder.encode(name));
+
+/** Validates RFC 3629 UTF-8 bytes without allocating a JS string (ASCII fast path for common entity/class tables). */
+function isValidUtf8(bytes: Uint8Array): boolean {
+  const len = bytes.length;
+  let i = 0;
+  while (i < len) {
+    const b0 = bytes[i];
+    if (b0 < 0x80) {
+      i++;
+      continue;
+    }
+    if (b0 >= 0xc2 && b0 <= 0xdf) {
+      if (i + 1 >= len || (bytes[i + 1] & 0xc0) !== 0x80) return false;
+      i += 2;
+    } else if (b0 >= 0xe0 && b0 <= 0xef) {
+      if (i + 2 >= len) return false;
+      const b1 = bytes[i + 1];
+      const b2 = bytes[i + 2];
+      if ((b1 & 0xc0) !== 0x80 || (b2 & 0xc0) !== 0x80) return false;
+      if (b0 === 0xe0 && b1 < 0xa0) return false;
+      if (b0 === 0xed && b1 >= 0xa0) return false;
+      i += 3;
+    } else if (b0 >= 0xf0 && b0 <= 0xf4) {
+      if (i + 3 >= len) return false;
+      const b1 = bytes[i + 1];
+      const b2 = bytes[i + 2];
+      const b3 = bytes[i + 3];
+      if ((b1 & 0xc0) !== 0x80 || (b2 & 0xc0) !== 0x80 || (b3 & 0xc0) !== 0x80) return false;
+      if (b0 === 0xf0 && b1 < 0x90) return false;
+      if (b0 === 0xf4 && b1 > 0x8f) return false;
+      i += 4;
+    } else {
+      return false;
+    }
+  }
+  return true;
+}
 
 const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, n) => {
   let c = n;
@@ -304,16 +341,12 @@ export function readSample(buffer: ArrayBuffer | Uint8Array): SampleView {
   for (let i = 0; i < strings; i++)
     if (stringOffsets[i] > stringOffsets[i + 1])
       throw new SampleFormatError("the string offsets are not in order");
-  try {
-    strict.decode(stringData);
-  } catch {
-    throw new SampleFormatError("the string table is not UTF-8");
-  }
+  if (!isValidUtf8(stringData)) throw new SampleFormatError("the string table is not UTF-8");
   const table = new StringTable(stringOffsets, stringData, states, vocab);
-  MOTION_STATES.forEach((name, id) => {
-    if (!table.equals(id, encoder.encode(name)))
+  for (let id = 0; id < MOTION_STATE_BYTES.length; id++) {
+    if (!table.equals(id, MOTION_STATE_BYTES[id]))
       throw new SampleFormatError("the string table does not start with the motion states");
-  });
+  }
 
   /** Throws unless every cell of `cells` is below `limit` and, when `missing` is false, not -1 (no value). */
   const refs = (cells: Int32Array, limit: number, what: string, missing = true): void => {

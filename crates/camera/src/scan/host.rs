@@ -3,6 +3,7 @@
 use std::net::Ipv4Addr;
 use std::time::Duration;
 
+use reqwest::Client;
 use tokio::net::TcpStream;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
 use tokio::time::{sleep, timeout};
@@ -23,6 +24,12 @@ pub(super) struct Shared {
     pub(super) logins: Vec<Login>,
     pub(super) ports: ScanPorts,
     pub(super) identify: Semaphore,
+    pub(super) client: Option<Client>,
+}
+
+/// Builds the shared HTTP(S) client for a scan so TCP/TLS connections are reused across identify, uptime, and logins.
+pub(super) fn client() -> Option<Client> {
+    Device::build_client(REQUEST_TIMEOUT).ok()
 }
 
 /// Visits `addr` and sends the camera found there, if any. `probe` is held while the ports are probed.
@@ -40,7 +47,7 @@ pub(super) async fn visit(
     let Ok(_identify) = shared.identify.acquire().await else {
         return;
     };
-    if let Some(camera) = identify(addr, &open, &shared.logins).await {
+    if let Some(camera) = identify(addr, &open, &shared.logins, shared.client.as_ref()).await {
         // A closed receiver ends the whole scan; there is nobody to tell.
         let _ = found.send(Ok(camera)).await;
     }
@@ -64,17 +71,25 @@ async fn open_ports(addr: Ipv4Addr, ports: &ScanPorts) -> Vec<Web> {
 }
 
 /// The Axis camera at `addr` on the first of `open` that answers as one, signed in to if there are logins.
-pub(super) async fn identify(addr: Ipv4Addr, open: &[Web], logins: &[Login]) -> Option<Found> {
+pub(super) async fn identify(
+    addr: Ipv4Addr,
+    open: &[Web],
+    logins: &[Login],
+    client: Option<&Client>,
+) -> Option<Found> {
     for &web in open {
         let mut camera = Camera::new(Host::parse(&addr.to_string()).ok()?);
         camera.web = web;
         camera.timeout = REQUEST_TIMEOUT;
-        let device = match Device::new(&camera) {
-            Ok(device) => device,
-            Err(error) => {
-                debug!("scan: no client for {addr}: {error}");
-                return None;
-            }
+        let device = match client {
+            Some(client) => Device::with_client(client.clone(), &camera),
+            None => match Device::new(&camera) {
+                Ok(device) => device,
+                Err(error) => {
+                    debug!("scan: no client for {addr}: {error}");
+                    return None;
+                }
+            },
         };
         // No login is sent here: this host may be anything.
         let identity = match device.identify().await {
@@ -84,8 +99,10 @@ pub(super) async fn identify(addr: Ipv4Addr, open: &[Web], logins: &[Login]) -> 
                 continue;
             }
         };
-        let uptime = device.uptime().await.ok();
-        let sign_in = sign_in(addr, &camera, logins).await;
+        let (uptime, sign_in) = tokio::join!(
+            async { device.uptime().await.ok() },
+            sign_in(addr, &camera, logins, client),
+        );
         return Some(Found {
             addr,
             web,
@@ -99,7 +116,12 @@ pub(super) async fn identify(addr: Ipv4Addr, open: &[Web], logins: &[Login]) -> 
 
 /// Tries `logins` in order on the camera. A camera turning logins away for now is asked again after a
 /// wait; any other failure ends the attempt, so a broken camera is not asked again and again.
-async fn sign_in(addr: Ipv4Addr, camera: &Camera, logins: &[Login]) -> SignIn {
+async fn sign_in(
+    addr: Ipv4Addr,
+    camera: &Camera,
+    logins: &[Login],
+    client: Option<&Client>,
+) -> SignIn {
     let mut refusals = 0;
     let mut tried = false;
     for (login_index, login) in logins.iter().enumerate() {
@@ -109,7 +131,7 @@ async fn sign_in(addr: Ipv4Addr, camera: &Camera, logins: &[Login]) -> SignIn {
         tried = true;
         let mut waits = RETRY_WAITS.into_iter();
         loop {
-            match try_login(camera, login).await {
+            match try_login(camera, login, client).await {
                 Ok(identity) => {
                     return SignIn::SignedIn {
                         login_index,
@@ -142,8 +164,16 @@ async fn sign_in(addr: Ipv4Addr, camera: &Camera, logins: &[Login]) -> SignIn {
     }
 }
 
-async fn try_login(camera: &Camera, login: &Login) -> Result<crate::vapix::Identity, CameraError> {
+async fn try_login(
+    camera: &Camera,
+    login: &Login,
+    client: Option<&Client>,
+) -> Result<crate::vapix::Identity, CameraError> {
     let mut camera = camera.clone();
     camera.login = Some(login.clone());
-    Device::new(&camera)?.sign_in().await
+    let device = match client {
+        Some(client) => Device::with_client(client.clone(), &camera),
+        None => Device::new(&camera)?,
+    };
+    device.sign_in().await
 }

@@ -198,6 +198,7 @@ fn a_lane_matching_lands_in_the_recipe_by_slot_and_resolves_nothing() {
     std::fs::write(&video, "x").unwrap();
     std::fs::write(&overlay, "x").unwrap();
     let overlays = [crate::intake::NewOverlay {
+        slot: Some("gt".into()),
         path: overlay,
         handler: None,
         label: None,

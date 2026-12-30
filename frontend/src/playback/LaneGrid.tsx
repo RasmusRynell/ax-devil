@@ -10,7 +10,7 @@ import { DiffContext, type useDifferences } from "../lanes/LaneMenuDiff";
 import type { DifferenceFilter } from "./differenceMasks";
 import { VideoPluginMountHost } from "../plugins/mounts";
 import { usePluginRegistry } from "../plugins/registry";
-import type { OverlayViewer } from "../plugins/types";
+import type { SceneSource } from "../viewer/sceneSources";
 import { allHidden, LANE_GAP, laneAt, layoutLanes, shownLanes } from "./laneCells";
 import type { Geometry } from "./renderer";
 import type { PlaybackView } from "./view";
@@ -76,7 +76,7 @@ export function LaneGrid({
   /** The entry the lanes belong to, as the workspace names it. */
   entry: string;
   /** Viewer offered to the lane's plugin overlays. */
-  bound?: OverlayViewer;
+  bound?: SceneSource;
   hidden: Hidden;
   /** Shows this lane alone, filling the grid, while it is shown at all. */
   only?: number | null;

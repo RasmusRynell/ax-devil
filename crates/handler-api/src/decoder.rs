@@ -33,7 +33,7 @@ pub struct Spec {
     pub name: String,
     /// One sentence on what the decoder reads, for the lists that offer it; `None` when it has none.
     pub description: Option<String>,
-    /// File name endings the decoder reads: lowercase, with the dot. Empty means it may read any file. See
+    /// File name endings the decoder reads: lowercase, with the dot. Empty requires an explicit selection. See
     /// `Handlers::decoders_for` for how they are compared.
     pub extensions: Vec<String>,
     /// Live topics or data source keys the decoder guarantees it can decode, ordered by preference (first is most

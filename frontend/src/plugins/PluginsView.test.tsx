@@ -11,7 +11,7 @@ const MOT: PluginInfo = {
   source: { kind: "built_in" },
   status: {
     state: "loaded",
-    id: "mot",
+    id: "builtin.mot",
     name: "mot",
     version: "0.1.0",
     rows: [{ kind: "decoder", id: "MOT_FILE", name: "MOT", detail: ".txt" }],
@@ -48,7 +48,7 @@ const ACME = {
 } satisfies PluginInfo;
 const BROKEN: PluginInfo = {
   source: { kind: "installed", manifest: "/p/broken/ax-devil-plugin.json", folder: "/p/broken" },
-  status: { state: "failed", reason: "handlers[0].id: 'MOT_FILE' is already taken" },
+  status: { state: "failed", reason: "id: 'acme' is already taken by an installed plugin" },
 };
 
 /** A backend whose installed plugins `remove` takes away; `update` shows a plugin's version as 2.0.0 and refuses a failed one. */
@@ -111,7 +111,7 @@ describe("plugins view", () => {
     view();
 
     const failed = await screen.findByRole("region", { name: "Failed" });
-    expect(within(failed).getByRole("alert").textContent).toContain("'MOT_FILE' is already taken");
+    expect(within(failed).getByRole("alert").textContent).toContain("'acme' is already taken");
     const installed = screen.getByRole("region", { name: "Installed" });
     expect(within(installed).getByText("Acme")).toBeTruthy();
     expect(within(installed).getByText("Acme tracks")).toBeTruthy();

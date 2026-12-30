@@ -41,8 +41,9 @@ A `.ax-devil.workspace` file saves what to open, bookmarks, notes and review pro
 The backend needs access to the original files and any required plugins when it reopens the workspace.
 Bookmarks belong to recordings and playlist entries, not live streams.
 
-Live connection details are saved as entered. Use `$NAME` references to environment variables on the backend
-instead of literal passwords. To show someone the review without handing over the file, share a session.
+Workspaces and recovery copies save camera and broker passwords only as `$NAME` references to environment
+variables on the backend. A password typed directly, including one in a stream URL, lasts for this session.
+Enter it again after reopening. Hosts, usernames and file paths may still be visible in the file.
 
 ## Remote access and sharing
 

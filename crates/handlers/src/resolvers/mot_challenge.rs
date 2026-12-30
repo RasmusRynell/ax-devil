@@ -148,6 +148,7 @@ impl PlaylistResolver for MotChallengeResolver {
         }
         Ok(ResolvedPlaylists {
             playlists: vec![ResolvedPlaylist {
+                key: self.spec.id.clone(),
                 name: self.spec.name.clone(),
                 matches: None,
                 sequence_groups: Some(entries.len() as u64),
@@ -362,6 +363,7 @@ fn build_entries(
             }
         }
         entries.push(ResolvedEntry {
+            key: name.clone(),
             name,
             video,
             overlays,

@@ -19,14 +19,14 @@ afterEach(() => {
 
 async function saveReport(on: "app" | "item") {
   const command: PluginCommand = {
-    id: "demo.save",
+    id: "demo.save-report",
     plugin: "demo",
     title: "Save report",
     on,
-    runs: "save",
+    runs: "demo.save",
     reader: {
       kind: "task",
-      id: "save",
+      id: "demo.save",
       name: "Save",
       lanes: [],
       video: on === "item",
@@ -48,7 +48,7 @@ async function saveReport(on: "app" | "item") {
   vi.stubGlobal("WebSocket", FakeSocket);
   let request: TaskRunRequest | undefined;
   vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
-    if (path !== "/api/tasks/save/run" || init.method !== "POST")
+    if (path !== "/api/tasks/demo.save/run" || init.method !== "POST")
       return new Response(null, { status: 404 });
     request = JSON.parse(init.body as string) as TaskRunRequest;
     return Response.json({

@@ -393,7 +393,7 @@ fn list_handlers_prints_every_decoder_and_resolver_without_opening_anything() {
         .lines()
         .find(|line| line.contains("MOT_FILE"))
         .unwrap();
-    assert!(line.starts_with("  MOT_FILE"), "{line}");
+    assert!(line.starts_with("  builtin.MOT_FILE"), "{line}");
     // A decoder with a description shows it after its name; the help of a decoder argument offers the same text.
     let uvg = "UVG-VCM - UVG-VCM v1.0 detection/tracking JSON";
     assert!(listing.contains(uvg), "{listing}");
@@ -461,21 +461,34 @@ async fn plugins_installed_updated_and_removed_through_the_registry_are_listed_a
     let overlay = folder.path().join("a.txt");
     std::fs::write(&video, "").unwrap();
     std::fs::write(&overlay, "").unwrap();
-    assert!(
-        args::try_parse_from(
-            &handlers,
-            [
-                "ax-devil",
-                "local",
-                "--video",
-                video.to_str().unwrap(),
-                "--overlay",
-                overlay.to_str().unwrap(),
-                "--handler-type",
-                "shell-times"
-            ]
-        )
-        .is_ok()
+    let decoder = |handlers: &Handlers, args: &[&str]| {
+        let local = [
+            "ax-devil",
+            "local",
+            "--video",
+            video.to_str().unwrap(),
+            "--overlay",
+            overlay.to_str().unwrap(),
+        ];
+        let command = args::try_parse_from(handlers, [local.as_slice(), args].concat())
+            .unwrap()
+            .command;
+        let items = launch_items(command, handlers, stream_defaults).unwrap();
+        let Source::Video(recipe) = &items[0].recipe.source else {
+            panic!("expected video")
+        };
+        recipe.overlays[0].handler.clone()
+    };
+    let automatic = [
+        "--overlay-option",
+        "width=64",
+        "--overlay-option",
+        "height=48",
+    ];
+    assert_eq!(decoder(&handlers, &automatic), "MOT_FILE");
+    assert_eq!(
+        decoder(&handlers, &["--handler-type", "shell-times"]),
+        "shell-times.shell-times"
     );
 
     // Another folder with the same plugin replaces it in place; one that is not valid changes nothing.
@@ -486,7 +499,21 @@ async fn plugins_installed_updated_and_removed_through_the_registry_are_listed_a
     }
     let update =
         |path: &std::path::Path| plugins(&["update", "shell-times", path.to_str().unwrap()]);
+    // Omitting extensions makes the decoder explicit-only, so the existing script must still work.
+    let path = moved.join("ax-devil-plugin.json");
+    let mut manifest: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    manifest["handlers"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("extensions");
+    std::fs::write(&path, manifest.to_string()).unwrap();
     assert!(update(&moved).await.ok);
+    let handlers = Plugins::new(registry.clone(), Handlers::built_in()).handlers();
+    assert_eq!(decoder(&handlers, &automatic), "MOT_FILE");
+    assert_eq!(
+        decoder(&handlers, &["--handler-type", "shell-times.shell-times"]),
+        "shell-times.shell-times"
+    );
     assert!(!update(&broken).await.ok);
     let listed = plugins(&["list"]).await;
     assert!(listed.text.contains("moved"), "{}", listed.text);

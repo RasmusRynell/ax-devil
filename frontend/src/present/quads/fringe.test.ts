@@ -65,6 +65,33 @@ describe("cornerOffsets", () => {
     // Without the room the moved bridge turns inside out, as it did when only the whole polygon's thickness counted.
     expect(crosses(moved(() => fringe))).toBe(true);
   });
+
+  it("points out of a pentagon and into the hollow centre of a pentagram", () => {
+    // A regular pentagon and a regular pentagram both have all turns of the same sign, but under odd-even fill a
+    // pentagram's edge midpoints border the filled outer arms on the outside and the unfilled inner pentagon on the
+    // center side, so its parity-based offsets point inward (dot < 0) while the convex pentagon's point outward.
+    const poly = (step: number) => {
+      const pts: number[] = [];
+      for (let i = 0; i < 5; i++) {
+        const angle = ((i * step) % 5) * ((2 * Math.PI) / 5);
+        pts.push(10 * Math.cos(angle), 10 * Math.sin(angle));
+      }
+      return pts;
+    };
+    const pentagon = poly(1);
+    const pentagonOut = offsets(pentagon);
+    const star = poly(2);
+    const starOut = offsets(star);
+    for (let i = 0; i < 5; i++) {
+      expect(
+        pentagon[i * 2] * pentagonOut[i * CORNER_FLOATS] +
+          pentagon[i * 2 + 1] * pentagonOut[i * CORNER_FLOATS + 1],
+      ).toBeGreaterThan(0);
+      expect(
+        star[i * 2] * starOut[i * CORNER_FLOATS] + star[i * 2 + 1] * starOut[i * CORNER_FLOATS + 1],
+      ).toBeLessThan(0);
+    }
+  });
 });
 
 describe("FillWriter", () => {

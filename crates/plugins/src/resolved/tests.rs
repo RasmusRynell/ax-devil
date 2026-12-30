@@ -5,7 +5,7 @@ const RESOLVE: Op<'static> = Op::Resolve("resolver");
 
 fn entry(name: &str) -> String {
     let file = std::env::temp_dir().join(format!("{name}.mp4"));
-    json!({"entry": {"name": name, "video": {"file": file}}}).to_string()
+    json!({"entry": {"key": name, "name": name, "video": {"file": file}}}).to_string()
 }
 
 fn feed(op: Op<'_>, line: &str, count: usize) -> Option<String> {
@@ -80,8 +80,8 @@ fn warnings_past_the_cap_are_summarized_but_choices_and_entries_stop_the_run() {
 fn metadata_of_a_playlist_an_entry_and_an_overlay_is_carried() {
     let root = std::env::temp_dir();
     let lines = [
-        json!({"playlist": {"name": "p", "metadata": {"owner": "lab"}}}),
-        json!({"entry": {"name": "e", "video": {"file": root.join("v.mp4")}, "metadata": {"split": "train"},
+        json!({"playlist": {"key": "p", "name": "p", "metadata": {"owner": "lab"}}}),
+        json!({"entry": {"key": "e", "name": "e", "video": {"file": root.join("v.mp4")}, "metadata": {"split": "train"},
             "overlays": [{"label": "GT", "slot": "gt", "path": root.join("gt.txt"), "handler": "MOT_FILE",
             "metadata": {"detector": true}}]}}),
     ];
@@ -131,7 +131,8 @@ fn metadata_is_kept_to_its_budget_and_a_plugin_over_it_is_stopped() {
 
     // One value larger than the whole object budget stops the run at its line.
     let big = "x".repeat(OBJECT_BYTES);
-    let line = format!(r#"{{"playlist": {{"name": "p", "metadata": {{"k": "{big}"}}}}}}"#);
+    let line =
+        format!(r#"{{"playlist": {{"key": "p", "name": "p", "metadata": {{"k": "{big}"}}}}}}"#);
     let mut collected = Collected::new(RESOLVE);
     let Next::Stop(reason) = collected.line(7, line.as_bytes()) else {
         panic!("an oversized metadata value is refused");
@@ -202,7 +203,7 @@ fn the_watch_operation_takes_absolute_paths_within_its_byte_budget_and_no_other_
 
 #[test]
 fn playlist_lines_split_the_entries_and_entries_before_the_first_one_take_the_resolvers_name() {
-    let playlist = |name: &str| format!(r#"{{"playlist": {{"name": "{name}"}}}}"#);
+    let playlist = |name: &str| format!(r#"{{"playlist": {{"key": "{name}", "name": "{name}"}}}}"#);
     let run = |lines: &[String]| {
         let mut collected = Collected::new(RESOLVE);
         for (number, line) in lines.iter().enumerate() {
@@ -252,11 +253,11 @@ fn optional_counts_and_considered_flags_read_into_the_playlist_and_default_to_sh
     let mut hidden = overlay("L1");
     hidden["considered"] = false.into();
     let lines = [
-        r#"{"playlist": {"name": "p", "matches": 3, "sequence_groups": 2}}"#.to_owned(),
-        json!({"entry": {"name": "a", "video": {"file": root.join("a.mp4")}, "considered": false,
+        r#"{"playlist": {"key": "p", "name": "p", "matches": 3, "sequence_groups": 2}}"#.to_owned(),
+        json!({"entry": {"key": "a", "name": "a", "video": {"file": root.join("a.mp4")}, "considered": false,
             "overlays": [hidden, overlay("L2")]}})
         .to_string(),
-        r#"{"playlist": {"name": "old"}}"#.to_owned(),
+        r#"{"playlist": {"key": "old", "name": "old"}}"#.to_owned(),
         entry("b"),
     ];
     let mut collected = Collected::new(RESOLVE);
@@ -279,7 +280,7 @@ fn optional_counts_and_considered_flags_read_into_the_playlist_and_default_to_sh
     assert!(b.lanes_starting_hidden.is_empty());
 
     let too_many = format!(
-        r#"{{"playlist": {{"name": "p", "matches": {}}}}}"#,
+        r#"{{"playlist": {{"key": "p", "name": "p", "matches": {}}}}}"#,
         MAX_COUNT + 1
     );
     assert_eq!(

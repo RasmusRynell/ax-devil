@@ -21,10 +21,12 @@ fn only_a_content_or_entry_id_deserializes() {
 
 fn playlist(name: &str, entries: &[&str]) -> handler_api::ResolvedPlaylist {
     handler_api::ResolvedPlaylist {
+        key: name.into(),
         name: name.into(),
         entries: entries
             .iter()
             .map(|entry| handler_api::ResolvedEntry {
+                key: (*entry).into(),
                 name: (*entry).into(),
                 video: VideoRef::File(format!("/{entry}.mp4").into()),
                 overlays: Vec::new(),
@@ -73,45 +75,45 @@ fn shared_names_are_numbered_around_the_suffixes_already_there() {
 }
 
 #[test]
-fn several_playlists_give_ids_by_playlist_name_and_refuse_what_has_no_clear_identity() {
-    let content = build(vec![
-        playlist("run", &["a", "b"]),
-        playlist("run", &["a"]),
-        playlist("x/y", &["z", "z"]),
-    ])
-    .unwrap();
-    let spans: Vec<_> = content
-        .playlists
-        .iter()
-        .map(|span| (span.name.as_str(), span.entries))
-        .collect();
-    assert_eq!(spans, [("run", 2), ("run (2)", 1), ("x/y", 2)]);
-    assert_eq!(content.display_name, "Runs");
-    let item = content.item_id;
-    let ids: Vec<_> = content
-        .entries
-        .iter()
-        .map(|entry| entry.id.clone())
-        .collect();
-    assert_eq!(
-        ids,
-        [
-            ContentId::of_entry(&item, "run", "a"),
-            ContentId::of_entry(&item, "run", "b"),
-            ContentId::of_entry(&item, "run (2)", "a"),
-            ContentId::of_entry(&item, "x/y", "z"),
-            ContentId::of_entry(&item, "x/y", "z (2)"),
-        ]
-    );
-    assert_eq!(content.entries[4].label, "z (2)");
+fn entry_identity_survives_renaming_and_inserting_duplicate_labels_but_never_moves_to_a_neighbour()
+{
+    let item = ItemId::generate();
+    let resolve = |name: &str, keys: &[&str]| {
+        let mut group = playlist("a/b", keys);
+        group.name = name.into();
+        for entry in &mut group.entries {
+            entry.name = "Gate".into();
+        }
+        let resolved = ResolvedPlaylists {
+            playlists: vec![playlist("a", &["b/c"]), playlist("a%2Fb", &["c"]), group],
+            warnings: Vec::new(),
+        };
+        Content::Playlist(playlist_content(&item, "runs", resolved).unwrap())
+    };
+    let before = resolve("a", &["x", "c"]);
+    let marked = &before.entries()[3];
+    assert_eq!(marked.label, "Gate (2)");
+    let after = resolve("renamed", &["new", "x", "c"]);
+    let found = after.entry(&marked.id).unwrap();
+    assert_eq!(found.label, "Gate (3)");
+    assert_eq!(found.video, marked.video);
+    let Content::Playlist(after) = after else {
+        panic!("expected playlist")
+    };
+    assert_eq!(after.entry_label(4), "renamed/Gate (3)");
+    assert!(resolve("a", &["new", "x"]).entry(&marked.id).is_none());
+}
 
+#[test]
+fn playlists_refuse_empty_groups_ambiguous_keys_and_duplicate_lanes() {
     let reason = |playlists| build(playlists).unwrap_err().reason;
     assert_eq!(
         reason(vec![playlist("run", &["a"]), playlist("empty", &[])]),
         "Playlists require at least one entry."
     );
-    // `run/a/b` names both the entry `a/b` of `run` and the entry `b` of `run/a`.
-    assert!(reason(vec![playlist("run", &["a/b"]), playlist("run/a", &["b"])]).ends_with(": b"));
+    assert!(reason(vec![playlist("p", &["a"]), playlist("p", &["b"])]).contains("playlist key"));
+    assert!(reason(vec![playlist("p", &["a", "a"])]).contains("entry key"));
+    assert!(reason(vec![playlist("p", &[" "])]).contains("entry key"));
     let mut lanes = playlist("run", &["a"]);
     let overlay = handler_api::OverlayRef {
         label: "GT".into(),
@@ -133,7 +135,4 @@ fn several_playlists_give_ids_by_playlist_name_and_refuse_what_has_no_clear_iden
             ErrorCode::OverlayInvalid
         );
     }
-    // The second playlist's id is already the first one's entry id.
-    let collision = build(vec![playlist("a", &["b"]), playlist("a/b", &["c"])]).unwrap_err();
-    assert_eq!(collision.code, ErrorCode::PlaylistInvalid);
 }

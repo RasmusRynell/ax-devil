@@ -12,10 +12,11 @@ and the rest of the rules: [invariants](invariants.md).
   only from resolving one. The Workspace, the Doc and the file format never branch on item kind.
 - Content ids derive from the owning item's id and never change between resolutions; Content records its item's id.
   Content built outside resolution has empty ids and is never top-level Content.
-- Live Stream Items store connection values as entered; a `$VARIABLE` reference is expanded only during resolution,
-  silently. A camera property (protocol, ports) is stored on the item and editable when adding it; changed
-  defaults only prefill new items. An environment preference (connection timeout) is never stored; it is read at
-  connection.
+- Playlist and entry keys identify the same source through insertions, reordering and display renames. Never reuse
+  a missing key for a different source. Unresolved bookmarks and review marks stay with their original target.
+- Live Stream Items expand `$VARIABLE` references only during resolution. Literal passwords live in the Session.
+  Camera properties such as ports belong to the item. Defaults prefill new items. The connection timeout is
+  read at connection.
 - An item's label is what the user named it, or empty; empty shows a default name derived from the recipe. Derived
   names such as an expanded host are never stored or saved.
 - An item that fails to resolve stays in the Workspace with its error recorded. An item the file format cannot read
@@ -35,8 +36,8 @@ and the rest of the rules: [invariants](invariants.md).
   command applied under its Session's lock; a refused command changes nothing, and each change reaches every seat as
   one new Doc. "Modified" is current ≠ saved. One projection turns the resolved Content and the open items into rows.
 - Hidden refs identify current Workspace content, playlist entries or lanes; orphan and out-of-range refs are ignored.
-- A lane's matching (basis, tolerance, sticky) lives in its item's recipe, by the lane's slot (the same in every entry
-  of an item's playlists, where lane names can differ), and changes only by a Doc command.
+- Matching and derived inputs follow a lane's slot. Preserve the slot on relink and rename, and use it across
+  playlist entries even when labels differ. A replacement lane gets a fresh slot.
 - Removing Content removes its whole item and closes every viewer showing it. Opening a Workspace file closes every
   viewer, even when item ids are kept. The split host alone removes and destroys hosted viewers.
 - Every item is listed: a failed one is an unavailable row showing its reason that never opens; one still resolving is
@@ -81,9 +82,8 @@ and the rest of the rules: [invariants](invariants.md).
 
 ## Plugin System
 
-- Plugins load only from the registry that install wrote, never because their files exist. Plugin ids are unique
-  among plugins, and the ids of decoders, resolvers and tasks among all of them; a view's or command's id only within
-  its plugin.
+- Only registered plugins load. Handler ids are local to the provider. Resolve shorthand at the CLI boundary
+  only. A missing plugin must never redirect saved work to a built-in or another plugin.
 - Load failures never stop the application; each is recorded and listed.
 - A plugin runs in an empty working folder with an allowlisted environment; its process group is killed whenever the
   run ends ([trust](../plugins.md#trust)).

@@ -13,7 +13,7 @@ Shared language for ax-devil's inspection workspace. Code, docs and UI use these
 | Overlay Content | Companion data for a video lane, usually a time-varying Scene stream or file. | Overlay source, scene, track file, attachment |
 | Overlay Source Kind | The typed lane source identity: file, RTSP, MQTT, DataHub WebSocket, or none. | UI label switch, raw string |
 | Playlist Content | An ordered inspection sequence made from entries and lanes. | Playlist source, playlist viewer |
-| Lane Slot | A lane's identity within an entry, set by whoever made the overlay: a video's lane label, a Folder Pair's `overlay`, a MOT detector's name. The workspace keeps a lane's matching under it, so every entry of every playlist of an item shares it; hiding a lane is per entry and by label, matching is per item and by slot. | Lane position, lane index |
+| Lane Slot | A stable identifier for matching and derived inputs within an item. A standalone overlay gets one when added. A resolver uses the same slot for the same lane across entries. Hiding a lane is per entry and by label. | Lane position, lane index |
 | Entry Lane | One visible comparison panel inside a playlist entry or standalone video expansion. | Overlay row, panel config |
 | Hidden | A playlist entry or lane skipped in playback and omitted from sidebar lists by default. Revealing hidden items lists it dimmed without restoring playback. | Left out, excluded, disabled |
 | Workspace | An ordered collection of Workspace Items, Untitled until named, and the name is saved in the file. Saved as a `.ax-devil.workspace` file; unsaved edits are kept as a recovery copy and restored on the next launch. Exclusions, open viewers, and browser rows are runtime state, not part of it. | Window, shell, content list, session |
@@ -22,7 +22,7 @@ Shared language for ax-devil's inspection workspace. Code, docs and UI use these
 | Live Stream Item | A Workspace Item for a camera stream with optional live overlay settings; credentials are kept as entered. | Live startup |
 | Playlist Item | A Workspace Item holding a playlist resolver id and that resolver's settings; it resolves to one or more playlists. | Resolved playlist |
 | Bookmark | A frame of a local video or playlist entry that the user marked while reviewing, with a kind and an optional note; saved in the Workspace with each Bookmark Target's reviewed mark. Never on live streams. | Marker, annotation, flag |
-| Bookmark Target | What is reviewed: a Video Item, or one entry of a Playlist Item, named by its playlist's name and its label. | Entry index, content id |
+| Bookmark Target | What is reviewed: a Video Item, or one entry of a Playlist Item, identified by its playlist and entry keys. | Entry index, content id |
 | Session | A piece of shared work held by one backend from its first connect until it ends; every window is attached to exactly one. Private until an Owner uses Start sharing (Stop sharing makes it private again); Sessions of one backend are isolated from each other. | Room, window |
 | Owner | The person who controls the server: a local connection or a Server Password holder, on any number of devices. Every Owner seat in a Session drives its Presenter View. | Host, presenter |
 | Guest | Anyone in a Session by Join Link: Following shows the Presenter View, Exploring shows its own view of what the Owner has open. | Watcher, Viewer, spectator |
@@ -56,9 +56,9 @@ Shared language for ax-devil's inspection workspace. Code, docs and UI use these
 | File Scope | The Objects list mode that lists every object a lane's whole overlay file holds, kept by the lane's class toggles (on every class the object was recorded with) and the search, asked of the backend once the file is read and never of a Following viewer; Frame Scope lists the frame on screen's objects from its Sample Item. | Whole-file mode, history |
 | Export Job | One export of a viewer's lanes to an MP4 file or a PNG of one frame: the Owner asks on the viewer's playback socket, the backend freezes the lanes' catalogs, Lane Styles, Lane Policies and data revisions, and runs it, one at a time, until it ends or the socket closes. | Recording, render job |
 | Render Page | The hidden offscreen Electron page that draws an Export Job's pictures from the frozen inputs, with the same presentation code as the screen. | Export window, headless browser |
-| Plugin | An installed program, listed in the plugin registry and run as the user, that provides Handlers ([plugins](docs/plugins.md)). | Converter, script, adapter |
+| Plugin | A registered package providing handlers, a frontend module or both ([plugins](docs/plugins.md)). | Converter, script, adapter |
 | Program | The executable and arguments a Plugin's manifest names (`program`); every decoder, resolver and task call of the Plugin is one run of it. A Plugin of only views and commands has none. | Command, binary |
-| Handler | One decoder, playlist resolver, task, view or command, built in or provided by a Plugin, selected by its handler id. A decoder, resolver or task id is unique among all handlers; a view's or command's is local to its Plugin and written `<plugin>.<id>` outside it. | Converter, driver, contribution, operation |
+| Handler | A decoder, playlist resolver, derived lane, task or command. Its local id belongs to its provider. The full name is `<plugin>.<id>` or `builtin.<id>`. | Converter, driver, contribution, operation |
 | Lane Reader | A Handler that reads lanes of an entry: a `derived_lane` handler or a Task. Listed to the page as `readers`. | Operation |
 | Lane Input | One lane a Lane Reader reads: a declared input key mapped to the slot of the lane given for it, checked once by the plugins crate. | Lane argument |
 | Lane File | A lane's track as JSON Lines, named by its content hash: what a Lane Reader's request and a view's `scenes.read` carry. | Scene dump, export |

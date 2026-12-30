@@ -32,6 +32,7 @@ mod launch;
 use launch::{describe, launch};
 mod live;
 mod local_owner;
+mod names;
 pub(crate) mod openh264;
 mod plugins;
 mod serve;

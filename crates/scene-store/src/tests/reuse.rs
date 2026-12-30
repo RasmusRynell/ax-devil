@@ -374,7 +374,7 @@ fn an_oversized_section_is_rejected_even_with_a_valid_checksum() {
             let end = HEADER_LEN + len;
             bytes.resize(end as usize, 0);
             let checksum = crc32fast::hash(&bytes[HEADER_LEN as usize..]);
-            for offset in [HEADER_LEN, HEADER_LEN, HEADER_LEN, end] {
+            for offset in [HEADER_LEN; 4] {
                 bytes.extend_from_slice(&offset.to_le_bytes());
             }
             bytes.extend_from_slice(&checksum.to_le_bytes());

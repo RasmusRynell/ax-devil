@@ -12,6 +12,80 @@ fn storage(folder: &Path) -> WorkspaceFiles {
 }
 
 #[tokio::test]
+async fn editing_a_v1_favorite_keeps_other_launches_and_refuses_unreadable_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("favorites.json");
+    let files = storage(dir.path());
+    let settings = settings::Settings::load(&dir.path().join("settings.json")).unwrap();
+    let edit = || {
+        files.change_favorites(
+            serde_json::from_value(json!({"type":"edit","id":"clip","name":"Edited",
+            "launch":{"type":"item","recipe":{"type":"Video","path":"new.mp4","overlays":[]}}}))
+            .unwrap(),
+            Plugins::fixed(Handlers::built_in()),
+            defaults(&settings.state()),
+        )
+    };
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/compat/favorites-v1.json"),
+    )
+    .unwrap();
+    let read =
+        async || serde_json::to_value(storage(dir.path()).favorites().await.unwrap()).unwrap();
+    let before = read().await;
+    assert_eq!(
+        before[3]["launch"]["recipe"]["overlays"][0]["handler"],
+        "MOT_FILE"
+    );
+    edit().await.unwrap();
+    let after = read().await;
+    assert_eq!(after[3]["name"], "Edited");
+    assert_eq!(
+        &after.as_array().unwrap()[..3],
+        &before.as_array().unwrap()[..3]
+    );
+    let stream = &after[0]["launch"]["recipe"];
+    assert_eq!(stream["overlay"]["broker_pass"], "$MQTT");
+    assert_eq!(stream["password"], "$PASSWORD");
+    assert_eq!(stream["kept_datahub"]["channel"], 2);
+    assert!(stream["port"].is_null());
+    assert_eq!(after[1]["launch"]["command"], "missing.count");
+    assert_eq!(after[1]["launch"]["options"]["class"], "car");
+    assert_eq!(
+        after[2]["launch"]["recipe"]["resolver"],
+        "python-runs.python-runs"
+    );
+
+    for (unsupported, newer) in [
+        ("{", false),
+        (r#"{"version":1,"favorites":[{}]}"#, false),
+        (r#"{"version":2,"launches":{}}"#, true),
+    ] {
+        std::fs::write(&path, unsupported).unwrap();
+        let change = FavoriteChange::Create {
+            name: "New".into(),
+            launch: serde_json::from_value(
+                json!({"type":"item","recipe":{"type":"Video","path":"new.mp4","overlays":[]}}),
+            )
+            .unwrap(),
+        };
+        let Err(error) = files
+            .change_favorites(
+                change,
+                Plugins::fixed(Handlers::built_in()),
+                defaults(&settings.state()),
+            )
+            .await
+        else {
+            panic!("rewrote unreadable favorites")
+        };
+        assert_eq!(error.kind() == io::ErrorKind::Unsupported, newer);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), unsupported);
+    }
+}
+
+#[tokio::test]
 async fn live_favorites_keep_references_and_reject_literal_logins_without_changing_disk() {
     let dir = tempfile::tempdir().unwrap();
     let files = storage(dir.path());

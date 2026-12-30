@@ -26,7 +26,10 @@ use std::{
     fs::{File, OpenOptions},
     io::{self, Read, Write},
     path::{Path, PathBuf},
-    sync::{Mutex, MutexGuard, PoisonError},
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::SystemTime,
 };
 use tokio::task::spawn_blocking;
@@ -40,6 +43,8 @@ const EDGE: u32 = 560;
 const MAX_FILES: usize = 500;
 /// How many pictures are kept in memory; the least recently asked for goes first.
 const REMEMBERED: usize = 48;
+/// Prune on the first write and every this many writes, avoiding 500 `stat` syscalls per new thumbnail.
+const PRUNE_EVERY: usize = 32;
 
 /// What a request for a thumbnail is answered with.
 pub(crate) enum Answer {
@@ -60,6 +65,7 @@ pub(crate) struct Thumbnails {
     flights: Flights,
     /// The newest pictures by tag, the most recently used last.
     remembered: Mutex<VecDeque<(String, Bytes)>>,
+    writes: Arc<AtomicUsize>,
 }
 
 impl Thumbnails {
@@ -69,6 +75,7 @@ impl Thumbnails {
             dir,
             flights: Flights::default(),
             remembered: Mutex::default(),
+            writes: Arc::new(AtomicUsize::new(0)),
         }
     }
 
@@ -98,11 +105,28 @@ impl Thumbnails {
         if let Some(jpeg) = self.recall(&tag) {
             return Ok(Answer::Picture { tag, jpeg });
         }
+        // Serve valid disk-cache hits before acquiring a cold video-decode slot so cached hovers never stall behind
+        // slow uncached videos.
         let path = picture_path(&self.dir, &tag);
+        let disk_path = path.clone();
+        if let Some(jpeg) = spawn_blocking(move || {
+            let jpeg = read_cached(&disk_path)?;
+            whole_jpeg(&jpeg, EDGE).then(|| {
+                renew(&disk_path);
+                Bytes::from(jpeg)
+            })
+        })
+        .await
+        .map_err(stopped)?
+        {
+            self.remember(&tag, &jpeg);
+            return Ok(Answer::Picture { tag, jpeg });
+        }
         let dir = self.dir.clone();
-        let flight = self
-            .flights
-            .join(&tag, move |cancel| make(&dir, &path, &input, cancel));
+        let writes = Arc::clone(&self.writes);
+        let flight = self.flights.join(&tag, move |cancel| {
+            make(&dir, &path, &input, &writes, cancel)
+        });
         let jpeg = flight.outcome().await?;
         self.remember(&tag, &jpeg);
         Ok(Answer::Picture { tag, jpeg })
@@ -159,6 +183,7 @@ fn make(
     dir: &Path,
     path: &Path,
     input: &VideoInput,
+    writes: &AtomicUsize,
     cancel: &CancelToken,
 ) -> Result<Bytes, Interrupt<UserError>> {
     if let Some(jpeg) = read_cached(path)
@@ -169,7 +194,14 @@ fn make(
     }
     let jpeg = first_frame(input, EDGE, cancel)?.bytes;
     match store(path, &jpeg) {
-        Ok(()) => prune(dir, MAX_FILES),
+        Ok(()) => {
+            if writes
+                .fetch_add(1, Ordering::Relaxed)
+                .is_multiple_of(PRUNE_EVERY)
+            {
+                prune(dir, MAX_FILES);
+            }
+        }
         Err(error) => tracing::warn!("The thumbnail {} was not cached: {error}", path.display()),
     }
     Ok(Bytes::from(jpeg))

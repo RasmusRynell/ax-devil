@@ -8,8 +8,77 @@ use ax_devil::session::{HandOff, Launch};
 use serde_json::json;
 use session_client::Socket;
 use std::path::Path;
-use workspace_files::SUFFIX;
+use workspace_files::{RecoveryFolder, SUFFIX};
 use workspace_session::*;
+
+#[tokio::test]
+async fn a_saved_review_reopens_on_the_same_recording_after_a_relink_and_recovery() {
+    use workspace::Source;
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join(format!("gate{SUFFIX}"));
+    std::fs::write(
+        &file,
+        include_bytes!("../../fixtures/compat/workspace-v3.ax-devil.workspace"),
+    )
+    .unwrap();
+    let mut work = workspace_files::load(&file).unwrap();
+    let Source::Video(video) = &mut work.items[0].recipe.source else {
+        panic!("missing video")
+    };
+    video.overlays[0].label = "Revised".into();
+    video.overlays[0].path = foundation::HostPath::new(dir.path().join("revised.xml"));
+    let Source::Playlist(runs) = &mut work.items[1].recipe.source else {
+        panic!("missing playlist")
+    };
+    // Point the saved review at the copy of the dataset in this checkout.
+    let dataset = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/datasets/mot");
+    runs.settings.insert("root".into(), json!(dataset));
+    let copy = RecoveryFolder::new(dir.path().join("unsaved"))
+        .reserve("gate")
+        .unwrap();
+    copy.write(&work, Some(&file)).unwrap();
+    workspace_files::save(&work, &file).unwrap();
+    let (recovered, original) = copy.read().unwrap();
+    assert_eq!(original.as_ref(), Some(&file));
+    assert_eq!(workspace_files::load(&file).unwrap(), recovered);
+    let recipe = &recovered.items[0].recipe;
+    let Source::Video(video) = &recipe.source else {
+        panic!("missing video")
+    };
+    let lane = &video.overlays[0];
+    assert_eq!(lane.label, "Revised");
+    assert_eq!(lane.handler, "ONVIF_XML");
+    assert!(!recipe.lane_matching[&lane.slot].sticky.enabled);
+    assert_eq!(recipe.derived[0].lanes["truth"], lane.slot);
+    assert_eq!(recipe.derived[0].handler, "derived-demo.derived-union");
+
+    let address = backend(
+        dir.path(),
+        Some(Launch::Open {
+            path: file,
+            workspace: None,
+        }),
+    )
+    .await;
+    let mut owner = Socket::own(&address, None).await;
+    let opened = owner.settled_doc().await;
+    let ws = &opened["doc"]["workspace"];
+    let group = &ws["bookmarks"][0];
+    assert_eq!(group["reviewed"], true);
+    assert_eq!(group["standing"]["status"], "Open");
+    let entries = ws["items"][1]["resolution"]["content"]["entries"]
+        .as_array()
+        .unwrap();
+    let clip = entries
+        .iter()
+        .find(|e| e["id"] == group["standing"]["entry"])
+        .unwrap();
+    assert_eq!(clip["label"], "MINI-02");
+    let mark = &group["bookmarks"][0];
+    assert_eq!(mark["frame"], 7);
+    assert_eq!(mark["time_us"], 700_000);
+    assert_eq!(mark["note"], "Missed track");
+}
 
 #[tokio::test]
 async fn unsaved_work_survives_the_window_and_one_window_holds_a_copy_at_a_time() {

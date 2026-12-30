@@ -37,7 +37,7 @@ impl Program {
         json!({
             "protocol": PROTOCOL,
             "op": op,
-            "handler": handler,
+            "handler": handler_api::id::local(handler),
             "input": input,
             "options": options.declared(),
             "settings": self.settings.declared(),

@@ -123,27 +123,44 @@ fn a_decoder_reads_on_unless_that_would_decode_a_whole_extra_group() {
 #[test]
 fn decoder_threads_share_the_cores_between_all_decoders_of_all_open_sources() {
     use crate::decoder::decode_threads;
-    // (cores, open sources, threads per decoder)
+    // (cores, open sources, worker index, threads per decoder)
     let cases = [
-        (16, 1, 2),
-        (16, 2, 1),
-        (64, 4, 2),
-        (16, 20, 1),
-        (4, 1, 1),
-        (4, 3, 1),
-        (2, 1, 1),
-        (128, 1, 8),
+        (8, 1, 0, 4),
+        (16, 1, 0, 6),
+        (16, 2, 1, 4),
+        (16, 1, 2, 2),
+        (16, 2, 2, 1),
+        (64, 4, 2, 2),
+        (16, 20, 0, 1),
+        (4, 1, 0, 2),
+        (4, 3, 0, 1),
+        (2, 1, 0, 1),
+        (128, 1, 0, 6),
+        (128, 1, 2, 4),
     ];
-    for (cores, sources, expected) in cases {
+    for (cores, sources, worker, expected) in cases {
         assert_eq!(
-            decode_threads(cores, sources),
+            decode_threads(cores, sources, worker),
             expected,
-            "{cores} cores, {sources} sources"
+            "{cores} cores, {sources} sources, worker {worker}"
         );
     }
     assert_eq!(
-        decode_threads(8, 0),
-        decode_threads(8, 1),
+        decode_threads(8, 0, 0),
+        decode_threads(8, 1, 0),
         "no sources counts as one"
     );
+}
+
+#[test]
+fn all_intra_frames_coalesce_into_short_spans_instead_of_single_frame_seeks() {
+    let video = spec(40, 1);
+    let planned = plan(
+        &video,
+        &[want(0, 15, 0, Forward)],
+        16,
+        &FrameSet::new(),
+        &[],
+    );
+    assert_eq!(spans(&planned), [(0, 0..=7), (8, 8..=15)]);
 }
