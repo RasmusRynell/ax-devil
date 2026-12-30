@@ -1,6 +1,6 @@
 //! Recovery copies and the recent workspaces list.
 
-use std::{collections::HashSet, fs, path::PathBuf, sync::atomic::AtomicU64, thread};
+use std::{fs, thread};
 use workspace::Workspace;
 use workspace_files::{Claim, Recents, RecoveryFolder, SUFFIX, file_stem};
 
@@ -52,41 +52,31 @@ fn a_copy_belongs_to_one_holder_at_a_time_and_names_never_collide() {
 fn recents_keep_the_newest_eight_and_lose_no_concurrent_change() {
     let dir = tempfile::tempdir().unwrap();
     let recents = Recents::new(dir.path().join("recent.json"));
-    let clock = AtomicU64::new(1);
-    let path = |thread: usize, n: usize| dir.path().join(format!("w{thread}-{n}{SUFFIX}"));
-    let record = |threads: usize, each: usize| {
-        thread::scope(|scope| {
-            for t in 0..threads {
-                let (recents, clock, path) = (&recents, &clock, &path);
-                scope.spawn(move || {
-                    for n in 0..each {
-                        let now = clock.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                        recents.record(&path(t, n), now).unwrap();
-                    }
-                });
-            }
-        });
+    let path = |n: u64| dir.path().join(format!("w{n}{SUFFIX}"));
+    thread::scope(|scope| {
+        let recents = &recents;
+        for n in 0..8 {
+            scope.spawn(move || recents.record(&path(n), n).unwrap());
+        }
+    });
+
+    let listed = || {
+        recents
+            .list()
+            .into_iter()
+            .map(|recent| recent.path)
+            .collect::<Vec<_>>()
     };
+    let mut newest = listed();
+    let mut all = newest.clone();
+    all.sort();
+    assert_eq!(all, (0..8).map(path).collect::<Vec<_>>());
 
-    record(4, 2);
-    let mut listed: Vec<PathBuf> = recents
-        .list()
-        .into_iter()
-        .map(|recent| recent.path)
-        .collect();
-    listed.sort();
-    let mut expected: Vec<PathBuf> = (0..4)
-        .flat_map(|t| (0..2).map(move |n| (t, n)))
-        .map(|(t, n)| path(t, n))
-        .collect();
-    expected.sort();
-    assert_eq!(listed, expected, "eight concurrent records all land");
-
-    record(8, 3);
-    let listed = recents.list();
-    assert_eq!(listed.len(), 8);
-    let distinct: HashSet<_> = listed.iter().map(|recent| &recent.path).collect();
-    assert_eq!(distinct.len(), 8);
+    // The order of concurrent writes varies. Only the last row in that order should disappear.
+    recents.record(&path(8), 8).unwrap();
+    newest.truncate(7);
+    newest.insert(0, path(8));
+    assert_eq!(listed(), newest);
 }
 
 #[test]

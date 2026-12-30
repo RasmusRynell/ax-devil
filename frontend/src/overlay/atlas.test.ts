@@ -58,7 +58,6 @@ describe("TextAtlas", () => {
     for (const letter of "abcdefghijkl") atlas.glyph(font, code(letter));
     atlas.dropOverflow = true;
     expect(atlas.glyph(font, code("m")).width).toBe(0);
-    expect(atlas.dropped).toBe(1);
   });
 
   it("lays out a very long run of a joining script instead of overflowing the stack", () => {

@@ -8,6 +8,7 @@ use std::{sync::Mutex, time::Duration};
 use crate::gate::Mono;
 use api_types::live::{LiveFeedStatus, LiveReason, LiveStatusWire, LiveWarning};
 use camera::Status;
+use scene_store::Admission;
 use tokio::sync::watch;
 
 use super::connector::reason;
@@ -135,25 +136,51 @@ struct Inner {
     embedded: bool,
     behind: bool,
     warnings: Vec<LiveWarning>,
+    /// A Guest can restart the camera while the Owner's plugin connection stays failed.
+    plugin_extra_failed: bool,
 }
 
 impl Inner {
-    fn wire(&self, now: Mono) -> LiveStatusWire {
-        LiveStatusWire {
+    fn report(&self, now: Mono) -> Report {
+        let camera = LiveStatusWire {
             alternatives: None,
             video: self.video.wire(now),
             overlay: self.overlay.as_ref().map(|overlay| overlay.wire(now)),
             behind: self.behind,
             waiting: self.overlay.as_ref().is_some_and(FeedState::waits),
             warnings: self.warnings.clone(),
+        };
+        Report {
+            camera,
+            plugin_extra_failed: self.plugin_extra_failed,
         }
+    }
+}
+
+/// Only Owners can retry plugin extras. A built-in failure remains visible to every viewer.
+#[derive(PartialEq)]
+pub(super) struct Report {
+    camera: LiveStatusWire,
+    plugin_extra_failed: bool,
+}
+
+impl Report {
+    pub(super) fn for_viewer(&self, admission: Admission) -> LiveStatusWire {
+        let mut status = self.camera.clone();
+        if admission == Admission::Compute
+            && self.plugin_extra_failed
+            && !status.warnings.contains(&LiveWarning::ExtraOverlayFailed)
+        {
+            status.warnings.push(LiveWarning::ExtraOverlayFailed);
+        }
+        status
     }
 }
 
 /// The feeds' status, shared by the tasks that learn it and published to every viewer on change.
 pub struct Board {
     inner: Mutex<Inner>,
-    tx: watch::Sender<LiveStatusWire>,
+    tx: watch::Sender<Report>,
 }
 
 impl Board {
@@ -168,8 +195,9 @@ impl Board {
             embedded: overlay == OverlayLink::Embedded,
             behind: false,
             warnings: Vec::new(),
+            plugin_extra_failed: false,
         };
-        let (tx, _) = watch::channel(inner.wire(now));
+        let (tx, _) = watch::channel(inner.report(now));
         Self {
             inner: Mutex::new(inner),
             tx,
@@ -177,14 +205,14 @@ impl Board {
     }
 
     /// Every change of the status, and its current value.
-    pub fn subscribe(&self) -> watch::Receiver<LiveStatusWire> {
+    pub(super) fn subscribe(&self) -> watch::Receiver<Report> {
         self.tx.subscribe()
     }
 
     /// The status now.
     #[cfg(test)]
     pub fn current(&self) -> LiveStatusWire {
-        self.tx.borrow().clone()
+        self.tx.borrow().camera.clone()
     }
 
     fn update(&self, now: Mono, change: impl FnOnce(&mut Inner)) {
@@ -193,10 +221,10 @@ impl Board {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         change(&mut inner);
-        let wire = inner.wire(now);
+        let report = inner.report(now);
         self.tx.send_if_modified(|shown| {
-            let changed = *shown != wire;
-            *shown = wire;
+            let changed = *shown != report;
+            *shown = report;
             changed
         });
     }
@@ -231,11 +259,9 @@ impl Board {
         });
     }
 
-    /// Clears advisory warnings (for example before reconnecting on Retry).
-    pub fn clear_warnings(&self, now: Mono) {
-        self.update(now, |inner| {
-            inner.warnings.clear();
-        });
+    /// An Owner's extra overlay failed, or its connection ended.
+    pub fn plugin_extra_failed(&self, failed: bool, now: Mono) {
+        self.update(now, |inner| inner.plugin_extra_failed = failed);
     }
 
     /// Formats bounded source alternatives under this viewer's own rights, never on the shared status channel.
@@ -298,7 +324,7 @@ impl Board {
         self.update(now, |_| {});
     }
 
-    /// Every connection is being made again.
+    /// The camera and its built-in overlays are being connected again.
     pub fn restart(&self, now: Mono) {
         self.update(now, |inner| {
             inner.video.set(&Status::Connecting, now);
@@ -310,14 +336,19 @@ impl Board {
         });
     }
 
-    /// Whether a retry can help at `now`: a connection has failed for good, or the video went silent. This is the
-    /// state the viewer is shown a Retry action for.
+    /// Whether the separate plugin connections need a retry.
+    pub fn needs_plugin_retry(&self) -> bool {
+        self.tx.borrow().plugin_extra_failed
+    }
+
+    /// Whether the camera has a failed or stalled connection at `now`.
     pub fn needs_retry(&self, now: Mono) -> bool {
         let wire = self
             .inner
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .wire(now);
+            .report(now)
+            .camera;
         let failed = |status: &LiveFeedStatus| matches!(status, LiveFeedStatus::Failed { .. });
         failed(&wire.video)
             || matches!(wire.video, LiveFeedStatus::Stalled { .. })
@@ -436,7 +467,9 @@ mod tests {
         assert!(!board.needs_retry(at(1)));
 
         board.warn(LiveWarning::ExtraOverlayFailed, at(2));
-        assert_eq!(board.current().overlay, Some(LiveFeedStatus::Live));
+        let guest = board.subscribe().borrow().for_viewer(Admission::Reuse);
+        assert_eq!(guest.overlay, Some(LiveFeedStatus::Live));
+        assert_eq!(guest.warnings, [LiveWarning::ExtraOverlayFailed]);
         assert!(board.needs_retry(at(2)));
 
         board.restart(at(3));

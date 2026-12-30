@@ -422,8 +422,7 @@ impl Viewer {
         .await;
     }
 
-    /// The next thing the backend sent, but for the reports of its cache, which come at any time: the latest is
-    /// kept for [`cached_covering`](Self::cached_covering). Fails if nothing comes.
+    /// Returns the next event, saving cache reports for [`Self::cached_covering`].
     pub async fn next(&mut self) -> Event {
         loop {
             match self.read().await {
@@ -433,17 +432,19 @@ impl Viewer {
         }
     }
 
-    /// Waits until the backend's latest report of its cache has a run covering all of `frames`, whether the report
-    /// came before or comes now; fails if none does.
+    /// Checks the latest cache report and waits for coverage if needed.
     pub async fn cached_covering(&mut self, frames: RangeInclusive<u64>) {
-        while !self
-            .cached
-            .iter()
-            .any(|&[first, last]| first <= *frames.start() && last >= *frames.end())
-        {
-            if let Event::Message(ServerMessage::Cached { ranges }) = self.read().await {
-                self.cached = ranges;
-            }
+        let covers = |[low, high]: &[u64; 2]| low <= frames.start() && high >= frames.end();
+        let deadline = tokio::time::Instant::now() + WAIT;
+        while !self.cached.iter().any(covers) {
+            let Event::Message(ServerMessage::Cached { ranges }) =
+                tokio::time::timeout_at(deadline, self.read())
+                    .await
+                    .unwrap()
+            else {
+                panic!("expected cache report for {frames:?}");
+            };
+            self.cached = ranges;
         }
     }
 

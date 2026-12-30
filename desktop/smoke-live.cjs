@@ -83,7 +83,7 @@ module.exports.run = async ({ window }) =>
       ["light", 2],
       ["dark", 2],
     ]) {
-      const suffix = zoom === 1 ? "" : "-150";
+      const suffix = zoom === 1 ? "" : `-${zoom * 100}`;
       const where = `at ${zoom * 100}% zoom in the ${shown} theme`;
       await setView(window, [960, 600], zoom);
       await setTheme(window, shown);
@@ -104,6 +104,33 @@ module.exports.run = async ({ window }) =>
       );
       await shoot(`live-view-${shown}${suffix}.webp`);
 
+      // Discovery starts as soon as the dialog opens, before the first edit.
+      await js(`(() => {
+      window.realFetch = window.fetch;
+      window.fetch = (url, init) => {
+        if (url === "/api/live/optics/adjust") {
+          window.lensRequests.push(JSON.parse(init.body));
+          return Promise.resolve(new Response(null, {status:204}));
+        }
+        if (url === "/api/live/events") return Promise.resolve(new Response(new ReadableStream({
+          start(controller) {
+            window.property = event => controller.enqueue(new TextEncoder().encode(JSON.stringify(event) + "\\n"));
+            window.property({kind:"listening"});
+            for (const condition of ["Block","Blur","Redirect","Under-Exposure","Unsuitability"])
+              window.property({kind:"health", condition, active:condition === "Blur"});
+            window.property({kind:"sound", input:"AudioDevice0Input0", detected:false, level:64.535});
+            init.signal.addEventListener("abort", () => {controller.close(); delete window.property;});
+          }
+        })));
+        if (url === "/api/live/optics") return Promise.resolve(Response.json({lenses: [{
+          id: "2", capabilities: ["zoom", "focus"], magnification: 1.5, max_magnification: 2.4,
+          focus_position: 0.63, zoom_moving: false, focus_moving: false
+        }]}));
+        if (url === "/api/live/resolutions") return Promise.resolve(Response.json({listed:true, common:[], heads:[]}));
+        if (url === "/api/live/sources") return Promise.resolve(Response.json({choices:[], recommendations:[]}));
+        return window.realFetch(url, init);
+      };
+    })()`);
       await js(
         "[...document.querySelectorAll('[data-top]')].find((b) => b.textContent === 'File').click()",
       );
@@ -133,32 +160,6 @@ module.exports.run = async ({ window }) =>
         );
         await shoot(`live-add-${mode}-${shown}${suffix}.webp`);
       }
-      await js(`(() => {
-      window.realFetch = window.fetch;
-      window.fetch = (url, init) => {
-        if (url === "/api/live/optics/adjust") {
-          window.lensRequests.push(JSON.parse(init.body));
-          return Promise.resolve(new Response(null, {status:204}));
-        }
-        if (url === "/api/live/events") return Promise.resolve(new Response(new ReadableStream({
-          start(controller) {
-            window.property = event => controller.enqueue(new TextEncoder().encode(JSON.stringify(event) + "\\n"));
-            window.property({kind:"listening"});
-            for (const condition of ["Block","Blur","Redirect","Under-Exposure","Unsuitability"])
-              window.property({kind:"health", condition, active:condition === "Blur"});
-            window.property({kind:"sound", input:"AudioDevice0Input0", detected:false, level:64.535});
-            init.signal.addEventListener("abort", () => {controller.close(); delete window.property;});
-          }
-        })));
-        if (url === "/api/live/optics") return Promise.resolve(Response.json({lenses: [{
-          id: "2", capabilities: ["zoom", "focus"], magnification: 1.5, max_magnification: 2.4,
-          focus_position: 0.63, zoom_moving: false, focus_moving: false
-        }]}));
-        if (url === "/api/live/resolutions") return Promise.resolve(Response.json({listed:true, common:[], heads:[]}));
-        if (url === "/api/live/sources") return Promise.resolve(Response.json({choices:[], recommendations:[]}));
-        return window.realFetch(url, init);
-      };
-    })()`);
       await fillInput(
         window,
         `[...document.querySelectorAll('dialog label')].find(l => l.textContent === 'Host').control`,

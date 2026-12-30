@@ -35,7 +35,7 @@ describe("the leaves of a frame's objects", () => {
   it("are asked once per sample and read for exactly that sample, with integers exact", () => {
     const sent: ClientMessage[] = [];
     const fields = new FrameFields((message) => sent.push(message));
-    const paths = ["id"];
+    const paths = ["debug.id", "debug.note"];
 
     fields.ask(frame(1), paths);
     fields.ask(frame(1), paths);
@@ -60,12 +60,14 @@ describe("the leaves of a frame's objects", () => {
       "debug.note": ["null"],
     });
 
-    // The next sample is awaited, not given the last one's leaves, and a late answer of the last one is not its.
+    // The same object can have different values on the next sample.
     fields.ask(frame(2), paths);
     expect(sent).toHaveLength(2);
     expect(fields.view(frame(2), paths).state).toBe("pending");
-    fields.receive(answer(sent, 1, []));
-    expect(fields.view(frame(2), paths).state).toBe("pending");
+    fields.receive(answer(sent, 2, []));
+    const next = fields.view(frame(2), paths);
+    expect(next.state === "ready" && next.leaves.size).toBe(0);
+    expect(fields.view(frame(1), paths)).toEqual(view);
   });
 
   it("settle a refusal without loading, and recover when permission returns or the sample is held anew", () => {
@@ -99,13 +101,11 @@ describe("the leaves of a frame's objects", () => {
     for (const absent of [false, true]) {
       fields.reconnect();
       fields.ask(held, ["debug.foo"]);
-      const old = answer(sent, 1, null);
-      fields.receive(old);
-      expect(fields.view(held, ["debug.foo"]).state).toBe("unavailable");
+      const old = answer(sent, 1, []);
       fields.ask(absent ? undefined : held, absent ? ["debug.foo"] : []);
       fields.ask(held, ["debug.foo"]);
       expect(fields.view(held, ["debug.foo"]).state).toBe("pending");
-      fields.receive({ ...old, objects: [] });
+      fields.receive(old);
       expect(fields.view(held, ["debug.foo"]).state).toBe("pending");
       fields.receive(answer(sent, 1, []));
       expect(fields.view(held, ["debug.foo"]).state).toBe("ready");
@@ -126,8 +126,8 @@ describe("the leaves of a frame's objects", () => {
     expect(sent).toHaveLength(2);
     for (const paths of [
       ["界".repeat(1024)],
-      Array(65).fill("id") as string[],
-      Array(64).fill("x".repeat(1024)) as string[],
+      Array.from({ length: 65 }, (_, i) => `debug.${i}`),
+      Array.from({ length: 64 }, (_, i) => `debug.${i}`.padEnd(1024, "x")),
     ]) {
       fields.ask(held, paths);
       expect(fields.view(held, paths).state).toBe("unavailable");

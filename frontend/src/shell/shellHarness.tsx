@@ -2,9 +2,10 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vite-plus/test";
 import { AccessContext, type Access } from "../client/access";
 import { DEFAULT_SETTINGS, FakeSettings } from "../client/fakeSettings";
+import { PathPickerProvider } from "../client/pickPath";
 import type { SettingsState } from "../generated/api";
 import type { CommandId } from "../generated/settings";
-import { FakeSocket } from "../session/fakeSession";
+import { FakeSocket, openJoinLink, type Room } from "../session/fakeSession";
 import { SessionProvider } from "../session/session";
 import type { SettingsApi } from "../client/settings";
 import { Shell } from "./Shell";
@@ -29,17 +30,20 @@ export function installFakeSession(extra?: { beforeEach?: () => void; afterEach?
 export async function showShell({
   shortcuts = {},
   values = {},
-  access = { owner: true },
+  guestOf,
+  access = { owner: !guestOf },
   file,
   save,
 }: {
   shortcuts?: Partial<Record<CommandId, string | null>>;
   values?: Partial<typeof DEFAULT_SETTINGS.values>;
+  guestOf?: Room;
   access?: Access;
   /** Where the backend says its settings and log are, as it tells a caller who may see this machine's files. */
   file?: SettingsState["file"];
   save?: SettingsApi["apply"];
 } = {}) {
+  if (guestOf) openJoinLink(guestOf.link);
   const state = {
     ...DEFAULT_SETTINGS,
     file,
@@ -49,9 +53,11 @@ export async function showShell({
   render(
     <AccessContext.Provider value={access}>
       <FakeSettings state={state} apply={save}>
-        <SessionProvider>
-          <Shell version="1.2.3" />
-        </SessionProvider>
+        <PathPickerProvider>
+          <SessionProvider>
+            <Shell version="1.2.3" />
+          </SessionProvider>
+        </PathPickerProvider>
       </FakeSettings>
     </AccessContext.Provider>,
   );

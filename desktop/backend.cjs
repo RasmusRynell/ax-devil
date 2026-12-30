@@ -49,26 +49,25 @@ function startProcess(executable, args, env, onExit, { onSpawn = () => {}, spawn
   let ready = false;
   let startReason;
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
+    let timer = setTimeout(() => {
       reject(new Error("Backend startup timed out"));
       lifecycle.signal("SIGKILL");
     }, 10000);
-    child.once("error", (error) => {
+    const stopped = () => {
       clearTimeout(timer);
-      reject(error);
-    });
+      reject(new Error(startReason ?? "Backend stopped during startup"));
+    };
     void lifecycle.done.then(({ code, signal, error }) => {
       clearTimeout(timer);
       if (ready) onExit(code ?? signal ?? error);
+      else if (error) reject(error);
+      else if (startReason !== undefined || child.stdout.readableEnded) stopped();
       else {
-        // Give already queued stdout one turn to deliver its final reason, without awaiting inherited pipes.
-        setImmediate(() => reject(new Error(startReason ?? "Backend stopped during startup")));
+        // Exit can precede the final diagnostic by several I/O turns. Bound the drain in case
+        // a descendant inherited stdout and keeps it open after the backend has gone.
+        timer = setTimeout(stopped, 250);
+        child.stdout.once("end", stopped);
       }
-    });
-    // Exit may precede the last stdout data. Close follows both pipes, so the start reason has arrived.
-    child.once("close", () => {
-      clearTimeout(timer);
-      if (!ready) reject(new Error(startReason ?? "Backend stopped during startup"));
     });
     createInterface({ input: child.stdout }).on("line", (line) => {
       if (line.startsWith("ax-devil-error: ")) {

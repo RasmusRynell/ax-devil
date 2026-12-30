@@ -5,11 +5,8 @@
 use crate::common;
 
 use api_types::playback::{ExportFormatWire, ExportQualityWire};
-use common::{
-    export_kit::{self, Scene, assert_near, can_export, decoded, read_png, yuv_at},
-    fixture,
-};
-use media::{FrameIndex, VideoInput};
+use common::export_kit::{self, Scene, assert_near, can_export, decoded, read_png, yuv_at};
+use media::VideoInput;
 
 const WIDTH: u32 = 64;
 const HEIGHT: u32 = 48;
@@ -53,20 +50,6 @@ fn yuv709(rgb: [u8; 3]) -> [i32; 3] {
     ]
 }
 
-/// The times of the frames of `index` from `first` to `last`, relative to the first of them.
-fn spacing(index: &FrameIndex, first: usize, last: usize) -> Vec<i64> {
-    let times: Vec<i64> = index
-        .timeline()
-        .as_slice()
-        .iter()
-        .map(|time| time.as_us())
-        .collect();
-    times[first..=last]
-        .iter()
-        .map(|time| time - times[first])
-        .collect()
-}
-
 /// A person in the middle half of the picture (ONVIF's -1 to 1 coordinates, y up) at `time`, which is a time of the
 /// video: the box edges are at x 16 and 48, y 12 and 36 of a 64x48 picture.
 fn onvif_box(time: &str) -> String {
@@ -85,8 +68,8 @@ async fn one_lane_makes_an_mp4_of_the_picture_size_with_the_source_times_and_the
     if !can_export() {
         return;
     }
-    // The sample is at the time of frame 10 of the variable frame rate video (347 ms). The lane keeps it on screen,
-    // so frames 11 to 14 draw it again from the item the page already holds.
+    // The gap from frame 9 to frame 10 (347 ms) is 50 ms, then the fixture returns to 33 ms.
+    // The box first appears on frame 10 and stays on screen as a retained sample.
     let xml = onvif_box("1970-01-01T00:00:00.347Z");
     let mut scene = scene(
         "vfr_h264.mkv",
@@ -96,21 +79,28 @@ async fn one_lane_makes_an_mp4_of_the_picture_size_with_the_source_times_and_the
         true,
     )
     .await;
-    let path = scene.export(10, 14, LOSSLESS, "clip.mp4").await;
+    let path = scene.export(9, 13, LOSSLESS, "clip.mp4").await;
 
     let (index, frames) = decoded(&VideoInput::File(path));
     assert_eq!((index.info().width, index.info().height), (WIDTH, HEIGHT));
-    let (source, _) = decoded(&VideoInput::File(fixture("vfr_h264.mkv")));
-    assert_eq!(
-        spacing(&index, 0, 4),
-        spacing(&source, 10, 14),
-        "the frame times"
-    );
+    let times: Vec<_> = index
+        .timeline()
+        .as_slice()
+        .iter()
+        .map(|t| t.as_us())
+        .collect();
+    assert_eq!(times, [0, 50_000, 83_000, 116_000, 149_000]);
     assert_eq!(frames.len(), 5);
 
     let color = frames[0].layout().color;
     assert_eq!(color.matrix, foundation::Matrix::Bt709);
     assert!(!color.full_range);
+    assert_near(
+        yuv_at(&frames[0], 16, 24),
+        [luma(9), 128, 128],
+        4,
+        "no box before its sample",
+    );
     // On the edge of the box the outline is the full red, inside the box and far outside it the picture shows.
     for (x, y) in [
         (15, 24),
@@ -122,26 +112,26 @@ async fn one_lane_makes_an_mp4_of_the_picture_size_with_the_source_times_and_the
         (32, 35),
     ] {
         assert_near(
-            yuv_at(&frames[0], x, y),
+            yuv_at(&frames[1], x, y),
             yuv709(RED),
             6,
             &format!("edge at {x},{y}"),
         );
     }
     for (x, y) in [(32, 24), (4, 4), (60, 44)] {
-        let got = yuv_at(&frames[0], x, y);
+        let got = yuv_at(&frames[1], x, y);
         assert_near(got, [luma(10), 128, 128], 4, &format!("picture at {x},{y}"));
     }
     // The kept sample is half as strong over each frame's own picture.
-    for (n, frame) in frames.iter().enumerate().skip(1) {
-        let picture = luma(10 + n as u64);
+    for (n, frame) in frames.iter().enumerate().skip(2) {
+        let picture = luma(9 + n as u64);
         let grey = ((picture - 16) as f64 * 255.0 / 219.0).round() as u8;
         let blended = RED.map(|red| ((u16::from(red) + u16::from(grey)) / 2) as u8);
         assert_near(
             yuv_at(frame, 16, 24),
             yuv709(blended),
             8,
-            &format!("kept box on frame {}", 10 + n),
+            &format!("kept box on frame {}", 9 + n),
         );
         assert_near(
             yuv_at(frame, 32, 24),
@@ -166,7 +156,7 @@ async fn lanes_tile_in_equal_cells_each_with_its_own_data_catalog_and_name_and_t
     let overlays = [
         ("left.txt", left),
         ("right.txt", right),
-        ("third.txt", left),
+        ("third.txt", "21,1,24,34,18,10,1,1,1\n"),
     ];
     let mut scene = scene(
         "cfr_h264_gop10_bf2.mp4",
@@ -219,6 +209,20 @@ async fn lanes_tile_in_equal_cells_each_with_its_own_data_catalog_and_name_and_t
             [luma(20), 128, 128],
             4,
             "left cell, right box",
+        );
+    }
+    assert_near(
+        yuv_at(frame, 24, HEIGHT as usize + 38),
+        yuv709(RED),
+        6,
+        "third lane below the first",
+    );
+    for (x, y) in [(36, 38), (cell + 10, 38), (24, HEIGHT as usize + 38)] {
+        assert_near(
+            yuv_at(&frames[1], x, y),
+            [luma(21), 128, 128],
+            4,
+            "no box on the next frame",
         );
     }
     // The slot no lane fills is black, not the picture and not stretched over by the lane beside it.

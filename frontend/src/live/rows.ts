@@ -261,7 +261,7 @@ function streamRow(
   stream: Stream,
   status: StreamStatus,
   check: NetworkRow | undefined,
-  thumbnails: boolean,
+  session: string | null,
   viewed: ReadonlySet<string>,
 ): Row {
   const label = streamLabel(stream);
@@ -297,7 +297,10 @@ function streamRow(
     active: on,
     action,
     menu: menuOf(action, stream, true),
-    thumbnail: thumbnails && !refused ? `/api/live/snapshot/${stream.id}` : null,
+    thumbnail:
+      session && !refused
+        ? `/api/thumbnail?${new URLSearchParams({ session, entry: stream.id })}`
+        : null,
     search: searchText({ tag, label, aside: "", detail: problem }, ""),
     subject: { item: stream.id },
   };
@@ -309,7 +312,7 @@ function cameraRow(
   scan: NetworkRow | null,
   reported: ReadonlyMap<string, StreamStatus>,
   checks: Checks,
-  thumbnails: boolean,
+  session: string | null,
   viewed: ReadonlySet<string>,
 ): { row: Row; status: StreamStatus } {
   const statuses = camera.streams.map((stream) =>
@@ -323,7 +326,7 @@ function cameraRow(
   const host = camera.address;
   const like = camera.streams.find(({ recipe }) => recipe)?.id;
   const children = camera.streams.map((stream, at) =>
-    streamRow(stream, statuses[at] ?? IDLE, checks.get(stream.id), thumbnails, viewed),
+    streamRow(stream, statuses[at] ?? IDLE, checks.get(stream.id), session, viewed),
   );
   const row: Row = {
     ...BASE,
@@ -404,7 +407,7 @@ export function sectionsOf({
   scanned,
   reported,
   checks,
-  thumbnails,
+  session,
   viewed,
   order,
 }: {
@@ -415,8 +418,8 @@ export function sectionsOf({
   reported: ReadonlyMap<string, StreamStatus>;
   /** What signing in with each stream's own login found. */
   checks: Checks;
-  /** Whether rows offer a hover card with a picture of their camera. */
-  thumbnails: boolean;
+  /** The Owner's session for camera pictures, or null when unavailable. */
+  session: string | null;
   /** The items that have a viewer open. */
   viewed: ReadonlySet<string>;
   order: Order;
@@ -428,7 +431,7 @@ export function sectionsOf({
       camera.hosts.map((host) => byHost.get(host)).find((row) => row) ?? null,
       reported,
       checks,
-      thumbnails,
+      session,
       viewed,
     ),
   );
@@ -450,7 +453,7 @@ export function sectionsOf({
     rows: sorted(
       found
         .filter((row) => !hosts.has(row.address.toLowerCase()))
-        .map((row) => foundRow(row, thumbnails)),
+        .map((row) => foundRow(row, session !== null)),
       order,
     ),
     lit: false,

@@ -4,14 +4,14 @@ use std::{fs, path::Path, sync::Arc};
 
 use foundation::{CancelToken, HostPath, Interrupt, Location};
 use handler_api::{PlaylistResolver, ResolvedPlaylists, Settings, VideoRef};
-use handlers::resolvers::resolvers;
+use handlers::Handlers;
 use serde_json::json;
 
 fn resolver() -> Arc<dyn PlaylistResolver> {
-    resolvers()
-        .into_iter()
-        .find(|resolver| resolver.spec().id == "folder_pair")
+    Handlers::built_in()
+        .resolver("folder_pair")
         .unwrap()
+        .clone()
 }
 
 fn touch(path: impl AsRef<Path>) {
@@ -83,8 +83,9 @@ fn pairs_files_by_stripped_name_in_name_order() {
         .spec()
         .form
         .validate(&settings(&videos, &overlays));
-    let found = resolver().scan("pairs", &values.unwrap(), &CancelToken::new());
-    assert_eq!(found.unwrap().len(), playlist.entries.len());
+    let found = resolver()
+        .scan("pairs", &values.unwrap(), &CancelToken::new())
+        .unwrap();
 
     assert_eq!(playlist.name, "Folder Pair");
     assert_eq!(playlist.matches, Some(3));
@@ -94,6 +95,13 @@ fn pairs_files_by_stripped_name_in_name_order() {
         .map(|entry| entry.name.as_str())
         .collect();
     assert_eq!(names, ["alpha", "beta", "camera.1"]);
+    assert_eq!(
+        found
+            .iter()
+            .map(|choice| choice.value.as_str())
+            .collect::<Vec<_>>(),
+        names
+    );
     let beta = &playlist.entries[1];
     assert_eq!(beta.video, VideoRef::File(videos.join("beta.mov")));
     let [overlay] = beta.overlays.as_slice() else {

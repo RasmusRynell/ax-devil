@@ -57,8 +57,8 @@
 //! # Class mask
 //!
 //! A row's mask is `mask_words = ceil(n / 32)` words, `n` being the policy's option count: bit `i % 32` of word
-//! `i / 32` is set when filter option `i` selects the entity, judging all classes of its latest observation as
-//! [`FilterPolicy::keeps`] does. With `E` the enabled options in the same layout and `M` the row's mask, the entity
+//! `i / 32` is set when filter option `i` matches any class of the latest observation or selects an unclassified one.
+//! With `E` the enabled options in the same layout and `M` the row's mask, the entity
 //! stays when `n == 0 || M & E != 0 || (E != 0 && M & !E == 0)`, each test taken over all words. The mask depends on
 //! the policy only, never on the user's toggles, so lanes with different toggles share an item.
 

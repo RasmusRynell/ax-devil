@@ -43,7 +43,9 @@ fn copy_of_the_images() -> TempDir {
 
 #[test]
 fn the_timeline_is_the_frame_rate_times_the_index_and_nothing_is_scanned_or_cached() {
-    for text in ["30", "30000/1001", "0.5"] {
+    for (text, numerator, denominator) in
+        [("30", 30, 1), ("30000/1001", 30_000, 1_001), ("0.5", 1, 2)]
+    {
         let input = fixture_sequence(text);
         let cache = tempfile::tempdir().expect("a cache folder");
         let mut progress = Vec::new();
@@ -55,8 +57,16 @@ fn the_timeline_is_the_frame_rate_times_the_index_and_nothing_is_scanned_or_cach
         )
         .unwrap_or_else(|e| panic!("{text}: {e:?}"));
 
-        let expected: Vec<_> = (0..12).map(|i| rate(text).time_of(i).unwrap()).collect();
-        assert_eq!(index.timeline().as_slice(), expected, "{text}");
+        let times = index.timeline().as_slice();
+        assert_eq!(times.len(), 12);
+        for (i, time) in times.iter().enumerate() {
+            let expected = (i as i64 * denominator * 1_000_000 + numerator / 2) / numerator;
+            assert_eq!(time.as_us(), expected, "{text}, image {i}");
+        }
+        // A rate like 30000/1001 has rounded gaps of 33,366 and 33,367 µs but constant cadence.
+        let cadence = index.cadence().expect("more than one image");
+        assert!(!cadence.variable);
+        assert_eq!(cadence.periods_us, [times[1].as_us()]);
         assert_eq!(index.keyframes().as_slice(), (0..12).collect::<Vec<_>>());
         assert_eq!(index.scan(), None);
         assert_eq!(index.pts_timing(), None);
@@ -69,15 +79,6 @@ fn the_timeline_is_the_frame_rate_times_the_index_and_nothing_is_scanned_or_cach
             "no cache file for a sequence"
         );
     }
-    // 30000/1001 is not a whole number of microseconds per frame: frame 1 is at 33 367 us.
-    let index = index_of_input(&fixture_sequence("30000/1001"));
-    assert_eq!(index.timeline().as_slice()[1].as_us(), 33_367);
-    // Rounding each frame's time to 33 367 or 33 366 us does not make the rate variable.
-    let cadence = index.cadence().expect("more than one image");
-    assert_eq!(
-        (cadence.variable, &cadence.periods_us[..]),
-        (false, &[33_367][..])
-    );
 }
 
 #[test]
@@ -127,7 +128,9 @@ fn the_start_number_picks_the_first_image() {
     let index = index_of_input(&input);
     assert_eq!(index.timeline().len(), 5);
     let mut decoder = open_input(&input, &index, 2);
-    for (i, result) in read_all(&mut decoder).into_iter().enumerate() {
+    let frames = read_all(&mut decoder);
+    assert_eq!(frames.len(), 5);
+    for (i, result) in frames.into_iter().enumerate() {
         let frame = result.expect("decodes");
         assert_eq!(flat_luma(&frame), expected_luma(i as u64 + 3), "frame {i}");
     }

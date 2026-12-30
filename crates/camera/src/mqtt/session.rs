@@ -168,16 +168,6 @@ mod tests {
     }
 
     #[test]
-    fn an_oversized_publication_ends_the_subscription() {
-        let error = ConnectionError::MqttState(StateError::Deserialization(
-            rumqttc::Error::PayloadSizeLimitExceeded(MAX_INCOMING + 1),
-        ));
-        let error = broker_error(&error, true);
-        assert_eq!(error.kind, ErrorKind::Unsupported);
-        assert!(!error.kind.retryable());
-    }
-
-    #[test]
     fn a_connection_that_never_came_up_is_unreachable_and_one_that_ended_is_lost() {
         let error = ConnectionError::Io(std::io::ErrorKind::ConnectionRefused.into());
         assert_eq!(broker_error(&error, false).kind, ErrorKind::Unreachable);

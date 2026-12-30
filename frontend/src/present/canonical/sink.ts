@@ -49,8 +49,6 @@ export class CanonicalSink implements PrimitiveSink {
     this.rows = emptyRows();
   }
 
-  endLayer(): void {}
-
   private x = (v: number): number => round(v / this.width);
   private y = (v: number): number => round(v / this.height);
   private s = (v: number): number => round(v / this.scale);

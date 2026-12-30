@@ -498,7 +498,7 @@ describe("following a presenter", () => {
   const intent = { frame: 2, playing: true, speedCenti: 200, atUs: 0 };
 
   it("puts the clock where the presenter's is by now, at its speed, and keeps in step across a reconnection", async () => {
-    const { stream, server, intents, retries, refresh } = await setup();
+    const { stream, server, intents, retries, refresh, presented } = await setup();
     server.open();
     server.frames(0);
     refresh();
@@ -510,11 +510,18 @@ describe("following a presenter", () => {
     // A follower does not publish; only what its own viewer does becomes an intent.
     expect(intents).toEqual([]);
 
-    stream.follow(intent, () => 120_000);
+    stream.follow(intent, () => 135_000);
     server.drop();
     retries[0].run();
     await flush();
     server.open();
-    expect(stream.getSnapshot()).toMatchObject({ playing: true, playhead: 8 });
+    // At 2×, reconnecting at 135 ms lands 30 ms into frame 8. Frame 9 is due in 5 ms.
+    server.frames(8, 9);
+    refresh(4);
+    expect(presented.at(-1)).toBe(8);
+    refresh(1);
+    expect(presented.at(-1)).toBe(9);
+    expect(stream.getSnapshot().playing).toBe(false);
+    expect(intents).toEqual([]);
   });
 });

@@ -49,13 +49,13 @@ pub struct ExportLaneWire {
     pub data_revision: Option<u32>,
 }
 
-/// How good the video is: H.264 constant quality, from the largest file to the smallest.
+/// H.264 export presets, from maximum quality to smallest file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
 pub enum ExportQualityWire {
-    /// Lossless.
+    /// Maximum quality for the available H.264 encoder.
     Lossless,
-    /// Visually lossless.
+    /// High quality.
     High,
     /// The default.
     Balanced,

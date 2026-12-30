@@ -381,8 +381,9 @@ fn observation(row: &Row) -> Observation {
 }
 
 fn class_type(class_id: i64) -> ClassType {
-    usize::try_from(class_id - 1)
+    usize::try_from(class_id)
         .ok()
+        .and_then(|id| id.checked_sub(1))
         .and_then(|index| CLASSES.get(index))
         .map_or_else(|| ClassType::unmapped(class_id), |class| class.0.clone())
 }

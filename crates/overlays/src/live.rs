@@ -277,7 +277,7 @@ impl LiveLane {
             .item_in(snap, sample as usize)
             .unwrap_or_else(|error| {
                 warn!(sample, %error, "a live sample cannot be read");
-                Arc::from([])
+                self.track.empty_item()
             });
         SampleItem {
             source: self.source,

@@ -196,7 +196,15 @@ path?: string,
 /**
  * Whether Save As may replace a file that is already there.
  */
-replace?: boolean, } | { "type": "keep" } | { "type": "discard" } | { "type": "exportBookmarks", 
+replace?: boolean, } | { "type": "keep", 
+/**
+ * The epoch of the workspace whose recovery offer was shown.
+ */
+epoch: number, } | { "type": "discard", 
+/**
+ * The epoch of the workspace whose recovery offer was shown.
+ */
+epoch: number, } | { "type": "exportBookmarks", 
 /**
  * The file, absolute.
  */

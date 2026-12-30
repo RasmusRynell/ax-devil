@@ -6,14 +6,12 @@
 
 use futures_util::{SinkExt, Stream, StreamExt};
 use serde_json::{Value, json};
-use std::{
-    io::{Read, Write},
-    time::Duration,
-};
+use std::time::Duration;
 use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
     task::JoinHandle,
-    time::{Instant, timeout, timeout_at},
+    time::{error::Elapsed, timeout},
 };
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async, tungstenite::Message};
 
@@ -39,12 +37,11 @@ pub struct Socket(WebSocketStream<MaybeTlsStream<TcpStream>>);
 impl Socket {
     /// Connects to `path` of the backend at `address`.
     pub async fn connect(address: &str, path: &str) -> Self {
-        Self(
-            connect_async(format!("ws://{address}{path}"))
-                .await
-                .unwrap()
-                .0,
-        )
+        let (socket, _) = timeout(WAIT, connect_async(format!("ws://{address}{path}")))
+            .await
+            .expect("socket handshake timed out")
+            .unwrap();
+        Self(socket)
     }
 
     /// Opens the Session socket and says hello as the owner of a session of its own, with the server password if
@@ -60,33 +57,49 @@ impl Socket {
         socket
     }
 
+    /// Opens a Session socket as a Guest using the link from the Owner.
+    pub async fn join(address: &str, link: &str) -> Self {
+        let mut socket = Self::connect(address, "/api/session").await;
+        socket
+            .say(json!({
+                "type": "hello", "auth": {"type": "join", "link": link},
+                "cursors": {"show": true, "share": true},
+            }))
+            .await;
+        socket
+    }
+
     /// Sends one message.
     pub async fn say(&mut self, message: Value) {
-        self.0
-            .send(Message::text(message.to_string()))
+        timeout(WAIT, self.0.send(Message::text(message.to_string())))
             .await
+            .expect("socket send timed out")
             .unwrap();
     }
 
     /// The next message that satisfies `wanted`, within one deadline for the entire search.
-    pub async fn until(&mut self, expected: &str, wanted: impl FnMut(&Value) -> bool) -> Value {
-        until_json(&mut self.0, expected, wanted).await
+    pub async fn until(&mut self, expected: &str, mut wanted: impl FnMut(&Value) -> bool) -> Value {
+        search(&mut self.0, |message| {
+            let Message::Text(text) = message else {
+                return None;
+            };
+            let value = serde_json::from_str(&text).unwrap();
+            wanted(&value).then_some(value)
+        })
+        .await
+        .unwrap_or_else(|_| panic!("Timed out waiting for {expected}"))
+        .unwrap_or_else(|| panic!("The socket closed before {expected}"))
     }
 
     /// The first binary message that satisfies `wanted`, skipping the rest.
     pub async fn until_binary(&mut self, mut wanted: impl FnMut(&[u8]) -> bool) -> Vec<u8> {
-        loop {
-            let message = timeout(WAIT, self.0.next())
-                .await
-                .expect("no message in time")
-                .expect("the socket closed")
-                .expect("the socket failed");
-            if let Message::Binary(bytes) = message
-                && wanted(&bytes)
-            {
-                return bytes.to_vec();
-            }
-        }
+        search(&mut self.0, |message| match message {
+            Message::Binary(bytes) if wanted(&bytes) => Some(bytes.to_vec()),
+            _ => None,
+        })
+        .await
+        .expect("no matching binary message in time")
+        .expect("the socket closed")
     }
 
     /// The Doc once none of its items is pending.
@@ -106,108 +119,86 @@ impl Socket {
 
     /// Reads until the socket closes; the code of the close frame, 0 when the connection just dropped.
     pub async fn closed(&mut self) -> u16 {
-        loop {
-            match timeout(WAIT, self.0.next())
-                .await
-                .expect("the socket stayed open")
-            {
-                Some(Ok(Message::Close(frame))) => {
-                    return frame.map_or(1005, |frame| frame.code.into());
-                }
-                Some(Ok(_)) => {}
-                Some(Err(_)) | None => return 0,
-            }
-        }
+        search(&mut self.0, |message| match message {
+            Message::Close(frame) => Some(frame.map_or(1005, |frame| frame.code.into())),
+            _ => None,
+        })
+        .await
+        .expect("the socket stayed open")
+        .unwrap_or(0)
     }
 }
 
-async fn until_json(
+/// A single deadline covers the entire search, including any unrelated heartbeats and data.
+async fn search<T>(
     stream: &mut (impl Stream<Item = Result<Message, tokio_tungstenite::tungstenite::Error>> + Unpin),
-    expected: &str,
-    mut wanted: impl FnMut(&Value) -> bool,
-) -> Value {
-    let deadline = Instant::now() + WAIT;
-    loop {
-        let message = timeout_at(deadline, stream.next())
-            .await
-            .unwrap_or_else(|_| panic!("Timed out waiting for {expected}"))
-            .expect("the socket closed")
-            .expect("the socket failed");
-        if let Message::Text(text) = message {
-            let message: Value = serde_json::from_str(&text).unwrap();
-            if wanted(&message) {
-                return message;
+    mut wanted: impl FnMut(Message) -> Option<T>,
+) -> Result<Option<T>, Elapsed> {
+    timeout(WAIT, async {
+        while let Some(Ok(message)) = stream.next().await {
+            if let Some(found) = wanted(message) {
+                return Some(found);
             }
         }
-    }
+        None
+    })
+    .await
 }
 
 #[cfg(test)]
 mod tests;
 
-/// `GET path` on the backend at `address` with the server `password`, and the JSON body of the answer.
-pub async fn get(address: &str, path: &str, password: &str) -> Value {
-    let (address, path, password) = (address.to_owned(), path.to_owned(), password.to_owned());
-    tokio::task::spawn_blocking(move || {
-        let mut stream = std::net::TcpStream::connect(&address).unwrap();
-        write!(
-            stream,
-            "GET {path} HTTP/1.1\r\nHost: {address}\r\nAuthorization: Bearer {password}\r\nConnection: close\r\n\r\n"
-        )
-        .unwrap();
+async fn response(address: &str, request: String) -> String {
+    timeout(WAIT, async {
+        let mut stream = TcpStream::connect(address).await.unwrap();
+        stream.write_all(request.as_bytes()).await.unwrap();
         let mut response = String::new();
-        stream.read_to_string(&mut response).unwrap();
-        serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap()
+        stream.read_to_string(&mut response).await.unwrap();
+        response
     })
     .await
-    .unwrap()
+    .expect("HTTP request timed out")
+}
+
+/// `GET path` on the backend at `address` with the server `password`, and the JSON body of the answer.
+pub async fn get(address: &str, path: &str, password: &str) -> Value {
+    let request = format!(
+        "GET {path} HTTP/1.1\r\nHost: {address}\r\nAuthorization: Bearer {password}\r\nConnection: close\r\n\r\n"
+    );
+    let response = response(address, request).await;
+    assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+    serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap()
 }
 
 /// `POST path` with the JSON `body` to the backend at `address`, and the JSON body of the answer.
 pub async fn post(address: &str, path: &str, body: &Value) -> Value {
-    let (address, path, body) = (address.to_owned(), path.to_owned(), body.to_string());
-    tokio::task::spawn_blocking(move || {
-        let mut stream = std::net::TcpStream::connect(&address).unwrap();
-        write!(
-            stream,
-            "POST {path} HTTP/1.1\r\nHost: {address}\r\nAuthorization: Bearer {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-            crate::common::LOCAL_KEY,
-            body.len()
-        )
-        .unwrap();
-        let mut response = String::new();
-        stream.read_to_string(&mut response).unwrap();
-        assert!(response.starts_with("HTTP/1.1 2"), "{response}");
-        let body = response.split_once("\r\n\r\n").unwrap().1;
-        // An answer with no content (204) has no body.
-        if body.is_empty() {
-            Value::Null
-        } else {
-            serde_json::from_str(body).unwrap()
-        }
-    })
-    .await
-    .unwrap()
+    let body = body.to_string();
+    let request = format!(
+        "POST {path} HTTP/1.1\r\nHost: {address}\r\nAuthorization: Bearer {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        crate::common::LOCAL_KEY,
+        body.len()
+    );
+    let response = response(address, request).await;
+    assert!(response.starts_with("HTTP/1.1 2"), "{response}");
+    let body = response.split_once("\r\n\r\n").unwrap().1;
+    // An answer with no content (204) has no body.
+    if body.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_str(body).unwrap()
+    }
 }
 
 /// `PATCH /api/settings` with the JSON `body` and the server `password`, and the JSON body of the answer.
 pub async fn patch_settings(address: &str, password: &str, body: &Value) -> Value {
-    let (address, password, body) = (address.to_owned(), password.to_owned(), body.to_string());
-    tokio::task::spawn_blocking(move || {
-        let mut stream = std::net::TcpStream::connect(&address).unwrap();
-        write!(
-            stream,
-            "PATCH /api/settings HTTP/1.1\r\nHost: {address}\r\nAuthorization: Bearer {password}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-            body.len()
-        )
-        .unwrap();
-        let mut response = String::new();
-        stream.read_to_string(&mut response).unwrap();
-        assert!(response.starts_with("HTTP/1.1 200"), "{response}");
-        serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap()
-    })
-    .await
-    .unwrap()
+    let body = body.to_string();
+    let request = format!(
+        "PATCH /api/settings HTTP/1.1\r\nHost: {address}\r\nAuthorization: Bearer {password}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let response = response(address, request).await;
+    assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+    serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap()
 }
 
 /// A loopback TCP proxy to a backend whose connections the test can cut, as a dropped network does: the peers just

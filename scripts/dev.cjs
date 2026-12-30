@@ -12,6 +12,7 @@ const uiPort = process.env.UI_PORT || "7331";
 const origin = `http://127.0.0.1:${port}`;
 const ui = `http://127.0.0.1:${uiPort}`;
 const children = [];
+let desktop;
 let stopping = false;
 async function stopService({ owned, stdin }) {
   if (process.platform !== "win32") return owned.stop();
@@ -38,6 +39,8 @@ async function stop(code = 0) {
   process.exit(code);
 }
 function start(command, args, env = {}) {
+  // A probe that was already awaiting a reply can finish while the other services are stopping.
+  if (stopping) return;
   const child = spawn(command, args, {
     stdio: env.AX_DEVIL_EXIT_ON_STDIN_CLOSE ? ["pipe", "inherit", "inherit"] : "inherit",
     // Let the supervisor handle Ctrl+C before stopping its own service trees.
@@ -52,14 +55,20 @@ function start(command, args, env = {}) {
     console.error(error.message);
     void stop(1);
   });
-  child.on("exit", (code) => {
-    if (!stopping) void stop(code || 0);
+  child.on("exit", (code, signal) => {
+    if (stopping) return;
+    // Closing the desktop ends the session. A lost watcher or frontend always breaks it.
+    if (child === desktop && code === 0) return void stop();
+    console.error(`${command} exited unexpectedly (${signal ?? code}).`);
+    void stop(code || 1);
   });
+  return child;
 }
 // npm's Windows pnpm is a shell shim. Let Bash resolve it and pass each argument unchanged.
 function pnpm(args, env) {
-  if (process.platform === "win32") start(bash, ["-c", 'exec pnpm "$@"', "pnpm", ...args], env);
-  else start("pnpm", args, env);
+  if (process.platform === "win32")
+    return start(bash, ["-c", 'exec pnpm "$@"', "pnpm", ...args], env);
+  return start("pnpm", args, env);
 }
 async function available(url, startup) {
   try {
@@ -142,7 +151,7 @@ async function main() {
     onRestart(origin, showLink);
   }
   if (mode === "desktop") {
-    pnpm(["--dir", "desktop", "start"], {
+    desktop = pnpm(["--dir", "desktop", "start"], {
       PORT: port,
       DESKTOP_DEV_URL: ui,
       ELECTRON_RUN_AS_NODE: undefined,

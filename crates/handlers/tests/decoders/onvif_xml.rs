@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use foundation::{CancelToken, MediaTime};
 use handler_api::Settings;
-use scene::{Classification, Coverage, Event, Geometry, Scene, SceneTime, Score, Value};
+use scene::{Classification, Coverage, Geometry, Scene, SceneTime, Score, Value};
 
 use crate::common;
 
@@ -89,8 +89,11 @@ fn sample_frame_gives_time_classes_geometry_events_and_colors() {
     for (actual, wanted) in [(left, 0.2), (top, 0.2), (right, 0.4), (bottom, 0.4)] {
         assert!((actual - wanted).abs() < 1e-9, "{actual} != {wanted}");
     }
-    let labels: Vec<_> = scene.events().iter().map(Event::label).collect();
-    assert_eq!(labels, ["Rename 38 → 20", "Delete 1"]);
+    let at = SceneTime::Timestamp(SAMPLE_TIME);
+    assert_eq!(
+        scene.events(),
+        [common::rename(at, "38", "20"), common::delete(at, "1")]
+    );
 
     let expected_colors: BTreeSet<_> = [
         (255, 255, 255),

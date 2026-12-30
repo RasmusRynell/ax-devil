@@ -43,7 +43,7 @@ pub enum After {
     Close,
     /// Sends text that is not JSON instead of the sample.
     Garbage,
-    /// Sends one text frame of 5 MiB instead of the sample.
+    /// Sends a valid sample with more than 5 MiB of data.
     Huge,
 }
 
@@ -54,9 +54,8 @@ pub struct Behaviour {
     pub offer_basic: bool,
     /// Offer and accept Basic only, no Digest.
     pub basic_only: bool,
-    /// What the first connection does after the subscription, and what every later one does.
+    /// What the first connection does after the subscription. Later connections stay open.
     pub first: After,
-    pub later: After,
     /// Samples sent before the subscription is confirmed.
     pub early_samples: usize,
 }
@@ -68,7 +67,6 @@ impl Default for Behaviour {
             offer_basic: false,
             basic_only: false,
             first: After::Idle,
-            later: After::Idle,
             early_samples: 0,
         }
     }
@@ -267,7 +265,7 @@ async fn upgrade(
     let after = if index == 0 {
         shared.behaviour.first
     } else {
-        shared.behaviour.later
+        After::Idle
     };
     socket.on_upgrade(move |socket| conversation(socket, shared, after, index))
 }
@@ -309,8 +307,8 @@ async fn conversation(mut socket: WebSocket, shared: Arc<Shared>, after: After, 
                         socket.send(Message::Text("not json".into())).await.ok();
                     }
                     After::Huge => {
-                        let big = "x".repeat(5 << 20);
-                        socket.send(Message::Text(big.into())).await.ok();
+                        let big = sample_with(json!({"text": "x".repeat(5 << 20)}));
+                        send(&mut socket, &big).await;
                     }
                     After::Quiet => {}
                     After::Idle | After::Close => send(&mut socket, &sample).await,

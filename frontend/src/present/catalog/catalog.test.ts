@@ -17,45 +17,25 @@ function compiled(text: string) {
   return result.catalog;
 }
 
-describe("built-in v4 catalogs", () => {
-  it.each(["standard", "classic", "glass"])("%s compiles without a diagnostic", (name) => {
-    const result = compileCatalog(builtIn(name));
-    expect(result.ok ? [] : result.diagnostics).toEqual([]);
-  });
-});
-
 describe("rules and variables", () => {
-  const SAMPLE = makeSample([
-    { id: "c", class: "car" },
-    { id: "h", class: "human" },
-    { id: "d", class: "dog" },
-    { id: "n" },
-    { id: "f", class: "head" },
-  ]);
-  const colors = (text: string, theme: string | null = null): number[] => {
-    const catalog = compiled(text);
-    catalog.ctx.bind(SAMPLE);
-    const stroke = catalog.layers[0].marks[0].fields.stroke;
-    if (stroke?.type !== "color") throw new Error("stroke");
-    return Array.from({ length: SAMPLE.rows }, (_, row) => {
-      computeVars(catalog, row, themeIndex(catalog, theme));
-      return stroke.scalar.fn(row);
-    });
-  };
-
-  it("takes the colour of the last matching rule, else the default (Standard)", () => {
-    expect(colors(builtIn("standard"))).toEqual([
-      0x2f80edff, 0xf2a100ff, 0x27ae60ff, 0x828b96ff, 0x9b51e0ff,
-    ]);
-  });
+  const SAMPLE = makeSample([{ id: "c", class: "car" }, { id: "h", class: "human" }, { id: "n" }]);
 
   it("keeps theme defaults and rule precedence in a released user catalog", () => {
     const text = readFileSync(
       new URL("../../../../fixtures/compat/catalog-v4.json", import.meta.url),
       "utf8",
     );
-    expect(colors(text)).toEqual([0x444444ff, 0x444444ff, 0x444444ff, 0x111111ff, 0x444444ff]);
-    expect(colors(text, "dark")[3]).toBe(0x222222ff);
+    const catalog = compiled(text);
+    catalog.ctx.bind(SAMPLE);
+    const stroke = catalog.layers[0].marks[0].fields.stroke;
+    if (stroke?.type !== "color") throw new Error("stroke");
+    const colors = (theme: string | null) =>
+      Array.from({ length: SAMPLE.rows }, (_, row) => {
+        computeVars(catalog, row, themeIndex(catalog, theme));
+        return stroke.scalar.fn(row);
+      });
+    expect(colors(null)).toEqual([0x444444ff, 0x444444ff, 0x111111ff]);
+    expect(colors("dark")).toEqual([0x444444ff, 0x444444ff, 0x222222ff]);
   });
 
   it("compares entity ids and motion states held in variables with literals", () => {

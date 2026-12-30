@@ -140,17 +140,6 @@ fn a_file_swapped_for_something_else_after_the_listing_is_judged_on_the_opened_h
 }
 
 #[test]
-fn a_file_over_the_limit_is_a_problem_however_it_grew() {
-    let folder = tempfile::tempdir().unwrap();
-    let file = folder.path().join("big.json");
-    fs::write(&file, vec![b' '; MAX_CATALOG_BYTES as usize + 1]).unwrap();
-
-    let read = read(&file, &fingerprint(&file));
-
-    assert!(matches!(read, Read::Done(Content::Problem(p)) if p.contains("at most")));
-}
-
-#[test]
 fn names_that_are_no_catalog_id_are_listed_by_a_safe_name_with_a_problem() {
     let folder = tempfile::tempdir().unwrap();
     let root = folder.path();

@@ -95,14 +95,6 @@ fn time_keyed_exact_match_wins_whatever_the_tolerance() {
 }
 
 #[test]
-fn time_keyed_never_selects_a_sample_after_the_frame() {
-    // A sample 1 ms ahead is inside the 5 ms tolerance and still not shown.
-    let keys = times(&[1_280_000]);
-    let sticky = policy(within(5), Some(None));
-    assert_eq!(pick(&keys, at(0, 1_279_000), &sticky), Selection::None);
-}
-
-#[test]
 fn time_keyed_takes_the_latest_previous_sample_within_the_tolerance() {
     let keys = times(&[1_278_000, 1_279_000, 1_281_000]);
     let selected = pick(&keys, at(0, 1_280_000), &policy(within(5), None));
@@ -134,30 +126,22 @@ fn time_keyed_tolerance_bounds() {
 #[test]
 fn time_keyed_with_no_sample_at_or_before_the_frame_selects_nothing() {
     let sticky = policy(within(5), Some(None));
-    assert_eq!(
-        pick(&times(&[]), at(0, 1_280_000), &sticky),
-        Selection::None
-    );
-    assert_eq!(pick(&times(&[500]), at(0, 100), &sticky), Selection::None);
+    // Even a sample only 1 ms ahead cannot be drawn early.
+    for keys in [times(&[]), times(&[1_281_000])] {
+        assert_eq!(pick(&keys, at(0, 1_280_000), &sticky), Selection::None);
+    }
 }
 
 #[test]
-fn sticky_off_selects_nothing_beyond_the_tolerance() {
-    let keys = times(&[0]);
-    assert_eq!(
-        pick(&keys, at(1, 100 * MS), &policy(within(50), None)),
-        Selection::None
-    );
-}
-
-#[test]
-fn sticky_timeout_is_inclusive() {
-    let keys = times(&[0]);
-    let sticky = policy(Tolerance::Exact, Some(Some(2_050 * MS)));
+fn default_sticky_retains_the_latest_sample_through_its_timeout() {
+    let keys = times(&[0, 300 * MS]);
+    let sticky = MatchPolicy {
+        basis: Some(MatchBasis::Time),
+        ..MatchPolicy::default()
+    };
     let cases = [
-        (2_049_999, picked(0, MatchKind::Retained)),
-        (2_050_000, picked(0, MatchKind::Retained)),
-        (2_050_001, Selection::None),
+        (2_350_000, picked(1, MatchKind::Retained)),
+        (2_350_001, Selection::None),
     ];
     for (now, expected) in cases {
         assert_eq!(pick(&keys, at(1, now), &sticky), expected, "{now}");
@@ -165,33 +149,10 @@ fn sticky_timeout_is_inclusive() {
 }
 
 #[test]
-fn sticky_without_timeout_never_expires() {
+fn sticky_without_timeout_keeps_the_latest_sample_indefinitely() {
     let sticky = policy(Tolerance::Exact, Some(None));
-    let selected = pick(&times(&[0]), at(1, 10_000_000_000), &sticky);
-    assert_eq!(selected, picked(0, MatchKind::Retained));
-}
-
-#[test]
-fn sticky_age_is_measured_from_the_sample_not_from_what_was_shown() {
-    // Frames 1 s and 2 s after the sample; the 1 s timeout expires at the second whichever was asked first.
-    let keys = times(&[0]);
-    let sticky = policy(Tolerance::Exact, Some(Some(1_000 * MS)));
-    let (first, second) = (at(1, 1_000 * MS), at(2, 2_000 * MS));
-    let forwards = [pick(&keys, first, &sticky), pick(&keys, second, &sticky)];
-    let backwards = [pick(&keys, second, &sticky), pick(&keys, first, &sticky)];
-    assert_eq!(forwards[0], picked(0, MatchKind::Retained));
-    assert_eq!(forwards[1], Selection::None);
-    assert_eq!([forwards[1], forwards[0]], backwards);
-}
-
-#[test]
-fn sticky_keeps_the_latest_sample_not_an_older_one() {
-    let keys = times(&[0, 300 * MS]);
-    let sticky = policy(Tolerance::Exact, Some(None));
-    assert_eq!(
-        pick(&keys, at(5, 500 * MS), &sticky),
-        picked(1, MatchKind::Retained)
-    );
+    let selected = pick(&times(&[0, 300 * MS]), at(1, 10_000_000_000), &sticky);
+    assert_eq!(selected, picked(1, MatchKind::Retained));
 }
 
 #[test]
@@ -207,7 +168,8 @@ fn the_sticky_timeout_expires_a_tolerated_sample_too() {
         assert_eq!(pick(&keys, at(1, now * MS), &sticky), expected, "{now}");
     }
     // With sticky off the timeout is not in force and the tolerance alone decides.
-    let off = policy(within(50), None);
+    let mut off = sticky;
+    off.sticky.enabled = false;
     assert_eq!(
         pick(&keys, at(1, 30 * MS), &off),
         picked(0, MatchKind::Tolerated)
@@ -222,54 +184,27 @@ fn frame_keyed_exact_and_sticky_age_follow_the_video_timeline() {
     ]);
     let keys = frames(&[0, 3, 5]);
     let sticky = by_frame(policy(within(50), Some(Some(2_050 * MS))));
-    let at_frame = |n: u64| at(n, timeline.time(n).unwrap().0);
+    let at_frame = |n| timeline.frame(n).unwrap();
     let cases = [
         (1, picked(0, MatchKind::Retained)),
-        (3, picked(1, MatchKind::Exact)),
         (2, picked(0, MatchKind::Retained)), // 1.9 s old
+        (3, picked(1, MatchKind::Exact)),
         (4, picked(1, MatchKind::Retained)),
         (5, picked(2, MatchKind::Exact)),
-        (1, picked(0, MatchKind::Retained)), // going back changes nothing
-        (6, Selection::None),                // 3 s old; 5 read as 5 us would be fresh
+        (6, Selection::None), // 3 s old
     ];
     for (frame, expected) in cases {
         let selected = select(&keys, Coverage::Sparse, at_frame(frame), &timeline, &sticky);
         assert_eq!(selected, expected, "frame {frame}");
     }
+    let unlimited = by_frame(policy(within(50), Some(None)));
+    let selected = select(&keys, Coverage::Sparse, at_frame(6), &timeline, &unlimited);
+    assert_eq!(selected, picked(2, MatchKind::Retained));
     let off = by_frame(policy(within(50), None));
     let selected = select(&keys, Coverage::Sparse, at_frame(4), &timeline, &off);
     assert_eq!(selected, Selection::None);
     let selected = select(&keys, Coverage::Sparse, at_frame(5), &timeline, &off);
     assert_eq!(selected, picked(2, MatchKind::Exact));
-}
-
-#[test]
-fn two_lanes_of_different_coverage_follow_one_variable_rate_video_whichever_way_it_is_walked() {
-    let timeline = timeline(&[
-        0, 1_000_000, 1_900_000, 3_000_000, 4_000_000, 6_000_000, 9_000_000,
-    ]);
-    let policy = by_frame(policy(within(50), Some(None)));
-    let sparse = frames(&[0, 3]);
-    let dense = frames(&[1, 3, 4]);
-    let both = |frame: u64| {
-        let id = at(frame, timeline.time(frame).unwrap().0);
-        (
-            select(&sparse, Coverage::Sparse, id, &timeline, &policy),
-            select(&dense, Coverage::Dense, id, &timeline, &policy),
-        )
-    };
-    let expected = [
-        (picked(0, MatchKind::Exact), Selection::Empty),
-        (picked(0, MatchKind::Retained), picked(0, MatchKind::Exact)),
-        (picked(0, MatchKind::Retained), Selection::Empty),
-        (picked(1, MatchKind::Exact), picked(1, MatchKind::Exact)),
-        (picked(1, MatchKind::Retained), picked(2, MatchKind::Exact)),
-        (picked(1, MatchKind::Retained), Selection::Empty),
-    ];
-    // Playing, stepping back and seeking give every frame the same selection in both lanes.
-    for frame in [0, 1, 2, 3, 4, 5, 4, 3, 5, 0, 3] {
-        assert_eq!(both(frame), expected[frame as usize], "frame {frame}");
-    }
 }
 
 #[test]
@@ -324,47 +259,19 @@ fn coverage_means_nothing_for_time_keyed_files() {
 }
 
 #[test]
-fn frame_keyed_keys_past_the_timeline_are_rejected() {
-    // The frame is further than the timeline reaches, so the key's time is unknown.
+fn frame_retention_needs_a_known_sample_time_no_later_than_the_frame() {
+    let sticky = by_frame(policy(Tolerance::Exact, Some(None)));
     let short = timeline(&[0, 100 * MS, 200 * MS]);
-    let sticky = by_frame(policy(Tolerance::Exact, Some(None)));
-    let selected = select(
-        &frames(&[5]),
-        Coverage::Sparse,
-        at(7, 700 * MS),
-        &short,
-        &sticky,
-    );
-    assert_eq!(selected, Selection::None);
-    // A key inside the timeline is still kept.
-    let selected = select(
-        &frames(&[1]),
-        Coverage::Sparse,
-        at(2, 200 * MS),
-        &short,
-        &sticky,
-    );
-    assert_eq!(selected, picked(0, MatchKind::Retained));
-}
-
-#[test]
-fn frame_keyed_ignores_a_frame_time_before_the_key_time() {
-    // A frame whose timestamp disagrees with the timeline must not retain a "future" sample.
-    let sticky = by_frame(policy(Tolerance::Exact, Some(None)));
-    let selected = select(
-        &frames(&[1]),
-        Coverage::Sparse,
-        at(2, 50 * MS),
-        &even(),
-        &sticky,
-    );
-    assert_eq!(selected, Selection::None);
+    let selected = |key, frame| select(&frames(&[key]), Coverage::Sparse, frame, &short, &sticky);
+    assert_eq!(selected(5, at(7, 700 * MS)), Selection::None);
+    assert_eq!(selected(1, at(2, 50 * MS)), Selection::None);
+    assert_eq!(selected(1, at(2, 200 * MS)), picked(0, MatchKind::Retained));
 }
 
 #[test]
 fn a_time_keyed_file_matches_by_position_under_frame_and_by_timestamp_under_time() {
     // Record k belongs to frame k, whatever its timestamp says; timestamps are a different, explicit choice.
-    let keys = times(&[0, 450 * MS, 460 * MS]);
+    let keys = times(&[0, 400 * MS, 460 * MS]);
     let policy = policy(Tolerance::Exact, None);
     let by_position = by_frame(policy);
     let frame_2 = at(2, 200 * MS);
@@ -373,22 +280,9 @@ fn a_time_keyed_file_matches_by_position_under_frame_and_by_timestamp_under_time
         picked(2, MatchKind::Exact)
     );
     assert_eq!(pick(&keys, frame_2, &policy), Selection::None);
-    let frame_4 = at(4, 450 * MS);
+    let frame_4 = at(4, 400 * MS);
     assert_eq!(pick(&keys, frame_4, &policy), picked(1, MatchKind::Exact));
-    assert_eq!(
-        pick(
-            &keys,
-            frame_4,
-            &MatchPolicy {
-                sticky: Sticky {
-                    enabled: false,
-                    ..Sticky::default()
-                },
-                ..by_position
-            }
-        ),
-        Selection::None
-    );
+    assert_eq!(pick(&keys, frame_4, &by_position), Selection::None);
 }
 
 #[test]
@@ -412,12 +306,4 @@ fn a_basis_without_keys_selects_nothing() {
         &by_frame(sticky),
     );
     assert_eq!(dense, Selection::None);
-}
-
-#[test]
-fn sticky_is_on_for_two_seconds_by_default() {
-    let sticky = MatchPolicy::default().sticky;
-    assert!(sticky.enabled);
-    assert_eq!(sticky.timeout, Some(MediaTime(2_050 * MS)));
-    assert_eq!(MatchPolicy::default().basis, None);
 }

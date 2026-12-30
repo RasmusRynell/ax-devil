@@ -1,20 +1,18 @@
 //! A record source and a sink that keep everything in memory, for running a decoder the way the store does.
 
-#![allow(dead_code)] // each test binary uses a different part
-
-use std::{ops::ControlFlow, sync::Arc};
+use std::{cell::OnceCell, ops::ControlFlow, rc::Rc, sync::Arc};
 
 use foundation::{CancelToken, Interrupt, Warning};
 use handler_api::{
     DecodeError, DecodeSummary, Decoder, Header, Input, OnEqualKey, Record, SceneSink, Settings,
 };
-use scene::Scene;
+use scene::{EntityId, Event, Operation, Scene, SceneTime, TimeSlice};
 
 /// The built-in decoder with this id.
 pub fn decoder(id: &str) -> Arc<dyn Decoder> {
-    handlers::decoders::decoders()
-        .into_iter()
-        .find(|decoder| decoder.spec().id == id)
+    handlers::Handlers::built_in()
+        .decoder(id)
+        .cloned()
         .unwrap_or_else(|| panic!("{id} is built in"))
 }
 
@@ -50,7 +48,8 @@ pub fn lines(bytes: &[u8]) -> Memory<'_> {
 /// Every Scene, skip and warning a decoder gave, in order.
 #[derive(Default)]
 pub struct Collected {
-    pub header: Option<Header>,
+    pub header: Rc<OnceCell<Header>>,
+    pub policies: Vec<OnEqualKey>,
     pub scenes: Vec<Scene>,
     pub skipped: Vec<(u64, String)>,
     pub warnings: Vec<Warning>,
@@ -58,10 +57,11 @@ pub struct Collected {
 
 impl SceneSink for Collected {
     fn header(&mut self, header: Header) {
-        self.header = Some(header);
+        self.header.set(header).expect("a single header");
     }
 
-    fn sample(&mut self, scene: Scene, _on_equal_key: OnEqualKey) -> ControlFlow<()> {
+    fn sample(&mut self, scene: Scene, on_equal_key: OnEqualKey) -> ControlFlow<()> {
+        self.policies.push(on_equal_key);
         self.scenes.push(scene);
         ControlFlow::Continue(())
     }
@@ -91,6 +91,47 @@ pub fn run_input(
     let mut sink = Collected::default();
     let result = decoder.decode(input, &options, &mut sink, cancel);
     (sink, result)
+}
+
+fn try_lines(id: &str, records: &[String]) -> Result<Collected, Interrupt<DecodeError>> {
+    let text = records.join("\n");
+    let (gave, result) = run_input(
+        &*decoder(id),
+        &mut lines(text.as_bytes()),
+        &Settings::new(),
+        &CancelToken::new(),
+    );
+    result.map(|_| gave)
+}
+
+pub fn decode(id: &str, records: &[String]) -> Collected {
+    try_lines(id, records).expect("a bad line never fails the file")
+}
+
+pub fn failure(id: &str, records: &[String]) -> String {
+    let Err(Interrupt::Failed(error)) = try_lines(id, records) else {
+        panic!("the file should fail");
+    };
+    error.0
+}
+
+pub fn delete(at: SceneTime, id: &str) -> Event {
+    Event::new(
+        TimeSlice::at(at),
+        Operation::Delete {
+            entity: EntityId::new(id).unwrap(),
+        },
+    )
+}
+
+pub fn rename(at: SceneTime, from: &str, to: &str) -> Event {
+    Event::new(
+        TimeSlice::at(at),
+        Operation::Rename {
+            from: EntityId::new(from).unwrap(),
+            to: EntityId::new(to).unwrap(),
+        },
+    )
 }
 
 /// Runs a whole-file `decoder` over `bytes`.

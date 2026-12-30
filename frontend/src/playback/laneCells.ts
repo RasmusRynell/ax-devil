@@ -32,7 +32,7 @@ export function columnsFor(count: number): number {
  * inside a `width` × `height` box with `gap` gutters.
  * Prefers a zero-waste grid (no empty trailing cells) when its picture area is within 15% of the best padded grid.
  */
-export function columnsForFit(
+function columnsForFit(
   count: number,
   width: number,
   height: number,

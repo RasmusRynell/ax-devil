@@ -1,6 +1,4 @@
 //! The Session's rules: who may do what, what makes old authority die for good, and what a session of one does.
-//!
-//! `matrix` checks the role table on the pure transition; `revocation` and `streams` run real handles on paused time.
 
 mod admission;
 mod matrix;

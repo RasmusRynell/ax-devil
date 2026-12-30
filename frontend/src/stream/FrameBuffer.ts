@@ -12,7 +12,7 @@ export function windowSize(budgetBytes: number, frameBytes: number): number {
 }
 
 /** The sequence ids a window covers in a video of `frameCount` frames, as an inclusive range. */
-export function windowRange(
+function windowRange(
   { playhead, ahead, behind }: Window,
   frameCount: number,
 ): { low: number; high: number } {
@@ -43,10 +43,6 @@ export class FrameBuffer<F extends { readonly byteLength: number }> {
    */
   setBudget(budgetBytes: number): void {
     this.#budgetBytes = budgetBytes;
-  }
-
-  get usedBytes(): number {
-    return this.#used;
   }
 
   /** Reports a new window and evicts everything outside it. Until the first window nothing is accepted. */
@@ -97,14 +93,10 @@ export class FrameBuffer<F extends { readonly byteLength: number }> {
     return this.#frames.get(sequenceId);
   }
 
-  /** The highest held sequence id in `notBefore..atOrBefore` that `ready` accepts (any, by default), if any. */
-  newestPresentable(
-    atOrBefore: number,
-    notBefore: number,
-    ready: (sequenceId: number) => boolean = () => true,
-  ): number | undefined {
+  /** The highest held sequence id in the inclusive range, if any. */
+  newestPresentable(atOrBefore: number, notBefore: number): number | undefined {
     for (let id = Math.min(atOrBefore, this.#high); id >= Math.max(notBefore, this.#low); id--) {
-      if (this.has(id) && ready(id)) return id;
+      if (this.has(id)) return id;
     }
     return undefined;
   }

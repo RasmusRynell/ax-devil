@@ -115,7 +115,8 @@ fn nothing_a_follower_asks_delivers_frames_outside_the_presenters_window() {
         (follow(100, true, 200), (200, 700)),
         (follow(100, true, 800), (800, 999)),
         (follow(100, false, 100), (96, 104)),
-        (follow(990, false, 100), (986, 999)),
+        (follow(990, false, 100), (986, 994)),
+        (follow(998, false, 100), (994, 999)),
     ];
     for (authority, (first, last)) in windows {
         for asked in [0, 100, 250, 999, u64::MAX] {
@@ -133,11 +134,10 @@ fn nothing_a_follower_asks_delivers_frames_outside_the_presenters_window() {
                 );
             }
         }
+        assert_eq!(
+            delivered(&authority, now, first, u32::MAX, u32::MAX),
+            (first, last),
+            "the whole window is reachable for {authority:?}"
+        );
     }
-    // The whole window is reachable by asking for all of it.
-    let (authority, (first, last)) = windows[0];
-    assert_eq!(
-        delivered(&authority, now, 250, u32::MAX, u32::MAX),
-        (first, last)
-    );
 }

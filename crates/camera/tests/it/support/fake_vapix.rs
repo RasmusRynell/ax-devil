@@ -1,7 +1,6 @@
 //! An in-process Axis device API on 127.0.0.1: Digest login, device info, parameters, snapshot, analytics sources.
 
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -12,6 +11,7 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use camera::{Camera, Host, Login, Scheme, Secret, Web};
 use tokio::net::TcpListener;
+use tokio::sync::{Notify, mpsc, oneshot};
 use tokio::task::JoinHandle;
 
 use super::digest::{self, Algorithm};
@@ -24,6 +24,16 @@ pub const JPEG: &[u8] = &[
 ];
 const REALM: &str = "AXIS_TESTCAM00001";
 const NONCE: &str = "dcd98b7102dd2f0e8b11d0f600bfb0c093";
+
+/// A publisher creation accepted by the camera, held until the test lets it apply.
+#[derive(Default)]
+pub struct Create {
+    pub accepted: Notify,
+    pub apply: Notify,
+}
+
+/// Return an HTTP status or allow the camera's normal authentication response.
+pub type LoginReply = oneshot::Sender<Option<StatusCode>>;
 
 /// How the fake behaves.
 #[derive(Clone)]
@@ -39,10 +49,9 @@ pub struct Behaviour {
     pub redirect_to: Option<String>,
     /// Wait this long before answering.
     pub delay: Duration,
-    /// Adding an analytics publisher takes this long to apply, and applies even if the client stops waiting.
-    pub slow_create: Duration,
-    /// Answer this many requests that carry a login with 429 before accepting any.
-    pub throttle_logins: usize,
+    pub create: Option<Arc<Create>>,
+    /// Hold each signed request until the test releases its response.
+    pub hold_login: Option<mpsc::UnboundedSender<LoginReply>>,
     /// Answer a snapshot with a chunked body that never ends.
     pub endless_snapshot: bool,
     /// Answer the device info with a chunked body that never ends.
@@ -58,8 +67,8 @@ impl Default for Behaviour {
             login_for_info: false,
             redirect_to: None,
             delay: Duration::ZERO,
-            slow_create: Duration::ZERO,
-            throttle_logins: 0,
+            create: None,
+            hold_login: None,
             endless_snapshot: false,
             endless_info: false,
         }
@@ -69,14 +78,12 @@ impl Default for Behaviour {
 /// One request the fake saw.
 #[derive(Clone, Debug)]
 pub struct Seen {
-    pub method: String,
     pub target: String,
     pub authorization: Option<String>,
 }
 
 struct Shared {
     behaviour: Behaviour,
-    throttle_left: AtomicUsize,
     seen: Mutex<Vec<Seen>>,
     analytics: Mutex<Analytics>,
 }
@@ -103,7 +110,6 @@ impl FakeVapix {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
         let addr = listener.local_addr().expect("address");
         let shared = Arc::new(Shared {
-            throttle_left: AtomicUsize::new(behaviour.throttle_logins),
             behaviour,
             seen: Mutex::new(Vec::new()),
             analytics: Mutex::new(Analytics::default()),
@@ -167,7 +173,6 @@ async fn handle(State(shared): State<Arc<Shared>>, request: Request) -> Response
         .and_then(|v| v.to_str().ok())
         .map(str::to_owned);
     shared.seen.lock().expect("lock").push(Seen {
-        method: method.clone(),
         target: target.clone(),
         authorization: authorization.clone(),
     });
@@ -186,6 +191,15 @@ async fn handle(State(shared): State<Arc<Shared>>, request: Request) -> Response
         || path == "/axis-cgi/basicdeviceinfo.cgi"
             && !behaviour.login_for_info
             && String::from_utf8_lossy(&body).contains("getAllUnrestrictedProperties");
+    if authorization.is_some()
+        && let Some(signed) = &behaviour.hold_login
+    {
+        let (reply, release) = oneshot::channel();
+        let _ = signed.send(reply);
+        if let Ok(Some(status)) = release.await {
+            return status.into_response();
+        }
+    }
     if !unrestricted && !logged_in(behaviour, authorization.as_deref(), &method, &target) {
         let challenge = format!(
             r#"Digest realm="{REALM}", qop="auth", algorithm={}, nonce="{NONCE}""#,
@@ -197,31 +211,25 @@ async fn handle(State(shared): State<Arc<Shared>>, request: Request) -> Response
         )
             .into_response();
     }
-    let throttled = !unrestricted
-        && shared
-            .throttle_left
-            .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
-                left.checked_sub(1)
-            })
-            .is_ok();
-    if throttled {
-        return StatusCode::TOO_MANY_REQUESTS.into_response();
-    }
-    let analytics =
-        if method == "POST" && path.ends_with("/publishers") && !behaviour.slow_create.is_zero() {
-            // Detached: once the camera has the request it applies it, whether or not the client waits for the answer.
-            let (shared, method, path) = (Arc::clone(&shared), method.clone(), path.clone());
-            tokio::spawn(async move {
-                tokio::time::sleep(shared.behaviour.slow_create).await;
-                let mut analytics = shared.analytics.lock().expect("lock");
-                analytics.answer(&method, &path, &body)
-            })
-            .await
-            .expect("apply")
-        } else {
+    let analytics = if method == "POST"
+        && path.ends_with("/publishers")
+        && let Some(create) = &behaviour.create
+    {
+        // Detached: once the camera has the request it applies it, whether or not the client waits for the answer.
+        let create = Arc::clone(create);
+        let (shared, method, path) = (Arc::clone(&shared), method.clone(), path.clone());
+        tokio::spawn(async move {
+            create.accepted.notify_one();
+            create.apply.notified().await;
             let mut analytics = shared.analytics.lock().expect("lock");
             analytics.answer(&method, &path, &body)
-        };
+        })
+        .await
+        .expect("apply")
+    } else {
+        let mut analytics = shared.analytics.lock().expect("lock");
+        analytics.answer(&method, &path, &body)
+    };
     match analytics {
         Some(json) => (
             [(header::CONTENT_TYPE, "application/json")],
@@ -262,7 +270,11 @@ fn answer(behaviour: &Behaviour, path: &str, unrestricted: bool) -> Response {
             let chunks = futures_util::stream::repeat_with(|| {
                 Ok::<_, std::convert::Infallible>(bytes::Bytes::from(vec![b' '; 64 << 10]))
             });
-            ([(header::CONTENT_TYPE, "application/json")], Body::from_stream(chunks)).into_response()
+            (
+                [(header::CONTENT_TYPE, "application/json")],
+                Body::from_stream(chunks),
+            )
+                .into_response()
         }
         "/axis-cgi/basicdeviceinfo.cgi" => {
             // Only a signed-in user is told the hardware.
@@ -287,12 +299,15 @@ fn answer(behaviour: &Behaviour, path: &str, unrestricted: bool) -> Response {
             let chunks = futures_util::stream::repeat_with(|| {
                 Ok::<_, std::convert::Infallible>(bytes::Bytes::from(vec![0xFF; 64 << 10]))
             });
-            ([(header::CONTENT_TYPE, "image/jpeg")], Body::from_stream(chunks)).into_response()
+            (
+                [(header::CONTENT_TYPE, "image/jpeg")],
+                Body::from_stream(chunks),
+            )
+                .into_response()
         }
-        "/axis-cgi/jpg/image.cgi" => ([(header::CONTENT_TYPE, "image/jpeg")], JPEG.to_vec()).into_response(),
-        "/config/rest/analytics-mqtt/v1beta/data_sources" => json(
-            r#"{"status":"success","data":[{"key":"com.axis.analytics_scene_description.v0.beta#1"},{"key":"com.axis.consolidated_track.v1.beta#1"}]}"#.into(),
-        ),
+        "/axis-cgi/jpg/image.cgi" => {
+            ([(header::CONTENT_TYPE, "image/jpeg")], JPEG.to_vec()).into_response()
+        }
         _ => StatusCode::NOT_FOUND.into_response(),
     }
 }

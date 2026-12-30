@@ -1,7 +1,7 @@
 //! What the export tests share beyond the backend and viewer: serving lanes, reading the export's notices, and
 //! whether the real Electron render page can run here.
 
-use super::{Added, Backend, Event, Handlers, Plugins, Viewer};
+use super::{Added, Backend, Event, Handlers, Plugins, Viewer, WAIT};
 use api_types::playback::{
     CatalogRefWire, ClientMessage, ExportFormatWire, ExportLaneWire, ExportRequestWire,
     ExportStateWire, FilterOptionInfo, LanePolicyWire, LaneStatusWire, ServerMessage, StickyWire,
@@ -20,15 +20,23 @@ use std::{
 };
 use workspace::intake::NewOverlay;
 
-/// The text messages of the viewer until `pick` takes one, leaving out the frames and data between.
+/// One deadline for the entire wait, even when other lanes keep sending updates.
 pub async fn until<T>(viewer: &mut Viewer, mut pick: impl FnMut(ServerMessage) -> Option<T>) -> T {
-    loop {
-        if let Event::Message(message) = viewer.next().await
-            && let Some(found) = pick(message)
-        {
-            return found;
+    tokio::time::timeout(WAIT, async {
+        loop {
+            match viewer.next().await {
+                Event::Message(message) => {
+                    if let Some(found) = pick(message) {
+                        return found;
+                    }
+                }
+                Event::Closed => panic!("playback closed during export: {:?}", viewer.close_code),
+                _ => {}
+            }
         }
-    }
+    })
+    .await
+    .expect("timed out waiting for an export or lane update")
 }
 
 /// What the backend served a lane: its catalog's revision, its data revision and its class filters.
@@ -41,6 +49,9 @@ pub struct Served {
 /// Subscribes each lane (matched by time, policy revision 1, keeping the last sample on screen when `sticky`) and
 /// asks for the catalog it is paired with; returns once every lane and catalog is served, in the order of `lanes`.
 pub async fn serve_lanes(viewer: &mut Viewer, sticky: bool, lanes: &[(u16, &str)]) -> Vec<Served> {
+    if lanes.is_empty() {
+        return Vec::new();
+    }
     for (lane, catalog) in lanes {
         viewer
             .send(&ClientMessage::LanePolicy {
@@ -60,18 +71,15 @@ pub async fn serve_lanes(viewer: &mut Viewer, sticky: bool, lanes: &[(u16, &str)
         viewer
             .send(&ClientMessage::Catalog {
                 id: (*catalog).into(),
+                replace: None,
             })
             .await;
     }
     let mut data = vec![None; lanes.len()];
     let mut catalogs = std::collections::BTreeMap::new();
-    let served = |data: &[Option<(u32, Vec<FilterOptionInfo>)>],
-                  catalogs: &std::collections::BTreeMap<String, u32>| {
-        data.iter().all(Option::is_some) && lanes.iter().all(|(_, id)| catalogs.contains_key(*id))
-    };
-    while !served(&data, &catalogs) {
-        match viewer.next().await {
-            Event::Message(ServerMessage::LaneStatus {
+    until(viewer, |message| {
+        match message {
+            ServerMessage::LaneStatus {
                 lane,
                 status:
                     LaneStatusWire::Ready {
@@ -79,17 +87,20 @@ pub async fn serve_lanes(viewer: &mut Viewer, sticky: bool, lanes: &[(u16, &str)
                         filter,
                         ..
                     },
-            }) => {
+            } => {
                 if let Some(at) = lanes.iter().position(|(wanted, _)| *wanted == lane) {
                     data[at] = Some((data_revision, filter));
                 }
             }
-            Event::Message(ServerMessage::Catalog { id, revision, .. }) => {
+            ServerMessage::Catalog { id, revision, .. } => {
                 catalogs.insert(id, revision);
             }
-            _ => {}
+            _ => return None,
         }
-    }
+        (data.iter().all(Option::is_some) && lanes.iter().all(|(_, id)| catalogs.contains_key(*id)))
+            .then_some(())
+    })
+    .await;
     lanes
         .iter()
         .zip(data)
@@ -250,24 +261,30 @@ pub fn assert_near(got: [i32; 3], want: [i32; 3], by: i32, what: &str) {
     );
 }
 
-/// The state the next `Export` notice of `job` reports, other jobs left out.
-pub async fn state_of(viewer: &mut Viewer, job: u32) -> ExportStateWire {
-    until(viewer, |message| match message {
+fn notice_of(job: u32, message: ServerMessage) -> Option<ExportStateWire> {
+    match message {
         ServerMessage::Export { job: at, state } if at == job => Some(state),
         _ => None,
-    })
-    .await
+    }
+}
+
+/// The state the next `Export` notice of `job` reports, other jobs left out.
+pub async fn state_of(viewer: &mut Viewer, job: u32) -> ExportStateWire {
+    until(viewer, |message| notice_of(job, message)).await
 }
 
 /// Reads the job's notices until it ends: the progress seen and the last state.
 pub async fn finished(viewer: &mut Viewer, job: u32) -> (Vec<u64>, ExportStateWire) {
     let mut progress = Vec::new();
-    loop {
-        match state_of(viewer, job).await {
-            ExportStateWire::Running { done, .. } => progress.push(done),
-            ended => return (progress, ended),
+    let ended = until(viewer, |message| match notice_of(job, message)? {
+        ExportStateWire::Running { done, .. } => {
+            progress.push(done);
+            None
         }
-    }
+        ended => Some(ended),
+    })
+    .await;
+    (progress, ended)
 }
 
 /// The names of the files in `folder`, sorted.

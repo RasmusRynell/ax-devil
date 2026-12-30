@@ -172,45 +172,44 @@ mod tests {
 
     #[test]
     fn the_url_asks_for_what_is_wanted_and_holds_no_login() {
+        fn fields(url: &Url) -> Vec<&str> {
+            let mut fields: Vec<_> = url.query().unwrap().split('&').collect();
+            fields.sort_unstable();
+            fields
+        }
         let size = Resolution {
             width: 1280,
             height: 720,
         };
-        let target = target(&camera(), &request(Some(Some(size)), true)).unwrap();
+        let mut video = request(Some(Some(size)), false);
+        video.head = Head::new(2).unwrap();
+        let target = target(&camera(), &video).unwrap();
         assert_eq!(target.transport, Transport::Rtsp);
         assert_eq!(
-            target.url.as_str(),
-            "rtsp://192.0.2.7:554/axis-media/media.amp?camera=1&audio=0&resolution=1280x720&onvifreplayext=1&analytics=polygon"
+            &target.url[..url::Position::AfterPath],
+            "rtsp://192.0.2.7:554/axis-media/media.amp"
+        );
+        assert_eq!(
+            fields(&target.url),
+            [
+                "audio=0",
+                "camera=2",
+                "onvifreplayext=1",
+                "resolution=1280x720"
+            ]
         );
         assert_eq!(target.login, camera().login);
-        let target = super::target(&camera(), &request(None, true)).unwrap();
+        let mut metadata = request(None, true);
+        metadata.route = RtspRoute::WebApi;
+        let target = super::target(&camera(), &metadata).unwrap();
+        assert_eq!(target.transport, Transport::Https);
+        assert_eq!(target.url.port_or_known_default(), Some(443));
         assert_eq!(
-            target.url.query(),
-            Some("camera=1&audio=0&video=0&analytics=polygon")
+            fields(&target.url),
+            ["analytics=polygon", "audio=0", "camera=1", "video=0"]
         );
         let error = super::target(&camera(), &request(None, false)).unwrap_err();
         assert_eq!(error.kind, ErrorKind::InvalidTarget);
-    }
-
-    #[test]
-    fn the_web_api_route_uses_the_web_interface() {
-        let mut camera = camera();
-        let mut request = request(Some(None), false);
-        request.route = RtspRoute::WebApi;
-        let target = target(&camera, &request).unwrap();
-        assert_eq!(target.transport, Transport::Https);
-        assert_eq!(target.url.scheme(), "https");
-        assert_eq!(target.url.host_str(), Some("192.0.2.7"));
-        assert_eq!(target.url.port_or_known_default(), Some(443));
-        assert_eq!(
-            target.request_target(),
-            "/axis-media/media.amp?camera=1&audio=0&onvifreplayext=1"
-        );
-        camera.web.scheme = Scheme::Http;
-        camera.web.port = 8080;
-        let target = super::target(&camera, &request).unwrap();
-        assert_eq!(target.transport, Transport::Http);
-        assert_eq!(target.url.port(), Some(8080));
     }
 
     #[test]

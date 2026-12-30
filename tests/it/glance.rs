@@ -17,16 +17,16 @@ use std::{
     time::Duration,
 };
 use tower::ServiceExt;
-use workspace::store::DocCommand;
+use workspace::store::{DocCommand, Resolution};
 use workspace::{
-    ItemId, Protocol, Secret,
+    ItemId, Protocol, Secret, Source,
     intake::{self, NewLive, NewLiveOverlay},
 };
 
 const JPEG: &[u8] = &[0xFF, 0xD8, 0xFF, 0xE0, 0, 0x10, b'J', b'F', b'I', b'F', 0];
 
-/// What the camera was asked, as `(path, whether the request carried a Digest answer for root)`.
-type Seen = Arc<Mutex<Vec<(String, bool)>>>;
+/// Whether each camera request carried a Digest answer for root.
+type Seen = Arc<Mutex<Vec<bool>>>;
 
 /// An Axis camera that wants a Digest login for everything but who-are-you. Returns its port.
 async fn camera(seen: Seen) -> u16 {
@@ -52,7 +52,7 @@ fn digest_for_root(headers: &HeaderMap) -> bool {
 async fn answer(seen: &Seen, request: Request<Body>) -> Response {
     let path = request.uri().path().to_owned();
     let signed = digest_for_root(request.headers());
-    seen.lock().unwrap().push((path.clone(), signed));
+    seen.lock().unwrap().push(signed);
     let body: Bytes = to_bytes(request.into_body(), 1 << 16).await.unwrap();
     let asks_who = String::from_utf8_lossy(&body).contains("getAllUnrestrictedProperties");
     if path.ends_with("basicdeviceinfo.cgi") && asks_who {
@@ -89,11 +89,7 @@ struct World {
 }
 
 impl World {
-    async fn new() -> Self {
-        Self::with_plugins(Plugins::fixed(Handlers::built_in())).await
-    }
-
-    async fn with_plugins(plugins: Arc<Plugins>) -> Self {
+    fn new() -> Self {
         let folder = tempfile::tempdir().unwrap();
         let settings = settings::Settings::load(&folder.path().join("default.json")).unwrap();
         let cache = folder.path().join("cache");
@@ -104,7 +100,7 @@ impl World {
             Policy::Local(sessions::Secret::chosen("local".into()).unwrap()),
             videos,
             stopping,
-            plugins,
+            Plugins::fixed(Handlers::built_in()),
             &cache,
         );
         let handle = state
@@ -138,38 +134,30 @@ impl World {
             items: vec![item],
             open: false,
         };
-        self.handle.command(Command::Content(add)).unwrap();
-        for _ in 0..200 {
-            if self
-                .state
-                .sessions
-                .find_item(id)
-                .is_some_and(|held| held.content.is_some())
-            {
-                return id;
-            }
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
-        panic!("the stream did not resolve");
+        self.apply(add, id, false).await;
+        id
     }
 
-    /// Opens the viewer of `item` and waits until it is open.
-    async fn start(&self, item: ItemId) {
-        self.handle
-            .command(Command::Content(DocCommand::OpenViewer(item)))
+    /// Applies a change and waits for the resolved stream in its requested viewer state.
+    async fn apply(&self, command: DocCommand, item: ItemId, open: bool) {
+        self.handle.command(Command::Content(command)).unwrap();
+        let mut states = self
+            .state
+            .sessions
+            .subscribe(self.handle.session())
             .unwrap();
-        for _ in 0..200 {
-            if self
-                .state
-                .sessions
-                .find_item(item)
-                .is_some_and(|held| held.open && held.content.is_some())
-            {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
-        panic!("the viewer did not open");
+        let resolved = states.wait_for(|state| {
+            let workspace = &state.doc.workspace;
+            workspace.open.contains(&item) == open
+                && matches!(
+                    workspace.resolutions.get(&item),
+                    Some(Resolution::Resolved { .. })
+                )
+        });
+        tokio::time::timeout(Duration::from_secs(5), resolved)
+            .await
+            .expect("the stream did not resolve")
+            .unwrap();
     }
 
     async fn call(&self, request: Request<Body>) -> (StatusCode, Vec<u8>) {
@@ -192,14 +180,20 @@ impl World {
     }
 
     async fn snapshot(&self, item: ItemId) -> (StatusCode, Vec<u8>) {
-        let request = Request::get(format!("/api/live/snapshot/{item}")).body(Body::empty());
+        let request = Request::get(format!(
+            "/api/thumbnail?session={}&entry={item}",
+            self.handle.session()
+        ))
+        .body(Body::empty());
         self.call(request.unwrap()).await
     }
 
     async fn check(&self, item: ItemId) -> (StatusCode, Vec<u8>) {
         let request = Request::post("/api/live/check")
             .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(json!({ "item": item.to_string() }).to_string()));
+            .body(Body::from(
+                json!({ "session": self.handle.session().to_string(), "item": item }).to_string(),
+            ));
         self.call(request.unwrap()).await
     }
 }
@@ -209,7 +203,7 @@ async fn a_stream_the_user_has_not_started_is_sent_nothing_and_a_started_one_is_
  {
     let seen = Seen::default();
     let port = camera(Arc::clone(&seen)).await;
-    let world = World::new().await;
+    let world = World::new();
     let item = world.add_stream(port).await;
 
     // Resolved from a file or just added without Start: the host is not started.
@@ -218,30 +212,22 @@ async fn a_stream_the_user_has_not_started_is_sent_nothing_and_a_started_one_is_
     assert!(seen.lock().unwrap().is_empty(), "nothing was sent");
 
     // Started: the picture comes with the stream's own login, as a Digest answer.
-    world.start(item).await;
+    world.apply(DocCommand::OpenViewer(item), item, true).await;
     let (status, picture) = world.snapshot(item).await;
     assert_eq!((status, picture.as_slice()), (StatusCode::OK, JPEG));
     let asked = seen.lock().unwrap().len();
     assert_eq!(asked, 2, "the challenge, then the signed request");
-    assert!(seen.lock().unwrap()[1].1);
+    assert!(seen.lock().unwrap()[1]);
     assert_eq!(world.snapshot(item).await.0, StatusCode::OK);
     assert_eq!(seen.lock().unwrap().len(), asked, "the cooldown answered");
 
     // Another stream of the same camera, login and head is the same read.
     let other = world.add_stream(port).await;
-    world.start(other).await;
+    world
+        .apply(DocCommand::OpenViewer(other), other, true)
+        .await;
     assert_eq!(world.snapshot(other).await.0, StatusCode::OK);
     assert_eq!(seen.lock().unwrap().len(), asked, "one cooldown for both");
-
-    // The Workspace view asks by the session and the item's content id, and gets the same picture.
-    let request = Request::get(format!(
-        "/api/thumbnail?session={}&entry={item}",
-        world.handle.session()
-    ))
-    .body(Body::empty());
-    let (status, picture) = world.call(request.unwrap()).await;
-    assert_eq!((status, picture.as_slice()), (StatusCode::OK, JPEG));
-    assert_eq!(seen.lock().unwrap().len(), asked, "the same cooldown");
 
     // The check tells what signing in with that login found, as a scan row.
     let (status, row) = world.check(item).await;
@@ -250,4 +236,29 @@ async fn a_stream_the_user_has_not_started_is_sent_nothing_and_a_started_one_is_
     assert_eq!(row["identity"]["model"], "Q1656");
     assert_eq!(row["sign_in"]["state"], "SignedIn");
     assert!(!String::from_utf8_lossy(&serde_json::to_vec(&row).unwrap()).contains("pw"));
+    let checked = seen.lock().unwrap().len();
+    assert_eq!(world.check(item).await.0, StatusCode::OK);
+    assert_eq!(seen.lock().unwrap().len(), checked, "same login is cached");
+
+    // Saving a different password for this very item needs a fresh check even during cooldown.
+    let mut edited = world
+        .state
+        .sessions
+        .find_item_in(world.handle.session(), item)
+        .unwrap()
+        .item;
+    let Source::Live(recipe) = &mut edited.recipe.source else {
+        unreachable!()
+    };
+    recipe.password = Secret::new("changed");
+    let edit = DocCommand::EditItem {
+        item: Box::new(edited),
+        content: None,
+    };
+    world.apply(edit, item, true).await;
+    assert_eq!(world.check(item).await.0, StatusCode::OK);
+    assert!(
+        seen.lock().unwrap()[checked..].contains(&true),
+        "the new login was never checked"
+    );
 }

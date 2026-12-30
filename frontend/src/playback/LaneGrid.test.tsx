@@ -1,24 +1,21 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { FakeSettings } from "../client/fakeSettings";
+import { READY } from "../inspect/fakeFileAnswer";
 import { scenario } from "../session/fakeScenario";
 import { hiddenOf } from "../viewer/hidden";
-import { LANE_SETTINGS } from "../lanes/fakeOpened";
+import { setup } from "./fakePlayback";
 import { LaneGrid } from "./LaneGrid";
-import { columnsFor, columnsForFit, layoutLanes } from "./laneCells";
-import type { LaneState } from "../lanes/lanes";
-import type { PlaybackStream } from "./stream";
-import type { PlaybackView } from "./view";
+import { columnsFor, layoutLanes } from "./laneCells";
+import { VideoCanvas } from "./VideoCanvas";
 
-// The picture needs WebGL; the cells are what the grid hands it.
-vi.mock("./VideoCanvas", () => ({ VideoCanvas: () => null }));
+// Inspect the geometry passed to WebGL without drawing.
+vi.mock("./VideoCanvas", () => ({ VideoCanvas: vi.fn(() => null) }));
 
-afterEach(cleanup);
-
-// Entry A of the playlist `mot` has the lanes GT and DPM; its DPM lane is hidden, or neither, or both.
-const tree = { source: scenario("tree"), entry: "mot/A" };
-// Entry E of the playlist `grid` has the lanes GT, DPM and SEG.
-const grid = { source: scenario("playlist-lanes"), entry: "grid/E" };
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe("lane grid math", () => {
   it("puts one or two lanes side by side and more in the smallest square that holds them", () => {
@@ -53,34 +50,16 @@ describe("lane grid math", () => {
   });
 
   it("chooses column count that maximizes fitted video area for the container and aspect ratio", () => {
-    // 3 wide 16:9 lanes in a tall container fit much larger stacked (1 col) than 2x2; in a very wide strip, 3x1 wins.
-    expect(columnsForFit(3, 600, 900, 2, 16 / 9)).toBe(1);
-    expect(columnsForFit(3, 1800, 360, 2, 16 / 9)).toBe(3);
-    // In a widescreen viewport, 3x1 avoids an empty 4th quadrant when within 15% of 2x2 picture area.
-    expect(columnsForFit(3, 920, 482, 2, 4 / 3)).toBe(3);
+    const columns = (width: number, height: number, aspect: number) =>
+      new Set(layoutLanes([0, 1, 2], width, height, 2, aspect).map(({ rect }) => rect.x)).size;
+    expect(columns(600, 900, 16 / 9)).toBe(1);
+    expect(columns(1800, 360, 16 / 9)).toBe(3);
+    // Avoid an empty fourth quadrant when the full row is within 15% of the best area.
+    expect(columns(920, 482, 4 / 3)).toBe(3);
   });
 });
 
-function lane(label: string, visible = true): LaneState {
-  return {
-    label,
-    slot: label,
-    source: null,
-    status: "plain",
-    settings: { ...LANE_SETTINGS, visible },
-    policyRevision: 0,
-    pending: false,
-  };
-}
-
-function mount(
-  labels: string[],
-  state: string,
-  views: Record<string, boolean> = {},
-  frame = { width: 0, height: 0 },
-  title?: string,
-  at = tree,
-) {
+it("uses one selector and gives the pictures the full height, then the remaining lane the full width", async () => {
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -91,66 +70,40 @@ function mount(
       disconnect() {}
     },
   );
-  const stream = { setLane: vi.fn() };
-  const view = {
-    lanes: labels.map((label) => lane(label, views[label] ?? true)),
-    ...frame,
-  } as unknown as PlaybackView;
-  const hidden = hiddenOf(at.source.doc(state).workspace.rows);
-  act(() => {
-    render(
-      <FakeSettings>
-        <LaneGrid
-          stream={stream as unknown as PlaybackStream}
-          view={view}
-          name="clip"
-          title={title}
-          anchor="frame:i"
-          entry={at.source.ids[at.entry]}
-          hidden={hidden}
-          onHide={() => {}}
-        />
-      </FakeSettings>,
-    );
-  });
-  return stream;
-}
-
-describe("lane grid", () => {
-  it("leaves a hidden lane out, stops its data and gives the rest the room", () => {
-    const stream = mount(["GT", "DPM", "SEG"], "dpm-hidden", {}, undefined, undefined, grid);
-    expect(screen.getByText("GT")).toBeTruthy();
-    expect(screen.getByText("SEG")).toBeTruthy();
-    expect(screen.queryByText("DPM")).toBeNull();
-    expect(stream.setLane.mock.calls).toEqual([[1, { visible: false }]]);
-  });
-
-  it("shows a lane again once it is no longer hidden", () => {
-    const stream = mount(["GT", "DPM"], "dpm-shown", { DPM: false });
-    expect(screen.getByText("DPM")).toBeTruthy();
-    expect(stream.setLane.mock.calls).toEqual([[1, { visible: true }]]);
-  });
-
-  it("offers a single selector for a comparison, with the selected picture identified", () => {
-    mount(["GT", "DPM"], "dpm-shown");
-    expect(screen.getAllByRole("button", { name: "Choose overlays" })).toHaveLength(1);
-    expect(screen.getByRole("button", { name: "Select GT", pressed: true })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Select DPM", pressed: false })).toBeTruthy();
-  });
-
-  it("leaves a plain video or a repeated title out of the header unless comparing pictures", () => {
-    mount(["file.mp4"], "initial", {}, undefined, "Road test");
-    expect(screen.queryByText("file.mp4")).toBeNull();
-    cleanup();
-    mount(["GT", "DPM"], "initial", {}, undefined, "GT");
-    expect(screen.queryByText("GT")).toBeNull();
-    cleanup();
-    mount(["GT", "DPM"], "dpm-shown", {}, undefined, "GT");
-    expect(screen.getByText("GT")).toBeTruthy();
-  });
-
-  it("says so when every lane is hidden", () => {
-    mount(["GT"], "gt-hidden");
-    expect(screen.getByRole("status").textContent).toBe("All lanes are hidden");
-  });
+  const tree = scenario("tree");
+  const { stream, server } = await setup();
+  server.open(10, [
+    { label: "DPM", slot: "DPM", source: 0 },
+    { label: "GT", slot: "GT", source: 1 },
+  ]);
+  server.status(0, READY);
+  server.status(1, READY);
+  const grid = (state: string) => (
+    <FakeSettings>
+      <LaneGrid
+        stream={stream}
+        view={stream.getSnapshot()}
+        name="clip"
+        title="GT"
+        anchor="frame:i"
+        entry={tree.ids["mot/A"]}
+        hidden={hiddenOf(tree.doc(state).workspace.rows)}
+      />
+    </FakeSettings>
+  );
+  const cells = () => vi.mocked(VideoCanvas).mock.lastCall?.[0].cells;
+  const { rerender } = render(grid("dpm-shown"));
+  expect(screen.getAllByRole("button", { name: "Choose overlays" })).toHaveLength(1);
+  expect(screen.getByRole("button", { name: "Select DPM", pressed: true })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Select GT", pressed: false })).toBeTruthy();
+  expect(cells()).toEqual([
+    { lane: 0, rect: { x: 0, y: 0, width: 399, height: 300 } },
+    { lane: 1, rect: { x: 401, y: 0, width: 399, height: 300 } },
+  ]);
+  rerender(grid("initial"));
+  // The only remaining lane shares its title with the viewer.
+  expect(screen.queryByText("GT")).toBeNull();
+  expect(screen.queryByText("DPM")).toBeNull();
+  expect(cells()).toEqual([{ lane: 1, rect: { x: 0, y: 0, width: 800, height: 300 } }]);
+  stream.close();
 });

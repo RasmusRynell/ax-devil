@@ -16,7 +16,7 @@ use ts_rs::TS;
 
 use crate::{history::History, placement::Placement};
 
-/// How many entities between two checks of the cancel token.
+/// How many sort entries between two checks of the cancel token.
 const CANCEL_EVERY: u32 = 4096;
 /// How many rows a sort orders in one piece, between two checks of the cancel token.
 const SORT_RUN: usize = 16_384;
@@ -184,14 +184,24 @@ impl Matches {
         let page = self.order.iter().skip(offset).take(limit);
         page.filter_map(|&entity| {
             let runs = history.runs(entity);
-            let (first, last) = placement.bounds(runs)?;
+            let (first, last, presence) = if bins == 0 {
+                let (first, last) = placement.bounds(runs)?;
+                (first, last, Vec::new())
+            } else {
+                let spans = placement.spans(runs);
+                (
+                    spans.first()?[0],
+                    spans.last()?[1],
+                    placement.presence(&spans, bins),
+                )
+            };
             Some(Row {
                 id: history.id(entity).to_string(),
                 classes: history.classes(entity).map(str::to_string).collect(),
                 events: history.event_kinds(entity).collect(),
                 first_frame: u64::from(first),
                 last_frame: u64::from(last),
-                presence: placement.presence(&placement.spans(runs), bins),
+                presence,
             })
         })
         .collect()
@@ -226,9 +236,8 @@ impl Query {
         // The entities listed and the first frame each is on.
         let mut found: Vec<(u32, u32)> = Vec::new();
         for entity in 0..history.entities() as u32 {
-            if entity % CANCEL_EVERY == 0 {
-                cancel.check()?;
-            }
+            // One object can cover many samples displayed in a different order.
+            cancel.check()?;
             if !history.kept(&self.enabled, entity) {
                 continue;
             }
@@ -311,7 +320,7 @@ impl Sort {
 
 /// `items` ordered by `cmp`, a total order. Runs of [`SORT_RUN`] are sorted, then merged pairwise, with the cancel
 /// token checked between runs and every [`CANCEL_EVERY`] merged items, so a superseded sort stops promptly.
-fn sorted<T: Copy>(
+pub(crate) fn sorted<T: Copy>(
     mut items: Vec<T>,
     cmp: impl Fn(&T, &T) -> Ordering,
     cancel: &CancelToken,

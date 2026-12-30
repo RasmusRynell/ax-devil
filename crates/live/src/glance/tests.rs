@@ -42,14 +42,14 @@ async fn a_snapshot_finishing_after_a_shared_feed_opens_is_superseded() {
             content.camera.protocol = Protocol::Http;
             content.camera.port = port;
             // A previously started, now closed stream is allowed to request a camera snapshot.
-            drop(live.open(&content, &Handlers::built_in(), matching()).await.unwrap());
+            drop(live.open(&content, &Handlers::built_in(), matching(), scene_store::Admission::Compute).await.unwrap());
             let request = {
                 let (live, glances, content) = (live.clone(), glances.clone(), content.clone());
                 tokio::spawn(async move { glances.stream_picture(&live, &content, false).await })
             };
             started.acquire().await.unwrap().forget();
             let mut viewer = live
-                .open(&content, &Handlers::built_in(), matching())
+                .open(&content, &Handlers::built_in(), matching(), scene_store::Admission::Compute)
                 .await
                 .unwrap();
             let expected = if with_picture {

@@ -1,16 +1,12 @@
-// The smoke test's reload scenario: the overlay file of an open video is written on disk, the viewer offers to reload
-// (checked in both themes, the smallest window and 200% zoom) and keeps what it shows until Reload is pressed; a reload
-// that fails (the file is gone) keeps it too and says why, checked the same way. Only the
-// command line can give a video an overlay, so this runs on a backend of its own, like the repeated-overlay scenario.
+// The open viewer keeps its frame and object until Reload, and keeps the last good result if a later reload fails.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
-const { VIDEO, inBackendWindow } = require("./smoke-twice.cjs");
+const { VIDEO, inBackendWindow, recordingOverlay } = require("./smoke-twice.cjs");
 const {
   frames,
   goToFrame,
-  laneCells,
   page,
   removeTemp,
   setTheme,
@@ -20,7 +16,6 @@ const {
   SMOKE_ROOT,
 } = require("./smoke-kit.cjs");
 
-const OVERLAY = path.join(SMOKE_ROOT, "fixtures/decoders/onvif_xml/frames.xml");
 const OFFER =
   "[...document.querySelectorAll('[role=status]')].find((e) => /Source changed/.test(e.textContent))";
 
@@ -54,7 +49,7 @@ function offerFits() {
   return problems;
 }
 
-/** Checks the banner `banner` (an expression for it in the page) fits, and saves it as `name`, in both themes at the normal view and the smallest at 200%. */
+/** Checks and captures the banner in both themes at normal size and the smallest window at 150%. */
 async function shoot(window, banner, name) {
   const { js, wait } = page(window);
   for (const { theme, size, zoom } of [
@@ -84,21 +79,34 @@ async function shoot(window, banner, name) {
 module.exports.run = async () => {
   const folder = await fs.mkdtemp(path.join(os.tmpdir(), "ax-devil-reload-"));
   const overlay = path.join(folder, "frames.xml");
-  await fs.copyFile(OVERLAY, overlay);
   try {
+    // At 30 fps the first box belongs to frame 3. A reset to the first frame would lose it.
+    const xml = (await recordingOverlay()).replace("T00:00:00Z", "T00:00:00.100Z");
+    const changeId = (id) => fs.writeFile(overlay, xml.replaceAll("obj-1", id));
+    await fs.writeFile(overlay, xml);
     await inBackendWindow(
       ["--video", VIDEO, "--overlay", overlay, "--handler-type", "ONVIF_XML"],
       async (window) => {
         const { js, wait } = page(window);
+        const checkObject = async (id) => {
+          const tools = `document.querySelector('button[aria-label="Media tools"]')`;
+          const panel = 'aside[aria-label="Media tools"]';
+          await wait(`${SHOWN} === 3 && ${tools}`);
+          await js(`${tools}.click()`);
+          await wait(
+            `document.querySelector('${panel} [role=option]')?.firstElementChild?.textContent === ${JSON.stringify(id)}`,
+          );
+          await js(`${tools}.click()`);
+          await wait(`!document.querySelector('${panel}')`);
+        };
         await wait(`${SHOWN} >= 0`);
         await goToFrame(window, 3);
+        await checkObject("obj-1");
         assert.equal(await js(`${OFFER} ?? null`), null, "no offer before anything changed");
 
-        // The file is written (a newline more); the offer comes once it stopped changing, and the picture stays.
-        await fs.appendFile(overlay, "\n");
+        await changeId("new");
         await wait(`!!${OFFER}`);
-        assert.equal(await js(SHOWN), 3, "the viewer keeps the frame it shows");
-        assert.equal((await laneCells(window)).length, 1, "the viewer keeps its lane");
+        await checkObject("obj-1");
 
         await shoot(window, OFFER, "reload-offer");
         await setView(window, [1100, 720], 1);
@@ -106,34 +114,30 @@ module.exports.run = async () => {
         // Dismiss takes the offer down; a later change brings it back; Reload reads the file again and takes it down.
         await js(`${OFFER}.querySelector('[aria-label=Dismiss]').click()`);
         await wait(`!${OFFER}`);
-        await fs.appendFile(overlay, "\n");
+        await changeId("edited");
         await wait(`!!${OFFER}`);
         await js(
           `[...${OFFER}.querySelectorAll('button')].find((b) => b.textContent === 'Reload').click()`,
         );
         await wait(`!${OFFER}`);
-        await wait(`${SHOWN} >= 0`);
-        await goToFrame(window, 0);
-        assert.equal((await laneCells(window)).length, 1, "the reloaded viewer has its lane");
+        await checkObject("edited");
 
         // The file is gone, so the next reload fails: the viewer keeps its picture and says why until dismissed.
-        await setView(window, [1100, 720], 1);
         await fs.rm(overlay);
         await wait(`!!${OFFER}`);
         await js(
           `[...${OFFER}.querySelectorAll('button')].find((b) => b.textContent === 'Reload').click()`,
         );
         await wait(`!!${FAILED}`);
-        assert.equal((await laneCells(window)).length, 1, "the viewer keeps its lane");
+        await checkObject("edited");
         await shoot(window, FAILED, "reload-failed");
         await setView(window, [1100, 720], 1);
         await js(`${FAILED}.querySelector('[aria-label=Dismiss]').click()`);
         await wait(`!${FAILED}`);
-        assert.equal((await laneCells(window)).length, 1, "dismissing leaves the viewer");
+        assert.equal(await js(SHOWN), 3, "dismissing leaves the frame in place");
       },
     );
-    const invalid = path.join(folder, "invalid.mp4");
-    await fs.writeFile(invalid, "not a video");
+    const invalid = path.join(SMOKE_ROOT, "fixtures/video/not_video.mp4");
     await inBackendWindow(["--video", invalid], async (window) => {
       const { wait } = page(window);
       const failed = "document.querySelector('[role=alert]')";

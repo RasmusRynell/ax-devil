@@ -1,122 +1,85 @@
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { LOADING_DELAY_MS, useDelayedLoading, useHeldWhileLoading } from "./delayedLoading";
+import { useDelayedLoading, useHeldWhileLoading } from "./delayedLoading";
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+function elapse(ms: number) {
+  act(() => {
+    vi.advanceTimersByTime(ms);
+  });
+}
 
 describe("useDelayedLoading", () => {
-  beforeEach(() => vi.useFakeTimers());
-  afterEach(() => {
-    cleanup();
-    vi.useRealTimers();
+  it("cancels a fast load, then shows a slow one at the requested delay until it completes", () => {
+    const { result, rerender } = renderHook((loading: boolean) => useDelayedLoading(loading, 50), {
+      initialProps: true,
+    });
+    elapse(49);
+    expect(result.current).toBe(false);
+    rerender(false);
+    // The first timer would expire during this load.
+    rerender(true);
+    elapse(49);
+    expect(result.current).toBe(false);
+    elapse(1);
+    expect(result.current).toBe(true);
+    rerender(false);
+    expect(result.current).toBe(false);
   });
 
-  function Probe({ loading, resetKey }: { loading: boolean; resetKey?: string }) {
-    const shown = useDelayedLoading(loading, LOADING_DELAY_MS, resetKey);
-    return <span data-testid="shown">{String(shown)}</span>;
-  }
-
-  it("stays false for fast loads and flips true only after the delay", () => {
-    const { getByTestId, rerender } = render(<Probe loading={true} />);
-    expect(getByTestId("shown").textContent).toBe("false");
-
-    act(() => {
-      vi.advanceTimersByTime(LOADING_DELAY_MS - 1);
+  it("continues timing the same object and starts a fresh delay for another", () => {
+    const { result, rerender } = renderHook((key: string) => useDelayedLoading(true, 60, key), {
+      initialProps: "a",
     });
-    expect(getByTestId("shown").textContent).toBe("false");
-
-    // Fast reply cancels the timer before the indicator shows.
-    rerender(<Probe loading={false} />);
-    act(() => {
-      vi.advanceTimersByTime(LOADING_DELAY_MS);
-    });
-    expect(getByTestId("shown").textContent).toBe("false");
-
-    // A slow load shows once the full delay elapses, and clears immediately when done.
-    rerender(<Probe loading={true} />);
-    act(() => {
-      vi.advanceTimersByTime(LOADING_DELAY_MS);
-    });
-    expect(getByTestId("shown").textContent).toBe("true");
-    rerender(<Probe loading={false} />);
-    expect(getByTestId("shown").textContent).toBe("false");
-  });
-
-  it("does not reset the timer while loading stays true, unless resetKey changes", () => {
-    const { getByTestId, rerender } = render(<Probe loading={true} resetKey="a" />);
-    act(() => {
-      vi.advanceTimersByTime(LOADING_DELAY_MS - 20);
-    });
-    // Same key re-render (e.g. next frame of same object): timer continues.
-    rerender(<Probe loading={true} resetKey="a" />);
-    act(() => {
-      vi.advanceTimersByTime(20);
-    });
-    expect(getByTestId("shown").textContent).toBe("true");
-
-    // Changing resetKey starts a fresh grace window.
-    rerender(<Probe loading={true} resetKey="b" />);
-    expect(getByTestId("shown").textContent).toBe("false");
-    act(() => {
-      vi.advanceTimersByTime(LOADING_DELAY_MS);
-    });
-    expect(getByTestId("shown").textContent).toBe("true");
+    elapse(40);
+    rerender("a");
+    elapse(20);
+    expect(result.current).toBe(true);
+    rerender("b");
+    expect(result.current).toBe(false);
+    elapse(59);
+    expect(result.current).toBe(false);
+    elapse(1);
+    expect(result.current).toBe(true);
   });
 });
 
 describe("useHeldWhileLoading", () => {
-  beforeEach(() => vi.useFakeTimers());
-  afterEach(() => {
-    cleanup();
-    vi.useRealTimers();
-  });
-
-  function Probe({
-    value,
-    loading,
-    scope,
-  }: {
-    value: string | null;
-    loading: boolean;
-    scope: string;
-  }) {
-    const res = useHeldWhileLoading(value, loading, scope);
-    return <span data-testid="out">{`${res.value ?? "null"}:${res.showLoading}`}</span>;
-  }
-
-  it("holds the previous value for the same scope during the grace window, then drops it", () => {
-    const { getByTestId, rerender } = render(
-      <Probe value="frame-1" loading={false} scope="obj-7" />,
-    );
-    expect(getByTestId("out").textContent).toBe("frame-1:false");
-
-    // Next frame starts loading: previous value stays without showing loading.
-    rerender(<Probe value={null} loading={true} scope="obj-7" />);
-    expect(getByTestId("out").textContent).toBe("frame-1:false");
-
-    // Past the delay: stale value is dropped and loading appears.
-    act(() => {
-      vi.advanceTimersByTime(LOADING_DELAY_MS);
-    });
-    expect(getByTestId("out").textContent).toBe("null:true");
-
-    // Reply arrives.
-    rerender(<Probe value="frame-2" loading={false} scope="obj-7" />);
-    expect(getByTestId("out").textContent).toBe("frame-2:false");
-  });
-
-  it("never lends a held value to another scope or past a non-loading empty state", () => {
-    const { getByTestId, rerender } = render(
-      <Probe value="obj-7-data" loading={false} scope="obj-7" />,
+  type Frame = { value: string | null; loading: boolean; scope: string };
+  const first: Frame = { value: "frame-1", loading: false, scope: "a" };
+  const hold = () =>
+    renderHook(
+      ({ value, loading, scope }: Frame) => useHeldWhileLoading(value, loading, scope, 80),
+      {
+        initialProps: first,
+      },
     );
 
-    // Switching to another scope clears the held value immediately without flashing loading.
-    rerender(<Probe value={null} loading={true} scope="obj-8" />);
-    expect(getByTestId("out").textContent).toBe("null:false");
+  it("keeps the previous frame until the same object's grace period runs out", () => {
+    const { result, rerender } = hold();
+    expect(result.current).toEqual({ value: "frame-1", showLoading: false });
+    rerender({ value: null, loading: true, scope: "a" });
+    elapse(79);
+    expect(result.current).toEqual({ value: "frame-1", showLoading: false });
+    elapse(1);
+    expect(result.current).toEqual({ value: null, showLoading: true });
+    rerender({ value: "frame-2", loading: false, scope: "a" });
+    expect(result.current).toEqual({ value: "frame-2", showLoading: false });
+  });
 
-    // Settle obj-8, then make it absent (non-loading null), then load again: old data is not resurrected.
-    rerender(<Probe value="obj-8-data" loading={false} scope="obj-8" />);
-    rerender(<Probe value={null} loading={false} scope="obj-8" />);
-    expect(getByTestId("out").textContent).toBe("null:false");
-    rerender(<Probe value={null} loading={true} scope="obj-8" />);
-    expect(getByTestId("out").textContent).toBe("null:false");
+  it("never lends a held value to another scope or past a settled empty result", () => {
+    const { result, rerender } = hold();
+    rerender({ value: null, loading: true, scope: "b" });
+    expect(result.current).toEqual({ value: null, showLoading: false });
+    rerender({ value: "frame-2", loading: false, scope: "b" });
+    rerender({ value: null, loading: false, scope: "b" });
+    expect(result.current).toEqual({ value: null, showLoading: false });
+    rerender({ value: null, loading: true, scope: "b" });
+    expect(result.current).toEqual({ value: null, showLoading: false });
   });
 });

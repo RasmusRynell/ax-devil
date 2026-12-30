@@ -12,12 +12,13 @@ use overlays::{LanePolicy, LaneReady, LiveEvents, LiveLane, LiveOut};
 use playback::SharedFrame;
 use scene::MatchBasis;
 use scene::matching::MatchPolicy;
-use scene_store::{Ingest, TrackRead, TrackSnapshot};
+use scene_store::{Admission, Ingest, TrackRead, TrackSnapshot};
 use tokio::sync::watch;
 
 use super::{
     feed::{Feed, GapLog, Released},
     source::Inner,
+    status::Report,
 };
 
 /// What a viewer is told next.
@@ -51,8 +52,9 @@ pub struct Shown {
 pub struct LiveViewer {
     sources: Arc<Inner>,
     feed: Arc<Feed>,
+    admission: Admission,
     frames: watch::Receiver<Option<Arc<Released>>>,
-    status: watch::Receiver<LiveStatusWire>,
+    status: watch::Receiver<Report>,
     gaps: watch::Receiver<GapLog>,
     snapshot_rev: watch::Receiver<u64>,
     gaps_seen: u64,
@@ -68,7 +70,12 @@ pub struct LiveViewer {
 
 impl LiveViewer {
     /// Attaches to `feed`, counted by the caller. The lane starts unsubscribed with `matching` and policy revision 0.
-    pub(super) fn attach(sources: Arc<Inner>, feed: Arc<Feed>, matching: MatchPolicy) -> Self {
+    pub(super) fn attach(
+        sources: Arc<Inner>,
+        feed: Arc<Feed>,
+        matching: MatchPolicy,
+        admission: Admission,
+    ) -> Self {
         let shared = &feed.shared;
         shared.watching.fetch_add(1, Ordering::AcqRel);
         let gaps = shared.gaps.subscribe();
@@ -96,6 +103,7 @@ impl LiveViewer {
             shown: None,
             sources,
             feed,
+            admission,
         }
     }
 
@@ -142,7 +150,7 @@ impl LiveViewer {
 
     /// Where the feeds stand now.
     pub fn status(&self) -> LiveStatusWire {
-        self.status.borrow().clone()
+        self.status.borrow().for_viewer(self.admission)
     }
 
     /// Projects host-side alternatives for this connection; the shared status contains none.
@@ -182,12 +190,11 @@ impl LiveViewer {
         }
     }
 
-    /// Reopens every connection of a feed that failed or whose video stalled, for every viewer of it, and resumes this
-    /// one. Does nothing to a feed that is up. The feed does it in the background, and not at all once its last viewer
-    /// has gone, so the caller is never held up by a camera that is slow to give back its connections.
+    /// Resumes this viewer and retries a failed or stalled feed in the background for everyone watching.
+    /// Only an Owner can retry a plugin overlay.
     pub fn retry(&mut self) {
         self.pause(false);
-        self.feed.request_retry();
+        self.feed.request_retry(self.admission);
     }
 
     /// The next thing to tell the viewer; `None` only when the feed is gone. Cancel-safe.
@@ -199,7 +206,7 @@ impl LiveViewer {
             tokio::select! {
                 changed = self.status.changed() => {
                     changed.ok()?;
-                    return Some(Update::Status(self.status.borrow_and_update().clone()));
+                    return Some(Update::Status(self.status.borrow_and_update().for_viewer(self.admission)));
                 }
                 changed = self.gaps.changed() => {
                     changed.ok()?;
@@ -256,6 +263,6 @@ impl Drop for LiveViewer {
         if !self.paused {
             self.feed.shared.watching.fetch_sub(1, Ordering::AcqRel);
         }
-        self.sources.release(&self.feed);
+        self.sources.release(&self.feed, self.admission);
     }
 }

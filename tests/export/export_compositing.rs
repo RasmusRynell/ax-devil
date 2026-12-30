@@ -1,6 +1,4 @@
-//! Overlay compositing in an export: a faded lane's marks fade as one picture, so where two of them overlap the
-//! result is no stronger than where one is, and a polygon's slanted edge is antialiased. Real Electron render page on SwiftShader; skipped without it (see
-//! `common::export_kit::can_export`).
+//! Overlay order, edge coverage and group opacity through the real Electron render page on SwiftShader.
 
 use crate::common;
 
@@ -45,40 +43,54 @@ async fn overlapping_marks_of_a_kept_sample_fade_as_one() {
     let path = scene.export(10, 11, lossless, "kept.mp4").await;
 
     let (_, frames) = decoded(&VideoInput::File(path));
-    let kept = &frames[1];
-    let one_box = yuv_at(kept, 48, 24);
-    let both = yuv_at(kept, 32, 24);
-    let picture = yuv_at(kept, 4, 4);
-    assert!(
-        one_box[2] > picture[2] + 20,
-        "a single box shows red through the fade: {one_box:?} over {picture:?}"
-    );
-    assert_near(both, one_box, 3, "where the two boxes overlap");
+    let red = yuv_at(&frames[0], 16, 24);
+    let picture = yuv_at(&frames[1], 4, 4);
+    assert!(red[2] > picture[2] + 80, "fresh box is red: {red:?}");
+    // On the flat grey source, blending halfway in RGB is also halfway in YCbCr, up to rounding.
+    let halfway = std::array::from_fn(|i| (picture[i] + red[i]) / 2);
+    for (x, region) in [(16, "left box"), (32, "overlap"), (48, "right box")] {
+        assert_near(yuv_at(&frames[1], x, 24), halfway, 3, region);
+    }
 }
 
-/// A catalog that fills every polygon with solid red and draws no outline.
-const RED_POLYGON: &str = r##"{"schema":4,"name":"Polygon","description":"Solid polygon","layers":[{"feature":"outlines","marks":[
-    {"mark":"polygon","stroke":"#ff0000","width":"0px","fill":"#ff0000"}]}]}"##;
+/// Each red polygon covers its cyan box, then a short cyan box covers the top of the polygon.
+const SANDWICH: &str = r##"{"schema":4,"name":"Order","description":"Overlapping marks","layers":[{"marks":[
+    {"mark":"box","min_size":"1px","fill":"#00ffff"},
+    {"mark":"polygon","fill":"#ff0000"},
+    {"mark":"box","min_size":"1px","pin":"top-left","h":"8px","fill":"#00ffff"}]}]}"##;
 
 #[tokio::test]
-async fn a_polygon_edge_across_pixels_is_antialiased() {
+async fn mixed_marks_keep_row_and_catalog_order_and_blend_slanted_edges() {
     if !can_export() {
         return;
     }
-    // A triangle with corners at (8, 6), (56, 6) and (8, 42) of the 64x48 picture; its slanted edge crosses
-    // row 24 at x 31.33, inside a pixel.
-    let point = |x: &str, y: &str| format!(r#"<tt:Point x="{x}" y="{y}" />"#);
+    // Oppositely wound triangles on either side of a rectangle. Their boxes overlap the rectangle.
+    let polygon = |id: u8, corners: &[(f64, f64)]| {
+        let points = corners
+            .iter()
+            .map(|&(x, y)| {
+                let x = x / 32.0 - 1.0;
+                let y = 1.0 - y / 24.0;
+                format!(r#"<tt:Point x="{x}" y="{y}" />"#)
+            })
+            .collect::<String>();
+        format!(
+            r#"<tt:Object ObjectId="{id}"><tt:Appearance><tt:Class><tt:Type Likelihood="0.9">person</tt:Type></tt:Class><tt:Shape><tt:Polygon>{points}</tt:Polygon></tt:Shape></tt:Appearance></tt:Object>"#
+        )
+    };
     let xml = format!(
-        r#"<tt:Frame xmlns:tt="http://www.onvif.org/ver10/schema" UtcTime="1970-01-01T00:00:00.347Z"><tt:Object ObjectId="1"><tt:Appearance><tt:Class><tt:Type Likelihood="0.9">person</tt:Type></tt:Class><tt:Shape><tt:Polygon>{}{}{}</tt:Polygon></tt:Shape></tt:Appearance></tt:Object></tt:Frame>"#,
-        point("-0.75", "0.75"),
-        point("0.75", "0.75"),
-        point("-0.75", "-0.75"),
+        r#"<tt:Frame xmlns:tt="http://www.onvif.org/ver10/schema" UtcTime="1970-01-01T00:00:00.347Z">{}{}{}{}{}</tt:Frame>"#,
+        polygon(1, &[(4., 6.), (24., 6.), (4., 42.)]),
+        polygon(2, &[(20., 6.), (44., 6.), (44., 42.), (20., 42.)]),
+        polygon(3, &[(60., 6.), (40., 6.), (60., 42.)]),
+        polygon(4, &[(16.25, 28.25), (16.75, 28.25), (16.25, 28.75)]),
+        polygon(5, &[(16.75, 30.25), (17.25, 30.25), (16.75, 30.75)]),
     );
     let mut scene = scene(
         "vfr_h264.mkv",
         (64, 48),
         &[("lane.xml", &xml)],
-        &[RED_POLYGON.to_owned()],
+        &[SANDWICH.to_owned()],
         false,
     )
     .await;
@@ -86,27 +98,24 @@ async fn a_polygon_edge_across_pixels_is_antialiased() {
         .export(10, 10, ExportFormatWire::Png, "polygon.png")
         .await;
 
-    let (_, _, rows) = read_png(&path);
-    let rgb = |x: usize| -> [i32; 3] {
-        let at = (24 * 64 + x) * 4;
+    let (width, _, rows) = read_png(&path);
+    let rgb = |x: usize, y: usize| {
+        let at = (y * width as usize + x) * 4;
         [rows[at], rows[at + 1], rows[at + 2]].map(i32::from)
     };
-    assert_eq!(rgb(16), [255, 0, 0], "inside the polygon");
-    let picture = rgb(50);
-    // Somewhere along the row the edge is neither the polygon nor the picture, in every channel.
-    let between = (28..36).any(|x| {
-        let pixel = rgb(x);
-        (0..3).all(|c| {
-            let (low, high) = (
-                picture[c].min([255, 0, 0][c]),
-                picture[c].max([255, 0, 0][c]),
-            );
-            pixel[c] > low + 3 && pixel[c] < high - 3
-        })
-    });
-    assert!(
-        between,
-        "the edge shows a blend: {:?}",
-        (28..36).map(rgb).collect::<Vec<_>>()
-    );
+    for x in [8, 32, 56] {
+        assert_eq!(rgb(x, 24), [255, 0, 0], "polygon over box at {x}");
+        assert_eq!(rgb(x, 10), [0, 255, 255], "box over polygon at {x}");
+    }
+    assert_eq!(rgb(22, 24), [255, 0, 0], "middle row covers the left box");
+    assert_eq!(rgb(42, 24), [0, 255, 255], "right row covers the rectangle");
+    // At y=24.5 the slanted edges cross x=13.72 and x=50.28, covering 13/18 of each pixel.
+    for x in [13, 50] {
+        assert_near(rgb(x, 24), [184, 71, 71], 1, "slanted edge");
+    }
+    // A half-pixel wide and tall triangle covers 1/8 of a pixel. Shift it half a pixel right
+    // and that same area splits 3:1 across the two pixels.
+    assert_near(rgb(16, 28), [32, 223, 223], 1, "tiny triangle over cyan");
+    assert_near(rgb(16, 30), [24, 231, 231], 1, "left of split");
+    assert_near(rgb(17, 30), [8, 247, 247], 1, "right of split");
 }

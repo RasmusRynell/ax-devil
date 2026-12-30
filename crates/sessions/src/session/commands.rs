@@ -12,6 +12,7 @@ use super::{
     views::{Overlay, View, Viewport},
 };
 use crate::JoinLink;
+use foundation::ErrorCode;
 use serde::Deserialize;
 use std::sync::Arc;
 use ts_rs::TS;
@@ -160,8 +161,7 @@ pub(super) fn run(
             {
                 return Err(Refusal::Invalid);
             }
-            content(next, fx, command);
-            Ok(())
+            content(next, fx, command)
         }
         Command::Follow => {
             follow(next, seat);
@@ -184,8 +184,16 @@ pub(super) fn set_workspace(next: &mut SessionState, workspace: WorkspaceState) 
     }
 }
 
-pub(super) fn content(next: &mut SessionState, fx: &mut Effects, command: DocCommand) {
-    let (workspace, jobs) = apply(&next.doc.workspace, command);
+pub(super) fn content(
+    next: &mut SessionState,
+    fx: &mut Effects,
+    command: DocCommand,
+) -> Result<(), Refusal> {
+    let (workspace, jobs) =
+        apply(&next.doc.workspace, command).map_err(|error| match error.code {
+            ErrorCode::OverlayInvalid => Refusal::LaneNameConflict,
+            _ => Refusal::Invalid,
+        })?;
     set_workspace(next, workspace);
     for job in jobs {
         let owner = JobOwner::Doc {
@@ -194,6 +202,7 @@ pub(super) fn content(next: &mut SessionState, fx: &mut Effects, command: DocCom
         };
         spawn(next, fx, owner, Work::Resolve(job));
     }
+    Ok(())
 }
 
 /// Back to the presenter's view. Authorized only for a seat that follows or explores, so there is nothing to refuse.

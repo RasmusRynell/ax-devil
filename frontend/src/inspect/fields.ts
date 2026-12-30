@@ -21,6 +21,8 @@ export type FieldId = {
 
 /** One current pin: a value, confirmed absence, pending, or an unavailable scan. */
 export type PinField = FieldWire | null | undefined | "unavailable";
+/** A scan's values by requested field identity, independent of subsequent changes to pin order. */
+export type PinFields = ReadonlyMap<string, PinField>;
 
 /** What the inspector keeps across the objects a viewer shows: the pinned fields in pin order, and the folded groups. */
 export interface InspectorMemory {
@@ -56,6 +58,8 @@ export type Line =
       id: FieldId | null;
       label: string;
       value: FieldWire["value"];
+      /** Held for display while the new sample resolves this pin. Its ordinals belong to the old sample. */
+      pending?: boolean;
       cut?: FieldWire["cut"];
       pathCut?: FieldWire["path_cut"];
       /** The colour a colour field's value is the score of. */
@@ -186,17 +190,14 @@ export function inspectorLines(
   pins: readonly FieldId[],
   folded: ReadonlySet<FieldGroupWire>,
   entity: string,
-  pinFields?: readonly PinField[],
+  pinFields?: PinFields,
+  held?: PinFields,
 ): { pinned: Line[]; lines: Line[] } {
-  const first = new Map<string, FieldWire>();
-  for (const field of fields) {
-    const key = fieldKey(field);
-    if (!first.has(key)) first.set(key, field);
-  }
-  const pinned = pins.map((id, index): Line => {
+  const pinned = pins.map((id): Line => {
     const key = fieldKey(id);
     const label = fieldLabel(id);
-    const found = pinFields ? pinFields[index] : first.get(key);
+    const current = pinFields ? pinFields.get(key) : fields.find((field) => samePin(id, field));
+    const found = current === undefined ? held?.get(key) : current;
     return found && typeof found !== "string"
       ? {
           kind: "field",
@@ -204,6 +205,7 @@ export function inspectorLines(
           id,
           label,
           value: found.value,
+          pending: current === undefined,
           cut: found.cut,
           pathCut: found.path_cut,
           rgb: found.rgb,
@@ -257,27 +259,3 @@ export const copyValue = ({ value, rgb }: Pick<FieldWire, "value" | "rgb">): str
 /** `#rrggbb`, in lowercase. */
 export const hexOf = (rgb: readonly number[]): string =>
   `#${rgb.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
-
-/**
- * The Raw fields as a JSON object keyed by dotted path, in field order. Paths that join to the same key (`["a.b"]`
- * and `["a", "b"]`) keep every value: the later ones get " (2)", " (3)" after the key.
- */
-export function rawJson(fields: readonly FieldWire[]): string {
-  const keys = new Set<string>();
-  const body: string[] = [];
-  for (const field of fields) {
-    if (field.group !== "raw") continue;
-    const dotted = field.path.join(".");
-    let key = dotted;
-    for (let copy = 2; keys.has(key); copy++) key = `${dotted} (${copy})`;
-    keys.add(key);
-    // An integer is written as its digits, not through a number, so it stays exact beyond 2^53.
-    const { value } = field;
-    const json =
-      value.kind === "int"
-        ? value.value
-        : JSON.stringify(value.kind === "null" ? null : value.value);
-    body.push(`  ${JSON.stringify(key)}: ${json}`);
-  }
-  return body.length === 0 ? "{}" : `{\n${body.join(",\n")}\n}`;
-}

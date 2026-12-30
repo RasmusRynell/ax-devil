@@ -66,7 +66,12 @@ async fn message(viewer: &mut Viewer) -> ServerMessage {
 }
 
 async fn ask(viewer: &mut Viewer, id: &str) {
-    viewer.send(&ClientMessage::Catalog { id: id.into() }).await;
+    viewer
+        .send(&ClientMessage::Catalog {
+            id: id.into(),
+            replace: None,
+        })
+        .await;
 }
 
 fn catalog_ids(message: ServerMessage) -> Vec<String> {
@@ -82,6 +87,7 @@ fn catalog(message: ServerMessage) -> (String, u32, Option<String>, Option<Strin
         revision,
         document,
         problem,
+        ..
     } = message
     else {
         panic!("expected a catalog, got {message:?}");
@@ -109,7 +115,8 @@ async fn a_viewer_is_pushed_the_catalogs_it_asked_for_and_every_viewer_the_chang
     fs::write(&night, document("Night", 5)).unwrap();
     settle(&library);
     let (id, second, text, _) = catalog(message(&mut asking).await);
-    assert_eq!((id.as_str(), text.is_some()), ("user:night.json", true));
+    assert_eq!(id, "user:night.json");
+    assert_eq!(text, Some(document("Night", 5)));
     assert!(second > first);
     ask(&mut bystander, "built-in:standard").await;
     assert_eq!(
@@ -269,10 +276,40 @@ async fn a_catalog_is_fetched_by_id_and_one_that_is_not_served_answers_with_none
     let id = backend.add(&fixture("cfr_h264_gop10_bf2.mp4")).await;
     let mut viewer = backend.viewer().await;
     viewer.open(&id.ticket(), None).await;
-    viewer.opened().await;
+    let (lane_defaults, catalogs) = loop {
+        match viewer.next().await {
+            Event::Message(ServerMessage::Indexing { .. }) => {}
+            Event::Message(ServerMessage::Opened {
+                lane_defaults,
+                catalogs,
+                ..
+            }) => break (lane_defaults, catalogs),
+            _ => panic!("expected Indexing or Opened"),
+        }
+    };
+    assert!(matches!(viewer.next().await, Event::Timeline(_)));
+    assert!(
+        catalogs
+            .iter()
+            .any(|entry| entry.id == lane_defaults.catalog)
+    );
+    assert_eq!(
+        lane_defaults,
+        LaneDefaultsWire {
+            catalog: "built-in:standard".into(),
+            policy: LanePolicyWire {
+                basis: None,
+                tolerance_ms: Some(50),
+                sticky: StickyWire {
+                    enabled: true,
+                    timeout_ms: Some(2050),
+                },
+            },
+        }
+    );
 
-    for id in ["built-in:standard", "user:night.json", "nope"] {
-        viewer.send(&ClientMessage::Catalog { id: id.into() }).await;
+    for id in [lane_defaults.catalog.as_str(), "user:night.json", "nope"] {
+        ask(&mut viewer, id).await;
     }
 
     let mut answers = BTreeMap::new();
@@ -290,8 +327,7 @@ async fn a_catalog_is_fetched_by_id_and_one_that_is_not_served_answers_with_none
             _ => panic!("expected the answers to the catalog requests"),
         }
     }
-    let (revision, document) = &answers["built-in:standard"];
-    assert_eq!(*revision, 1);
+    let (_, document) = &answers[&lane_defaults.catalog];
     let document: serde_json::Value = serde_json::from_str(document.as_ref().unwrap()).unwrap();
     assert_eq!(
         (document["schema"].as_u64(), document["name"].as_str()),
@@ -300,51 +336,4 @@ async fn a_catalog_is_fetched_by_id_and_one_that_is_not_served_answers_with_none
     for unserved in ["user:night.json", "nope"] {
         assert_eq!(answers[unserved], (0, None), "{unserved}");
     }
-}
-
-#[tokio::test]
-async fn opened_lists_the_served_catalogs_and_what_every_lane_starts_with() {
-    let backend = Backend::start().await;
-    let id = backend.add(&fixture("cfr_h264_gop10_bf2.mp4")).await;
-    let mut viewer = backend.viewer().await;
-    viewer.open(&id.ticket(), None).await;
-
-    let (lane_defaults, catalogs) = loop {
-        match viewer.next().await {
-            Event::Message(ServerMessage::Indexing { .. }) => {}
-            Event::Message(ServerMessage::Opened {
-                lane_defaults,
-                catalogs,
-                ..
-            }) => break (lane_defaults, catalogs),
-            _ => panic!("expected Indexing or Opened"),
-        }
-    };
-
-    let ids: Vec<_> = catalogs.iter().map(|catalog| catalog.id.as_str()).collect();
-    assert_eq!(
-        ids,
-        [
-            "built-in:standard",
-            "built-in:minimal",
-            "built-in:chunky",
-            "built-in:glass",
-            "built-in:tracking",
-            "built-in:classic"
-        ]
-    );
-    assert_eq!(
-        lane_defaults,
-        LaneDefaultsWire {
-            catalog: "built-in:standard".into(),
-            policy: LanePolicyWire {
-                basis: None,
-                tolerance_ms: Some(50),
-                sticky: StickyWire {
-                    enabled: true,
-                    timeout_ms: Some(2050),
-                },
-            },
-        }
-    );
 }

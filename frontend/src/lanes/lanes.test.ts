@@ -29,16 +29,12 @@ function opened(): LaneSet {
 }
 
 describe("lanes", () => {
-  it("starts source lanes loading and a lane without a source plain", () => {
-    expect(opened().states.map((lane) => lane.status)).toEqual([{ status: "Loading" }, "plain"]);
-  });
-
   it("draws a lane only once it is ready and shown", () => {
     const lanes = opened();
+    expect(lanes.states[0].status).toEqual({ status: "Loading" });
     expect(lanes.awaited(0)).toBeUndefined();
     lanes.setStatus(0, ready);
-    lanes.setStatus(1, ready);
-    expect([lanes.awaited(0), lanes.awaited(1)]).toEqual([ready, undefined]);
+    expect(lanes.awaited(0)).toEqual(ready);
     lanes.set(0, { visible: false });
     expect(lanes.awaited(0)).toBeUndefined();
     lanes.set(0, { visible: true });
@@ -88,20 +84,6 @@ describe("lanes", () => {
     expect(lanes.states[0].settings.kept_timeout_ms).toBe(700);
   });
 
-  it("subscribes every source lane when the entry opens, keeping the user's settings across a reconnection", () => {
-    const lanes = new LaneSet();
-    expect(lanes.open(LANES, LANE_SETTINGS)).toMatchObject([
-      { lane: 0, revision: 1, subscribed: true },
-    ]);
-    lanes.set(0, { visible: false });
-    expect(lanes.open(LANES, LANE_SETTINGS)).toMatchObject([
-      { lane: 0, revision: 3, subscribed: false },
-    ]);
-    expect(lanes.states[0].status).toEqual({ status: "Loading" });
-    lanes.open([{ label: "other", slot: "other", source: 0 }], LANE_SETTINGS);
-    expect(lanes.states[0]).toMatchObject({ policyRevision: 1, settings: { visible: true } });
-  });
-
   it("treats theme, hidden features and the expression as looks: a new style, no policy", () => {
     const lanes = opened();
     for (const change of [
@@ -121,9 +103,10 @@ describe("lanes", () => {
 
   it("shows a lane without a source again after it inherited being hidden, sending no policy", () => {
     const lanes = new LaneSet();
-    lanes.open(LANES, LANE_SETTINGS, [{ ...opened().states[0].settings, visible: false }]);
-    lanes.open([LANES[1]], LANE_SETTINGS, [{ ...opened().states[0].settings, visible: false }]);
-    expect(lanes.states[0].settings.visible).toBe(false);
+    const messages = lanes.open([LANES[1]], LANE_SETTINGS, [{ ...LANE_SETTINGS, visible: false }]);
+    expect(messages).toEqual([]);
+    expect(lanes.states[0]).toMatchObject({ status: "plain", settings: { visible: false } });
+    expect(lanes.awaited(0)).toBeUndefined();
 
     expect(lanes.set(0, { visible: true })).toBeUndefined();
 
@@ -131,7 +114,7 @@ describe("lanes", () => {
   });
 
   it("starts new lanes from the seeds by position, else the defaults, and a reconnection from what the user set", () => {
-    const seeds = [{ ...opened().states[0].settings, theme: "night", visible: false }];
+    const seeds = [{ ...LANE_SETTINGS, theme: "night", visible: false }];
     const lanes = new LaneSet();
     lanes.open(LANES, LANE_SETTINGS, seeds);
     expect(lanes.states.map((lane) => lane.settings.theme)).toEqual(["night", null]);
@@ -139,6 +122,11 @@ describe("lanes", () => {
     lanes.set(0, { theme: "day" });
     lanes.open(LANES, LANE_SETTINGS, seeds);
     expect(lanes.states[0].settings.theme).toBe("day");
+    lanes.open([{ label: "other", slot: "other", source: 0 }], LANE_SETTINGS);
+    expect(lanes.states[0]).toMatchObject({
+      policyRevision: 1,
+      settings: { visible: true, theme: null },
+    });
   });
 
   it("copies a lane's settings but its visibility to the other lanes with a source", () => {

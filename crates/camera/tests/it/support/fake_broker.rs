@@ -7,7 +7,8 @@ use std::sync::{Arc, Mutex};
 
 use bytes::BytesMut;
 use rumqttc::{
-    ConnAck, ConnectReturnCode, Error, Packet, Publish, QoS, SubAck, SubscribeReasonCode,
+    ConnAck, ConnectReturnCode, Error, Packet, Publish, QoS, SubAck, SubscribeFilter,
+    SubscribeReasonCode,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -32,11 +33,16 @@ enum Command {
     Drop,
 }
 
+struct Subscriber {
+    filters: Vec<SubscribeFilter>,
+    commands: mpsc::UnboundedSender<Command>,
+}
+
 struct Shared {
     behaviour: Behaviour,
     connects: AtomicUsize,
     client_ids: Mutex<Vec<String>>,
-    subscribers: Mutex<Vec<mpsc::UnboundedSender<Command>>>,
+    subscribers: Mutex<Vec<Subscriber>>,
 }
 
 /// A running fake; dropping it stops it and every connection.
@@ -77,10 +83,17 @@ impl FakeBroker {
         Self { addr, shared, task }
     }
 
-    /// Sends `payload` on `topic` to every subscriber.
+    /// Sends `payload` only to subscribers whose filters match `topic`.
     pub fn publish(&self, topic: &str, payload: &[u8]) {
         for subscriber in self.shared.subscribers.lock().expect("lock").iter() {
-            let _ = subscriber.send(Command::Publish(Publish::new(
+            if !subscriber
+                .filters
+                .iter()
+                .any(|filter| rumqttc::matches(topic, &filter.path))
+            {
+                continue;
+            }
+            let _ = subscriber.commands.send(Command::Publish(Publish::new(
                 topic,
                 QoS::AtMostOnce,
                 payload,
@@ -91,8 +104,20 @@ impl FakeBroker {
     /// Closes every subscriber's connection.
     pub fn drop_connections(&self) {
         for subscriber in self.shared.subscribers.lock().expect("lock").drain(..) {
-            let _ = subscriber.send(Command::Drop);
+            let _ = subscriber.commands.send(Command::Drop);
         }
+    }
+
+    /// The topic filters accepted by this broker.
+    pub fn filters(&self) -> Vec<String> {
+        self.shared
+            .subscribers
+            .lock()
+            .expect("lock")
+            .iter()
+            .flat_map(|subscriber| &subscriber.filters)
+            .map(|filter| filter.path.clone())
+            .collect()
     }
 
     /// The client id of every connection attempt, in order.
@@ -175,19 +200,19 @@ fn next(shared: &Shared, commands: &mpsc::UnboundedSender<Command>, packet: Pack
             }
         }
         Packet::Subscribe(subscribe) => {
+            let count = subscribe.filters.len();
             let code = if behaviour.refuse_subscriptions {
                 SubscribeReasonCode::Failure
             } else {
-                shared
-                    .subscribers
-                    .lock()
-                    .expect("lock")
-                    .push(commands.clone());
+                shared.subscribers.lock().expect("lock").push(Subscriber {
+                    filters: subscribe.filters,
+                    commands: commands.clone(),
+                });
                 SubscribeReasonCode::Success(QoS::AtMostOnce)
             };
             Next::Send(Packet::SubAck(SubAck::new(
                 subscribe.pkid,
-                vec![code; subscribe.filters.len()],
+                vec![code; count],
             )))
         }
         Packet::PingReq => Next::Send(Packet::PingResp),

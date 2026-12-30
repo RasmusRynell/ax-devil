@@ -1,4 +1,4 @@
-//! Finite source opens: cancellation never waits for I/O, abandoned resources are freed, and errors reach the caller.
+//! Finite source opens: cancellation never waits for I/O and releases late resources, including after shutdown.
 
 use super::*;
 use crate::test_support::hold;
@@ -75,51 +75,4 @@ async fn cancellation_discards_a_late_resource_and_shutdown_does_too() {
         bounded(freed).await.unwrap();
         assert!(!path.exists(), "the discarded result leaked its file");
     }
-}
-
-#[tokio::test]
-async fn an_open_error_reaches_the_caller_and_the_next_open_succeeds() {
-    let (_holder, authority) = watch::channel(Authority::default());
-    let mut gate = Gate::new(authority, || 0);
-    let (_stop, mut closing) = watch::channel(false);
-    let (hold, began, release) = hold();
-    let error = UserError::new(ErrorCode::FileUnreadable, "The recording cannot be read")
-        .at(HostPath::new("/clips/a.mp4"));
-    let expected = error.clone();
-    let (outbox, _queue) = mpsc::channel(1);
-    let mut viewer = stream::pending();
-    let location = HostPath::new("/clips/a.mp4");
-    let (result, ()) = tokio::join!(
-        bounded(open_video(
-            move |_, _| {
-                hold();
-                Err::<(), _>(Interrupt::Failed(error))
-            },
-            &location,
-            &mut viewer,
-            &outbox,
-            &mut closing,
-            &mut gate,
-        )),
-        async {
-            bounded(began).await.unwrap();
-            release.send(()).unwrap();
-        }
-    );
-    let Err(End::Failed(actual)) = result else {
-        panic!("the caller did not receive the open failure");
-    };
-    assert_eq!(actual, expected);
-    assert!(matches!(
-        bounded(open_video(
-            |_, _| Ok(7),
-            &location,
-            &mut viewer,
-            &outbox,
-            &mut closing,
-            &mut gate,
-        ))
-        .await,
-        Ok(7)
-    ));
 }

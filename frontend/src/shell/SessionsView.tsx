@@ -1,6 +1,7 @@
 import { useEffect, useId, useState, type ReactNode, type ButtonHTMLAttributes } from "react";
 import { useAccess } from "../client/access";
 import { ask } from "../client/ask";
+import { writeNativeClipboard } from "../client/clipboard";
 import { reasonOf } from "../client/errors";
 import type {
   ControlCommand,
@@ -42,7 +43,7 @@ function useServerSessions(enabled: boolean): readonly SessionSummary[] {
 /** Puts `text` on the clipboard; false where the page may not (an insecure origin), so the caller can fall back. */
 async function copy(text: string): Promise<boolean> {
   try {
-    await navigator.clipboard.writeText(text);
+    await writeNativeClipboard(text);
     return true;
   } catch {
     return false;

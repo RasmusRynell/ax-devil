@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vite-plus/test";
-import { builtIn } from "./canonical/render";
+import { builtIn, golden } from "./canonical/render";
 import { syntheticSample } from "./fixtures";
 import { type LaneInput, LanePresenter } from "./lane";
 import { FakeText } from "./text/fakeSource";
@@ -35,20 +35,23 @@ describe("lane presenter", () => {
     expect(lane.present(base, view).quads.take()).toEqual(first);
   });
 
-  it("evaluates again when the class options change", () => {
+  it("removes the drawn objects when the last enabled class is switched off on the same sample", () => {
     const lane = new LanePresenter(new FakeText());
-    const base = input();
-    lane.present(base, view);
-    lane.present({ ...base, mask: { enabled: base.mask.enabled, options: 1 } }, view);
-    expect(lane.evaluations).toBe(2);
+    const base = { ...input(), sample: golden("history") };
+    const draw = (bits: number) =>
+      lane.present({ ...base, mask: { enabled: Uint32Array.of(bits), options: 5 } }, view).quads
+        .count;
+    expect(draw(1)).toBeGreaterThan(0);
+    expect(draw(0)).toBe(0);
   });
 
   it("lays out again when the atlas page was reset", () => {
     const text = new FakeText();
     const lane = new LanePresenter(text);
-    lane.present(input(), view);
+    const base = input();
+    lane.present(base, view);
     text.reset();
-    lane.present(input(), view);
+    lane.present(base, view);
     expect(lane.layouts).toBe(2);
   });
 

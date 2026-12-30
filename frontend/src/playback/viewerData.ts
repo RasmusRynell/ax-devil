@@ -12,7 +12,7 @@ import { LaneCatalogs } from "../lanes/laneCatalog";
 import { LaneData, type LaneMatch } from "../lanes/laneData";
 import { NextEntry } from "./nextEntry";
 import type { LaneFrame, LaneSettings, Surface } from "../lanes/contract";
-import { startWith, type LaneSet, type Saved } from "../lanes/lanes";
+import { catalogOf, startWith, type LaneSet, type Saved } from "../lanes/lanes";
 import type {
   ClientMessage,
   FrameMapEnvelope,
@@ -72,7 +72,7 @@ export class ViewerData {
     this.#after = after;
     this.#changed = changed;
     this.files = new FileScope(lanes, send, after);
-    this.catalogs = new Catalogs((id) => send({ type: "Catalog", id }));
+    this.catalogs = new Catalogs((id, replace) => send({ type: "Catalog", id, replace }));
     this.#laneCatalogs = new LaneCatalogs(this.catalogs, () => this.#fallback);
     this.inspections = new Inspections(send, undefined, changed);
     this.fields = new FrameFields(send);
@@ -222,8 +222,8 @@ export class ViewerData {
     this.#laneCatalogs.clearActions();
     const before = this.#lanes.states;
     const defaults = startWith(opened.lane_defaults, opened.catalogs, personal, saved);
-    this.#lanes.open(opened.lanes, defaults, prior).forEach(this.#send);
     this.#fallback = opened.lane_defaults.catalog;
+    this.#lanes.open(opened.lanes, defaults, prior, this.#fallback).forEach(this.#send);
     this.catalogs.open(opened.catalogs);
     this.inspections.reconnect();
     this.fields.reconnect();
@@ -243,7 +243,13 @@ export class ViewerData {
   receiveCatalogs(message: Extract<ServerMessage, { type: "Catalog" | "Catalogs" }>): boolean {
     if (message.type === "Catalogs") this.catalogs.list(message.catalogs);
     else if (
-      !this.catalogs.receive(message.id, message.revision, message.document, message.problem)
+      !this.catalogs.receive(
+        message.id,
+        message.revision,
+        message.document,
+        message.problem,
+        message.evicted,
+      )
     )
       return false;
     this.catalogProblems();
@@ -345,11 +351,17 @@ export class ViewerData {
 
   /** Why each lane's catalog is not the chosen one and what the catalog it draws with offers, asking for catalogs not yet asked for. */
   catalogProblems(): void {
+    const ids = this.#lanes.states.map(catalogOf);
+    const visible = ids.filter((_, lane) => this.#lanes.states[lane].settings.visible);
+    this.catalogs.follow(ids, visible, this.#fallback);
     this.#lanes.states.forEach((state, lane) => {
-      // An export names the catalog of every lane, plain ones too: the lane draws nothing, but the document is held.
-      this.#lanes.setCatalogRevision(lane, this.catalogs.compiledRevision(state.settings.catalog));
+      this.#lanes.setCatalogRevision(
+        lane,
+        this.catalogs.compiledRevision(ids[lane]),
+        this.catalogs.expiry(ids[lane]),
+      );
       if (state.source === null) {
-        this.catalogs.get(state.settings.catalog);
+        this.catalogs.get(ids[lane]);
         return;
       }
       const { catalog, problem } = this.#laneCatalogs.resolve(lane, state.settings.catalog);

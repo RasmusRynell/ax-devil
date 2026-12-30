@@ -34,8 +34,16 @@ async function start({ window, ownerCsp }) {
   // policy forbids shows the collector sees violations at all.
   await reload(window);
   await wait("document.querySelector('h1')?.textContent === 'ax-devil'");
-  await js("fetch('https://example.invalid/').catch(() => {})");
-  await until(() => ownerCsp.length > 0, "the policy to refuse a request to another origin");
+  // Use a different loopback host on our own port so even a broken policy stays local.
+  const probe = `http://localhost:${new URL(window.webContents.getURL()).port}/`;
+  await js(`fetch(${JSON.stringify(probe)}).catch(() => {})`);
+  const expected = (message) => message.includes(probe);
+  await until(() => ownerCsp.some(expected), "the policy to refuse a request to another origin");
+  assert.deepEqual(
+    ownerCsp.filter((message) => !expected(message)),
+    [],
+    "CSP violations on load",
+  );
   ownerCsp.length = 0;
 
   await fs.mkdir(SCREENSHOTS, { recursive: true });
@@ -64,7 +72,7 @@ async function start({ window, ownerCsp }) {
       [],
       `Quick Setup must fit the 960x600 window at ${zoom * 100}% zoom`,
     );
-    await shoot(`quick-setup-${theme}${zoom === 1 ? "" : "-150"}.webp`);
+    await shoot(`quick-setup-${theme}${zoom === 1 ? "" : `-${zoom * 100}`}.webp`);
     if (zoom === 1) {
       // The largest text size previews live and the dialog still fits; System goes back before Done stores it.
       const textSize = async (value) => {

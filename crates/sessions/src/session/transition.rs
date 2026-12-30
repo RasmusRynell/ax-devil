@@ -246,7 +246,7 @@ pub fn transition(state: &SessionState, input: Input) -> Result<(SessionState, E
     if owner_view {
         sweep_streams = presenter_streams_changed(&state.presenter, &next.presenter);
     }
-    settle(&mut next, &mut fx, state.doc_rev, sweep_streams);
+    settle(&mut next, &mut fx, state.doc_rev, sweep_streams)?;
     if next.visibly_differs(state) {
         next.revision += 1;
     }
@@ -310,8 +310,7 @@ fn apply(next: &mut SessionState, fx: &mut Effects, input: Input) -> Result<(), 
         }
         Input::SourceChanged { item, paths } => {
             let command = super::sources::changed_entries(next, item, &paths);
-            commands::content(next, fx, command);
-            Ok(())
+            commands::content(next, fx, command)
         }
         Input::Complete { job, completion } => {
             complete_job(next, job, completion);
@@ -472,14 +471,18 @@ fn restricted_presenter(published: &View, doc: &super::state::Doc) -> (View, BTr
     (presenter, orphaned)
 }
 
-/// Brings everything derived back in line with the new state: views inside the Doc, jobs that are still wanted, and
-/// tickets and grants that still pass.
-fn settle(next: &mut SessionState, fx: &mut Effects, old_doc_rev: u64, sweep_streams: bool) {
+/// Reconciles views, jobs, tickets and grants with the new state.
+fn settle(
+    next: &mut SessionState,
+    fx: &mut Effects,
+    old_doc_rev: u64,
+    sweep_streams: bool,
+) -> Result<(), Refusal> {
     if next.doc_rev != old_doc_rev {
         // Losing the last presenter pane closes its item in the same publication.
         let (presenter, orphaned) = restricted_presenter(&next.presenter, &next.doc);
         for item in orphaned {
-            commands::content(next, fx, DocCommand::CloseViewer(item));
+            commands::content(next, fx, DocCommand::CloseViewer(item))?;
         }
         if presenter != *next.presenter {
             next.presenter = Arc::new(presenter);
@@ -505,4 +508,5 @@ fn settle(next: &mut SessionState, fx: &mut Effects, old_doc_rev: u64, sweep_str
     if sweep_streams {
         streams::sweep(next, fx);
     }
+    Ok(())
 }

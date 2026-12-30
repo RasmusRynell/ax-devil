@@ -5,21 +5,18 @@
 //! asked for it. The host's choice per lane is client state, so "asked for" stands for "draws with".
 
 use super::{Outgoing, text};
-use api_types::{Audience, catalogs::CatalogInfoWire, playback::ServerMessage};
+use api_types::{
+    Audience,
+    catalogs::CatalogInfoWire,
+    playback::{CatalogRefWire, MAX_CATALOG_SUBSCRIPTIONS, MAX_EXPORT_CATALOGS, ServerMessage},
+};
 use catalogs::{CatalogId, Lend, Library, Served};
 use sessions::SessionId;
 use std::{
-    collections::{BTreeMap, BTreeSet, VecDeque},
+    collections::{BTreeMap, VecDeque},
     sync::Arc,
 };
 use tokio::sync::watch;
-
-/// How many distinct catalogs a viewer is kept up to date with; asking for one more drops the one asked for longest ago.
-const MAX_ASKED: usize = 64;
-
-/// How many documents a viewer was served are kept for an export to draw with. Past it a document a newer one of the
-/// same catalog replaced is dropped first, the oldest of those; a catalog's newest document goes only when none is left.
-const MAX_KEPT: usize = 16;
 
 /// What one viewer has been told of the catalogs.
 pub(super) struct CatalogFeed {
@@ -35,8 +32,8 @@ pub(super) struct CatalogFeed {
     /// The catalogs the viewer asked for, the one asked for longest ago first, each with the revision it was last
     /// answered with.
     asked: Vec<(String, u32)>,
-    /// The ids the viewer asked for and has not been answered.
-    unanswered: BTreeSet<String>,
+    /// The pending requests, each with the id whose export slot it can replace when answered.
+    unanswered: BTreeMap<String, Option<String>>,
     /// The ids whose document changed since the viewer was answered, in the order to push them.
     stale: VecDeque<String>,
     /// The newest documents served, oldest first: an export draws with exactly the text its viewer holds.
@@ -58,7 +55,7 @@ impl CatalogFeed {
             lends: BTreeMap::new(),
             changes,
             asked: Vec::new(),
-            unanswered: BTreeSet::new(),
+            unanswered: BTreeMap::new(),
             stale: VecDeque::new(),
             kept: VecDeque::new(),
         }
@@ -78,15 +75,18 @@ impl CatalogFeed {
     }
 
     /// Queues the answer to a request for the catalog `id`, after which the viewer is sent every change of it. Asking
-    /// again before the answer collapses. Past [`MAX_ASKED`] catalogs the one asked for longest ago is no longer
-    /// followed, so the catalogs in use keep updating.
-    pub(super) fn ask(&mut self, id: String) {
+    /// again before the answer collapses. At capacity, release a subscription the viewer no longer uses, falling
+    /// back to the oldest if none was named or it has already gone.
+    pub(super) fn ask(&mut self, id: String, replace: Option<&str>) {
         let revision = match self.asked.iter().position(|(asked, _)| *asked == id) {
             Some(at) => self.asked.remove(at).1,
             None => 0,
         };
-        if self.asked.len() == MAX_ASKED {
-            let (dropped, _) = self.asked.remove(0);
+        if self.asked.len() == MAX_CATALOG_SUBSCRIPTIONS {
+            let at = replace
+                .and_then(|old| self.asked.iter().position(|(asked, _)| asked == old))
+                .unwrap_or(0);
+            let (dropped, _) = self.asked.remove(at);
             self.lends.remove(&dropped);
             self.unanswered.remove(&dropped);
             self.stale.retain(|stale| *stale != dropped);
@@ -99,18 +99,18 @@ impl CatalogFeed {
                 .or_insert_with(|| self.library.lend(&self.session, &parsed));
         }
         self.asked.push((id.clone(), revision));
-        self.unanswered.insert(id);
+        self.unanswered.insert(id, replace.map(str::to_owned));
     }
 
     /// The next thing to send: answers, then the list when it changed, then the catalogs that changed. Waits while
     /// there is none. Safe to drop while waiting.
     pub(super) async fn next(&mut self) -> Outgoing {
         loop {
-            if let Some(id) = self.unanswered.pop_first() {
-                return self.reply(id);
+            if let Some((id, replace)) = self.unanswered.pop_first() {
+                return self.reply(id, replace.as_deref());
             }
             if let Some(id) = self.stale.pop_front() {
-                return self.reply(id);
+                return self.reply(id, None);
             }
             if self.changes.changed().await.is_err() {
                 return std::future::pending().await;
@@ -134,48 +134,54 @@ impl CatalogFeed {
         }
     }
 
-    /// Keeps the document of `id` at `revision`, making room by dropping, in this order, the oldest document that a
-    /// newer one of its catalog replaced, else the oldest. The viewer draws each catalog with the newest document it
-    /// was served, so reloading one catalog must not push out the others.
-    fn keep(&mut self, id: &str, revision: u32, text: &Arc<str>) {
+    /// Prefer the viewer's unused document, then the oldest superseded text (including one superseded now).
+    /// Only the viewer knows which revision compiled, so it must hear about every eviction.
+    fn keep(
+        &mut self,
+        id: &str,
+        revision: u32,
+        text: &Arc<str>,
+        replace: Option<&str>,
+    ) -> Option<CatalogRefWire> {
         if self.kept(id, revision).is_some() {
-            return;
+            return None;
         }
-        if self.kept.len() == MAX_KEPT {
-            let replaced = (0..self.kept.len()).find(|&at| {
-                self.kept
-                    .iter()
-                    .skip(at + 1)
-                    .any(|(newer, _, _)| *newer == self.kept[at].0)
-            });
-            match replaced {
-                Some(at) => self.kept.remove(at),
-                None => self.kept.pop_front(),
-            };
-        }
+        let unused = replace.and_then(|old| self.kept.iter().position(|(id, _, _)| id == old));
         self.kept
             .push_back((id.to_owned(), revision, Arc::clone(text)));
+        if self.kept.len() <= MAX_EXPORT_CATALOGS {
+            return None;
+        }
+        let replaced = (0..self.kept.len()).find(|&at| {
+            self.kept
+                .iter()
+                .skip(at + 1)
+                .any(|(newer, _, _)| *newer == self.kept[at].0)
+        });
+        let (id, revision, _) = self.kept.remove(unused.or(replaced).unwrap_or(0))?;
+        Some(CatalogRefWire { id, revision })
     }
 
     /// The message about the catalog `id`, which the viewer is then up to date with.
-    fn reply(&mut self, id: String) -> Outgoing {
+    fn reply(&mut self, id: String, replace: Option<&str>) -> Outgoing {
         let served = served(&self.library, &id, self.guest.as_deref());
         if let Some((_, revision)) = self.asked.iter_mut().find(|(asked, _)| *asked == id) {
             *revision = served.revision();
         }
-        let (revision, document, problem) = match served {
+        let (revision, document, problem, evicted) = match served {
             Served::Document { revision, text } => {
-                self.keep(&id, revision, &text);
-                (revision, Some(text.to_string()), None)
+                let evicted = self.keep(&id, revision, &text, replace);
+                (revision, Some(text.to_string()), None, evicted)
             }
-            Served::Unreadable { revision, problem } => (revision, None, Some(problem)),
-            Served::Missing { revision } => (revision, None, None),
+            Served::Unreadable { revision, problem } => (revision, None, Some(problem), None),
+            Served::Missing { revision } => (revision, None, None, None),
         };
         text(&ServerMessage::Catalog {
             id,
             revision,
             document,
             problem,
+            evicted,
         })
         .into()
     }
@@ -209,20 +215,53 @@ fn infos(library: &Library, guest: Option<&str>) -> Vec<CatalogInfoWire> {
 mod tests {
     use super::*;
     use axum::extract::ws::Message;
+    use std::collections::BTreeSet;
 
-    #[test]
-    fn reloading_one_catalog_many_times_keeps_the_others_documents_for_export() {
-        let mut feed =
-            CatalogFeed::new(&Library::built_in(), Audience::HOST, SessionId::generate());
-        let document: Arc<str> = "{}".into();
-        feed.keep("user:a.json", 1, &document);
-        for revision in 1..=(2 * MAX_KEPT as u32) {
-            feed.keep("user:b.json", revision, &document);
+    #[tokio::test]
+    async fn reloading_one_catalog_many_times_keeps_the_others_documents_for_export() {
+        let folder = tempfile::tempdir().unwrap();
+        let library = Library::with_folder(folder.path().to_path_buf());
+        let session = SessionId::generate();
+        let mut feed = CatalogFeed::new(&library, Audience::HOST, session);
+        let mut current = BTreeMap::new();
+        // Fill the export slots, edit the last file, replace that choice, then add a file without a hint.
+        for (edit, n) in (1..=16).chain([16, 16, 17, 18]).enumerate() {
+            let id = CatalogId::User(format!("{n}.json"));
+            let document = format!(
+                r#"{{"schema":4,"name":"{n}","description":"{edit}","vars":{{}},"rules":[],"layers":[]}}"#
+            );
+            std::fs::write(folder.path().join(format!("{n}.json")), &document).unwrap();
+            library.reread(&id);
+            feed.ask(id.to_string(), (n == 17).then_some("user:16.json"));
+            let reply = next_catalog(&mut feed).await;
+            let revision = reply["revision"].as_u64().unwrap() as u32;
+            let previous = current.insert(id.to_string(), (revision, document));
+            let evicted = match n {
+                17 => current.remove_entry("user:16.json"),
+                18 => current.remove_entry("user:1.json"),
+                _ => previous.map(|entry| (id.to_string(), entry)),
+            };
+            if let Some((id, (revision, _))) = evicted {
+                assert_eq!(
+                    reply["evicted"],
+                    serde_json::json!({ "id": id, "revision": revision })
+                );
+                assert!(feed.kept(&id, revision).is_none());
+            }
+            for (id, (revision, text)) in &current {
+                assert_eq!(
+                    feed.kept(id, *revision).as_deref(),
+                    Some(text.as_str()),
+                    "{id}"
+                );
+            }
+            assert!(feed.kept.len() <= 16);
         }
-
-        assert!(feed.kept("user:a.json", 1).is_some());
-        assert!(feed.kept("user:b.json", 2 * MAX_KEPT as u32).is_some());
-        assert_eq!(feed.kept.len(), 16);
+        // Releasing export text below the subscription limit must not withdraw a Guest's catalog.
+        assert!(matches!(
+            library.shared_document(&session.to_string(), &CatalogId::User("16.json".into())),
+            Served::Document { .. }
+        ));
     }
 
     /// Records real feed replies, including the revision-zero withdrawal, for the frontend's ordering regression.
@@ -250,31 +289,43 @@ mod tests {
             session,
         );
         let id = "user:shared.json";
-        first.ask(id.into());
-        second.ask(id.into());
-        guest.ask(id.into());
+        first.ask(id.into(), None);
+        second.ask(id.into(), None);
+        guest.ask(id.into(), None);
         let initial = next_catalog(&mut guest).await;
         // Each Owner seat has its own feed; exhausting one cannot withdraw the other seat's lend.
         for number in 0..63 {
-            first.ask(format!("user:{number}.json"));
+            first.ask(format!("user:{number}.json"), None);
         }
-        // The original plus 63 distinct catalogs fit; the 65th subscription evicts the oldest lend.
-        guest.ask(id.into());
+        // The original plus 63 distinct catalogs fit. Replace a pending request without disturbing the oldest.
+        guest.ask(id.into(), None);
         assert_eq!(next_catalog(&mut guest).await, initial);
-        first.ask("user:63.json".into());
-        guest.ask(id.into());
+        first.ask("user:63.json".into(), Some("user:0.json"));
+        assert!(matches!(
+            library.shared_document(&session.to_string(), &CatalogId::User("0.json".into())),
+            Served::Missing { revision: 0 }
+        ));
+        let mut pending = BTreeSet::from([id.to_owned()]);
+        pending.extend((1..=63).map(|n| format!("user:{n}.json")));
+        while !pending.is_empty() {
+            let reply = next_catalog(&mut first).await;
+            assert!(pending.remove(reply["id"].as_str().unwrap()));
+        }
+        // Without a replacement hint, the oldest lend is released.
+        first.ask("user:0.json".into(), None);
+        guest.ask(id.into(), None);
         let one_owner = next_catalog(&mut guest).await;
         assert_eq!(initial, one_owner);
         for number in 0..63 {
-            second.ask(format!("user:{number}.json"));
+            second.ask(format!("user:{number}.json"), None);
         }
-        guest.ask(id.into());
+        guest.ask(id.into(), None);
         assert_eq!(
             next_catalog(&mut guest).await,
             initial,
             "64 subscriptions retain the original"
         );
-        second.ask("user:63.json".into());
+        second.ask("user:63.json".into(), None);
         assert!(matches!(
             library.shared_document(&session.to_string(), &CatalogId::User("shared.json".into())),
             Served::Missing { revision: 0 }
@@ -293,7 +344,7 @@ mod tests {
         assert_eq!(withdrawn["revision"], 0);
         assert!(withdrawn["document"].is_null());
         // Re-lending unchanged text restores the same document revision, not a fabricated higher one.
-        second.ask(id.into());
+        second.ask(id.into(), None);
         let restored = next_catalog(&mut guest).await;
         assert_eq!(initial, restored);
         let mut recorded = serde_json::json!({"initial": initial, "oneOwner": one_owner,

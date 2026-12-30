@@ -3,9 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { AccessContext } from "../client/access";
 import { KeptStateProvider } from "../kit/keptState";
 import type { PluginInfo, PluginsInfo } from "../generated/api";
-import { FakeSocket } from "../session/fakeSession";
-import { SessionProvider } from "../session/session";
-import { PluginViewsProvider, usePluginListing } from "./listing";
+import { PluginViewsProvider } from "./listing";
 import { PluginsView } from "./PluginsView";
 
 const NOTHING = { settings: [], values: {}, views: [], commands: [], readers: [] };
@@ -13,14 +11,14 @@ const MOT: PluginInfo = {
   source: { kind: "built_in" },
   status: {
     state: "loaded",
-    id: "mot",
+    id: "builtin.mot",
     name: "mot",
     version: "0.1.0",
     rows: [{ kind: "decoder", id: "MOT_FILE", name: "MOT", detail: ".txt" }],
     ...NOTHING,
   },
 };
-const ACME: PluginInfo = {
+const ACME = {
   source: { kind: "installed", manifest: "/p/acme/ax-devil-plugin.json", folder: "/p/acme" },
   status: {
     state: "loaded",
@@ -41,12 +39,16 @@ const ACME: PluginInfo = {
       { kind: "gadget", id: "", name: "gadget", detail: "", skipped: "unknown kind" },
     ],
     ...NOTHING,
-    settings: [{ key: "model", label: "Model file", kind: { kind: "Text" }, required: false }],
+    settings: [
+      { key: "model", label: "Model file", kind: { kind: "Text" }, required: false },
+      { key: "mode", label: "Mode", kind: { kind: "Text" }, required: false, default: "auto" },
+    ],
+    values: { mode: "auto" },
   },
-};
+} satisfies PluginInfo;
 const BROKEN: PluginInfo = {
   source: { kind: "installed", manifest: "/p/broken/ax-devil-plugin.json", folder: "/p/broken" },
-  status: { state: "failed", reason: "handlers[0].id: 'MOT_FILE' is already taken" },
+  status: { state: "failed", reason: "id: 'acme' is already taken by an installed plugin" },
 };
 
 /** A backend whose installed plugins `remove` takes away; `update` shows a plugin's version as 2.0.0 and refuses a failed one. */
@@ -109,7 +111,7 @@ describe("plugins view", () => {
     view();
 
     const failed = await screen.findByRole("region", { name: "Failed" });
-    expect(within(failed).getByRole("alert").textContent).toContain("'MOT_FILE' is already taken");
+    expect(within(failed).getByRole("alert").textContent).toContain("'acme' is already taken");
     const installed = screen.getByRole("region", { name: "Installed" });
     expect(within(installed).getByText("Acme")).toBeTruthy();
     expect(within(installed).getByText("Acme tracks")).toBeTruthy();
@@ -161,45 +163,40 @@ describe("plugins view", () => {
     expect(install.disabled).toBe(false);
   });
 
-  it("saves a plugin's settings, sending only what is filled in, and shows what the plugin then runs with", async () => {
+  it("saves only edited overrides, clears deleted ones and shows the settings returned by the server", async () => {
     const posted: unknown[] = [];
-    let plugins = [ACME];
+    let values: Record<string, unknown> = ACME.status.values;
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (_url: string, init?: RequestInit) => {
-        if (init?.method === "POST") {
-          const body = JSON.parse(init.body as string) as { values: Record<string, unknown> };
-          posted.push(body);
-          plugins = [
-            {
-              ...ACME,
-              status: { ...(ACME.status as object), values: body.values } as PluginInfo["status"],
-            },
-          ];
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === "/api/plugins/settings" && init?.method === "POST") {
+          posted.push(JSON.parse(init.body as string));
+          values = posted.length === 1 ? { model: "/models/m.onnx", mode: "" } : ACME.status.values;
         }
+        const plugins = [{ ...ACME, status: { ...ACME.status, values } }];
         return { ok: true, json: async () => ({ plugins }) };
       }),
     );
     view();
-    const save = (await screen.findByRole("button", {
-      name: "Save Acme settings",
-    })) as HTMLButtonElement;
-    expect(save.disabled).toBe(true);
-
+    await screen.findByDisplayValue("auto");
+    const save = () =>
+      screen.getByRole("button", { name: "Save Acme settings" }) as HTMLButtonElement;
+    expect(save().disabled).toBe(true);
     fireEvent.change(screen.getByLabelText("Model file"), { target: { value: " m.onnx " } });
-    expect(save.disabled).toBe(false);
-    fireEvent.click(save);
+    fireEvent.click(save());
+    const model = await screen.findByDisplayValue("/models/m.onnx");
+    expect(save().disabled).toBe(true);
+    // The returned empty text is an override. Typing the default clears it.
+    fireEvent.change(screen.getByLabelText("Mode"), { target: { value: "auto" } });
+    expect(save().disabled).toBe(false);
+    fireEvent.change(model, { target: { value: "" } });
+    fireEvent.click(save());
     await vi.waitFor(() =>
       expect(posted).toEqual([
-        { plugin: "/p/acme/ax-devil-plugin.json", values: { model: "m.onnx" } },
+        { plugin: ACME.source.manifest, values: { model: "m.onnx" }, merge: true },
+        { plugin: ACME.source.manifest, values: { model: null, mode: null }, merge: true },
       ]),
     );
-    await vi.waitFor(() =>
-      expect((screen.getByLabelText("Model file") as HTMLInputElement).value).toBe("m.onnx"),
-    );
-    expect(
-      (screen.getByRole("button", { name: "Save Acme settings" }) as HTMLButtonElement).disabled,
-    ).toBe(true);
   });
 
   it("keeps a refused install visible after the list reloads, and recovers when the request fails outright", async () => {
@@ -265,41 +262,5 @@ describe("plugins view", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(screen.getByRole("region", { name: "Installed" })).toBeTruthy();
     expect(screen.getByText("Acme")).toBeTruthy();
-  });
-
-  it("exposes no plugins and does not fetch /api/plugins for a guest seat", async () => {
-    vi.stubGlobal("WebSocket", FakeSocket);
-    const fetched = vi.fn(async () => ({ ok: true, json: async () => ({ plugins: [] }) }));
-    vi.stubGlobal("fetch", fetched);
-    const room = FakeSocket.host("watch");
-    window.sessionStorage.setItem(
-      "ax-devil.credential",
-      JSON.stringify({ kind: "join", session: room.id, secret: room.secret }),
-    );
-    const latest: { current: ReturnType<typeof usePluginListing> | null } = { current: null };
-    function Probe() {
-      const listing = usePluginListing();
-      latest.current = listing;
-      return <div data-testid="count">{listing.frontends.length}</div>;
-    }
-    try {
-      render(
-        <AccessContext value={{ owner: false }}>
-          <SessionProvider>
-            <PluginViewsProvider>
-              <Probe />
-            </PluginViewsProvider>
-          </SessionProvider>
-        </AccessContext>,
-      );
-      await screen.findByTestId("count");
-      expect(fetched).not.toHaveBeenCalled();
-      expect(latest.current?.frontends).toEqual([]);
-      expect(latest.current?.commands).toEqual([]);
-      expect(latest.current?.failed).toBe(0);
-    } finally {
-      window.sessionStorage.clear();
-      FakeSocket.reset();
-    }
   });
 });

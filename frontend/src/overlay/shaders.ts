@@ -1,7 +1,7 @@
 /**
  * The overlay's GLSL, ported from the reference's overlay material. Quads arrive in target CSS pixels and are
  * placed onto the picture by `offset` and `scale` (device pixels); the fragment shader draws each by its kind with
- * signed-distance edges one device pixel wide. Colors are premultiplied.
+ * antialiased edges. Colors are premultiplied.
  */
 
 import { PAD } from "./quads";
@@ -32,8 +32,29 @@ out vec4 vPen;
 // x: one over the atlas page size, y: the device pixel ratio the glyphs were rasterized at.
 uniform vec2 atlas;
 ${PLACE}
+// Normalize so that a pixel can intersect this edge only at distances between -.5 and .5.
+float edgeDistance(vec2 a, vec2 b, vec2 p) {
+  vec2 edge = (b - a) * scale;
+  return dot((p - a) * scale, vec2(edge.y, -edge.x)) / max(abs(edge.x) + abs(edge.y), 1e-8);
+}
 void main() {
   vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
+  vFill = fill;
+  vPen = pen;
+  if (dashKind.y == 5.) {
+    // A triangle covers its bounding box plus half a pixel of antialiasing on every side.
+    vec2 a = origin, b = size, c = radiusStroke;
+    vec2 lo = min(a, min(b, c)), hi = max(a, max(b, c));
+    vec2 p = mix(lo, hi, corner) + (corner - .5) / scale;
+    vPen = sign(dashKind.x) * vec4(edgeDistance(a, b, p), edgeDistance(b, c, p), edgeDistance(c, a, p), 0.);
+    // At the fragment centre, measure the corners relative to the pixel's top left.
+    vUv = (a - p) * scale + .5;
+    vSize = (b - p) * scale + .5;
+    vRadiusStroke = (c - p) * scale + .5;
+    vDashKind = dashKind;
+    gl_Position = place(p);
+    return;
+  }
   vec2 local;
   if (abs(dashKind.y - 3.) < .5) {
     local = corner * size;
@@ -47,14 +68,13 @@ void main() {
   vec2 axis = line ? radiusStroke : vec2(1., 0.);
   vRadiusStroke = line ? vec2(dashKind.y == 4. ? size.y * .5 : 0., phase) : radiusStroke;
   vDashKind = line ? vec2(dashKind.x, 2.) : dashKind;
-  vFill = fill;
-  vPen = pen;
   gl_Position = place(origin + axis * local.x + vec2(-axis.y, axis.x) * local.y);
 }`;
 
 // Kinds (vDashKind.y): 0 rounded rect, 1 ellipse, 2 line (rotated rect, dashed along u), 3 glyph. Kinds 0-2: vUv is
 // the position inside the shape and vSize its size; a line's vRadiusStroke.x is its cap radius and .y its dash
-// phase, otherwise they are the corner radius and the inward stroke. Kind 3: vUv is the atlas page coordinate.
+// phase, otherwise they are the corner radius and the inward stroke. Kind 3 uses vUv for the atlas page coordinate.
+// Kind 5 uses vUv, vSize and vRadiusStroke for triangle corners and vPen.xyz for edge distances.
 export const QUAD_FRAGMENT = `#version 300 es
 precision highp float;
 in vec2 vUv;
@@ -69,6 +89,26 @@ const float PI = 3.14159265;
 
 // Edge coverage from a signed distance; pixel is the size of one device pixel in shape units.
 float coverage(float distance, float pixel) { return clamp(.5 - distance / pixel, 0., 1.); }
+
+// Signed area to the left of an edge inside the unit pixel. Clip to the pixel's height, then
+// integrate the width as a trapezoid plus any full-width strip beyond the right edge.
+float edgeArea(vec2 a, vec2 b) {
+  vec2 y = clamp(vec2(a.y, b.y), 0., 1.);
+  float dy = y.y - y.x;
+  if (dy == 0.) return 0.;
+  vec2 x = a.x + (y - a.y) * ((b.x - a.x) / (b.y - a.y));
+  float lo = min(x.x, x.y), hi = max(x.x, x.y);
+  float left = clamp(lo, 0., 1.), right = clamp(hi, 0., 1.);
+  if (left == right) return dy * left;
+  return dy * (.5 * (right + left) * (right - left) + (hi - right)) / (hi - lo);
+}
+
+float triangleCoverage(vec2 a, vec2 b, vec2 c) {
+  float outside = max(max(vPen.x, vPen.y), vPen.z);
+  if (outside >= .5) return 0.;
+  if (outside <= -.5) return 1.;
+  return min(1., abs(edgeArea(a, b) + edgeArea(b, c) + edgeArea(c, a)));
+}
 
 float roundedRectDistance(vec2 p, vec2 halfSize, float radius) {
   vec2 q = abs(p) - (halfSize - vec2(radius));
@@ -110,7 +150,9 @@ void main() {
   float stroke = vRadiusStroke.y;
   float pixel = max(length(dFdx(vUv)), 1e-4);
   vec4 ink;
-  if (kind > 2.5) {
+  if (kind > 4.5) {
+    ink = vFill * triangleCoverage(vUv, vSize, vRadiusStroke);
+  } else if (kind > 2.5) {
     ink = vFill * texture(page, vUv).r;
   } else {
     vec2 halfSize = .5 * vSize;
@@ -162,38 +204,6 @@ uniform vec4 fill;
 in float vCoverage;
 out vec4 color;
 void main() { color = fill * vCoverage; }`;
-
-/** One instance per triangle. Draw the inner triangle then the same six triangles as the fill fringe strip. */
-export const TRIANGLE_VERTEX = `#version 300 es
-layout(location = 0) in vec4 a;
-layout(location = 1) in vec4 b;
-layout(location = 2) in vec4 c;
-layout(location = 3) in vec3 room;
-layout(location = 4) in float measure;
-layout(location = 5) in vec4 fill;
-uniform float fringe;
-flat out vec4 vColor;
-out float vCoverage;
-${PLACE}
-void main() {
-  // Even indices are faded vertices, odd indices their filled neighbours.
-  const int indices[21] = int[21](1,3,5, 0,1,2, 2,1,3, 2,3,4, 4,3,5, 4,5,0, 0,5,1);
-  int index = indices[gl_VertexID];
-  int i = index >> 1;
-  vec4 vertex = i == 0 ? a : (i == 1 ? b : c);
-  float inset = measure < fringe ? 0. : min(fringe, room[i]);
-  bool inner = (index & 1) != 0;
-  gl_Position = place(vertex.xy + vertex.zw * (inner ? -inset : fringe));
-  vColor = fill;
-  vCoverage = inner ? 1. : 0.;
-}`;
-
-export const TRIANGLE_FRAGMENT = `#version 300 es
-precision mediump float;
-flat in vec4 vColor;
-in float vCoverage;
-out vec4 color;
-void main() { color = vColor * vCoverage; }`;
 
 /** One triangle over the whole target, with no vertex data. */
 export const COMPOSITE_VERTEX = `#version 300 es

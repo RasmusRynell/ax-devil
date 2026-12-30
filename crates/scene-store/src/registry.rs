@@ -20,10 +20,14 @@ use crate::{
 
 /// The folder under the cache folder that holds the decoded artifacts.
 pub const SCENE_FOLDER: &str = "scenes";
-/// The extension of a decoded artifact.
-pub const SCENE_EXTENSION: &str = "axscene";
+const SCENE_EXTENSION: &str = "axscene";
 /// How many bytes of decoded Scenes each track keeps in memory by default.
 pub const SCENE_CACHE_BYTES: usize = 32 << 20;
+
+/// Whether `name` has the filename format of a decoded artifact in [`SCENE_FOLDER`].
+pub fn is_scene_file(name: &str) -> bool {
+    crate::is_digest_file(name, SCENE_EXTENSION)
+}
 
 /// How often a waiting open looks at its cancel token.
 const WAIT_SLICE: Duration = Duration::from_millis(20);

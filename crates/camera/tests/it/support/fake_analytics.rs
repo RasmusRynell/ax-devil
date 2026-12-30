@@ -5,9 +5,13 @@ use serde_json::{Value, json};
 /// What the camera has: the MQTT client's configuration and state, and the analytics publishers.
 pub struct Analytics {
     pub config: Value,
-    pub active: bool,
+    pub state: &'static str,
+    /// Overrides the complete `getClientStatus` reply, including responses without data.
+    pub status_reply: Option<Value>,
     pub publishers: Vec<Value>,
     pub sources: Vec<Value>,
+    /// Creations the camera applied, including publishers subsequently deleted.
+    pub created: usize,
     /// Answer every publisher removal with a failure.
     pub fail_deletes: bool,
     /// Every `configureClient` request's parameters, in order.
@@ -26,7 +30,9 @@ impl Default for Analytics {
                 json!({"key": "com.axis.analytics_scene_description.v0.beta#1"}),
                 json!({"key": "com.axis.consolidated_track.v1.beta#1"}),
             ],
-            active: false,
+            state: "inactive",
+            status_reply: None,
+            created: 0,
             fail_deletes: false,
             configured: Vec::new(),
             publishers: vec![
@@ -56,6 +62,7 @@ impl Analytics {
             ("GET", "") => success(Value::Array(self.publishers.clone())),
             ("POST", "") => {
                 self.publishers.push(body["data"].clone());
+                self.created += 1;
                 success(body["data"].clone())
             }
             ("DELETE", _) if self.fail_deletes => json!({ "status": "error" }).to_string(),
@@ -70,20 +77,26 @@ impl Analytics {
 
     fn client(&mut self, request: &Value) -> String {
         let data = match request["method"].as_str() {
-            Some("getClientStatus") => json!({
-                "status": { "state": if self.active { "active" } else { "inactive" } },
-                "config": self.config,
-            }),
+            Some("getClientStatus") => {
+                if let Some(reply) = &self.status_reply {
+                    return reply.to_string();
+                }
+                json!({"status": { "state": self.state }, "config": self.config})
+            }
             Some("configureClient") => {
                 self.config = request["params"].clone();
                 self.configured.push(self.config.clone());
                 json!({})
             }
-            Some(method) => {
-                self.active = method == "activateClient";
+            Some(method @ ("activateClient" | "deactivateClient")) => {
+                self.state = if method == "activateClient" {
+                    "active"
+                } else {
+                    "inactive"
+                };
                 json!({})
             }
-            None => return json!({ "error": { "code": 1 } }).to_string(),
+            _ => return json!({ "error": { "code": 1 } }).to_string(),
         };
         json!({ "apiVersion": "1.0", "data": data }).to_string()
     }

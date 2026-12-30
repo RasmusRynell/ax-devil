@@ -1,6 +1,6 @@
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { READY, file, ids, mount, search, showFile } from "./panelRig";
+import { READY, file, ids, measureList, mount, search, showFile } from "./panelRig";
 
 beforeEach(() => vi.stubGlobal("ResizeObserver", undefined));
 afterEach(() => {
@@ -31,17 +31,22 @@ describe("Objects scopes", () => {
     );
   });
 
-  it("drops an Enter awaiting an unloaded row when the file's list is replaced, rather than open what lands there", () => {
+  it("requires a fresh Enter when the file changes while an unloaded row is opening", () => {
+    measureList();
     const { answer, reread, selected } = mount();
     showFile();
-    const rows = Array.from({ length: 40 }, (_, i) => file(`o${i}`, i));
-    answer(rows.slice(0, 5), { total: 40, matched: 40 });
+    const rows = Array.from({ length: 300 }, (_, i) => file(`o${i}`, i));
+    answer(rows);
     const list = screen.getByRole("listbox", { name: "Objects" });
     fireEvent.keyDown(list, { key: "End" });
     fireEvent.keyDown(list, { key: "Enter" });
-    reread(2);
-    answer(rows, { total: 40, matched: 40, data_revision: 2 });
+    act(() => reread(2));
+    rows[299] = file("replacement", 299);
+    answer(rows, { data_revision: 2 });
+    expect(screen.getByText("replacement")).toBeTruthy();
     expect(selected).toEqual([]);
+    fireEvent.keyDown(list, { key: "Enter" });
+    expect(selected).toEqual(["replacement"]);
   });
 
   it("keeps File scope while the lane's file is not read, such as after a reconnect, and returns to it", () => {

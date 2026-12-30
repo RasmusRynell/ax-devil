@@ -49,4 +49,4 @@ viewer: number, };
 /**
  * Why a command or a connection was refused. A code and nothing else: the client words it.
  */
-export type RefusalCode = "SeatGone" | "NotAllowed" | "NotSharing" | "AlreadySharing" | "ContentUnavailable" | "TooManyStreams" | "BadTicket" | "Link" | "Full" | "Invalid";
+export type RefusalCode = "SeatGone" | "NotAllowed" | "NotSharing" | "AlreadySharing" | "ContentUnavailable" | "LaneNameConflict" | "TooManyStreams" | "BadTicket" | "Link" | "Full" | "Invalid";

@@ -14,6 +14,7 @@
 
 mod flights;
 
+use crate::disk_cache;
 use bytes::Bytes;
 use flights::Flights;
 use foundation::{CancelToken, ErrorCode, Interrupt, UserError};
@@ -22,7 +23,7 @@ use media::{
 };
 use std::{
     collections::VecDeque,
-    fs::{self, File, OpenOptions},
+    fs::{File, OpenOptions},
     io::{self, Read, Write},
     path::{Path, PathBuf},
     sync::{
@@ -35,8 +36,7 @@ use tokio::task::spawn_blocking;
 
 /// The folder of the pictures inside the cache folder.
 pub(crate) const FOLDER: &str = "thumbnails";
-/// The extension of a finished picture; anything else in the folder is not counted or pruned.
-pub(crate) const EXTENSION: &str = "jpg";
+const EXTENSION: &str = "jpg";
 /// The long side of a picture in pixels.
 const EDGE: u32 = 560;
 /// How many pictures the folder keeps.
@@ -90,7 +90,7 @@ impl Thumbnails {
         let dir = self.dir.clone();
         let (input, tag, unchanged) = spawn_blocking(move || {
             let identity = first_frame_identity(&input)?;
-            let tag = format!("{identity:016x}-{EDGE}");
+            let tag = picture_tag(identity);
             let unchanged = known_tag.as_deref() == Some(tag.as_str());
             if unchanged {
                 renew(&picture_path(&dir, &tag));
@@ -159,6 +159,21 @@ impl Thumbnails {
     }
 }
 
+fn picture_tag(identity: u64) -> String {
+    format!("{identity:016x}-{EDGE}")
+}
+
+/// Whether `name` has the filename format of a finished picture in [`FOLDER`].
+pub(crate) fn is_thumbnail(name: &str) -> bool {
+    let Some((tag, EXTENSION)) = name.rsplit_once('.') else {
+        return false;
+    };
+    let Some((identity, _)) = tag.split_once('-') else {
+        return false;
+    };
+    u64::from_str_radix(identity, 16).is_ok_and(|id| picture_tag(id) == tag)
+}
+
 fn picture_path(dir: &Path, tag: &str) -> PathBuf {
     dir.join(format!("{tag}.{EXTENSION}"))
 }
@@ -195,6 +210,7 @@ fn make(
 /// The bytes of the file at `path`, at most one more than [`MAX_JPEG_BYTES`], so that a huge file in the folder is
 /// never read whole; `whole_jpeg` rejects what is over the limit.
 fn read_cached(path: &Path) -> Option<Vec<u8>> {
+    disk_cache::check_file(path).ok()?;
     let mut jpeg = Vec::new();
     File::open(path)
         .ok()?
@@ -212,6 +228,9 @@ fn stopped(error: impl std::fmt::Display) -> UserError {
 /// Marks the picture as just used, so pruning keeps it. Best effort: a picture that is not there has nothing to
 /// renew.
 fn renew(path: &Path) {
+    if disk_cache::check_file(path).is_err() {
+        return;
+    }
     let _ = OpenOptions::new()
         .write(true)
         .open(path)
@@ -221,23 +240,29 @@ fn renew(path: &Path) {
 /// Writes `jpeg` to `path` so that readers see the whole picture or none: to a private temporary file beside it,
 /// which replaces `path` once complete.
 fn store(path: &Path, jpeg: &[u8]) -> io::Result<()> {
+    if let Err(error) = disk_cache::check_file(path)
+        && error.kind() != io::ErrorKind::NotFound
+    {
+        return Err(error);
+    }
     write_atomic(path, |file| file.write_all(jpeg))
 }
 
 /// Removes all but the newest `keep` pictures of `dir` by modification time. Best effort.
 fn prune(dir: &Path, keep: usize) {
-    let Ok(entries) = fs::read_dir(dir) else {
+    let mut pictures = Vec::new();
+    let scanned = disk_cache::visit(dir, is_thumbnail, |path, metadata| {
+        if let Ok(modified) = metadata.modified() {
+            pictures.push((modified, path));
+        }
+    });
+    if !matches!(scanned, Ok(true)) {
         return;
-    };
-    let mut pictures: Vec<(SystemTime, PathBuf)> = entries
-        .filter_map(Result::ok)
-        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == EXTENSION))
-        .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
-        .collect();
+    }
     // Newest first; the name settles equal times, so which of them goes is the same on every run.
     pictures.sort_by(|a, b| b.cmp(a));
     for (_, path) in pictures.into_iter().skip(keep) {
-        if let Err(error) = fs::remove_file(&path) {
+        if let Err(error) = disk_cache::remove(&path) {
             tracing::warn!("The thumbnail {} was not removed: {error}", path.display());
         }
     }
@@ -246,7 +271,7 @@ fn prune(dir: &Path, keep: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
+    use std::{fs, time::Duration};
 
     fn fixture(name: &str) -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -357,19 +382,58 @@ mod tests {
     fn pruning_keeps_the_newest_pictures_and_leaves_other_files() {
         let folder = tempfile::tempdir().unwrap();
         let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-        for (name, age) in [("a.jpg", 1), ("b.jpg", 4), ("c.jpg", 3), ("d.jpg", 2)] {
-            let file = File::create(folder.path().join(name)).unwrap();
+        let picture = |id: u64| folder.path().join(format!("{id:016x}-560.jpg"));
+        let portrait = folder.path().join("portrait.jpg");
+        let partial = folder.path().join("half.tmp");
+        for (path, age) in [
+            (&portrait, 0),
+            (&picture(1), 1),
+            (&picture(2), 4),
+            (&picture(3), 3),
+            (&picture(4), 2),
+            (&partial, 5),
+        ] {
+            let mut file = File::create(path).unwrap();
+            file.write_all(b"mine").unwrap();
             file.set_modified(start + Duration::from_secs(age)).unwrap();
         }
-        fs::write(folder.path().join("half.tmp"), "x").unwrap();
 
         prune(folder.path(), 2);
 
-        let mut left: Vec<_> = fs::read_dir(folder.path())
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-            .collect();
-        left.sort();
-        assert_eq!(left, ["b.jpg", "c.jpg", "half.tmp"]);
+        assert!(!picture(1).exists() && !picture(4).exists());
+        for kept in [picture(2), picture(3), portrait, partial] {
+            assert_eq!(fs::read(kept).unwrap(), b"mine");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_file_in_place_of_the_cache_folder_does_not_prevent_a_picture() {
+        let cache = tempfile::tempdir().unwrap();
+        let folder = cache.path().join(FOLDER);
+        fs::write(&folder, "mine").unwrap();
+        let thumbnails = Thumbnails::new(folder.clone());
+        let input = VideoInput::File(fixture("cfr_h264_gop10_bf2.mp4"));
+        tag_of(thumbnails.answer(input, None).await.unwrap());
+        assert_eq!(fs::read(folder).unwrap(), b"mine");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn requests_and_pruning_skip_a_linked_thumbnail_folder() {
+        let cache = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let folder = cache.path().join(FOLDER);
+        std::os::unix::fs::symlink(outside.path(), &folder).unwrap();
+        let thumbnails = Thumbnails::new(folder.clone());
+        let input = VideoInput::File(fixture("cfr_h264_gop10_bf2.mp4"));
+        let tag = tag_of(thumbnails.answer(input.clone(), None).await.unwrap());
+        assert!(fs::read_dir(outside.path()).unwrap().next().is_none());
+
+        let picture = picture_path(outside.path(), &tag);
+        let old = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        File::create(&picture).unwrap().set_modified(old).unwrap();
+        thumbnails.answer(input, Some(tag)).await.unwrap();
+        prune(&folder, 0);
+        assert_eq!(fs::metadata(picture).unwrap().modified().unwrap(), old);
     }
 }

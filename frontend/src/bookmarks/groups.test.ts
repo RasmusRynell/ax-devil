@@ -1,64 +1,33 @@
 import { expect, it } from "vite-plus/test";
-import type { BookmarkGroupInfo, BookmarkInfo } from "../generated/api";
-import { countOf, filterGroups, labelOf, subtitleOf } from "./groups";
+import type { BookmarkKind } from "../generated/api";
+import { scenario } from "../session/fakeScenario";
+import { filterGroups } from "./groups";
 
-const mark = (id: string, frame: number, kind: BookmarkInfo["kind"], note = ""): BookmarkInfo => ({
-  id,
-  frame,
-  time_us: frame * 40_000,
-  kind,
-  note,
+const marks = scenario("bookmarks");
+
+it("filters by bookmark text or group title and narrows either match by kind", () => {
+  const groups = marks.doc().workspace.bookmarks;
+  const frames = (query: string, kind: BookmarkKind | null = null) =>
+    filterGroups(groups, query, kind).map(({ bookmarks }) => bookmarks.map(({ frame }) => frame));
+  expect(frames("  BLUR ")).toEqual([[90]]);
+  expect(frames("Blur", "note")).toEqual([]);
+  expect(frames("v.mp4")).toEqual([[75, 90]]);
+  expect(frames("v.mp4", "note")).toEqual([[75]]);
+  expect(frames("mot")).toEqual([[6], [4]]);
+  expect(frames("MOT/Z")).toEqual([[4]]);
 });
 
-const group = (
-  item_name: string,
-  bookmarks: BookmarkInfo[],
-  reviewed = false,
-): BookmarkGroupInfo => ({
-  key: item_name,
-  item: item_name,
-  item_name,
-  entry: "",
-  target: null,
-  reviewed,
-  standing: { status: "Pending" },
-  bookmarks,
-});
-
-const GROUPS = [
-  group("clip.mp4", [mark("a", 1, "issue", "Blur"), mark("b", 2, "note")]),
-  group("other.mp4", [mark("c", 3, "issue", "blur too")]),
-  group("done.mp4", [], true),
-];
-
-it("names a bookmark by its text or its frame and says where it is under it", () => {
-  expect(labelOf(mark("a", 75, "note"))).toBe("Frame 75");
-  expect(labelOf(mark("a", 75, "note", "Blur"))).toBe("Blur");
-  expect(subtitleOf(mark("a", 75, "question", "Is it visible?"))).toBe("0:03.00 · #75 · Question");
-  expect(countOf(GROUPS)).toBe(3);
-});
-
-it("filters by kind and text, a matching title keeps all its bookmarks, and a reviewed group stays only unfiltered", () => {
-  const names = (query: string, kind: BookmarkInfo["kind"] | null) =>
-    filterGroups(GROUPS, query, kind).map((found) => [
-      found.item_name,
-      found.bookmarks.map((bookmark) => bookmark.id),
-    ]);
-  expect(names("", null)).toEqual([
-    ["clip.mp4", ["a", "b"]],
-    ["other.mp4", ["c"]],
-    ["done.mp4", []],
+it("keeps a reviewed-only group when its title matches and no kind is selected", () => {
+  const reviewed = marks.doc("reviewed").workspace.bookmarks;
+  expect(filterGroups(reviewed, "mot", null)).toMatchObject([
+    { entry: "A", reviewed: true, bookmarks: [] },
   ]);
-  expect(names("  BLUR ", null)).toEqual([
-    ["clip.mp4", ["a"]],
-    ["other.mp4", ["c"]],
-  ]);
-  expect(names("clip", "note")).toEqual([["clip.mp4", ["b"]]]);
-  expect(names("done", null)).toEqual([["done.mp4", []]]);
-  expect(names("done", "issue")).toEqual([]);
+  expect(filterGroups(reviewed, "mot", "issue")).toEqual([]);
+  expect(filterGroups(reviewed, "elsewhere", null)).toEqual([]);
 });
 
-it("folds case as Python does, so STRASSE finds Straße", () => {
-  const found = filterGroups([group("Straße.mp4", [mark("a", 1, "note")])], " STRASSE ", null);
-  expect(found.map((one) => one.item_name)).toEqual(["Straße.mp4"]);
+it("folds the long s in a query to match Sharp", () => {
+  const groups = marks.doc("sharp").workspace.bookmarks;
+  const found = filterGroups(groups, "ſharp", null);
+  expect(found.map(({ bookmarks }) => bookmarks.map(({ note }) => note))).toEqual([["Sharp"]]);
 });

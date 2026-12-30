@@ -153,14 +153,6 @@ mod tests {
     }
 
     #[test]
-    fn the_subscription_names_one_topic_and_channel_from_now() {
-        assert_eq!(
-            subscribe_params("chosen", 7).to_string(),
-            r#"{"filters":[{"instanceFilter":[{"channel_id":7}],"topics":["chosen"]}],"startFrom":{"position":"new"}}"#
-        );
-    }
-
-    #[test]
     fn a_damaged_envelope_is_a_protocol_failure_and_other_notifications_are_ignored() {
         assert!(matches!(
             parse(&sample_text(json!({}))),

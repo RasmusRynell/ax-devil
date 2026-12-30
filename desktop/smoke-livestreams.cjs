@@ -1,10 +1,11 @@
 // The smoke test's Live stream scenario, on a backend of its own that opens a workspace file with two saved streams:
 // an MQTT one whose broker is a `$NAME` reference and whose camera head is 2, which the Live view's row opens on the
 // broker as it expands; and a DataHub one whose decoder is not installed, which Edit offers as unavailable instead of a
-// blank choice. Both are saved in each theme; the Edit dialog, the stream's info line and the camera row's width priority are fit-checked at the smallest
-// window and at 150% zoom. The MQTT stream is then opened, on documentation addresses where no camera answers.
+// blank choice. Check the Edit dialog, stream info and camera row at 150% zoom and in both themes.
 const assert = require("node:assert/strict");
+const events = require("node:events");
 const fs = require("node:fs/promises");
+const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
 const fit = require("./fit.cjs");
@@ -18,50 +19,63 @@ const {
 } = require("./smoke-kit.cjs");
 const { inBackendWindow } = require("./smoke-twice.cjs");
 
-const BROKER = "198.51.100.2";
-const STREAM = {
+const LOOPBACK = "127.0.0.1";
+const stream = (port) => ({
   kind: "live",
+  host: LOOPBACK,
   username: "",
   password: "",
   protocol: "https",
-  rtsp_port: 554,
-};
-const WORKSPACE = {
+  port,
+  rtsp_port: port,
+});
+const workspace = (courtyardPort, yardPort, brokerPort) => ({
   version: 3,
   name: null,
   items: [
     {
-      ...STREAM,
+      ...stream(courtyardPort),
       id: "6f1c1e3a-0000-4000-8000-000000000001",
       label: "Courtyard",
-      host: "198.51.100.5",
       head: 2,
       overlay: {
         mode: "mqtt",
         handler: "ADF_V1_FRAME",
         broker_host: "$AX_DEVIL_SMOKE_BROKER",
-        broker_port: 1883,
+        broker_port: brokerPort,
         source_key: "scene",
       },
     },
     {
-      ...STREAM,
+      ...stream(yardPort),
       id: "6f1c1e3a-0000-4000-8000-000000000002",
       label: "Yard",
-      host: "198.51.100.6",
       head: 1,
       overlay: { mode: "datahub", handler: "GONE_V1", topic: "scene", channel: 1 },
     },
   ],
   bookmarks: [],
   reviewed: [],
-};
+});
 
 module.exports.run = async () => {
   const folder = await fs.mkdtemp(path.join(os.tmpdir(), "ax-devil-streams-"));
   const file = path.join(folder, "streams.ax-devil.workspace");
-  await fs.writeFile(file, JSON.stringify(WORKSPACE));
+  // Cameras are grouped by host and port. Keep both camera ports and the broker's
+  // distinct and reserved until playback and discovery have stopped.
+  const peers = [];
+  const reservePort = async () => {
+    const peer = net.createServer((socket) => socket.destroy());
+    peers.push(peer);
+    await events.once(peer.listen(0, LOOPBACK), "listening");
+    return peer.address().port;
+  };
   try {
+    const courtyardPort = await reservePort();
+    const yardPort = await reservePort();
+    const brokerPort = await reservePort();
+    const broker = `${LOOPBACK}:${brokerPort}`;
+    await fs.writeFile(file, JSON.stringify(workspace(courtyardPort, yardPort, brokerPort)));
     await inBackendWindow(
       [file],
       async (window) => {
@@ -69,8 +83,6 @@ module.exports.run = async () => {
         const row = (text, level = 1) =>
           `[...document.querySelectorAll('[role=treeitem]')].find((r) => r.getAttribute('aria-level') >= ${level} && r.textContent.includes('${text}'))`;
         const shoot = async (name) => saveScreenshot(window, name);
-        // Each fit check runs at the normal window, the smallest window and 200% zoom in the smallest, in both themes;
-        // the normal one and the 200% one are saved.
         const views = async (name, check) => {
           for (const [size, zoom, saved] of [
             [[1100, 720], 1, true],
@@ -90,7 +102,7 @@ module.exports.run = async () => {
         // The stream's info line is whole inside the window: measured against its own box, whatever the font.
         const infoFits = `() => {
           const line = [...document.querySelectorAll('[role=treeitem] *')].find(
-            (e) => e.children.length === 0 && e.textContent === '${BROKER}:1883',
+            (e) => e.children.length === 0 && e.textContent === '${broker}',
           );
           if (!line) return ['the info line is not there'];
           const box = line.getBoundingClientRect();
@@ -133,7 +145,7 @@ module.exports.run = async () => {
         // reads as cut off.
         await wait(row("scene"));
         await js(`${row("scene")}.click()`);
-        await wait(row(`${BROKER}:1883`));
+        await wait(row(broker));
         await views("live-stream-info", `[...(${infoFits})(), ...(${nameKeepsRoom})()]`);
 
         // A saved decoder the app no longer has is offered as unavailable in the Edit dialog.
@@ -161,17 +173,17 @@ module.exports.run = async () => {
             configurable: true,
             set(callback) {
               descriptor.set.call(this, (event) => {
-                if (event.data.type === 'message' && event.data.message.type === 'LiveStatus')
+                if (event.data.type === 'message' && event.data.message.type === 'LiveStatus') {
+                  if (window.alternativesStatus) return;
                   window.liveStatusReceiver = callback;
-                callback(window.alternativesStatus
-                  ? { data: { type: "message", message: window.alternativesStatus } }
-                  : event);
+                }
+                callback(event);
               });
             },
             get: descriptor.get,
           });
         })()`);
-        // Opening a stream shows what it waits for until its first picture; the address answers nothing.
+        // Opening a stream shows what it waits for until its first picture.
         await js(
           `${row("scene")}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }))`,
         );
@@ -263,9 +275,10 @@ module.exports.run = async () => {
         }
         await setView(window, [1100, 720], 1);
       },
-      { command: "open", env: { AX_DEVIL_SMOKE_BROKER: BROKER } },
+      { command: "open", env: { AX_DEVIL_SMOKE_BROKER: LOOPBACK } },
     );
   } finally {
+    for (const peer of peers) peer.close();
     await removeTemp(folder);
   }
 };

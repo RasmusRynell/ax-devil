@@ -232,7 +232,6 @@ mod tests {
     // The drain test needs a second loopback address, which only Linux has without setup.
     #[cfg(target_os = "linux")]
     use {
-        std::time::Instant,
         tokio::io::{AsyncReadExt, AsyncWriteExt},
         tokio::net::TcpListener,
     };
@@ -264,50 +263,33 @@ mod tests {
                 });
             }
         });
-        tokio::spawn(async move {
-            let mut held = Vec::new();
-            while let Ok((stream, _)) = hung.accept().await {
-                held.push(stream);
-            }
-        });
-
         let targets = Targets::parse("127.0.0.1,127.0.0.2").expect("targets");
-        let started = Instant::now();
-        let mut found = scan_with(
-            targets,
-            Vec::new(),
-            ScanLoad::Normal,
-            ports,
-            Duration::from_millis(300),
-        );
-        let mut addrs = Vec::new();
-        while let Some(camera) = found.recv().await {
-            addrs.push(camera.expect("the scan finishes").addr);
-        }
-
-        assert_eq!(
-            addrs,
-            [Ipv4Addr::LOCALHOST],
-            "only the camera that answered"
-        );
-        assert!(
-            started.elapsed() < Duration::from_secs(1),
-            "the scan ended at the drain, not at the hung host's request timeout"
-        );
-    }
-
-    #[test]
-    fn the_preferred_scheme_is_asked_first_on_its_standard_port() {
-        for (preferred, other) in [(Scheme::Https, Scheme::Http), (Scheme::Http, Scheme::Https)] {
-            let ports = ScanPorts::preferring(preferred).0;
-            let order: Vec<_> = ports.iter().map(|web| (web.scheme, web.port)).collect();
-            assert_eq!(
-                order,
-                [
-                    (preferred, preferred.default_port()),
-                    (other, other.default_port())
-                ]
-            );
-        }
+        let drain = Duration::from_secs(1);
+        let mut found = scan_with(targets, Vec::new(), ScanLoad::Normal, ports, drain);
+        let wait = Duration::from_secs(5);
+        // A probe connects and closes without sending anything. Keep the actual request open.
+        let _stalled = timeout(wait, async {
+            loop {
+                let (mut stream, _) = hung.accept().await.expect("accept");
+                if stream.read_u8().await.is_ok() {
+                    break stream;
+                }
+            }
+        })
+        .await
+        .expect("the second host received an identification request");
+        let first = timeout(wait, found.recv())
+            .await
+            .expect("first result")
+            .expect("one camera")
+            .expect("scan succeeds");
+        assert_eq!(first.addr, Ipv4Addr::LOCALHOST);
+        assert!(!found.is_closed(), "identification still pending");
+        tokio::time::pause();
+        tokio::time::advance(drain).await;
+        let next = timeout(Duration::from_millis(100), found.recv())
+            .await
+            .expect("the drain ends the scan before the 2 s request timeout");
+        assert_eq!(next, None);
     }
 }

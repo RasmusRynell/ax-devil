@@ -48,11 +48,6 @@ impl PluginDecoder {
         Self { program, spec }
     }
 
-    /// The program this handler shares with the rest of its plugin.
-    pub fn program(&self) -> &Arc<Program> {
-        &self.program
-    }
-
     /// One run over a whole document: sends the request line followed by the raw document bytes streamed in bounded
     /// chunks on stdin, then closes stdin. The plugin never sees a file path.
     fn run_document(

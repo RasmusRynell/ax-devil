@@ -5,7 +5,10 @@ import { Popover } from "./Popover";
 afterEach(cleanup);
 
 describe("popover", () => {
-  it("closes on a click outside without passing that click on", async () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("closes on a click outside without passing that click on", () => {
+    vi.useFakeTimers();
     const beneath = vi.fn();
     render(
       <>
@@ -39,26 +42,25 @@ describe("popover", () => {
     click("Appearance");
     fireEvent.pointerDown(screen.getByRole("button", { name: "Beneath" }));
     fireEvent.pointerCancel(screen.getByRole("button", { name: "Beneath" }));
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    vi.runOnlyPendingTimers();
     fireEvent.click(screen.getByRole("button", { name: "Beneath" }));
     expect(beneath).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps focus inside its panel so clicking non-focusable areas inside a focusable pane does not close it", () => {
+  it("stays open when focus moves within the panel and returns focus to the trigger on Escape", () => {
     render(
-      <div tabIndex={-1}>
-        <Popover label="Appearance" trigger="Appearance">
-          <button type="button">Inside</button>
-          <p>Background</p>
-        </Popover>
-      </div>,
+      <Popover label="Appearance" trigger="Appearance">
+        <button type="button">Inside</button>
+      </Popover>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Appearance" }));
+    const trigger = screen.getByRole("button", { name: "Appearance" });
+    fireEvent.click(trigger);
     const dialog = screen.getByRole("dialog");
-    expect(dialog.tabIndex).toBe(-1);
     dialog.focus();
     expect(document.activeElement).toBe(dialog);
-    expect(screen.queryByRole("dialog")).not.toBeNull();
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
   });
 });
 
@@ -110,7 +112,10 @@ describe("popover placement", () => {
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => content);
     vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(() => content);
   });
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
 
   const open = () => {
     render(

@@ -252,6 +252,10 @@ pub struct ResolvedInfo {
 /// the task reads them under, plus options and optional plugin-owned file/folder grants for path options.
 #[derive(Serialize, Deserialize, TS)]
 pub struct TaskRunRequest {
+    /// The session holding the item, required when the task reads lanes or video.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub session: Option<String>,
     /// The item that holds the entry; omitted when the task reads neither lanes nor video.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -311,6 +315,8 @@ pub enum TaskLine {
 /// number `from`.
 #[derive(Serialize, Deserialize, TS)]
 pub struct LaneScenesQuery {
+    /// The session holding the item.
+    pub session: String,
     /// The item that holds the entry.
     pub item: String,
     /// The entry.

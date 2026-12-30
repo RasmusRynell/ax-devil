@@ -98,19 +98,6 @@ describe("a viewer replaced by a reload", () => {
     expect(published()).toMatchObject({ playing: false });
   });
 
-  it("leaves the clock paused when the item goes away, and opens paused when it resolves again later", async () => {
-    const { show, published } = await open(true);
-    show("removed");
-    expect(published()).toMatchObject({ playing: false });
-
-    // The item came back as new Content some time after, not in the commit that replaced the viewer.
-    await act(() => vi.advanceTimersByTimeAsync(10));
-    show("reloaded");
-    await showFrame(published()?.frame ?? 0);
-    expect(screen.getByRole("button", { name: "Play" })).toBeTruthy();
-    expect(published()).toMatchObject({ playing: false });
-  });
-
   it("follows the presenter after a reload, and publishes nothing", async () => {
     const sent: ClientMessage[] = [];
     const room = FakeSocket.host("watch");

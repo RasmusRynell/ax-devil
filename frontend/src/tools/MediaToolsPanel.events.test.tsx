@@ -90,7 +90,7 @@ describe("Events list", () => {
     expect(screen.getByRole("tab", { name: "Events" })).toBeTruthy();
     act(() => void vi.advanceTimersByTime(250));
     expect(eventQueries().map(({ limit }) => limit)).toEqual([1]);
-    answerEvents(EVENTS, { total: 3, matched: 3 });
+    answerEvents(EVENTS.slice(0, 1), { total: 3, matched: 3 });
     expect(screen.getByRole("tab", { name: "Events 3" })).toBeTruthy();
   });
 
@@ -265,15 +265,14 @@ describe("Event pages", () => {
     fireEvent.click(
       within(screen.getByRole("listbox", { name: "Events" })).getAllByRole("option")[0],
     );
-    expect(shown.eventAsks().at(-1)?.lane).toBe(1);
-    fireEvent.click(screen.getByRole("button", { name: "Back to Events" }));
-    fireEvent.click(
-      within(screen.getByRole("listbox", { name: "Events" })).getAllByRole("option")[0],
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Close media tools" }));
-    fireEvent.click(screen.getByRole("button", { name: "Open media tools" }));
+    const first = shown.eventAsks().at(-1);
+    expect(first?.lane).toBe(1);
+    fireEvent.click(button("Toggle media tools"));
+    expect(screen.queryByRole("region", { name: "Event page" })).toBeNull();
+    fireEvent.click(button("Toggle media tools"));
     expect(page()).toBeTruthy();
-    expect(shown.eventAsks().at(-1)?.lane).toBe(1);
+    expect(shown.eventAsks().at(-1)).toMatchObject({ type: "Event", lane: 1, event: 0 });
+    expect(shown.eventAsks().at(-1)?.request).not.toBe(first?.request);
   });
 
   it("follows a relocated equal event after replacement and seeks its new frame", () => {

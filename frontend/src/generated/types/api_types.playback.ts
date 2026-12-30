@@ -5,7 +5,7 @@ import type { ErrorParams, ErrorWire } from "./api_types.error";
 import type { InspectionRead, InspectionReadResult, InspectionRelease, InspectionWire, ObjectItemsWire } from "./api_types.inspect";
 import type { LiveAction, LiveEventsWire, LiveGapWire, LiveOpenedWire, LiveStatusWire } from "./api_types.live";
 import type { EventAskWire, EventQueryWire, FindEventWire } from "./api_types.playback.events";
-import type { ExportRequestWire, ExportStateWire } from "./api_types.playback.export";
+import type { CatalogRefWire, ExportRequestWire, ExportStateWire } from "./api_types.playback.export";
 import type { AppearancesWire, DifferencesWire, FileAnswer, FileQueryWire } from "./api_types.playback.file_scope";
 import type { LaneDefaultsWire, LaneInfo, LanePolicyWire, LaneStatusWire } from "./api_types.playback.lane";
 import type { CadenceWire, VideoPtsWire, Want } from "./api_types.playback.want";
@@ -60,7 +60,11 @@ lanes: Array<string>, } | { "type": "Catalog",
 /**
  * The catalog id, such as `built-in:standard`.
  */
-id: string, } | { "type": "Inspect", 
+id: string, 
+/**
+ * When a slot is needed, prefer this id for export eviction or subscription replacement.
+ */
+replace?: string, } | { "type": "Inspect", 
 /**
  * Client request generation, echoed unchanged in the reply.
  */
@@ -241,7 +245,11 @@ document: string | null,
 /**
  * Why an existing catalog cannot be served (too large, unreadable, not text); `null` otherwise.
  */
-problem: string | null, } | { "type": "Catalogs", 
+problem: string | null, 
+/**
+ * A document the viewer can no longer use for export. Its drawing may still be on screen.
+ */
+evicted?: CatalogRefWire, } | { "type": "Catalogs", 
 /**
  * Built-ins first and Standard first among them, then the user's.
  */
@@ -534,3 +542,13 @@ export const MATCH_RETAINED = 2;
  * Upper bound of `data_ahead + data_behind + 1` in a Want.
  */
 export const MAX_DATA_WINDOW_FRAMES = 2048;
+
+/**
+ * Number of distinct catalog requests a playback socket keeps subscribed, most recently asked first.
+ */
+export const MAX_CATALOG_SUBSCRIPTIONS = 64;
+
+/**
+ * Number of catalog documents a playback socket keeps for export, including superseded revisions.
+ */
+export const MAX_EXPORT_CATALOGS = 16;

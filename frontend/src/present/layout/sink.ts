@@ -9,8 +9,6 @@ import type { RunCache } from "../text/runCache";
 export interface PrimitiveSink {
   /** A pass starts (again, when the atlas filled up): discard what was written. */
   begin(): void;
-  /** Every primitive of layer `index` has been written. */
-  endLayer(index: number): void;
   box(
     left: number,
     top: number,
@@ -121,7 +119,6 @@ export interface LayoutView {
 /** A sink that takes nothing: culled marks run their checks against it so a row fails the same wherever it is. */
 export const DISCARD: PrimitiveSink = {
   begin() {},
-  endLayer() {},
   box() {},
   circle() {},
   line() {},

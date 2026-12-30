@@ -134,3 +134,23 @@ pub(crate) fn digest(
     }
     Ok(hash.finalize().into())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Limits, Manifest, collect, fs};
+
+    #[test]
+    fn code_fits_at_both_limits_and_exceeding_either_is_refused() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("ax-devil-plugin.json");
+        fs::write(&path, r#"{"manifest":2,"protocol":3,"id":"demo","name":"Demo","version":"1","frontend":"index.js"}"#).unwrap();
+        fs::write(folder.path().join("index.js"), "export {}").unwrap();
+        let manifest = Manifest::load(&path).unwrap();
+        let limits = Limits { files: 1, bytes: 9 };
+        assert_eq!(collect(&manifest, limits).unwrap().len(), 1);
+        for limit in [Limits { files: 0, ..limits }, Limits { bytes: 8, ..limits }] {
+            let error = collect(&manifest, limit).unwrap_err();
+            assert_eq!(error.field.as_deref(), Some("code"));
+        }
+    }
+}

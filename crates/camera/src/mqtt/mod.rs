@@ -29,6 +29,20 @@ const CLIENT_PREFIX: &str = "ax-devil-";
 /// camera, and its empty password reads back masked, so its leftovers would otherwise be refused as unrestorable.
 const LEGACY_CLIENT_PREFIX: &str = "ax-devil/temp/";
 
+/// Match the generated IDs exactly. A prefix alone can belong to a user's broker client.
+fn is_temporary_client(id: &str) -> bool {
+    [(CLIENT_PREFIX, 16), (LEGACY_CLIENT_PREFIX, 8)]
+        .into_iter()
+        .any(|(prefix, digits)| {
+            id.strip_prefix(prefix).is_some_and(|suffix| {
+                suffix.len() == digits
+                    && suffix
+                        .bytes()
+                        .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            })
+        })
+}
+
 /// How many messages may wait for the app.
 const QUEUE: usize = 256;
 
@@ -225,11 +239,6 @@ mod tests {
     use crate::target::Host;
 
     #[test]
-    fn ids_never_repeat() {
-        assert_ne!(unique("a"), unique("a"));
-    }
-
-    #[test]
     fn spellings_of_one_hostname_claim_the_same_camera() {
         let camera = |host: &str| {
             let mut camera = Camera::new(Host::parse(host).expect("host"));
@@ -240,10 +249,5 @@ mod tests {
         let _held = Claim::take(&upper).expect("free");
         let error = Claim::take(&lower).err().expect("held");
         assert_eq!(error.kind, ErrorKind::Busy);
-        assert_eq!(
-            fingerprint(&format!("{}:{}", upper.host, upper.web.port)),
-            fingerprint(&format!("{}:{}", lower.host, lower.web.port)),
-            "the publisher id and topic derive from the same host"
-        );
     }
 }

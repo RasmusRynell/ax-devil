@@ -117,16 +117,22 @@ impl Source {
         Some(rank(want.direction, want.playhead, frame))
     }
 
-    /// The most urgent frame in the viewer's send window that is available and not sent yet.
-    fn best_unsent_frame(&self, state: &State, viewer: &SessionState, want: &Want) -> Option<u64> {
+    /// The planner sees all parked ids. A reader sees just the slots reserved for it.
+    pub(crate) fn available(&self, state: &State, parked: impl Iterator<Item = u64>) -> FrameSet {
         let mut available = self.cache.ranges();
         for &id in state.failed.keys() {
             available.insert(id);
         }
-        for frame in &viewer.parked {
-            available.insert(frame.id().sequence_id);
+        for id in parked {
+            available.insert(id);
         }
+        available
+    }
+
+    /// The most urgent frame in the viewer's send window that is available and not sent yet.
+    fn best_unsent_frame(&self, state: &State, viewer: &SessionState, want: &Want) -> Option<u64> {
         let window = send_window(want, self.last());
+        let available = self.available(state, viewer.parked.iter().copied());
         best_unsent(&available, &viewer.sent, &window, want)
     }
 
@@ -156,12 +162,8 @@ impl Source {
             let Some(next) = self.best_unsent_frame(&state, viewer, &want) else {
                 return Pull::Pending;
             };
-            let parked = viewer
-                .parked
-                .iter()
-                .find(|frame| frame.id().sequence_id == next);
-            let delivery = if let Some(frame) = parked {
-                Some(Delivery::Frame(frame.clone()))
+            let delivery = if let Some(frame) = state.parked.get(next) {
+                Some(Delivery::Frame(frame))
             } else if let Some(failure) = state.failed.get(&next) {
                 Some(Delivery::Failure(failure.clone()))
             } else {
@@ -171,18 +173,26 @@ impl Source {
             let Some(delivery) = delivery else {
                 continue;
             };
-            let Some(viewer) = state.sessions.get_mut(&session) else {
+            let State {
+                sessions,
+                parked,
+                unfit,
+                ..
+            } = &mut *state;
+            let Some(viewer) = sessions.get_mut(&session) else {
                 return Pull::Closed;
             };
             viewer.sent.insert(next);
-            if self.prune_parked(viewer) {
-                // A slot is free: the frames this viewer needs, which no one could hold, can be decoded again.
-                let viewer = &state.sessions[&session];
-                let demanded = self.demanded(viewer);
-                for range in &demanded {
-                    state.unfit.remove_range(range);
+            if viewer.parked.contains(&next) {
+                let removed = parked.update(viewer, want, send_window(&want, self.last()));
+                // Other readers retain the frame. Only the last release or newly plannable work
+                // needs another pass over every viewer.
+                if removed || !unfit.ranges().is_empty() {
+                    for range in self.demanded(viewer) {
+                        unfit.remove_range(&range);
+                    }
+                    self.refresh(&mut state);
                 }
-                self.refresh(&mut state);
             }
             return Pull::Item(delivery);
         }

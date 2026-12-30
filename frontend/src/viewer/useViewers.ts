@@ -12,7 +12,7 @@ import {
 import { MAX_PANES } from "../session/views";
 import { hiddenOf, NOTHING_HIDDEN, type Hidden } from "./hidden";
 import { leaves } from "./layout";
-import { autoPlace, close, leftWithout, open as openIn, openToSide, reuse } from "./placement";
+import { close, leftWithout, open as openIn, openToSide, reuse } from "./placement";
 import { focusLane } from "./laneFocus";
 import { dropViewerFocus, focusViewer } from "./paneFocus";
 import { hold, isHeld } from "./placing";
@@ -98,7 +98,7 @@ export function useFrontViewer(onFull?: () => void): void {
       if (opens)
         for (const item of open) {
           if (placed.has(item.id) || isHeld(item.id) || closing.current.has(item.id)) continue;
-          const added = (item.kind === "live" ? openToSide : autoPlace)(next, item.id);
+          const added = (item.kind === "live" ? openToSide : openIn)(next, item.id);
           if (added) {
             displaced.push(...leftWithout(next, added));
             next = added;

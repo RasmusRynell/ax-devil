@@ -1,14 +1,14 @@
-//! `plugins.json`: which plugin manifests the app loads. Written only by install and remove, never by scanning
-//! folders.
+//! `plugins.json`: which plugin manifests the app loads and their saved settings.
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs::{self, File, OpenOptions},
     io::{self, Write},
     path::{Path, PathBuf},
     sync::LazyLock,
 };
 
+use foundation::{ErrorCode, UserError};
 use handler_api::Settings;
 use serde_json::{Map, Value, json};
 
@@ -55,6 +55,39 @@ pub struct Registry {
     other: Map<String, Value>,
     /// One object per plugin; `manifest` is its absolute manifest path.
     entries: Vec<Map<String, Value>>,
+}
+
+/// Remembers which plugin first supplied a readable manifest for settings saved without an id.
+/// A read only binds the id in memory. The next explicit registry save persists it.
+#[derive(Default)]
+pub struct SettingsOwners(HashMap<PathBuf, String>);
+
+impl SettingsOwners {
+    /// Reads the same registry again, keeping untagged overrides with their first known plugin.
+    pub fn read(&mut self, path: &Path) -> Result<Registry, RegistryError> {
+        let mut registry = Registry::read(path)?;
+        let previous = std::mem::take(&mut self.0);
+        for entry in &mut registry.entries {
+            if entry.contains_key("settings_plugin")
+                || entry
+                    .get("settings")
+                    .and_then(Value::as_object)
+                    .is_none_or(Map::is_empty)
+            {
+                continue;
+            }
+            let file = entry_manifest(entry);
+            if let Some(id) = previous
+                .get(&file)
+                .cloned()
+                .or_else(|| Manifest::load(&file).ok().map(|manifest| manifest.id))
+            {
+                entry.insert("settings_plugin".into(), Value::from(id.as_str()));
+                self.0.insert(file, id);
+            }
+        }
+        Ok(registry)
+    }
 }
 
 impl Registry {
@@ -108,30 +141,51 @@ impl Registry {
         self.entries.iter().map(entry_manifest).collect()
     }
 
-    /// The settings stored for the plugin at `index` in install order: empty when it has none. They are the user's
-    /// values for the manifest's `settings` form, kept literally.
-    pub fn settings(&self, index: usize) -> &Settings {
+    /// A manifest can change in place before the next load. Never forward another plugin's overrides.
+    pub(crate) fn settings(&self, index: usize, id: &str) -> &Settings {
         static NONE: LazyLock<Settings> = LazyLock::new(Settings::new);
-        match self
-            .entries
-            .get(index)
-            .and_then(|entry| entry.get("settings"))
+        let entry = &self.entries[index];
+        if entry
+            .get("settings_plugin")
+            .is_some_and(|owner| owner != id)
         {
-            Some(Value::Object(settings)) => settings,
-            _ => &NONE,
+            return &NONE;
         }
+        entry
+            .get("settings")
+            .and_then(Value::as_object)
+            .unwrap_or(&NONE)
     }
 
-    /// Stores `settings` as the plugin at `index`'s values; none at all removes the key. Nothing is written until
-    /// [`save`](Self::save), and the caller has checked them against the manifest's form.
-    pub fn set_settings(&mut self, index: usize, settings: Settings) {
-        let Some(entry) = self.entries.get_mut(index) else {
-            return;
+    /// Checks and stores the user's edits. A merge keeps the still-valid overrides, with null clearing a key.
+    pub fn set_settings(
+        &mut self,
+        index: usize,
+        values: Settings,
+        merge: bool,
+    ) -> Result<(), UserError> {
+        let manifest = Manifest::load(&entry_manifest(&self.entries[index]))
+            .map_err(|error| UserError::new(ErrorCode::PluginInvalid, error.capitalised()))?;
+        let mut next = if merge {
+            manifest
+                .settings
+                .compatible_overrides(self.settings(index, &manifest.id))
+        } else {
+            Settings::new()
         };
+        next.extend(values);
+        self.store_settings(index, &manifest.id, manifest.stored_settings(next)?);
+        Ok(())
+    }
+
+    fn store_settings(&mut self, index: usize, id: &str, settings: Settings) {
+        let entry = &mut self.entries[index];
         if settings.is_empty() {
             entry.remove("settings");
+            entry.remove("settings_plugin");
         } else {
             entry.insert("settings".to_owned(), Value::Object(settings));
+            entry.insert("settings_plugin".to_owned(), Value::from(id));
         }
     }
 
@@ -197,7 +251,24 @@ impl Registry {
                 )));
             }
         }
-        self.entries[index] = entry_of(&file);
+        // Earlier registries did not name the owner, so use the old manifest when it still loads.
+        let same = self.entries[index].get("settings_plugin").map_or_else(
+            || {
+                before[index]
+                    .as_ref()
+                    .is_ok_and(|old| old.id == manifest.id)
+            },
+            |owner| owner == &manifest.id,
+        );
+        if same {
+            let kept = manifest
+                .settings
+                .compatible_overrides(self.settings(index, &manifest.id));
+            self.entries[index].extend(entry_of(&file));
+            self.store_settings(index, &manifest.id, kept);
+        } else {
+            self.entries[index] = entry_of(&file);
+        }
         Ok(manifest)
     }
 

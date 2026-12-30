@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { writeNativeClipboard } from "../client/clipboard";
 
 /** How long the check stays on the copy button of the row last copied. */
 const COPIED_MS = 1500;
@@ -36,8 +37,7 @@ export function useCopied(scope: string, textOf: (id: string) => string | undefi
   const copy = useCallback(
     (id: string, text: string) => {
       const copy = ++latest.current;
-      const write = async () => navigator.clipboard.writeText(text);
-      void write().then(
+      void writeNativeClipboard(text).then(
         () => {
           if (copy !== latest.current) return;
           clearTimeout(timer.current);

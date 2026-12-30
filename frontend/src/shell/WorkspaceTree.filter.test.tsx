@@ -7,10 +7,16 @@ import { commands, labels, renderTree, shown, TREE, useTreeHarness } from "./Wor
 useTreeHarness();
 
 describe("hiding", () => {
-  it("asks to hide a lane and an entry, from the row's button or its menu", async () => {
+  function showHidden() {
+    fireEvent.click(screen.getByRole("button", { name: "Sort and filter" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Show hidden items" }));
+  }
+
+  it("hides a lane and an entry from the row's button or its menu once the Doc changes", async () => {
     await renderTree();
     fireEvent.click(screen.getByRole("button", { name: "Hide GT" }));
     await act(async () => {});
+    expect(screen.queryByRole("treeitem", { name: /^GT/ })).toBeNull();
     fireEvent.contextMenu(screen.getByRole("treeitem", { name: /^A/ }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Hide" }));
     await act(async () => {});
@@ -18,6 +24,7 @@ describe("hiding", () => {
       { type: "setHidden", target: { entry: TREE.ids["mot/A"], lane: "GT" }, hidden: true },
       { type: "setHidden", target: { entry: TREE.ids["mot/A"] }, hidden: true },
     ]);
+    expect(screen.queryByRole("treeitem", { name: /^A/ })).toBeNull();
   });
 
   it("unhides a hidden row, and offers no hiding for a video, a playlist or a failed item", async () => {
@@ -25,8 +32,7 @@ describe("hiding", () => {
     expect(screen.queryByRole("button", { name: /^Hide v.mp4/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Hide mot/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Hide bad/ })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Sort and filter" }));
-    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Show hidden items" }));
+    showHidden();
     fireEvent.click(screen.getByRole("button", { name: "Unhide B" }));
     await act(async () => {});
     expect(commands()).toEqual([
@@ -36,8 +42,7 @@ describe("hiding", () => {
 
   it("opens a hidden lane only through Unhide and open", async () => {
     await renderTree();
-    fireEvent.click(screen.getByRole("button", { name: "Sort and filter" }));
-    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Show hidden items" }));
+    showHidden();
     const lane = () => screen.getByRole("treeitem", { name: /^DPM/ });
     fireEvent.doubleClick(lane());
     await act(async () => {});
@@ -60,11 +65,23 @@ describe("hiding", () => {
     });
   });
 
-  it("follows the Doc: a hidden row leaves the tree once the backend says so", async () => {
-    await renderTree();
-    fireEvent.click(screen.getByRole("button", { name: "Hide A" }));
-    await act(async () => {});
-    expect(labels()).toEqual(["v.mp4", "bad.mp4, unavailable: File not found", "mot"]);
+  it("keeps Right on a playlist with only hidden entries until Show hidden reveals them", async () => {
+    await renderTree(scenario("playlist-groups"), "p-hidden");
+    const tree = screen.getByRole("tree", { name: "Playlists" });
+    const playlist = screen.getByRole("treeitem", { name: "list / P" });
+    fireEvent.click(playlist);
+    fireEvent.keyDown(tree, { key: "ArrowRight" });
+    expect(tree.getAttribute("aria-activedescendant")).toBe(playlist.id);
+    expect(playlist.hasAttribute("aria-expanded")).toBe(false);
+
+    showHidden();
+    fireEvent.click(playlist);
+    fireEvent.keyDown(tree, { key: "ArrowLeft" });
+    expect(playlist.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.keyDown(tree, { key: "ArrowRight" });
+    expect(playlist.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.keyDown(tree, { key: "ArrowRight" });
+    expect(screen.getByRole("treeitem", { selected: true }).textContent).toBe("A, hidden");
   });
 
   it("says why the backend refused", async () => {

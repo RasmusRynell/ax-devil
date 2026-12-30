@@ -107,9 +107,6 @@ export class MarkBuffer {
   runCount = 0;
   /** The code points of every text run. */
   cps = new CodePoints();
-  /** Per layer, the record count when the layer ended. */
-  layerEnd = new Uint32Array(16);
-  layerCount = 0;
 
   /** Empty it, keeping the memory. */
   clear(): void {
@@ -117,7 +114,6 @@ export class MarkBuffer {
     this.numsLength = 0;
     this.runCount = 0;
     this.cps.clear();
-    this.layerCount = 0;
   }
 
   /** Make room for one more record and return its first word. */
@@ -158,33 +154,17 @@ export class MarkBuffer {
   }
 
   /**
-   * Leave out every record of a row in `faults`, keeping the order of the rest and the layer boundaries. The runs,
+   * Leave out every record of a row in `faults`, keeping the draw order of the rest. The runs,
    * code points and numbers of the records left out stay behind unused: records address them by offset.
    */
   compact(faults: RowFaults): void {
     const words = this.words;
     let kept = 0;
-    let at = 0;
-    for (let layer = 0; layer < this.layerCount; layer++) {
-      const end = this.layerEnd[layer];
-      for (; at < end; at++) {
-        if (faults.failed(words[at * WORDS + Rec.Row])) continue;
-        if (kept !== at) words.copyWithin(kept * WORDS, at * WORDS, (at + 1) * WORDS);
-        kept++;
-      }
-      this.layerEnd[layer] = kept;
+    for (let at = 0; at < this.count; at++) {
+      if (faults.failed(words[at * WORDS + Rec.Row])) continue;
+      if (kept !== at) words.copyWithin(kept * WORDS, at * WORDS, (at + 1) * WORDS);
+      kept++;
     }
     this.count = kept;
-  }
-
-  /** Close layer `index`: the records so far belong to it or to earlier layers. */
-  endLayer(index: number): void {
-    if (index >= this.layerEnd.length) {
-      const grown = new Uint32Array(Math.max(this.layerEnd.length * 2, index + 1));
-      grown.set(this.layerEnd);
-      this.layerEnd = grown;
-    }
-    this.layerEnd[index] = this.count;
-    this.layerCount = index + 1;
   }
 }

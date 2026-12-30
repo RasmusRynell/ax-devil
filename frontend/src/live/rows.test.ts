@@ -4,7 +4,7 @@ import { scenario } from "../session/fakeScenario";
 import { camerasOf, seedOf, streamingCount } from "./cameras";
 import { cameraInformation, networkCameraInformation } from "./information";
 import { facetKey, offeredFacets, sectionsOf, viewsOf, type Section } from "./rows";
-import { statusOf, type StreamStatus } from "./streamState";
+import { statusOf } from "./streamState";
 
 const scanned = (address: string, extra: Partial<NetworkRow> = {}): NetworkRow => ({
   address,
@@ -20,16 +20,17 @@ const cameras = scenario("cameras");
 const WORKSPACE = cameras.doc().workspace.items;
 const { a: A, b: B } = cameras.ids;
 
-const sections = (reported: Map<string, StreamStatus>, found: NetworkRow[] = []): Section[] =>
+const sections = (overrides: Partial<Parameters<typeof sectionsOf>[0]>): Section[] =>
   sectionsOf({
     cameras: camerasOf(WORKSPACE),
-    found,
-    scanned: found.length > 0,
-    reported,
+    found: [],
+    scanned: !!overrides.found,
+    reported: new Map(),
     checks: new Map(),
-    thumbnails: true,
+    session: "room",
     viewed: new Set([A]),
     order: "address",
+    ...overrides,
   });
 
 describe("camera rows", () => {
@@ -37,7 +38,7 @@ describe("camera rows", () => {
     const failed = new Map([
       [A, { state: "failed", text: "Login rejected", anyLive: false }],
     ] as const);
-    const [live] = sections(failed);
+    const [live] = sections({ reported: failed });
     const [camera] = live?.rows ?? [];
     expect(camera).toMatchObject({
       label: "Lobby",
@@ -53,6 +54,7 @@ describe("camera rows", () => {
       detailWarning: true,
       action: "stop",
       active: true,
+      thumbnail: `/api/thumbnail?session=room&entry=${A}`,
       info: ["10.0.0.9:1883"],
     });
     expect(second).toMatchObject({ label: "Video only", tag: "", detail: "", action: "start" });
@@ -60,16 +62,7 @@ describe("camera rows", () => {
 
   it("opens a stream on its broker as the reference expands, else on its host and a head other than 1", () => {
     const infoOf = (items: ItemState[]) => {
-      const [live] = sectionsOf({
-        cameras: camerasOf(items),
-        found: [],
-        scanned: false,
-        reported: new Map(),
-        checks: new Map(),
-        thumbnails: true,
-        viewed: new Set<string>(),
-        order: "address",
-      });
+      const [live] = sections({ cameras: camerasOf(items) });
       return live?.rows.flatMap((row) => row.children).map((row) => row.info);
     };
     // The owner's session reads `$BROKER` and `$CAM_HOST` as values, and `$UNSET` as nothing, which leaves the host.
@@ -91,16 +84,7 @@ describe("found cameras the workspace holds", () => {
   it("are told by the host as entered and as a reference expands, whether or not the stream has resolved", () => {
     const items = scenario("live-found").doc().workspace.items;
     const found = ["10.0.0.5", "10.0.0.6", "10.0.0.7", "10.0.0.8"].map((host) => scanned(host));
-    const [live, network] = sectionsOf({
-      cameras: camerasOf(items),
-      found,
-      scanned: true,
-      reported: new Map(),
-      checks: new Map(),
-      thumbnails: true,
-      viewed: new Set<string>(),
-      order: "address",
-    });
+    const [live, network] = sections({ cameras: camerasOf(items), found });
     expect(live?.rows).toHaveLength(3);
     expect(live?.rows.map(({ aside }) => aside)).toEqual(["Q1656", "Q1656", "Q1656"]);
     expect(network?.rows.map(({ label }) => label)).toEqual(["10.0.0.7"]);
@@ -111,15 +95,11 @@ describe("stream rows", () => {
   const refused = scanned("10.0.0.2", { sign_in: { state: "Refused" } });
 
   it("cannot start a stream whose camera refused its login, and the camera has failed", () => {
-    const [live] = sectionsOf({
-      cameras: camerasOf(WORKSPACE),
-      found: [],
-      scanned: false,
-      reported: new Map(),
-      checks: new Map([[B, refused]]),
-      thumbnails: true,
-      viewed: new Set([A]),
-      order: "address",
+    const [live] = sections({
+      checks: new Map([
+        [A, refused],
+        [B, refused],
+      ]),
     });
     const [camera] = live?.rows ?? [];
     const [open, stopped] = camera?.children ?? [];
@@ -128,7 +108,7 @@ describe("stream rows", () => {
       mark: { icon: "triangle-alert", color: "caution" },
     });
     // Open, a stream can still be stopped; stopped, it has no Start and no picture to hover.
-    expect(open).toMatchObject({ action: "stop", thumbnail: `/api/live/snapshot/${A}` });
+    expect(open).toMatchObject({ action: "stop", thumbnail: null });
     expect(stopped).toMatchObject({
       action: null,
       detail: "The camera refused the login saved with it.",
@@ -139,16 +119,7 @@ describe("stream rows", () => {
   });
 
   it("shows an open stream without a viewer as stopped, with Start to open it", () => {
-    const [live] = sectionsOf({
-      cameras: camerasOf(WORKSPACE),
-      found: [],
-      scanned: false,
-      reported: new Map(),
-      checks: new Map(),
-      thumbnails: false,
-      viewed: new Set(["other"]),
-      order: "address",
-    });
+    const [live] = sections({ viewed: new Set(["other"]) });
     const [first] = live?.rows[0]?.children ?? [];
     expect(first).toMatchObject({ action: "start", active: false, dim: true, detail: "" });
     expect(live?.rows[0]).toMatchObject({ aside: "Stopped", dim: true });
@@ -167,15 +138,10 @@ describe("stream rows", () => {
         ? content.content.recipe
         : null;
     const known = new Map(recipe ? [[c, recipe]] : []);
-    const [live] = sectionsOf({
+    const [live] = sections({
       cameras: camerasOf(states.doc("resolving").workspace.items, known),
-      found: [],
-      scanned: false,
-      reported: new Map(),
-      checks: new Map(),
-      thumbnails: false,
+      session: null,
       viewed: new Set<string>(),
-      order: "address",
     });
     const rows = live?.rows.flatMap((camera) => camera.children) ?? [];
     expect(rows.map(({ id, action, menu, thumbnail }) => [id, action, menu, thumbnail])).toEqual([
@@ -198,7 +164,7 @@ describe("search and filter", () => {
       }),
       scanned("10.0.0.8"),
     ];
-    const all = sections(new Map(), found);
+    const all = sections({ found });
     const [live, network] = viewsOf(all, "scene", new Set());
     expect(
       live?.shown.map(({ row, children }) => [row.label, children.map((child) => child.row.label)]),
@@ -225,7 +191,7 @@ it("matches a search with case folded as the recording list does", () => {
       identity: { model: "Straße", serial: "", firmware: "", product_type: "" },
     }),
   ];
-  const [, network] = viewsOf(sections(new Map(), found), "STRASSE", new Set());
+  const [, network] = viewsOf(sections({ found }), "STRASSE", new Set());
   expect(network?.shown.map(({ row }) => row.label)).toEqual(["10.0.0.7"]);
 });
 
@@ -272,23 +238,15 @@ describe("camera menus and information", () => {
       sign_in: { state: "SignedIn", login_index: 0, architecture: "aarch64", soc: "Artpec-8" },
     });
     const unsigned = scanned("10.0.0.8", { sign_in: { state: "NotTried" } });
-    const [live, network] = sections(new Map(), [signedIn, unsigned]);
+    const [live, network] = sections({ found: [signedIn, unsigned] });
     expect(live?.rows[0]?.menu).toEqual(["addStream", "copyAddress", "information", "inspect"]);
     // A Guest is told no recipe, so has no login to inspect a camera with.
-    const [guest] = sectionsOf({
-      cameras: camerasOf(WORKSPACE).map((camera) => ({
-        ...camera,
-        streams: camera.streams.map((stream) => ({ ...stream, recipe: null })),
-      })),
-      found: [],
-      scanned: false,
-      reported: new Map(),
-      checks: new Map(),
-      thumbnails: false,
-      viewed: new Set(),
-      order: "address",
+    const [guest] = sections({
+      cameras: camerasOf(cameras.doc("initial", "guest").workspace.items),
+      session: null,
     });
     expect(guest?.rows[0]?.menu).not.toContain("inspect");
+    expect(guest?.rows[0]?.children[0]?.menu).not.toContain("edit");
     expect(network?.rows.map((row) => row.menu)).toEqual([
       ["add", "addStream", "copyAddress", "information"],
       ["addStream", "copyAddress", "information"],

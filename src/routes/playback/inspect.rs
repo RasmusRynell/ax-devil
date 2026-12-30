@@ -83,7 +83,8 @@ pub(super) struct Inspections {
     objects: Queue,
     searches: Queue,
     cursor: Option<(String, u16, u32, u32, String, PositionRef, u32)>,
-    refused: Option<Outgoing>,
+    refused_object: Option<Outgoing>,
+    refused_search: Option<Outgoing>,
 }
 
 impl Inspections {
@@ -94,7 +95,8 @@ impl Inspections {
             objects: Queue::default(),
             searches: Queue::default(),
             cursor: None,
-            refused: None,
+            refused_object: None,
+            refused_search: None,
         }
     }
 
@@ -215,7 +217,10 @@ impl Inspections {
         let mut outgoing = unavailable(request);
         // Only an echo of this request and a non-data refusal; permission/frame checks must not suppress it.
         outgoing.inspection = None;
-        self.refused = Some(outgoing);
+        match request.ask {
+            Ask::Object(..) | Ask::Continue(..) => self.refused_object = Some(outgoing),
+            Ask::Paths(_) => self.refused_search = Some(outgoing),
+        }
     }
 
     /// Releases this socket's capability, including its permutation and page addresses.
@@ -322,7 +327,11 @@ impl Inspections {
 
     /// The next answer or token refusal; waits while there is neither.
     pub(super) async fn next(&mut self) -> Outgoing {
-        if let Some(refused) = self.refused.take() {
+        if let Some(refused) = self
+            .refused_object
+            .take()
+            .or_else(|| self.refused_search.take())
+        {
             return refused;
         }
         tokio::select! {

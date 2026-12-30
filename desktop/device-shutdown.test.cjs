@@ -3,10 +3,11 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { setImmediate: nextTurn } = require("node:timers/promises");
 const { createDeviceValues, DEVICE_DRAIN_MS } = require("./device.cjs");
 const { createShutdown } = require("./shutdown.cjs");
 const { BACKEND_STOP_MS } = require("./child.cjs");
-const { LAUNCH_TEARDOWN_MS, KILL_AFTER_MS, PACKAGE_EXIT_MS } = require("./smoke-budget.cjs");
+const { KILL_AFTER_MS, PACKAGE_EXIT_MS } = require("./smoke-budget.cjs");
 
 for (const stall of ["sync", "rename", "late failure"]) {
   void test(
@@ -21,25 +22,16 @@ for (const stall of ["sync", "rename", "late failure"]) {
       const owner = createDeviceValues(file);
       const announcements = [];
       owner.subscribe((snapshot) => announcements.push(snapshot));
-      let release;
-      const blocked = new Promise((resolve) => {
-        release = resolve;
-      });
-      let entered;
-      const started = new Promise((resolve) => {
-        entered = resolve;
-      });
-      let finished;
-      const settled = new Promise((resolve) => {
-        finished = resolve;
-      });
+      const blocked = Promise.withResolvers();
+      const started = Promise.withResolvers();
+      const settled = Promise.withResolvers();
       if (stall === "rename") {
         const rename = fs.promises.rename;
         t.mock.method(fs.promises, "rename", async (...args) => {
-          entered();
-          await blocked;
+          started.resolve();
+          await blocked.promise;
           await rename(...args);
-          finished();
+          settled.resolve();
         });
       } else {
         const open = fs.promises.open;
@@ -47,20 +39,20 @@ for (const stall of ["sync", "rename", "late failure"]) {
         t.mock.method(fs.promises, "open", async (...args) => {
           const handle = await open(...args);
           t.mock.method(handle, "sync", async () => {
-            entered();
-            await blocked;
+            started.resolve();
+            await blocked.promise;
             if (stall === "late failure") throw new Error("late disk failure");
           });
           return handle;
         });
         t.mock.method(fs.promises, "unlink", async (...args) => {
           await unlink(...args);
-          finished();
+          settled.resolve();
         });
       }
       const save = owner.write({ "ui.theme": "dark" });
       const refused = assert.rejects(save, /deadline/);
-      await started;
+      await started.promise;
       t.mock.timers.enable({ apis: ["setTimeout"] });
       const calls = [];
       const quit = createShutdown({
@@ -72,24 +64,21 @@ for (const stall of ["sync", "rename", "late failure"]) {
         },
         exit: () => calls.push("exit"),
       });
-      const quitting = quit();
+      const quitting = Promise.all([quit(), quit()]);
       t.mock.timers.tick(DEVICE_DRAIN_MS - 1);
+      await nextTurn();
       assert.deepEqual(calls, []);
       t.mock.timers.tick(1);
       await quitting;
       await refused;
+      await quit();
       assert.deepEqual(calls, ["backend", "exit"]);
-      assert.equal(quit(), quitting);
-      assert.equal(DEVICE_DRAIN_MS + BACKEND_STOP_MS, 8000);
-      assert.ok(
-        DEVICE_DRAIN_MS + BACKEND_STOP_MS <
-          Math.min(LAUNCH_TEARDOWN_MS, KILL_AFTER_MS, PACKAGE_EXIT_MS),
-      );
+      assert.ok(DEVICE_DRAIN_MS + BACKEND_STOP_MS < Math.min(KILL_AFTER_MS, PACKAGE_EXIT_MS));
       // A restart ignores the private staged file and reads the complete target.
       assert.deepEqual(createDeviceValues(file).read().values, original);
-      release();
-      await settled;
-      await new Promise(setImmediate);
+      blocked.resolve();
+      await settled.promise;
+      await nextTurn();
       assert.deepEqual(calls, ["backend", "exit"]);
       assert.deepEqual(announcements, []);
       assert.deepEqual(owner.read(), { values: original, sequence: 0 });

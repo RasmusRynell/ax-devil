@@ -279,17 +279,11 @@ async fn answer(
         // The link must point somewhere by the time the owner is told sharing is on.
         state.hosting.open().await;
     }
-    match handle.command(command) {
-        Ok(Reply::Done) => {
-            // The item exists now: its files are watched from what they were when it was resolved.
-            if let Some((item, watch)) = watch.map(|boxed| *boxed) {
-                state.sessions.record_sources(handle.session(), item, watch);
-            }
-            SessionServerMessage::Ack {
-                seq,
-                outcome: AckOutcome::Ok,
-            }
-        }
+    match handle.command_with_sources(command, watch.map(|boxed| *boxed)) {
+        Ok(Reply::Done) => SessionServerMessage::Ack {
+            seq,
+            outcome: AckOutcome::Ok,
+        },
         Ok(Reply::Ticket(ticket)) => SessionServerMessage::Ticket {
             seq,
             ticket: ticket.to_string(),

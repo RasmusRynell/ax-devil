@@ -57,6 +57,11 @@ export type FileView<T> = {
 
 /** What a lane shows when nothing is wanted of it. */
 export const IDLE: FileView<never> = { pending: false, page: null, unavailable: null };
+const FOLLOWING: FileView<never> = {
+  pending: false,
+  page: null,
+  unavailable: { state: "Following" },
+};
 
 /** What a `FileRequests` needs from the viewer's File scope. */
 export type FileRequestsHost = {
@@ -129,6 +134,8 @@ export class FileRequests<
 
   /** What the lane shows now; the same object until it changes. */
   view(lane: number): FileView<T> {
+    // Hide the previous owner's rows immediately, including while a refresh or reply is pending.
+    if (!this.#host.owner() && this.#slots.has(lane)) return FOLLOWING;
     return this.#slots.get(lane)?.view ?? IDLE;
   }
 

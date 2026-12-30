@@ -1,3 +1,4 @@
+import { adoptFragment } from "../client/access";
 import type {
   Access,
   CursorPoint,
@@ -49,6 +50,12 @@ const nameOf = (cmd: Extract<SessionCommand, { type: "content" | "workspace" }>)
 /** The workspace a session starts with unless a test says otherwise: an empty one. */
 const launched = () => ({ scenario: scenario("empty"), state: "initial" });
 
+/** Enters the tab by the Guest link before mounting the app, as at startup. */
+export function openJoinLink(link: string): void {
+  window.history.replaceState(null, "", `#join=${encodeURIComponent(link)}`);
+  adoptFragment();
+}
+
 /**
  * One Session of the fake backend, as the real one keeps it: the Doc, the presenter's view, sharing, and a seat per
  * participant with its own view while it explores. Tests drive the owner through it when the client under test is a
@@ -67,6 +74,7 @@ export class Room {
   /** Whether Guests may see plugin views while sharing is on. */
   pluginViews = false;
   secret = "s3cret";
+  linkProblem?: string;
   readonly seats: Seat[] = [];
   constructor(readonly id: string) {}
 
@@ -254,7 +262,8 @@ export class FakeSocket {
       });
     }
     // Only the owner holds the link.
-    const link = seat.owner ? `http://host/#join=${room.link}` : undefined;
+    const linkProblem = seat.owner ? room.linkProblem : undefined;
+    const link = seat.owner && !linkProblem ? `http://host/#join=${room.link}` : undefined;
     const access: SeatAccess = seat.owner ? "owner" : (room.access ?? "watch");
     this.emit({
       type: "seat",
@@ -266,7 +275,7 @@ export class FakeSocket {
       can: seatAccess()[access],
       mode: seat.view ? "exploring" : "following",
       sharing: room.access
-        ? { access: room.access, pluginViews: room.pluginViews, link }
+        ? { access: room.access, pluginViews: room.pluginViews, link, linkProblem }
         : undefined,
       view: seat.view ?? room.presenter,
       viewsDone: seat.viewsDone,

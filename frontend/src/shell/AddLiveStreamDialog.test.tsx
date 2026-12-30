@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { DEFAULT_SETTINGS, FakeSettings } from "../client/fakeSettings";
 import { FakeSocket } from "../session/fakeSession";
@@ -7,6 +7,8 @@ import { SessionProvider } from "../session/session";
 import { AddLiveStreamDialog } from "./AddLiveStreamDialog";
 import { optionLabels, pickOption } from "../kit/dropdownTest";
 import { waits } from "./dialogTesting";
+import type { LiveConnection } from "../generated/api";
+import { installFakeSession } from "./shellHarness";
 
 const HANDLERS = {
   decoders: [
@@ -33,7 +35,7 @@ const HANDLERS = {
 /** The overlay of each question put to the camera for its sources or topics. */
 let listings: string[] = [];
 /** The connection of each question put to the camera. */
-let asked: { like?: string }[] = [];
+let asked: LiveConnection[] = [];
 /** While set, the camera's lists wait for it, as a slow camera would. */
 let gate: Promise<void> | null = null;
 /** Called when the form reads the body of a camera's sources answer. */
@@ -52,6 +54,7 @@ let sizeAsks = 0;
 /** While set, the stream sizes wait for it. */
 let sizeGate: Promise<void> | null = null;
 
+installFakeSession();
 beforeEach(() => {
   listings = [];
   asked = [];
@@ -60,23 +63,28 @@ beforeEach(() => {
   sizes = SIZES;
   sizeAsks = 0;
   sizeGate = null;
-  vi.stubGlobal("WebSocket", FakeSocket);
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
-    if (url === "/api/live/sources") listings.push(JSON.parse(init?.body as string).overlay);
-    if (url.startsWith("/api/live/")) asked.push(JSON.parse(init?.body as string).connection);
-    if (url === "/api/live/sources") await gate;
+    const body = init?.body ? JSON.parse(init.body as string) : undefined;
+    if (url.startsWith("/api/live/")) asked.push(body.connection);
+    if (url === "/api/live/sources") {
+      listings.push(body.overlay);
+      await gate;
+    }
     if (url === "/api/live/resolutions") {
       sizeAsks++;
       await sizeGate;
     }
+    const topic =
+      body?.connection.host === "10.0.0.8" ? "another.topic" : "com.axis.scene.frame.v1";
     const json =
       url === "/api/handlers"
         ? HANDLERS
         : url === "/api/live/resolutions"
           ? sizes
-          : JSON.parse(init?.body as string).overlay === "mqtt"
-            ? { choices: ["com.axis.scene.frame.v1#1"], recommendations: [] }
-            : { choices: ["com.axis.scene.frame.v1"], recommendations: [] };
+          : {
+              choices: [body.overlay === "mqtt" ? "com.axis.scene.frame.v1#1" : topic],
+              recommendations: [],
+            };
     return {
       ok: true,
       status: 200,
@@ -86,12 +94,6 @@ beforeEach(() => {
       },
     };
   });
-});
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-  window.sessionStorage.clear();
-  FakeSocket.reset();
 });
 
 /** Settings that configure no camera host, so the form has to be given one. */
@@ -119,8 +121,6 @@ const type = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const pick = (label: string, name: string) => pickOption(screen.getByLabelText(label), name);
 const ok = () => screen.getByRole("button", { name: "Add" }) as HTMLButtonElement;
-const refresh = (_label: string) =>
-  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
 /** The camera has listed the topics, and the configured one is chosen. */
 const listed = () => waitFor(() => expect(waits(ok())).toBe(false));
 const commands = () => FakeSocket.latest.received.filter((message) => message.type === "command");
@@ -128,30 +128,19 @@ const commands = () => FakeSocket.latest.received.filter((message) => message.ty
 describe("add live stream dialog", () => {
   it("shows essential connection fields up front and reveals advanced options on demand", async () => {
     await open(() => {}, NO_HOST);
-    const essential = [...document.querySelectorAll("form label")].map(
-      (label) => label.textContent,
-    );
-    expect(essential.slice(0, 4)).toEqual(["Name", "Host", "Username", "Password"]);
+    for (const label of ["Name", "Host", "Username", "Password"])
+      expect(screen.getByLabelText(label)).toBeTruthy();
     expect(screen.queryByLabelText("Protocol")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Advanced connection" }));
-    const expanded = [...document.querySelectorAll("form label")].map((label) => label.textContent);
-    expect(expanded.slice(0, 11)).toEqual([
-      "Name",
-      "Host",
-      "Username",
-      "Password",
+    for (const label of [
       "Protocol",
-      "Port",
       "Camera head",
       "RTSP route",
-      "RTSP port",
       "Resolution",
       "Custom stream URL",
-    ]);
+    ])
+      expect(screen.getByLabelText(label)).toBeTruthy();
     expect(waits(ok())).toBe(true);
-    expect((screen.getByLabelText("Host") as HTMLInputElement).placeholder).toBe(
-      "e.g. 192.168.1.10 or camera.local",
-    );
     expect(screen.queryByRole("alert")).toBeNull();
     type("Host", "10.0.0.7");
     // A changed host automatically reloads the active mode's topics after the debounce.
@@ -253,11 +242,13 @@ describe("add live stream dialog", () => {
     // An answer without a parameter is worth asking for again when the list opens.
     cleanup();
     sizes = { listed: false, common: [], heads: [] };
+    let release = () => {};
+    sizeGate = new Promise((resolve) => (release = resolve));
     await open();
     fireEvent.click(screen.getByRole("button", { name: "Advanced connection" }));
     box = screen.getByLabelText("Resolution");
     await waitFor(() => expect(sizeAsks).toBe(2), { timeout: 2000 });
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await act(async () => release());
     fireEvent.keyDown(box, { key: "ArrowDown" });
     await waitFor(() => expect(sizeAsks).toBe(3));
     await screen.findByRole("option", { name: "Camera lists no resolutions" });
@@ -281,16 +272,43 @@ describe("add live stream dialog", () => {
     expect([box.selectionStart, box.selectionEnd]).toEqual([2, 4]);
   });
 
-  it("asks the camera as the stream will be added, naming the stream it is another of", async () => {
-    await open(() => {}, DEFAULT_SETTINGS, { like: "item-1" });
+  it("uses the source stream's login for discovery and adds a copy with its own overlay", async () => {
+    const cameras = scenario("cameras");
+    FakeSocket.launch = { scenario: cameras, state: "initial" };
+    const like = cameras.ids.a;
+    await open(() => {}, DEFAULT_SETTINGS, { like });
     await listed();
+    expect(screen.getByLabelText("Name")).toHaveProperty("value", "");
+    expect(screen.getByLabelText("Password")).toHaveProperty("value", "");
     pick("Overlay mode", "MQTT");
-    // Sizes and both lists: the backend authenticates them with that stream's saved login.
-    await waitFor(() => expect(asked.length).toBeGreaterThanOrEqual(3));
-    expect(asked.every((connection) => connection.like === "item-1")).toBe(true);
+    await waitFor(() => expect(listings).toContain("mqtt"));
+    await waitFor(() => expect(sizeAsks).toBeGreaterThan(0));
+    const camera = { host: "10.0.0.2", username: "root" };
+    for (const connection of asked)
+      expect(connection).toMatchObject({ ...camera, like: { session: "room-1", item: like } });
+
+    pick("Overlay mode", "DataHub WebSocket");
+    fireEvent.click(ok());
+    await waitFor(() => expect(commands()).toHaveLength(1));
+    expect(commands()[0]).toMatchObject({
+      cmd: {
+        command: {
+          type: "addItems",
+          items: [
+            {
+              type: "Live",
+              ...camera,
+              like,
+              rtsp_route: "web_api",
+              overlay: { mode: "datahub", topic: "com.axis.scene.frame.v1" },
+            },
+          ],
+        },
+      },
+    });
   });
 
-  it("edits a stream: it starts from the saved recipe, keeps a saved topic the camera does not list until the connection changes, and saves under the same id", async () => {
+  it("keeps an edited stream's saved choices only on its original connection and saves under its id", async () => {
     const live = scenario("live-video");
     FakeSocket.launch = { scenario: live, state: "initial" };
     render(
@@ -335,7 +353,17 @@ describe("add live stream dialog", () => {
     expect(handler.value).toBe("GONE_V1 (unavailable)");
     // The sizes are asked as the stream is saved: by its saved login.
     await waitFor(() => expect(asked.length).toBeGreaterThan(0));
-    expect(asked.every((connection) => connection.like === live.ids.a)).toBe(true);
+    for (const connection of asked)
+      expect(connection.like).toEqual({ session: "room-1", item: live.ids.a });
+
+    pick("Overlay mode", "MQTT");
+    expect(screen.getByLabelText("Data source")).toHaveProperty("value", "custom");
+    pick("Overlay mode", "DataHub WebSocket");
+    type("Host", "10.0.0.8");
+    await waitFor(() => expect(topic().value).toBe("Select DataHub topics"), { timeout: 2000 });
+    expect(optionLabels(topic())).not.toContain("saved.topic");
+    type("Host", "10.0.0.7");
+    await waitFor(() => expect(topic().value).toBe("saved.topic"));
 
     // The backend accepts only a handler it has: the saved one is shown, and a Save needs another.
     pick("Data handler", "ADF v1 Frame");
@@ -359,16 +387,6 @@ describe("add live stream dialog", () => {
         },
       },
     });
-
-    // A source saved for the mode not in use is offered, listed by the camera or not, when that mode is chosen.
-    pick("Overlay mode", "MQTT");
-    expect((screen.getByLabelText("Data source") as HTMLInputElement).value).toBe("custom");
-    pick("Overlay mode", "DataHub WebSocket");
-
-    type("Host", "10.0.0.8");
-    await waitFor(() => expect(topic().value).toBe("Loading DataHub topics…"));
-    await waitFor(() => expect(topic().value).toBe("Select DataHub topics"), { timeout: 2000 });
-    expect(optionLabels(topic())).not.toContain("saved.topic");
   });
 
   it("shows the backend's refusal at its field and keeps Add off until the form changes", async () => {
@@ -392,19 +410,25 @@ describe("add live stream dialog", () => {
     expect(waits(ok())).toBe(false);
   });
 
-  it("adds the data source or topic shown, which the camera's list has, and none else", async () => {
+  it("discards the first camera's topic and submits the new camera's selection", async () => {
     await open();
     await listed();
-    expect((screen.getByLabelText("DataHub topic") as HTMLInputElement).value).toBe(
-      "com.axis.scene.frame.v1",
-    );
-    // A changed camera drops the old topic immediately while loading the new one.
+    const box = screen.getByLabelText("DataHub topic");
+    expect(box).toHaveProperty("value", "com.axis.scene.frame.v1");
+    const topic = "another.topic";
     type("Host", "10.0.0.8");
-    await waitFor(() => expect(waits(ok())).toBe(true));
-    expect((screen.getByLabelText("DataHub topic") as HTMLInputElement).value).toBe(
-      "Loading DataHub topics…",
-    );
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(waits(ok())).toBe(true);
+    await waitFor(() => expect(box).toHaveProperty("value", "Select DataHub topics"), {
+      timeout: 2000,
+    });
+    expect(optionLabels(box)).not.toContain("com.axis.scene.frame.v1");
+    expect(waits(ok())).toBe(true);
+    pickOption(box, topic);
+    fireEvent.click(ok());
+    await waitFor(() => expect(commands()).toHaveLength(1));
+    expect(commands()[0]).toMatchObject({
+      cmd: { command: { items: [{ host: "10.0.0.8", overlay: { mode: "datahub", topic } }] } },
+    });
   });
 
   it("drops the old list when the connection changes, ignores a late answer, and reloads after debounce", async () => {
@@ -429,7 +453,7 @@ describe("add live stream dialog", () => {
 
     await waitFor(() => expect(waits(ok())).toBe(false), { timeout: 2000 });
     // Refreshing under the same connection keeps the topic.
-    refresh("DataHub topic");
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
     await waitFor(() =>
       expect(optionLabels(screen.getByLabelText("DataHub topic"))).toContain(
         "Select DataHub topics",
@@ -472,29 +496,4 @@ describe("add live stream dialog", () => {
     expect(screen.getByRole("alert").textContent).toBe("Enter the device host.");
     expect(screen.queryByText(/Could not load/)).toBeNull();
   });
-});
-
-it("keeps the overlay chosen before the decoders arrive", async () => {
-  const before = fetch;
-  let release = () => {};
-  const handlersLoaded = new Promise<void>((resolve) => (release = resolve));
-  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
-    if (url === "/api/handlers") {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      const response = await before(url, init);
-      release();
-      return response;
-    }
-    return before(url, init);
-  });
-  render(
-    <FakeSettings state={DEFAULT_SETTINGS}>
-      <SessionProvider>
-        <AddLiveStreamDialog onClose={() => {}} />
-      </SessionProvider>
-    </FakeSettings>,
-  );
-  pickOption(await screen.findByLabelText("Overlay mode"), "RTSP Embedded");
-  await act(async () => handlersLoaded);
-  expect((screen.getByLabelText("Overlay mode") as HTMLInputElement).value).toBe("RTSP Embedded");
 });

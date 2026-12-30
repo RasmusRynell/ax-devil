@@ -1,9 +1,10 @@
 //! One open video: its cache, its viewers' wants and the job board the decode workers draw from.
 
+use crate::parked::Parked;
 use crate::plan::{plan, reads_on};
 use crate::window::{coalesce_wants, prefetch_windows, send_window};
 use crate::worker::{Claim, ClaimShared, Slot};
-use crate::{DecoderFactory, FrameSet, SharedFrame, SourceCache, SourceSpec, Span, Want, lock};
+use crate::{DecoderFactory, FrameSet, SourceCache, SourceSpec, Span, Want, lock};
 use foundation::{CancelToken, FrameFailure, HostPath, UserError};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::RangeInclusive;
@@ -18,10 +19,6 @@ pub const DECODE_WORKERS: usize = 2;
 /// Extra workers above [`DECODE_WORKERS`] are spawned lazily on demand so a single viewer or synced
 /// followers still run only [`DECODE_WORKERS`] decoders.
 pub const MAX_DECODE_WORKERS: usize = 8;
-
-/// Frames the cache could not hold that wait for one viewer to take them. The slots belong to the viewer, so a
-/// viewer that stops reading holds back nobody else.
-pub(crate) const PARKED_SLOTS: usize = 2;
 
 pub(crate) struct Source {
     pub(crate) spec: SourceSpec,
@@ -50,6 +47,7 @@ pub(crate) struct Source {
 pub(crate) struct State {
     pub(crate) sessions: BTreeMap<u64, SessionState>,
     next_session: u64,
+    pub(crate) parked: Parked,
     /// Frames that failed to decode; each counts as held, so it is never decoded again.
     pub(crate) failed: BTreeMap<u64, FrameFailure>,
     /// Window frames the cache cannot hold and no viewer can take right now: nobody needs them, or the viewers that
@@ -74,8 +72,8 @@ pub(crate) struct SessionState {
     pub(crate) want: Option<Want>,
     /// Frames sent while inside the send window; leaving the window forgets them.
     pub(crate) sent: FrameSet,
-    /// Frames the cache could not hold, waiting for this viewer: at most `PARKED_SLOTS`.
-    pub(crate) parked: Vec<SharedFrame>,
+    /// The frame ids this viewer retains in the source's parking slots.
+    pub(crate) parked: Vec<u64>,
     /// Whether the viewer has been told the source failed.
     pub(crate) told: bool,
     /// Per-session wakeup so a single viewer's want or frame delivery never wakes unrelated viewers.
@@ -96,6 +94,7 @@ impl Source {
             state: Mutex::new(State {
                 sessions: BTreeMap::new(),
                 next_session: 0,
+                parked: Parked::default(),
                 failed: BTreeMap::new(),
                 unfit: FrameSet::new(),
                 fatal: None,
@@ -180,15 +179,18 @@ impl Source {
             ..want
         };
         let window = send_window(&want, self.last());
-        let Some(viewer) = state.sessions.get_mut(&session) else {
+        let State {
+            sessions, parked, ..
+        } = &mut *state;
+        let Some(viewer) = sessions.get_mut(&session) else {
             return;
         };
         let wake = Arc::clone(&viewer.wake);
         let old_want = viewer.want;
         viewer.sent.retain_within(&window);
         viewer.want = Some(want);
-        let freed_parked = self.prune_parked(viewer);
         let demanded = self.demanded(viewer);
+        let freed_parked = parked.update(viewer, want, window);
         state.focus = want.playhead;
         let had_unfit = !state.unfit.ranges().is_empty();
         if had_unfit {
@@ -226,10 +228,10 @@ impl Source {
             return;
         };
         let old = viewer.want.take();
-        let had_parked = !viewer.parked.is_empty();
-        viewer.parked.clear();
         viewer.sent.clear();
-        if decrement_want(&mut state.want_counts, old) || had_parked {
+        let slots = std::mem::take(&mut viewer.parked);
+        let released = state.parked.release(slots);
+        if decrement_want(&mut state.want_counts, old) || released {
             self.refresh(&mut state);
         }
     }
@@ -242,6 +244,7 @@ impl Source {
             return;
         };
         let shape_changed = decrement_want(&mut state.want_counts, removed.want);
+        let released = state.parked.release(removed.parked);
         if state.sessions.is_empty() {
             let closing = self.mark_closed(&mut state);
             drop(state);
@@ -252,7 +255,7 @@ impl Source {
             if closing {
                 self.release();
             }
-        } else if shape_changed || !removed.parked.is_empty() {
+        } else if shape_changed || released {
             self.refresh(&mut state);
         }
     }
@@ -288,6 +291,7 @@ impl Source {
         state.held_playheads.clear();
         Self::wake_all(state);
         state.sessions.clear();
+        state.parked = Parked::default();
         self.cancel.cancel();
         for claim in state.slots.iter().filter_map(|slot| slot.claim.as_ref()) {
             claim.shared.abandon();
@@ -319,18 +323,6 @@ impl Source {
             .unwrap_or_default()
     }
 
-    /// Drops the viewer's parked frames it no longer needs; returns whether a slot was freed.
-    pub(crate) fn prune_parked(&self, viewer: &mut SessionState) -> bool {
-        let before = viewer.parked.len();
-        let window = viewer.want.map(|want| send_window(&want, self.last()));
-        let SessionState { parked, sent, .. } = viewer;
-        parked.retain(|frame| {
-            let id = frame.id().sequence_id;
-            window.as_ref().is_some_and(|w| w.contains(&id)) && !sent.contains(id)
-        });
-        viewer.parked.len() < before
-    }
-
     /// Ends every viewer's session with `error`: the source cannot decode any more. Decoding stops; each viewer
     /// is told once, in `next_delivery`, and then its session is over.
     pub(crate) fn fail_source(&self, error: UserError) {
@@ -350,13 +342,7 @@ impl Source {
     /// delivered to every viewer on it. Returns both the full held set and the subset of playheads held solely because
     /// every viewer on them already received them.
     fn held(&self, state: &State) -> (FrameSet, HashSet<u64>) {
-        let mut held = self.cache.ranges();
-        for &id in state.failed.keys() {
-            held.insert(id);
-        }
-        for frame in state.sessions.values().flat_map(|viewer| &viewer.parked) {
-            held.insert(frame.id().sequence_id);
-        }
+        let mut held = self.available(state, state.parked.ids());
         for range in state.unfit.ranges() {
             held.insert_range(range.clone());
         }

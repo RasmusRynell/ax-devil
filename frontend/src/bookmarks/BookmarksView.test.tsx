@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { scenario } from "../session/fakeScenario";
-import { FakeSocket, type Room } from "../session/fakeSession";
+import { FakeSocket, openJoinLink, type Room } from "../session/fakeSession";
 import { SessionProvider, useFollowing, useSession, useView } from "../session/session";
 import { KeptStateProvider } from "../kit/keptState";
 import { BookmarksView } from "./BookmarksView";
@@ -86,6 +86,7 @@ describe("the Bookmarks view", () => {
 
   it("lists the groups by frame, and a missing target says so and cannot open", async () => {
     await renderView("initial");
+    expect(screen.getByText("All kinds 4")).toBeTruthy();
     expect(screen.getByText("0:03.00 · Note")).toBeTruthy();
     expect(screen.getByText("0:03.60 · #90 · Issue")).toBeTruthy();
     expect(screen.getByText("Blur")).toBeTruthy();
@@ -306,48 +307,17 @@ describe("a viewer and its bookmarks", () => {
     expect(screen.getByTestId("view").textContent).toBe("offline");
   });
 
-  it("leaves a Guest following the presenter when a workspace with bookmarks replaces the one it joined", async () => {
+  it("keeps following the presenter when a recovered workspace arrives before the Guest's new seat", async () => {
     const host = FakeSocket.host("explore");
-    host.show(marks, "replaced");
+    host.publish({ ...host.presenter, sidebar: { view: "live", open: true } });
+    openJoinLink(host.link);
     function Guest() {
       useSidebarOnReplace();
-      const { joinLink } = useSession();
-      const [sidebar] = useView("sidebar");
-      const following = useFollowing();
-      return (
-        <button type="button" onClick={() => joinLink(host.link)}>
-          {`${typeof sidebar.view === "string" ? sidebar.view : sidebar.view.plugin.view} ${following ? "following" : "exploring"}`}
-        </button>
-      );
-    }
-    render(
-      <SessionProvider>
-        <Guest />
-      </SessionProvider>,
-    );
-    await act(async () => {});
-    fireEvent.click(screen.getByRole("button"));
-    await act(async () => {});
-    expect(screen.getByRole("button").textContent).toBe("offline following");
-
-    act(() => host.publish({ ...host.presenter, sidebar: { view: "sessions", open: true } }));
-    expect(screen.getByRole("button").textContent).toBe("sessions following");
-    const seen = FakeSocket.latest.received.filter((message) => message.type === "view");
-    expect(seen).toEqual([]);
-  });
-
-  it("keeps a Guest that chose Follow presenter following when the replacement's Doc arrives before its seat", async () => {
-    const host = FakeSocket.host("explore");
-    function Guest() {
-      useSidebarOnReplace();
-      const { joinLink, follow } = useSession();
+      const { follow } = useSession();
       const [sidebar, setSidebar] = useView("sidebar");
       const following = useFollowing();
       return (
         <>
-          <button type="button" onClick={() => joinLink(host.link)}>
-            join
-          </button>
           <button type="button" onClick={() => setSidebar({ view: "sessions", open: true })}>
             explore
           </button>
@@ -363,30 +333,23 @@ describe("a viewer and its bookmarks", () => {
         <Guest />
       </SessionProvider>,
     );
-    await act(async () => {});
-    fireEvent.click(screen.getByRole("button", { name: "join" }));
-    await act(async () => {});
-    fireEvent.click(screen.getByRole("button", { name: "explore" }));
+    fireEvent.click(await screen.findByRole("button", { name: "explore" }));
     await waitFor(() => expect(host.seats[1].view).not.toBeNull());
     expect(screen.getByTestId("state").textContent).toBe("sessions exploring");
 
     // The backend coalesces: the replacement's Doc goes out, and only the latest seat follows it.
-    const seats: Parameters<FakeSocket["emit"]>[0][] = [];
-    const hold = vi.spyOn(FakeSocket.prototype, "emit").mockImplementation(function (
-      this: FakeSocket,
-      message,
-    ) {
-      if (message.type === "seat") seats.push(message);
-      else this.onmessage?.({ data: JSON.stringify(message) });
+    const socket = FakeSocket.latest;
+    const emit = socket.emit.bind(socket);
+    const hold = vi.spyOn(socket, "emit").mockImplementation((message) => {
+      if (message.type !== "seat") emit(message);
     });
     fireEvent.click(screen.getByRole("button", { name: "follow" }));
-    await act(async () => {});
-    act(() => host.show(marks, "replaced"));
-    await act(async () => {});
+    act(() => host.show(marks, "recovered"));
     hold.mockRestore();
-    act(() => FakeSocket.latest.emit(seats[seats.length - 1]));
-    await act(async () => {});
-    expect(screen.getByTestId("state").textContent).toBe("offline following");
+    act(() => host.share());
+    expect(screen.getByTestId("state").textContent).toBe("live following");
+    act(() => host.publish({ ...host.presenter, sidebar: { view: "bookmarks", open: true } }));
+    expect(screen.getByTestId("state").textContent).toBe("bookmarks following");
   });
 
   it("bookmarks the frame on screen and brings the Bookmarks view up", async () => {

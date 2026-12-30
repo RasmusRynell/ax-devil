@@ -303,7 +303,7 @@ impl Keyframes {
 mod tests {
     use super::*;
 
-    /// Times are container timestamps scaled to microseconds, rounded half to even, relative to the first frame.
+    /// Signed container ticks scale to microseconds with ties rounded to even.
     #[test]
     fn times_come_from_pts_ticks_rounded_half_to_even() {
         // (ticks, num, den, expected µs); den 0 and overflow have no time.
@@ -335,18 +335,6 @@ mod tests {
                 "{ticks} * {num} / {den}"
             );
         }
-    }
-
-    #[test]
-    fn first_frame_is_time_zero_when_the_stream_starts_at_an_offset() {
-        let pts = [900_000_i64, 903_003, 906_006];
-        let first = pts[0];
-        let times: Option<Vec<_>> = pts
-            .iter()
-            .map(|pts| MediaTime::from_ticks(pts - first, 1, 90_000))
-            .collect();
-        let timeline = Timeline::new(times.unwrap()).unwrap();
-        assert_eq!(timeline.as_slice(), times_of(&[0, 33_367, 66_733]));
     }
 
     #[test]

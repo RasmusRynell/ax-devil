@@ -33,7 +33,7 @@ impl Model {
             OverlayEvent::Status {
                 status: crate::LaneStatus::Ready(ready),
                 ..
-            } => {
+            } if self.revision != ready.data_revision => {
                 self.revision = ready.data_revision;
                 self.held.clear();
                 self.cells.clear();
@@ -220,7 +220,11 @@ impl Rig {
         matching: MatchPolicy,
         subscribed: bool,
     ) {
-        self.model.policies.insert(lane, revision);
+        if subscribed {
+            self.model.policies.insert(lane, revision);
+        } else {
+            self.model.policies.remove(&lane);
+        }
         self.model.cells.retain(|&(held, _), _| held != lane);
         self.state.set_policy(
             usize::from(lane),
@@ -302,11 +306,12 @@ impl Rig {
                 "I1: the backend counts {sample}, the viewer lacks it"
             );
         }
+        let (want, window) = self.state.window().expect("a want");
         assert_eq!(
-            self.model.window, self.state.applied,
-            "the viewer has the applied window"
+            self.model.window.as_ref(),
+            Some(&window),
+            "the viewer has the requested frames"
         );
-        let (want, _) = self.state.window().expect("a want");
         let outranks = |a: u64, b: u64| {
             let urgency = |sample: u64| {
                 (
@@ -318,7 +323,7 @@ impl Rig {
         };
         for (index, lane) in self.state.lanes.iter().enumerate() {
             let id = index as u16;
-            if lane.window.is_empty() {
+            if !self.model.policies.contains_key(&id) {
                 continue;
             }
             for &(held, frame) in self.model.cells.keys() {
@@ -332,8 +337,8 @@ impl Rig {
                     "I4: the cell {frame} is outside the window"
                 );
             }
-            for frame in self.state.applied.clone().expect("a window") {
-                if lane.maps_sent.contains(frame) && !frames.contains(&(id, frame)) {
+            for frame in window.clone() {
+                if !frames.contains(&(id, frame)) {
                     let (cell, _) = lane.window.cell(frame).expect("the lane's window holds it");
                     assert_eq!(
                         self.model.cells.get(&(id, frame)),

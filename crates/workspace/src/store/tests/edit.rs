@@ -120,6 +120,79 @@ fn an_edit_keeps_the_item_and_resolves_again_only_when_the_recipe_changed() {
 }
 
 #[test]
+fn a_staged_playlist_edit_keeps_derived_lanes_and_clears_old_changes() {
+    let folder = tempfile::tempdir().unwrap();
+    let gt = folder.path().join("a/gt/gt.txt");
+    for sequence in ["a", "b"] {
+        let dir = folder.path().join(sequence);
+        std::fs::create_dir_all(dir.join("gt")).unwrap();
+        std::fs::write(
+            dir.join("seqinfo.ini"),
+            "[Sequence]\nframeRate=25\nseqLength=10\nimWidth=64\nimHeight=48\n",
+        )
+        .unwrap();
+    }
+    std::fs::write(&gt, "1,1,0,0,1,1,1,-1,-1,-1\n").unwrap();
+    let handlers = Handlers::built_in();
+    let playlist = |names: &[&str]| {
+        let settings = handler_api::Settings::from_iter([
+            ("root".into(), serde_json::json!(folder.path())),
+            ("sequences".into(), serde_json::json!(names)),
+        ]);
+        crate::intake::playlist("mot_challenge", settings, &handlers).unwrap()
+    };
+    let derive = |slot: &str, input: &str| crate::DerivedLane {
+        slot: slot.into(),
+        label: slot.into(),
+        handler: "acme".into(),
+        options: Default::default(),
+        lanes: [("in".to_owned(), input.to_owned())].into(),
+        video: true,
+    };
+    let mut original = playlist(&["a"]);
+    original.recipe.derived = vec![derive("iou", "GT"), derive("chain", "iou")];
+    let id = original.id;
+    let (state, jobs) = add(&WorkspaceState::default(), vec![original], true);
+    let state = finish(&state, &jobs[0]);
+    let (state, _) = apply(&state, DocCommand::SourceChanged(id, vec![], true));
+    assert!(state.changed.contains_key(&id));
+
+    // The dialog resolved the new selection before the store knew which item's lanes to keep.
+    let mut edited = playlist(&["a", "b"]);
+    edited.id = id;
+    let staged = edited
+        .resolve(&handlers, &Environment::literal(), &CancelToken::new())
+        .unwrap();
+    let (state, jobs) = apply(
+        &state,
+        DocCommand::EditItem {
+            item: Box::new(edited),
+            content: Some(Box::new(staged)),
+        },
+    );
+    assert!(jobs.is_empty(), "the resolver has already run");
+    let Resolution::Resolved { content, .. } = &state.resolutions[&id] else {
+        panic!("the edited playlist is ready");
+    };
+    let [a, b] = content.entries() else {
+        panic!("both selected entries")
+    };
+    assert_eq!(a.lane_slots(), ["GT", "iou", "chain"]);
+    assert!(b.overlays.is_empty(), "no GT input for the chain");
+    let crate::LaneSource::Derived { lanes, video } = &a.overlays[2].source else {
+        panic!("a derived lane");
+    };
+    assert_eq!(lanes[0].1.slot, "iou");
+    assert_eq!(lanes[0].1.files(), [gt.as_path()]);
+    assert_eq!(video.as_ref(), Some(&a.video));
+    assert!(!state.changed.contains_key(&id));
+    let reopened = state.workspace.items[0]
+        .resolve(&handlers, &Environment::literal(), &CancelToken::new())
+        .unwrap();
+    assert_eq!(&reopened, content);
+}
+
+#[test]
 fn a_derived_lane_resolves_the_item_again_and_a_forward_reference_is_refused() {
     let folder = tempfile::tempdir().unwrap();
     let file = folder.path().join("a.mp4");

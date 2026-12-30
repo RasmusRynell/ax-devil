@@ -63,13 +63,17 @@ function setup(catalog: string, defaultId: string, access = { owner: true }, sto
       </FakeSettings>
     </AccessContext>
   );
-  const { rerender } = render(view(catalog));
+  let current = catalog;
+  const { rerender } = render(view(current));
   return {
     onChange,
     save,
     onReload,
-    moveTo: (next: string) => rerender(view(next)),
-    list: (listing: CatalogInfoWire[]) => rerender(view(catalog, listing)),
+    moveTo: (next: string) => {
+      current = next;
+      rerender(view(current));
+    },
+    list: (listing: CatalogInfoWire[]) => rerender(view(current, listing)),
   };
 }
 
@@ -146,9 +150,9 @@ describe("catalog copy and delete", () => {
     expect(onReload).toHaveBeenCalledOnce();
   });
 
-  it("says why a copy was refused and keeps the name for another try", async () => {
+  it("keeps a refused copy's reason and name until a different catalog is selected", async () => {
     routes({ ok: false, reason: "that name is taken" });
-    const { onChange } = setup("built-in:standard", "built-in:standard");
+    const { onChange, moveTo } = setup("built-in:standard", "built-in:standard");
     fireEvent.click(screen.getByRole("button", { name: "Copy" }));
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
     await waitFor(() =>
@@ -160,6 +164,9 @@ describe("catalog copy and delete", () => {
     expect((screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement).value).toBe(
       "Standard copy",
     );
+    moveTo("built-in:tracking");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
   });
 
   it("leaves the lane on the catalog picked while a copy was still being made", async () => {
@@ -180,13 +187,12 @@ describe("catalog copy and delete", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it("closes an open copy form when the lane moves to another catalog", () => {
-    const { moveTo } = setup("built-in:standard", "built-in:standard");
-    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
-    expect(screen.getByRole("textbox", { name: "Name" })).toBeTruthy();
+  it("cannot confirm a deletion against another catalog", () => {
+    const { moveTo } = setup("user:night.json", "built-in:standard");
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(screen.getByRole("dialog", { name: "Delete Catalog" })).toBeTruthy();
     moveTo("built-in:tracking");
-    expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Copy" })).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "Delete Catalog" })).toBeNull();
   });
 
   it("deletes a user catalog after asking and moves the lane to Standard", async () => {

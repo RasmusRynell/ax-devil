@@ -6,9 +6,11 @@ use api_types::live::{LiveFeedStatus, LiveReason, LiveStatusWire};
 use camera::{CameraError, ErrorKind, Status};
 use handlers::Handlers;
 use overlays::NONE_CELL;
+use scene_store::Admission;
 use tokio::{sync::mpsc, time::timeout};
 use workspace::{LiveOverlay, LiveVideoContent};
 
+mod admission;
 mod alternatives;
 mod gate;
 mod latest;
@@ -19,9 +21,12 @@ mod retry;
 
 use super::{
     LiveSources, LiveViewer, Shown, Update,
-    fake::{FakeConnector, Hold, TestDecoder, content, doc, matching, mqtt, rtsp, unit},
+    fake::{
+        FakeConnector, Hold, TestDecoder, content, doc, matching, mqtt, mqtt_with_handler, rtsp,
+        unit,
+    },
     feed::Feed,
-    source::{Slot, Spec},
+    source::Spec,
 };
 
 struct Rig {
@@ -46,11 +51,18 @@ impl Rig {
     async fn open(&self, content: &LiveVideoContent) -> LiveViewer {
         let mut viewer = self
             .sources
-            .open(content, &self.handlers, matching())
+            .open(content, &self.handlers, matching(), Admission::Compute)
             .await
             .expect("opens");
         viewer.set_policy(1, matching(), true);
         viewer
+    }
+
+    async fn guest(&self, content: &LiveVideoContent) -> LiveViewer {
+        self.sources
+            .open(content, &self.handlers, matching(), Admission::Reuse)
+            .await
+            .expect("Guest opens the stream")
     }
 }
 
@@ -249,7 +261,7 @@ async fn a_video_whose_units_carry_no_capture_time_fails_with_no_capture_time() 
 }
 
 #[tokio::test]
-async fn windows_share_a_feed_and_every_connection_is_closed_when_it_ends_or_the_app_quits() {
+async fn shutting_down_closes_a_shared_feed_even_while_another_window_is_watching() {
     let rig = rig();
     let content = content("cam", mqtt("scene"));
     let (first, second) = (rig.open(&content).await, rig.open(&content).await);
@@ -262,16 +274,9 @@ async fn windows_share_a_feed_and_every_connection_is_closed_when_it_ends_or_the
     assert!(video.closed.load(Ordering::Acquire) && messages.closed.load(Ordering::Acquire));
     drop(second);
 
-    // The last window out ends the feed; the quit waits for that too.
-    let rig = self::rig();
-    let viewer = rig.open(&content).await;
-    let messages = rig.fake.messages()[0].clone();
-    drop(viewer);
-    rig.sources.shutdown(Duration::from_secs(3)).await;
-    assert!(messages.closed.load(Ordering::Acquire));
     assert!(
         rig.sources
-            .open(&content, &rig.handlers, matching())
+            .open(&content, &rig.handlers, matching(), Admission::Compute)
             .await
             .is_err()
     );
@@ -341,8 +346,13 @@ async fn another_stream_of_a_camera_waits_for_the_closing_one_to_give_back_its_m
 async fn a_second_closer_waits_until_the_first_has_given_the_camera_back() {
     let rig = rig();
     let spec = Spec::of(&content("cam", mqtt("scene")));
-    let decoder = rig.handlers.decoder(TestDecoder::ID).cloned();
-    let feed = Feed::start(spec, Arc::new(rig.fake.clone()), decoder, Vec::new()).expect("starts");
+    let feed = Feed::start(
+        spec,
+        Arc::new(rig.fake.clone()),
+        &rig.handlers,
+        Admission::Compute,
+    )
+    .expect("starts");
     let messages = rig.fake.messages()[0].clone();
 
     // The last window's retirement is under way when the quit asks for the close.
@@ -361,32 +371,18 @@ async fn a_second_closer_waits_until_the_first_has_given_the_camera_back() {
 #[tokio::test(start_paused = true)]
 async fn a_quit_waits_for_a_feed_whose_last_window_has_just_left() {
     let rig = rig();
-    let spec = Spec::of(&content("cam", mqtt("scene")));
-    let decoder = rig.handlers.decoder(TestDecoder::ID).cloned();
-    let feed = Feed::start(
-        spec.clone(),
-        Arc::new(rig.fake.clone()),
-        decoder,
-        Vec::new(),
-    )
-    .expect("starts");
+    let viewer = rig.open(&content("cam", mqtt("scene"))).await;
     let messages = rig.fake.messages()[0].clone();
-
-    // The feed is `Closing` and its camera is still held; the quit starts here, however the close was started.
-    let (done, closing) = tokio::sync::watch::channel(false);
-    rig.sources
-        .0
-        .slots
-        .lock()
-        .unwrap()
-        .insert(spec, Slot::Closing(closing));
-    tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_secs(1)).await;
-        feed.close().await;
-        done.send_replace(true);
-    });
-
-    rig.sources.shutdown(Duration::from_secs(3)).await;
+    rig.fake.hold_closing(true);
+    drop(viewer);
+    let mut quit = std::pin::pin!(rig.sources.shutdown(Duration::from_secs(3)));
+    tokio::select! {
+        biased;
+        () = &mut quit => panic!("shutdown finished while the camera was still held"),
+        () = tokio::task::yield_now() => {}
+    }
+    rig.fake.hold_closing(false);
+    quit.await;
     assert!(messages.closed.load(Ordering::Acquire));
 }
 
@@ -413,7 +409,7 @@ async fn a_frame_released_at_the_deadline_draws_the_sample_still_open_for_it() {
 }
 
 #[tokio::test]
-async fn the_overlay_choice_decides_what_is_requested_and_an_unknown_handler_is_refused() {
+async fn video_only_skips_metadata_but_an_unknown_handler_is_an_error() {
     let rig = rig();
     let none = rig.open(&content("cam", LiveOverlay::None)).await;
     let video = rig.fake.videos()[0].clone();
@@ -424,37 +420,32 @@ async fn the_overlay_choice_decides_what_is_requested_and_an_unknown_handler_is_
     );
     assert!(rig.fake.messages().is_empty());
 
-    let embedded = rig.open(&content("cam2", rtsp())).await;
-    assert!(embedded.has_overlay());
-    assert!(
-        rig.fake.videos()[1].docs.is_some(),
-        "the embedded overlay asks for metadata"
-    );
-
     let unknown = LiveOverlay::Rtsp {
         handler: "NO_SUCH_DECODER".into(),
     };
     let refused = rig
         .sources
-        .open(&content("cam3", unknown), &rig.handlers, matching())
+        .open(
+            &content("cam2", unknown),
+            &rig.handlers,
+            matching(),
+            Admission::Compute,
+        )
         .await;
-    assert!(
-        refused.is_err(),
-        "no feed starts on a decoder that is not installed"
-    );
-    assert_eq!(rig.fake.videos().len(), 2);
+    assert!(matches!(refused, Err(error) if error.code == foundation::ErrorCode::UnknownHandler));
+    assert_eq!(rig.fake.videos().len(), 1);
 }
 
 #[tokio::test]
-async fn secondary_snapshot_overlay_indexes_pictures_without_stalling_video() {
+async fn a_guest_keeps_builtin_snapshots_and_video_when_the_primary_lane_needs_a_plugin() {
     let rig = rig();
-    let mut stream = content("cam", LiveOverlay::None);
+    let mut stream = content("cam", rtsp());
     stream.extra_overlays.push(LiveOverlay::DataHub {
         handler: "ADF_V1_OBJECT_SNAPSHOT".into(),
         topic: "com.axis.scene.object_snapshot.v1".into(),
         channel: 1,
     });
-    let mut viewer = rig.open(&stream).await;
+    let mut viewer = rig.guest(&stream).await;
     let video = rig.fake.videos()[0].clone();
     let messages = rig.fake.messages()[0].clone();
     video.status.send(Status::Live { epoch: 1 }).unwrap();
@@ -463,6 +454,10 @@ async fn secondary_snapshot_overlay_indexes_pictures_without_stalling_video() {
     video.units.send(unit(1, Some(1_000), 42)).await.unwrap();
     let shown = frame(&mut viewer).await;
     assert_eq!(luma(&shown), 42);
+    assert_eq!(
+        rig.sources.open_picture(&stream).flatten().unwrap().data()[0],
+        42
+    );
     assert!(rig.sources.entity_snapshot(&stream, "track-9").is_none());
 
     // When a snapshot arrives on the secondary topic, it is indexed and viewers get SnapshotRev.
@@ -485,13 +480,15 @@ async fn secondary_snapshot_overlay_indexes_pictures_without_stalling_video() {
             break;
         }
     }
+    // The Owner's new connection has not published any pictures yet.
+    let owner = rig.open(&stream).await;
     let image = rig
         .sources
         .entity_snapshot(&stream, "track-9")
         .expect("snapshot indexed");
     assert_eq!(image.data.as_ref(), b"hello");
 
-    drop(viewer);
+    drop((owner, viewer));
     rig.sources.shutdown(Duration::from_secs(3)).await;
     assert!(messages.closed.load(Ordering::Acquire));
 }

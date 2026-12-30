@@ -153,12 +153,27 @@ fn a_decoder_panic_fails_the_frames_of_its_span_and_the_worker_recovers() {
     let mut session = fx.session();
     session.want(want(0, 9, 0, Forward));
     fx.drain();
-    let sent = deliveries(&mut session);
-    assert_eq!(
-        sent,
-        (0..10).map(|id| (id, id >= 5)).collect::<Vec<_>>(),
-        "frames before the panic arrive, the rest of that span fail"
-    );
+    for id in 0..10 {
+        match poll_now(session.next_delivery()) {
+            Some(Some(Delivery::Frame(frame))) if id < 5 => assert_eq!(frame.id().sequence_id, id),
+            Some(Some(Delivery::Failure(failure))) if id >= 5 => {
+                assert_eq!(failure.sequence_id, id);
+                assert_eq!(failure.error.code, ErrorCode::DecodeFailed);
+                assert_eq!(
+                    failure.error.location,
+                    Some(HostPath::new("video.mp4").into())
+                );
+                // The viewer already prefixes the cause with the frame number.
+                let reason = failure.error.reason;
+                assert!(
+                    !reason.is_empty()
+                        && !reason.to_lowercase().starts_with(&format!("frame {id}")),
+                    "{reason}"
+                );
+            }
+            other => panic!("unexpected delivery for frame {id}: {other:?}"),
+        }
+    }
 
     session.want(want(50, 3, 0, Forward));
     fx.drain();
@@ -319,33 +334,4 @@ fn a_decoder_that_cannot_open_ends_every_session_once_instead_of_failing_frame_b
         crate::worker::Step::Idle,
         "the source stops decoding"
     );
-}
-
-#[test]
-fn errors_playback_raises_name_the_file_and_only_the_cause() {
-    let mut fx = Fixture::new(120, 10, 40);
-    *crate::lock(&fx.log.panic_at) = Some(5);
-    let mut session = fx.session();
-    session.want(want(0, 9, 0, Forward));
-    fx.drain();
-
-    let mut failures = Vec::new();
-    while let Some(Some(delivery)) = poll_now(session.next_delivery()) {
-        if let Delivery::Failure(failure) = delivery {
-            failures.push(failure);
-        }
-    }
-    assert!(!failures.is_empty());
-    for failure in failures {
-        assert_eq!(
-            failure.error.location,
-            Some(HostPath::new("video.mp4").into()),
-            "the file, not a subsystem"
-        );
-        assert!(
-            !failure.error.reason.contains("rame"),
-            "{}",
-            failure.error.reason
-        );
-    }
 }

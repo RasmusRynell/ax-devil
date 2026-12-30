@@ -128,6 +128,43 @@ describe("Table", () => {
     expect(screen.queryByText("Copied")).toBeNull();
   });
 
+  it("ignores late clipboard writes after a newer copy or after closing the table", async () => {
+    const writes: { text: string; finish: () => void; refuse: () => void }[] = [];
+    const writeText = (text: string) =>
+      new Promise<void>((finish, refuse) => {
+        writes.push({ text, finish, refuse });
+      });
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const fallback = vi.fn(() => true);
+    Object.defineProperty(document, "execCommand", { value: fallback, configurable: true });
+    try {
+      const { unmount } = render(table("objects", 1));
+      render(table("events", 2, [rowAt(1), rowAt(2)]));
+      const buttons = screen.getAllByTitle("Copy row");
+      for (const button of buttons) fireEvent.click(button);
+      await act(async () => writes[2].finish());
+      expect(writes[2].text).toContain("row-2");
+      await act(async () => {
+        writes[0].refuse();
+        writes[1].finish();
+      });
+      expect(fallback).not.toHaveBeenCalled();
+      expect(screen.getByText("Copied").closest('[role="option"]')?.textContent).toContain("row-2");
+
+      fireEvent.click(buttons[0]);
+      unmount();
+      await act(async () => writes[3].refuse());
+      expect(fallback).not.toHaveBeenCalled();
+
+      fireEvent.click(buttons[1]);
+      await act(async () => writes[4].refuse());
+      expect(fallback).toHaveBeenCalledExactlyOnceWith("copy");
+      expect(screen.getByText("Copied").closest('[role="option"]')?.textContent).toContain("row-1");
+    } finally {
+      Reflect.deleteProperty(document, "execCommand");
+    }
+  });
+
   it("keeps the width the user gave a column when the table is drawn again", () => {
     const width = () =>
       Number(screen.getByRole("separator", { name: "Resize ID" }).getAttribute("aria-valuenow"));

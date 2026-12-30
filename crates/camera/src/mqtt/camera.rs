@@ -77,14 +77,9 @@ impl Device {
             .map(drop)
     }
 
-    /// The camera's MQTT client: its `status` (state) and `config`, as `getClientStatus` answers.
+    /// The raw `getClientStatus` data. The lease decides whether it can be restored.
     pub(crate) async fn mqtt_client_state(&self) -> Result<Value, CameraError> {
-        let state = self.mqtt_client("getClientStatus", None).await?;
-        if state.is_object() {
-            Ok(state)
-        } else {
-            Err(malformed("the camera gave no MQTT client state"))
-        }
+        self.mqtt_client("getClientStatus", None).await
     }
 
     /// Sets the camera's MQTT client configuration (a `config` as `getClientStatus` gives it, or a new one).

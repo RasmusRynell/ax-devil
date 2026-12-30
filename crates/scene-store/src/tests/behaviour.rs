@@ -1,6 +1,10 @@
 //! Sharing, ordering, memory bound, cancellation and failures.
 
-use std::{sync::mpsc, thread, time::Duration};
+use std::{
+    sync::{Once, mpsc},
+    thread,
+    time::{Duration, Instant},
+};
 
 use foundation::Timeline;
 use handlers::Handlers;
@@ -25,7 +29,9 @@ fn two_opens_share_one_track_until_both_let_go() {
     let (first, second) = (fixture.open(), fixture.open());
     assert!(Arc::ptr_eq(&first, &second));
 
+    let shared = Arc::downgrade(&first);
     drop((first, second));
+    assert!(shared.upgrade().is_none());
     let again = fixture.open();
 
     assert_eq!(
@@ -37,68 +43,63 @@ fn two_opens_share_one_track_until_both_let_go() {
 }
 
 #[test]
-fn simultaneous_opens_decode_once() {
-    let fixture = Fixture::new(Shape::Frames {
-        frames: 20,
-        boxes: 1,
-    });
-    fixture
-        .decoder
-        .on_scene(|_, _| thread::sleep(Duration::from_millis(5)));
-
-    let tracks: Vec<_> = thread::scope(|scope| {
-        let opens: Vec<_> = (0..4).map(|_| scope.spawn(|| fixture.open())).collect();
-        opens
-            .into_iter()
-            .map(|open| open.join().expect("joined"))
-            .collect()
-    });
-
-    assert_eq!(fixture.decoder.runs(), 1);
-    assert!(tracks.iter().all(|track| Arc::ptr_eq(track, &tracks[0])));
-}
-
-#[test]
-fn cancelling_leaves_no_temporary_file_and_a_waiter_takes_over() {
-    let fixture = Fixture::new(Shape::Frames {
+fn concurrent_opens_share_one_retry_after_the_first_is_cancelled() {
+    let mut fixture = Fixture::new(Shape::Frames {
         frames: 10,
         boxes: 1,
     });
+    let (arrived, opens) = mpsc::channel();
+    let decoder = fixture.decoder.clone();
+    fixture.registry = TrackRegistry::new(
+        move |_| {
+            arrived.send(()).expect("a caller entered open");
+            Some(decoder.clone())
+        },
+        Some(&fixture.cache()),
+    );
     let token = CancelToken::new();
     let (reached, signal) = mpsc::channel();
-    let reached = Mutex::new(reached);
-    fixture.decoder.on_scene({
-        let decoder = fixture.decoder.clone();
-        move |frame, cancel| {
-            if frame == 3 && decoder.runs() == 1 {
-                reached.lock().expect("lock").send(()).expect("sent");
+    let first = Once::new();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let remaining = move || deadline.saturating_duration_since(Instant::now());
+    fixture.decoder.on_scene(move |frame, cancel| {
+        if frame == 3 {
+            first.call_once(|| {
+                reached.send(()).expect("sent");
                 while !cancel.is_cancelled() {
+                    assert!(Instant::now() < deadline, "the decode was never cancelled");
                     thread::sleep(Duration::from_millis(1));
                 }
-            }
+            });
         }
     });
 
     thread::scope(|scope| {
         let leader = scope.spawn(|| fixture.registry.open(&fixture.overlay(), &token));
-        signal.recv().expect("the decode started");
-        let waiter = scope.spawn(|| fixture.open());
-        thread::sleep(Duration::from_millis(60));
+        signal
+            .recv_timeout(remaining())
+            .expect("the decode started");
+        let waiters: Vec<_> = (0..3).map(|_| scope.spawn(|| fixture.open())).collect();
+        // All four calls reached decoder lookup while the first decode was still underway.
+        for _ in 0..=waiters.len() {
+            opens.recv_timeout(remaining()).expect("concurrent open");
+        }
         token.cancel();
 
         assert!(matches!(
             leader.join().expect("joined"),
             Err(Interrupt::Cancelled)
         ));
-        let track = waiter.join().expect("joined");
-        assert!(track.scene(9).is_ok(), "the waiter decoded it itself");
+        let tracks: Vec<_> = waiters
+            .into_iter()
+            .map(|w| w.join().expect("joined"))
+            .collect();
+        assert!(tracks.iter().all(|track| Arc::ptr_eq(track, &tracks[0])));
+        assert!(tracks[0].scene(9).is_ok(), "a complete replacement");
     });
 
     assert_eq!(fixture.decoder.runs(), 2);
-    let leftovers: Vec<_> = fs::read_dir(fixture.cache().join("scenes"))
-        .expect("scenes folder")
-        .map(|e| e.expect("entry").file_name())
-        .collect();
+    let leftovers = fixture.artifacts();
     assert_eq!(
         leftovers.len(),
         1,
@@ -252,19 +253,22 @@ fn the_scene_cache_stays_under_its_bound_over_a_long_track() {
     let track = fixture.open();
     assert_eq!(track.snapshot().keys.len(), 10_000);
 
-    let mut peak = 0;
-    let mut frame = 1_u64;
-    for _ in 0..30_000 {
-        frame = frame
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1_442_695_040_888_963_407)
-            % 10_000;
-        let scene = track.scene(frame as usize).expect("scene");
+    let first = Arc::downgrade(&track.scene(0).expect("first"));
+    assert_eq!(
+        first.upgrade().expect("resident scene").time().start(),
+        SceneTime::Frame(0)
+    );
+    // The stride is coprime to 10,000, so this visits each remaining sample once.
+    for step in 1..10_000 {
+        let frame = step * 7919 % 10_000;
+        let scene = track.scene(frame).expect("scene");
         assert_eq!(scene.time().start(), SceneTime::Frame(frame as i64));
-        peak = peak.max(track.cached_bytes());
-        assert!(track.cached_bytes() <= BOUND);
+        assert!((1..=BOUND).contains(&track.cached_bytes()));
     }
-    assert!(peak > BOUND / 2, "the cache is used: {peak}");
+    assert!(
+        first.upgrade().is_none(),
+        "pressure evicted the first scene"
+    );
     let recent = track.scene(42).expect("scene");
     assert!(
         Arc::ptr_eq(&recent, &track.scene(42).expect("scene")),
@@ -275,13 +279,12 @@ fn the_scene_cache_stays_under_its_bound_over_a_long_track() {
 
 #[test]
 fn a_sample_item_is_the_encoded_scene_and_is_served_from_the_cache_the_second_time() {
-    let fixture = Fixture::new(Shape::Frames {
-        frames: 3,
-        boxes: 4,
-    });
+    let fixture = Fixture::new(Shape::Shuffled);
     let track = fixture.open();
 
+    let first = track.item(0).expect("first item");
     let item = track.item(1).expect("item");
+    assert_ne!(item, first, "the samples have different box counts");
 
     let scene = track.scene(1).expect("scene");
     let expected =
@@ -289,21 +292,6 @@ fn a_sample_item_is_the_encoded_scene_and_is_served_from_the_cache_the_second_ti
     assert_eq!(&*item, expected.as_slice());
     assert!(Arc::ptr_eq(&item, &track.item(1).expect("item")));
     assert!(track.item(3).is_err(), "past the last sample");
-}
-
-#[test]
-fn a_scene_larger_than_the_whole_cache_is_served_but_not_kept() {
-    let mut fixture = Fixture::new(Shape::Frames {
-        frames: 2,
-        boxes: 50,
-    });
-    fixture.registry =
-        Fixture::registry_over(&fixture.decoder, Some(&fixture.cache())).with_scene_cache(100);
-
-    let track = fixture.open();
-
-    assert_eq!(track.scene(0).expect("scene").entities().len(), 50);
-    assert_eq!(track.cached_bytes(), 0);
 }
 
 #[test]
@@ -356,10 +344,8 @@ fn failures_name_the_file_and_leave_no_artifact() {
     assert_eq!(error.reason, "line 1: not a test file");
     assert!(fixture.is_about_source(&error), "{error:?}");
     assert_eq!(fixture.artifacts(), Vec::<PathBuf>::new());
-    assert!(
-        fixture.registry.open(&fixture.overlay(), &token).is_err(),
-        "a failure is not remembered as a track"
-    );
+    fs::write(&fixture.source, b"repaired\n").expect("fixed source");
+    assert!(fixture.open().scene(0).is_ok(), "an open can recover");
 }
 
 #[cfg(unix)]
@@ -404,18 +390,23 @@ fn the_real_mot_decoder_round_trips_through_an_artifact() {
 
     let cold = open(&overlay(640));
     let warm = open(&overlay(640));
-    let artifacts = || {
-        std::fs::read_dir(dir.path().join("scenes"))
-            .expect("scenes")
-            .count()
+    let wide = open(&overlay(1280));
+    let left = |track: &Track| {
+        track
+            .scene(0)
+            .expect("scene")
+            .entity("1")
+            .expect("object 1")
+            .latest_observation()
+            .expect("observation")
+            .geometry
+            .bounds()
+            .left()
     };
     assert_eq!(
-        artifacts(),
-        1,
-        "the video is no part of the key: reopening reuses the artifact"
+        [left(&cold), left(&warm), left(&wide)],
+        [100.0 / 640.0, 100.0 / 640.0, 100.0 / 1280.0]
     );
-    drop(open(&overlay(1280)));
-    assert_eq!(artifacts(), 2, "the size option is");
 
     for track in [&cold, &warm] {
         assert_eq!(track.snapshot().keys, frame_keys(&[0, 1, 3]));

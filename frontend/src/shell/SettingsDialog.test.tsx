@@ -1,362 +1,302 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { useState } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { AccessContext } from "../client/access";
 import { DEFAULT_SETTINGS, FakeSettings } from "../client/fakeSettings";
+import { PathPickerProvider } from "../client/pickPath";
 import type { SettingsApi } from "../client/settings";
+import type { SettingsState } from "../generated/api";
+import { pickOption } from "../kit/dropdownTest";
 import { SettingsDialog } from "./SettingsDialog";
 
-const row = vi.hoisted(() => (key: string, kind: object, over: object) => ({
-  key,
-  kind,
-  label: key,
-  description: null,
-  page: "General",
-  section: "Appearance",
-  live: true,
-  env: false,
-  secret: false,
-  scope: "global",
-  ...over,
-}));
-
-// A table with every kind of setting, so the dialog is checked against what it is built from, not today's rows.
-vi.mock(import("../generated/settings"), async (original) => ({
-  ...(await original()),
-  SETTINGS: [
-    row(
-      "t.flag",
-      { type: "bool", default: false },
-      { label: "Flag", description: "Flags it.", scope: "user" },
-    ),
-    row("t.hidden", { type: "bool", default: false }, { page: null }),
-    row(
-      "t.size",
-      { type: "auto_or_whole" },
-      { label: "Size", page: "Network", section: "Memory", live: false, scope: "global" },
-    ),
-    row(
-      "t.mode",
-      {
-        type: "choice",
-        options: [
-          ["https", "HTTPS"],
-          ["http", "HTTP"],
-        ],
-        default: "https",
-        toggle: true,
-      },
-      { label: "Mode", page: "Network", section: "Memory", scope: "global" },
-    ),
-    row(
-      "t.port",
-      { type: "whole" },
-      { label: "Port", page: "Network", section: "Memory", env: true, scope: "global" },
-    ),
-    row(
-      "t.dir",
-      { type: "folder" },
-      { label: "Dir", page: "Network", section: "Folders", live: false, scope: "global" },
-    ),
-    row(
-      "scan.logins",
-      { type: "records", fields: ["user", "password"], default: [] },
-      {
-        label: "Logins",
-        page: "Network",
-        section: "Sign-in",
-        env: true,
-        secret: true,
-        scope: "global",
-      },
-    ),
-    row(
-      "t.decoder",
-      { type: "decoder", default: "A" },
-      { label: "Decoder", page: "Network", section: "Credentials", scope: "global" },
-    ),
-    row(
-      "t.token",
-      { type: "text", default: "" },
-      {
-        label: "Token",
-        page: "Network",
-        section: "Credentials",
-        env: true,
-        secret: true,
-        scope: "global",
-      },
-    ),
-  ] as never,
-}));
-
-beforeAll(() => {
-  HTMLDialogElement.prototype.showModal = function showModal() {
-    this.setAttribute("open", "");
-  };
+beforeEach(() => {
+  const decoder = (handler: string, display_name: string, live: boolean) => ({
+    handler,
+    display_name,
+    extensions: [],
+    options: [],
+    live,
+  });
+  vi.stubGlobal("fetch", async () =>
+    Response.json({
+      decoders: [decoder("ADF_V1_FRAME", "ADF v1 frame", true), decoder("MOT", "MOT", false)],
+      resolvers: [],
+    }),
+  );
 });
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
-afterAll(() => vi.restoreAllMocks());
 
-describe("settings dialog", () => {
-  it("is built from the table: pages, sections, a control per kind, masked secrets, restart marker", () => {
-    const save = vi.fn(async () => null);
-    const values = {
-      "t.flag": false,
-      "t.hidden": true,
-      "t.size": "auto",
-      "t.mode": "https",
-      "t.port": 554,
-      "t.dir": "",
-      "t.token": { state: "literal" },
-      "scan.logins": [],
-    };
-    const state = { ...DEFAULT_SETTINGS, values } as never;
-    render(
-      <AccessContext.Provider value={{ owner: true }}>
-        <FakeSettings state={state} apply={save}>
-          <SettingsDialog onClose={() => {}} onRestartNeeded={() => {}} />
-        </FakeSettings>
-      </AccessContext.Provider>,
-    );
-    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-      "General",
-      "Network",
-    ]);
-    expect(screen.getByRole("heading", { name: "Appearance" })).toBeTruthy();
-    expect(screen.getByLabelText("Flag").closest("[title]")?.getAttribute("title")).toBe(
-      "Flags it.",
-    );
-    expect(screen.queryByText("t.hidden")).toBeNull();
+function openSettings({
+  owner = true,
+  values = {},
+  file,
+}: {
+  owner?: boolean;
+  values?: Partial<SettingsState["values"]>;
+  file?: SettingsState["file"];
+} = {}) {
+  const apply = vi.fn<SettingsApi["apply"]>().mockResolvedValue(null);
+  const restart = vi.fn();
+  const state = { ...DEFAULT_SETTINGS, file, values: { ...DEFAULT_SETTINGS.values, ...values } };
+  function Host() {
+    const [open, setOpen] = useState(true);
+    return open && <SettingsDialog onClose={() => setOpen(false)} onRestartNeeded={restart} />;
+  }
+  render(
+    <AccessContext value={{ owner }}>
+      <FakeSettings state={state} apply={apply}>
+        <PathPickerProvider>
+          <Host />
+        </PathPickerProvider>
+      </FakeSettings>
+    </AccessContext>,
+  );
+  return { apply, restart };
+}
 
-    fireEvent.click(screen.getByRole("tab", { name: "Network" }));
-    const token = screen.getByLabelText("Token") as HTMLInputElement;
-    // A control's tooltip is its description, else its key.
-    expect(token.closest("[title]")?.getAttribute("title")).toBe("t.token");
-    expect(token.type).toBe("password");
-    expect([token.value, token.placeholder]).toEqual(["", "••••••••"]);
-    const warning = screen.getByText(/^Saved as plain text/);
-    expect(warning.textContent).toBe(
-      "Saved as plain text. Use $VARIABLE to read it from the environment.",
-    );
-    expect(token.getAttribute("aria-describedby")).toBe(warning.id);
-    fireEvent.change(token, { target: { value: "$TOKEN" } });
-    expect(token.type).toBe("text");
-    expect(screen.queryByText(/^Saved as plain text/)).toBeNull();
-    expect(token.getAttribute("aria-describedby")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Choose Dir" })).toBeNull();
-    expect(
-      within(screen.getByRole("tabpanel")).getAllByTitle("Applies after a restart"),
-    ).toHaveLength(2);
-    fireEvent.change(screen.getByLabelText("Size"), { target: { value: "512" } });
-    fireEvent.click(
-      within(screen.getByRole("radiogroup", { name: "Mode" })).getByLabelText("HTTP"),
-    );
-    fireEvent.change(screen.getByLabelText("Port"), { target: { value: "$PORT" } });
-    fireEvent.change(screen.getByLabelText("Dir"), { target: { value: "/data/cache" } });
+// The other pages stay mounted, including fields with the same label.
+function page(name: string) {
+  fireEvent.click(screen.getByRole("tab", { name }));
+  return within(screen.getByRole("tabpanel", { name }));
+}
 
-    fireEvent.click(screen.getByRole("button", { name: "OK" }));
-    // Only what the dialog changed is sent: the flag it left alone is not.
-    expect(save).toHaveBeenCalledWith({
-      set: {
-        "t.mode": "http",
-        "t.size": 512,
-        "t.port": "$PORT",
-        "t.dir": "/data/cache",
-        "t.token": "$TOKEN",
-      },
+const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+async function save() {
+  click("OK");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+}
+
+it("keeps server settings and credentials out of the dialog opened through a join link", () => {
+  openSettings({ owner: false });
+  expect(screen.getByRole("combobox", { name: "Theme" })).toBeTruthy();
+  expect(screen.queryByRole("tab", { name: "Stream defaults" })).toBeNull();
+  expect(screen.queryByLabelText("Broker password")).toBeNull();
+  expect(screen.queryByLabelText("Cache folder")).toBeNull();
+});
+
+it("shows the configuration file and version when the Owner has them", () => {
+  openSettings({ file: { path: "/home/me/settings.json", version: 3 } });
+  const advanced = page("Advanced");
+  expect(advanced.getByText("/home/me/settings.json")).toBeTruthy();
+  expect(advanced.getByText("3")).toBeTruthy();
+});
+
+it("shows saved password references and warns when replacing them with plain text", () => {
+  openSettings();
+  for (const [tab, label, reference] of [
+    ["Stream defaults", "Password", "$AX_DEVIL_TARGET_PASS"],
+    ["Analytics", "Broker password", "$AX_DEVIL_MQTT_BROKER_PASS"],
+  ]) {
+    const panel = page(tab);
+    const password = panel.getByLabelText(label) as HTMLInputElement;
+    expect(password.value).toBe(reference);
+    expect(password.type).toBe("text");
+    expect(panel.queryByText(/^Saved as plain text/)).toBeNull();
+    fireEvent.change(password, { target: { value: "replacement" } });
+    expect(password.type).toBe("password");
+    expect(password.getAttribute("aria-describedby")).toBe(
+      panel.getByText(/^Saved as plain text/).id,
+    );
+  }
+});
+
+it("masks a saved literal and sends only the edited protocol, port and password references", async () => {
+  const { apply } = openSettings({ values: { "camera.password": { state: "literal" } } });
+  const panel = page("Stream defaults");
+  const password = panel.getByLabelText("Password") as HTMLInputElement;
+  expect(password.type).toBe("password");
+  expect(password.value).toBe("");
+  expect(password.placeholder).toMatch(/^•+$/);
+  expect(panel.getByText(/^Saved as plain text/)).toBeTruthy();
+  fireEvent.change(password, { target: { value: "$CAM_PASSWORD" } });
+  expect(password.type).toBe("text");
+  expect(password.getAttribute("aria-describedby")).toBeNull();
+  expect(panel.queryByText(/^Saved as plain text/)).toBeNull();
+  fireEvent.click(panel.getByRole("radio", { name: "HTTP" }));
+  fireEvent.change(panel.getByLabelText("RTSP port"), { target: { value: "$PORT" } });
+  await save();
+  expect(apply).toHaveBeenCalledExactlyOnceWith({
+    set: {
+      "camera.protocol": "http",
+      "camera.rtsp_port": "$PORT",
+      "camera.password": "$CAM_PASSWORD",
+    },
+  });
+});
+
+it("returns to the refused field and keeps edits from other pages for the corrected save", async () => {
+  const { apply } = openSettings();
+  apply.mockResolvedValueOnce({
+    code: "InvalidRequest",
+    params: {},
+    location: "camera.rtsp_port",
+    reason: "Port out of range",
+  });
+  const port = page("Stream defaults").getByLabelText("RTSP port");
+  fireEvent.change(port, { target: { value: "70000" } });
+  fireEvent.click(page("General").getByLabelText("Show lane names"));
+  click("OK");
+  const panel = within(await screen.findByRole("tabpanel", { name: "Stream defaults" }));
+  expect(panel.getByRole("alert").textContent).toBe("Port out of range");
+  const edit = panel.getByLabelText("RTSP port");
+  expect(edit).toHaveProperty("value", "70000");
+  fireEvent.change(edit, { target: { value: "08554" } });
+  await save();
+  expect(apply).toHaveBeenLastCalledWith({
+    set: { "camera.rtsp_port": 8554, "overlays.lane_names": false },
+  });
+});
+
+it("offers only live decoders and lets the Owner save a custom decoder", async () => {
+  const { apply } = openSettings();
+  const field = page("Stream defaults").getByLabelText("RTSP decoder") as HTMLInputElement;
+  await waitFor(() => expect(field.list?.options).toHaveLength(1));
+  expect(field.list?.options[0]).toMatchObject({ value: "ADF_V1_FRAME", label: "ADF v1 frame" });
+  fireEvent.change(field, { target: { value: "MY_PLUGIN_DECODER" } });
+  await save();
+  expect(apply).toHaveBeenCalledExactlyOnceWith({
+    set: { "camera.rtsp_handler": "MY_PLUGIN_DECODER" },
+  });
+});
+
+it("stages the chosen cache folder and requests a restart on save", async () => {
+  vi.stubGlobal("axDevilWindow", { pickFolder: async () => "/mnt/cache" });
+  const { apply, restart } = openSettings();
+  const storage = page("Storage");
+  click("Choose Cache folder");
+  await waitFor(() =>
+    expect(storage.getByLabelText("Cache folder")).toHaveProperty("value", "/mnt/cache"),
+  );
+  expect(apply).not.toHaveBeenCalled();
+  expect(restart).not.toHaveBeenCalled();
+  await save();
+  expect(apply).toHaveBeenCalledExactlyOnceWith({ set: { "storage.cache_dir": "/mnt/cache" } });
+  expect(restart).toHaveBeenCalledOnce();
+});
+
+describe("video cache", () => {
+  function manual() {
+    const { apply } = openSettings({ values: { "playback.video_cache": 1537 } });
+    page("Playback");
+    return apply;
+  }
+  const allowance = () => screen.getByRole("spinbutton", { name: "Total allowance (GiB)" });
+  const mode = () => screen.getByRole("combobox", { name: "Video cache" });
+
+  it("preserves the exact MiB behind rounded Manual text across Auto and a page switch", async () => {
+    const apply = manual();
+    expect(allowance()).toHaveProperty("value", "1.50");
+    pickOption(mode(), "Auto");
+    expect(screen.queryByRole("spinbutton")).toBeNull();
+    page("General");
+    page("Playback");
+    expect(mode()).toHaveProperty("value", "Auto");
+    pickOption(mode(), "Manual");
+    expect(allowance()).toHaveProperty("value", "1.50");
+    await save();
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it("increases a manual allowance by a quarter GiB", async () => {
+    const apply = manual();
+    fireEvent.keyDown(allowance(), { key: "ArrowUp" });
+    expect(allowance()).toHaveProperty("value", "1.75");
+    await save();
+    expect(apply).toHaveBeenCalledExactlyOnceWith({ set: { "playback.video_cache": 1792 } });
+  });
+
+  it("rounds a typed GiB allowance to the nearest MiB", async () => {
+    const apply = manual();
+    fireEvent.change(allowance(), { target: { value: "1.51" } });
+    await save();
+    expect(apply).toHaveBeenCalledExactlyOnceWith({ set: { "playback.video_cache": 1546 } });
+  });
+});
+
+describe("scan logins", () => {
+  const logins = [{ id: "a1", user: "root", password: { state: "literal" as const } }];
+  const values = { "scan.logins": logins };
+
+  it("stages new logins without replacing saved passwords", async () => {
+    const { apply } = openSettings({ values });
+    const panel = page("Network scan");
+    click("Add login");
+    fireEvent.change(panel.getAllByLabelText("Username")[1], { target: { value: " ops " } });
+    fireEvent.change(panel.getAllByLabelText("Password")[1], { target: { value: "$OPS" } });
+    expect(apply).not.toHaveBeenCalled();
+    await save();
+    expect(apply).toHaveBeenCalledExactlyOnceWith({
+      set: { "scan.logins": [...logins, { user: "ops", password: "$OPS" }] },
     });
   });
 
-  it("offers the installed live decoders for a decoder row and saves any text typed there", async () => {
-    const decoder = (handler: string, display_name: string, live: boolean) => ({
-      handler,
-      display_name,
-      extensions: [],
-      options: [],
-      live,
-    });
-    vi.stubGlobal("fetch", async () => ({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        decoders: [decoder("ADF_V1_FRAME", "ADF v1 frame", true), decoder("MOT", "MOT", false)],
-        resolvers: [],
+  it("discards login removal on Cancel", () => {
+    const { apply } = openSettings({ values });
+    page("Network scan");
+    click("Remove login");
+    click("Cancel");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(apply).not.toHaveBeenCalled();
+  });
+});
+
+describe("keyboard shortcuts", () => {
+  function openWithPendingSave() {
+    const { apply } = openSettings();
+    let resolve!: (value: null) => void;
+    apply.mockReturnValueOnce(
+      new Promise<null>((done) => {
+        resolve = done;
       }),
-    }));
-    const save = vi.fn(async () => null);
-    render(
-      <AccessContext.Provider value={{ owner: true }}>
-        <FakeSettings
-          state={
-            {
-              ...DEFAULT_SETTINGS,
-              values: { ...DEFAULT_SETTINGS.values, "t.decoder": "A" },
-            } as never
-          }
-          apply={save}
-        >
-          <SettingsDialog onClose={() => {}} onRestartNeeded={() => {}} />
-        </FakeSettings>
-      </AccessContext.Provider>,
     );
-    fireEvent.click(screen.getByRole("tab", { name: "Network" }));
-    const field = screen.getByLabelText("Decoder") as HTMLInputElement;
-    await waitFor(() => expect(field.list?.options).toHaveLength(1));
-    expect(field.list?.options[0]).toMatchObject({ value: "ADF_V1_FRAME", label: "ADF v1 frame" });
-    fireEvent.change(field, { target: { value: "MY_PLUGIN_DECODER" } });
-    fireEvent.click(screen.getByRole("button", { name: "OK" }));
-    expect(save).toHaveBeenCalledWith({ set: { "t.decoder": "MY_PLUGIN_DECODER" } });
-  });
+    return { apply, finish: () => act(async () => resolve(null)) };
+  }
 
-  it("offers a page that holds only a join link the Device rows alone", () => {
-    render(
-      <FakeSettings>
-        <SettingsDialog onClose={() => {}} onRestartNeeded={() => {}} />
-      </FakeSettings>,
-    );
-    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["General"]);
-  });
+  function saveShortcut() {
+    click("Keyboard shortcuts");
+    const editor = screen.getByRole("dialog", { name: "Keyboard Shortcuts" });
+    fireEvent.click(within(editor).getByRole("button", { name: "Clear Exit" }));
+    fireEvent.click(within(editor).getByRole("button", { name: "OK" }));
+    return editor;
+  }
 
-  it("names the config file and its version on an Advanced page, for a backend that tells them", () => {
-    render(
-      <FakeSettings
-        state={{ ...DEFAULT_SETTINGS, file: { path: "/home/me/settings.json", version: 3 } }}
-      >
-        <SettingsDialog onClose={() => {}} onRestartNeeded={() => {}} />
-      </FakeSettings>,
-    );
-    fireEvent.click(screen.getByRole("tab", { name: "Advanced" }));
-    expect(screen.getByText("/home/me/settings.json")).toBeTruthy();
-    expect(screen.getByText("3")).toBeTruthy();
-  });
-
-  it("fills a folder field from the native folder dialog", async () => {
-    const pickFolder = vi.fn(() => Promise.resolve("/mnt/cache"));
-    window.axDevilWindow = { pickFolder } as never;
-    const save = vi.fn(async () => null);
-    const values = { ...DEFAULT_SETTINGS.values, "t.dir": "" };
-    render(
-      <AccessContext.Provider value={{ owner: true }}>
-        <FakeSettings state={{ ...DEFAULT_SETTINGS, values } as never} apply={save}>
-          <SettingsDialog onClose={() => {}} onRestartNeeded={() => {}} />
-        </FakeSettings>
-      </AccessContext.Provider>,
-    );
-    fireEvent.click(screen.getByRole("tab", { name: "Network" }));
-    fireEvent.click(screen.getByRole("button", { name: "Choose Dir" }));
-    expect(pickFolder).toHaveBeenCalledWith("Dir");
+  it("saves shortcuts separately and sends only the staged setting on OK", async () => {
+    const { apply } = openSettings();
+    fireEvent.click(screen.getByLabelText("Show lane names"));
+    saveShortcut();
     await waitFor(() =>
-      expect((screen.getByLabelText("Dir") as HTMLInputElement).value).toBe("/mnt/cache"),
+      expect(screen.queryByRole("dialog", { name: "Keyboard Shortcuts" })).toBeNull(),
     );
-    delete window.axDevilWindow;
+    expect(apply).toHaveBeenCalledExactlyOnceWith({ shortcutsSet: { exit: null } });
+    await save();
+    expect(apply).toHaveBeenLastCalledWith({ set: { "overlays.lane_names": false } });
   });
 
-  describe("scan logins", () => {
-    const logins = [{ id: "a1", user: "root", password: { state: "literal" } }];
-    const open = (save: () => Promise<null>, onClose = () => {}) => {
-      const values = { ...DEFAULT_SETTINGS.values, "scan.logins": logins };
-      render(
-        <AccessContext.Provider value={{ owner: true }}>
-          <FakeSettings state={{ ...DEFAULT_SETTINGS, values } as never} apply={save}>
-            <SettingsDialog onClose={onClose} onRestartNeeded={() => {}} />
-          </FakeSettings>
-        </AccessContext.Provider>,
-      );
-      fireEvent.click(screen.getByRole("tab", { name: "Network" }));
-    };
-
-    it("are staged in the dialog and saved with it on OK", () => {
-      const save = vi.fn(async () => null);
-      open(save);
-      fireEvent.click(screen.getByText("Add login"));
-      fireEvent.change(screen.getAllByLabelText("Username")[1]!, { target: { value: " ops " } });
-      fireEvent.change(screen.getAllByLabelText("Password")[1]!, { target: { value: "$OPS" } });
-      expect(save).not.toHaveBeenCalled();
-
-      fireEvent.click(screen.getByRole("button", { name: "OK" }));
-      expect(save).toHaveBeenCalledWith({
-        set: { "scan.logins": [...logins, { user: "ops", password: "$OPS" }] },
-      });
-    });
-
-    it("are discarded on Cancel", () => {
-      const save = vi.fn(async () => null);
-      const onClose = vi.fn();
-      open(save, onClose);
-      fireEvent.click(screen.getByLabelText("Remove login"));
-      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-      expect(onClose).toHaveBeenCalled();
-      expect(save).not.toHaveBeenCalled();
-    });
+  it("keeps the editor open while saving and preserves its write when Settings is cancelled", async () => {
+    const { apply, finish } = openWithPendingSave();
+    const editor = saveShortcut();
+    fireEvent.click(within(editor).getByRole("button", { name: "Cancel" }));
+    fireEvent(editor, new Event("cancel", { cancelable: true }));
+    expect(screen.getByRole("dialog", { name: "Keyboard Shortcuts" })).toBe(editor);
+    await finish();
+    expect(screen.queryByRole("dialog", { name: "Keyboard Shortcuts" })).toBeNull();
+    click("Cancel");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(apply).toHaveBeenCalledExactlyOnceWith({ shortcutsSet: { exit: null } });
   });
 
-  describe("keyboard shortcuts", () => {
-    /** Settings over `apply`, which answers once `until` settles. */
-    const open = (apply: SettingsApi["apply"], onClose = vi.fn()) =>
-      render(
-        <AccessContext.Provider value={{ owner: true }}>
-          <FakeSettings apply={apply}>
-            <SettingsDialog onClose={onClose} onRestartNeeded={() => {}} />
-          </FakeSettings>
-        </AccessContext.Provider>,
-      );
-    const clearExit = () => {
-      fireEvent.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
-      fireEvent.click(screen.getByRole("button", { name: "Clear Exit" }));
-      return screen.getByRole("dialog", { name: "Keyboard Shortcuts" });
-    };
-
-    it("are stored by their editor alone, and Settings then sends only what was staged in it", async () => {
-      const save = vi.fn(async () => null);
-      const onClose = vi.fn();
-      open(save, onClose);
-      fireEvent.click(screen.getByLabelText("Flag"));
-      fireEvent.click(within(clearExit()).getByRole("button", { name: "OK" }));
-      await act(async () => {});
-      expect(save).toHaveBeenCalledTimes(1);
-      expect(save).toHaveBeenLastCalledWith({ shortcutsSet: { exit: null } });
-      expect(screen.queryByRole("dialog", { name: "Keyboard Shortcuts" })).toBeNull();
-
-      fireEvent.click(screen.getByRole("button", { name: "OK" }));
-      expect(save).toHaveBeenLastCalledWith({ set: { "t.flag": true } });
-    });
-
-    it("stay stored when Settings is cancelled", async () => {
-      const save = vi.fn(async () => null);
-      const onClose = vi.fn();
-      open(save, onClose);
-      fireEvent.click(within(clearExit()).getByRole("button", { name: "OK" }));
-      await act(async () => {});
-      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-      expect(onClose).toHaveBeenCalled();
-      expect(save).toHaveBeenCalledTimes(1);
-    });
-
-    it("cannot be opened while Settings is saving, and their editor cannot be dismissed while saving", async () => {
-      let answer: (refused: null) => void = () => {};
-      open(vi.fn(() => new Promise<null>((resolve) => (answer = resolve))));
-      fireEvent.click(screen.getByLabelText("Flag"));
-      fireEvent.click(screen.getByRole("button", { name: "OK" }));
-      expect(
-        (screen.getByRole("button", { name: "Keyboard shortcuts" }) as HTMLButtonElement).disabled,
-      ).toBe(true);
-      await act(async () => answer(null));
-    });
-
-    it("have an editor that cannot be dismissed while its write is pending", async () => {
-      let answer: (refused: null) => void = () => {};
-      open(vi.fn(() => new Promise<null>((resolve) => (answer = resolve))));
-      const editor = clearExit();
-      fireEvent.click(within(editor).getByRole("button", { name: "OK" }));
-      fireEvent.click(within(editor).getByRole("button", { name: "Cancel" }));
-      fireEvent(editor, new Event("cancel", { cancelable: true }));
-      expect(screen.getByRole("dialog", { name: "Keyboard Shortcuts" })).toBe(editor);
-
-      await act(async () => answer(null));
-      expect(screen.queryByRole("dialog", { name: "Keyboard Shortcuts" })).toBeNull();
-    });
+  it("blocks opening shortcuts while Settings is saving", async () => {
+    const { finish } = openWithPendingSave();
+    fireEvent.click(screen.getByLabelText("Show lane names"));
+    click("OK");
+    expect(screen.getByRole("button", { name: "Keyboard shortcuts" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    await finish();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

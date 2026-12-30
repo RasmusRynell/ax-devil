@@ -13,3 +13,15 @@ pub mod tls_server;
 
 pub mod pictures;
 mod rtp_packets;
+
+/// Check that a terminal status was the worker's last update.
+pub async fn ended(status: &mut tokio::sync::watch::Receiver<camera::Status>) {
+    let changed = tokio::time::timeout(std::time::Duration::from_secs(5), status.changed())
+        .await
+        .expect("the connection task did not finish");
+    assert!(
+        changed.is_err(),
+        "unexpected further status: {:?}",
+        status.borrow()
+    );
+}

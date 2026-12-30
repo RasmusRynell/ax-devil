@@ -5,9 +5,7 @@ import type {
   SessionServerMessage,
   View,
 } from "../generated/api";
-import type { Ending, Status } from "./connection";
-
-export type SeatPart = Extract<SessionServerMessage, { type: "seat" }>;
+import type { Ending, Entry, Status } from "./connection";
 
 /** Everything a component may read of the window's session; each part keeps its identity until it changes. */
 export interface SessionState {
@@ -17,12 +15,12 @@ export interface SessionState {
   session: string | null;
   /** This window's seat id. */
   you: number | null;
-  /** Whether the window is in a Session it did not start: one it attached to or joined. */
-  attached: boolean;
+  /** How this window entered the Session, retained across reconnects. */
+  entry: Entry["kind"];
   /** `null` until the backend has sent the first Doc. */
   doc: DocWire | null;
   /** What this seat may do and how it shows; `null` until the first part arrives. */
-  seat: SeatPart | null;
+  seat: Extract<SessionServerMessage, { type: "seat" }> | null;
   roster: readonly SeatInfo[];
   cursorOptions: CursorOptions;
   /** What the window shows now, including a change the backend has not settled yet. */

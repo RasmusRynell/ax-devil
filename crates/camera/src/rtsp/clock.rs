@@ -158,14 +158,19 @@ mod tests {
             clock.resolve(1, 0u32.wrapping_sub(900), 90000, None),
             Some((CaptureTime(time - 30_000_000), CaptureSource::Extrapolated))
         );
-        tokio::time::advance(Duration::from_secs(11)).await;
-        clock.report(2, 400, report, 90000);
+        // A jump in media time and a stale reference independently end extrapolation.
         assert_eq!(
             clock.resolve(1, 990_000, 90000, None),
             Some((
                 CaptureTime(time + 11_000_000_000),
                 CaptureSource::SenderReport
             ))
+        );
+        tokio::time::advance(Duration::from_secs(11)).await;
+        clock.report(2, 400, report, 90000);
+        assert_eq!(
+            clock.resolve(1, 0, 90000, None),
+            Some((CaptureTime(time), CaptureSource::SenderReport))
         );
         tokio::time::advance(Duration::from_secs(20)).await;
         assert_eq!(clock.resolve(1, 0, 90000, None), None);

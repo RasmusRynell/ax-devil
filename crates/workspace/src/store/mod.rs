@@ -67,9 +67,9 @@ pub enum Resolution {
 pub enum Saved {
     /// The value last opened or saved; an empty Untitled workspace counts as saved.
     As(Workspace),
-    /// Restored from a recovery copy: modified until saved. `offer` while Keep/Discard is offered.
+    /// Restored from a recovery copy and modified until saved.
     Recovered {
-        /// Whether the user has yet to keep or discard the restored changes.
+        /// Keep and Discard remain available until a choice or the first edit.
         offer: bool,
     },
 }
@@ -187,7 +187,13 @@ impl WorkspaceState {
 }
 
 /// Applies `command`, returning the next state and the jobs to run for it.
-pub fn apply(state: &WorkspaceState, command: DocCommand) -> (WorkspaceState, Vec<ResolveJob>) {
+///
+/// # Errors
+/// A staged playlist conflicts with a derived lane of the item being edited.
+pub fn apply(
+    state: &WorkspaceState,
+    command: DocCommand,
+) -> Result<(WorkspaceState, Vec<ResolveJob>), UserError> {
     let mut next = state.clone();
     let mut jobs = Vec::new();
     match command {
@@ -279,7 +285,7 @@ pub fn apply(state: &WorkspaceState, command: DocCommand) -> (WorkspaceState, Ve
             next.forget_hidden(&id);
         }
         DocCommand::RenameItem { item, label } => next.rename(item, &label),
-        DocCommand::EditItem { item, content } => jobs.extend(next.edit(*item, content)),
+        DocCommand::EditItem { item, content } => jobs.extend(next.edit(*item, content)?),
         DocCommand::SetHidden { target, hidden } => {
             if next.may_hide(&target) {
                 next.hidden.insert(target, hidden);
@@ -359,8 +365,16 @@ pub fn apply(state: &WorkspaceState, command: DocCommand) -> (WorkspaceState, Ve
         }
         DocCommand::Bookmarks(command) => bookmarks::apply(&mut next, command),
     }
+    // Editing a recovery keeps it. A late Discard must never erase work added after the restore.
+    if let Saved::Recovered { offer } = &mut next.saved
+        && *offer
+        && next.epoch == state.epoch
+        && next.workspace != state.workspace
+    {
+        *offer = false;
+    }
     next.publish_ready();
-    (next, jobs)
+    Ok((next, jobs))
 }
 
 /// What the workspace is called when `entered` is typed: surrounding whitespace dropped, and a blank name or

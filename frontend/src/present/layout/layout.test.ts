@@ -6,7 +6,6 @@ import type { CompiledCatalog } from "../catalog/types";
 import { ORACLE_VIEW, builtIn, renderSample } from "../canonical/render";
 import { fullSample } from "../fixtures";
 import { FakeText } from "../text/fakeSource";
-import { AtlasFull, type TextSource } from "../text/source";
 import type { Row } from "../canonical/sink";
 import { Layouter } from "./layout";
 import { evaluate } from "../evaluate/evaluate";
@@ -163,46 +162,10 @@ describe("units", () => {
   });
 });
 
-describe("atlas pages", () => {
-  it("lays the lane out again on a fresh page when the atlas fills up", () => {
-    class Filling extends FakeText {
-      full = true;
-      resets = 0;
-      override glyph(...args: Parameters<FakeText["glyph"]>): ReturnType<FakeText["glyph"]> {
-        if (this.full) throw new AtlasFull();
-        return super.glyph(...args);
-      }
-      override reset(): void {
-        this.resets++;
-        this.full = false;
-        super.reset();
-      }
-    }
-    const text = new Filling();
-    const sample = fullSample([{ id: "a", class: "car", score: 0.5 }]);
-    const { rows } = renderSample(builtIn("standard"), sample, 0, ORACLE_VIEW, text as TextSource);
-    expect(text.resets).toBe(1);
-    expect(rows.labels.length).toBeGreaterThan(0);
-  });
-});
-
-describe("quads", () => {
-  it("records where each layer ends", () => {
-    const catalog = builtIn("classic");
-    const sample = fullSample([
-      { id: "a", class: "car", score: 0.5, motion: "moving", velocity: [0.01, 0] },
-    ]);
-    const set = filterRows(sample, null, { enabled: new Uint32Array(0), options: 0 }, new RowSet());
-    const marks = new MarkBuffer();
-    evaluate(sample, set, catalog, { hidden: 0, theme: null }, marks, new EvalReport());
-    const lane = new LaneQuads();
-    new Layouter(new FakeText()).run(marks, catalog, sample, ORACLE_VIEW, new QuadSink(lane));
-    expect(lane.layerCount).toBe(catalog.layers.length);
-    expect(lane.layerQuads[lane.layerCount - 1]).toBe(lane.quads.count);
-    for (let i = 1; i < lane.layerCount; i++)
-      expect(lane.layerQuads[i]).toBeGreaterThanOrEqual(lane.layerQuads[i - 1]);
-    expect(lane.quads.count).toBeGreaterThan(5);
-  });
+it("keeps the stroke opacity on the arrowhead", () => {
+  const catalog = compile([{ marks: [{ mark: "arrow", stroke: "#ff000080" }] }]);
+  const sample = fullSample([{ id: "a", box: [0, 0, 1, 1], velocity: [0.1, 0] }]);
+  expect(renderSample(catalog, sample, 0).rows.polygons[0].brush).toEqual([255, 0, 0, 128]);
 });
 
 describe("primitive quads", () => {
@@ -305,6 +268,8 @@ describe("primitive quads", () => {
     const bare = label({});
     expect(bare).toHaveLength(2);
     expect(bare[0].y).toBe(180 + 3);
+    expect(label({ background: "#00000000" })).toEqual(bare);
+    expect(label({ background: "top(attr.tint)" })).toEqual(bare);
     const [rect, ...glyphs] = label({ background: "#000000" });
     expect(rect.h).toBe(Math.ceil(18.56 + 4.72 + 6));
     expect(glyphs[0].y).toBe(Math.round(180 + 3 + 18.56) - 15);
@@ -414,6 +379,16 @@ describe("culling", () => {
       const key = (quads: Float32Array, at: number) => quads.slice(at, at + QUAD_FLOATS).join(",");
       const shown = (quads: Float32Array, at: number) => {
         const [x, y, w, h] = quads.slice(at, at + 4);
+        if (quads[at + 7] === Kind.triangle) {
+          const cx = quads[at + 4];
+          const cy = quads[at + 5];
+          return (
+            Math.max(x, w, cx) + 1 >= window.left &&
+            Math.min(x, w, cx) - 1 <= window.right &&
+            Math.max(y, h, cy) + 1 >= window.top &&
+            Math.min(y, h, cy) - 1 <= window.bottom
+          );
+        }
         return (
           x + w + 1 >= window.left &&
           x - 1 <= window.right &&

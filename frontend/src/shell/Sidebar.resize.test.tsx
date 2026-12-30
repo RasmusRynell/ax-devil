@@ -23,6 +23,8 @@ function page(shown: boolean) {
 }
 
 // A 1000-wide row so the sidebar may take 500, and its content needs 200.
+const style = document.createElement("style");
+style.textContent = "aside { min-width: 200px }";
 installFakeSession({
   beforeEach: () => {
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
@@ -33,14 +35,11 @@ installFakeSession({
     ) {
       return { ASIDE: 300 }[this.tagName] ?? 1000;
     });
-    Element.prototype.setPointerCapture = vi.fn();
-    // jsdom has no pointer events; a mouse event carries the position.
-    vi.stubGlobal("PointerEvent", MouseEvent);
-    document.head.insertAdjacentHTML("beforeend", "<style>aside { min-width: 200px }</style>");
+    document.head.append(style);
   },
   afterEach: () => {
     vi.restoreAllMocks();
-    document.head.querySelector("style")?.remove();
+    style.remove();
   },
 });
 
@@ -62,6 +61,8 @@ describe("Resizing the sidebar", () => {
   it("keeps the chosen width through hiding the sidebar, including dragging it closed", async () => {
     const { rerender } = render(page(true));
     await act(async () => {});
+    vi.stubGlobal("PointerEvent", MouseEvent);
+    divider().setPointerCapture = vi.fn();
     fireEvent.pointerDown(divider(), { pointerId: 1, clientX: 300 });
     fireEvent.pointerMove(divider(), { pointerId: 1, clientX: 400, buttons: 1 });
     fireEvent.pointerUp(divider(), { pointerId: 1, clientX: 400 });
@@ -71,7 +72,7 @@ describe("Resizing the sidebar", () => {
     expect(screen.queryByRole("complementary")).toBeNull();
     rerender(page(true));
     expect(width()).toContain("400px");
-
+    divider().setPointerCapture = vi.fn();
     fireEvent.pointerDown(divider(), { pointerId: 1, clientX: 300 });
     fireEvent.pointerMove(divider(), { pointerId: 1, clientX: 250, buttons: 1 });
     fireEvent.pointerMove(divider(), { pointerId: 1, clientX: 50, buttons: 1 });

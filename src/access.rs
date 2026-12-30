@@ -11,10 +11,7 @@ use axum::{
     middleware::Next,
     response::{IntoResponse, Response},
 };
-use sessions::{
-    Secret, SessionId,
-    session::{HeldItem, SessionState},
-};
+use sessions::{Secret, SessionId, session::SessionState};
 use std::{
     collections::HashMap,
     convert::Infallible,
@@ -192,17 +189,6 @@ impl Caller {
             .sessions
             .subscribe(id)
             .map(|watcher| watcher.borrow().clone())
-    }
-
-    /// The item `id` names, scoped to the Guest's own currently open items when `self` is a Guest.
-    pub fn find_item(self, state: &AppState, id: ItemId) -> Option<HeldItem> {
-        match self {
-            Self::Owner(_) => state.sessions.find_item(id),
-            Self::Guest(session) => state
-                .sessions
-                .find_item_in(session, id)
-                .filter(|held| held.open),
-        }
     }
 
     /// Whether this caller may read `item` from `workspace`. An Owner may read any resolved item; a Guest may only

@@ -67,9 +67,11 @@ fn restricting_drops_the_viewers_of_closed_items_and_unplaced_ones_and_keeps_the
             items: vec![video],
             open: false,
         },
-    );
+    )
+    .unwrap();
     let (workspace, _) =
-        workspace::store::apply(&workspace, workspace::store::DocCommand::OpenViewer(open));
+        workspace::store::apply(&workspace, workspace::store::DocCommand::OpenViewer(open))
+            .unwrap();
     let split = |axis, share, first, second| Layout::Split {
         axis,
         share,

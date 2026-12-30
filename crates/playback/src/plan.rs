@@ -115,6 +115,10 @@ fn span_group(keyframes: &Keyframes, frame: u64, last: u64) -> (u64, u64) {
     }
     let bucket = (frame / SHORT_SPAN_BUCKET) * SHORT_SPAN_BUCKET;
     let bucket_end = (bucket + SHORT_SPAN_BUCKET - 1).min(last);
+    // A group crossing the boundary belongs to neither batch, whichever frame was requested.
+    if keyframe < bucket || end > bucket_end {
+        return (keyframe, end);
+    }
     let mut first_key = keyframe;
     while first_key > bucket {
         let prev = keyframes.at_or_before(first_key - 1);

@@ -35,10 +35,11 @@ const OPS: Record<string, SearchOp> = {
  * number is a `bigint` so that it stays exact beyond 2^53; JavaScript compares a `bigint` with a number by value.
  */
 export function numberOf(value: string): number | bigint | null {
-  if (INTEGER.test(value)) return BigInt(value);
   const trimmed = value.trim();
   if (!FLOAT.test(trimmed)) return null;
-  const number = Number(trimmed.replaceAll("_", ""));
+  const digits = trimmed.replaceAll("_", "");
+  if (INTEGER.test(digits)) return BigInt(digits);
+  const number = Number(digits);
   return Number.isFinite(number) ? number : null;
 }
 

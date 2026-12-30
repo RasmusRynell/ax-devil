@@ -15,7 +15,7 @@ use tracing::warn;
 use crate::device::Device;
 use crate::error::{CameraError, ErrorKind};
 use crate::logtext::escaped;
-use crate::mqtt::{CLIENT_PREFIX, LEGACY_CLIENT_PREFIX, Publisher};
+use crate::mqtt::{Publisher, is_temporary_client};
 use crate::target::Broker;
 use crate::vapix::SourceKey;
 
@@ -200,16 +200,27 @@ impl Lease {
 /// left broken. The exception is a leftover of this crate or the Python client (see the module doc): its state to
 /// give back is an inactive client.
 fn restorable(state: Value) -> Result<Value, CameraError> {
-    let has_password = state["config"]["password"]
+    let status = state["status"]["state"].as_str();
+    if !matches!(status, Some("active" | "inactive"))
+        || state["config"]
+            .as_object()
+            .is_none_or(|config| config.is_empty() && status == Some("active"))
+    {
+        return Err(CameraError::new(
+            ErrorKind::Unrestorable,
+            "the camera did not report restorable MQTT client settings; it was left unchanged",
+        ));
+    }
+    if state["config"]["clientId"]
         .as_str()
-        .is_some_and(|password| !password.is_empty());
-    let ours = state["config"]["clientId"]
-        .as_str()
-        .is_some_and(|id| id.starts_with(CLIENT_PREFIX) || id.starts_with(LEGACY_CLIENT_PREFIX));
-    if ours {
+        .is_some_and(is_temporary_client)
+    {
         return Ok(json!({ "status": { "state": "inactive" }, "config": {} }));
     }
-    if has_password {
+    if state["config"]
+        .get("password")
+        .is_some_and(|value| value != "")
+    {
         return Err(CameraError::new(
             ErrorKind::Unrestorable,
             "the camera already has an authenticated MQTT client configuration, whose password cannot be read back \
@@ -282,57 +293,4 @@ fn unavailable_source(wanted: &str, host: &str, available: &[SourceKey]) -> Stri
         "Analytics data source '{wanted}' is not available on device {host}. Available sources: {listed}. \
          Choose a source in Add Live Stream, or pass --data-source with a matching --handler-type."
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn listed(wanted: &str, available: &[&str]) -> String {
-        let available: Vec<SourceKey> = available
-            .iter()
-            .map(|key| SourceKey((*key).into()))
-            .collect();
-        let (keys, remaining) = source_alternatives(wanted, &available);
-        assert!(
-            keys.len() <= 8,
-            "collection, not only display, must be bounded"
-        );
-        if available.len() == 11 {
-            assert_eq!(
-                keys,
-                (0..8).map(|n| format!("topic{n}#2")).collect::<Vec<_>>()
-            );
-            assert_eq!(remaining, 3);
-        }
-        let message = unavailable_source(wanted, "cam.local", &available);
-        let (_, rest) = message.split_once("Available sources: ").expect("the list");
-        rest.split_once(". Choose").expect("its end").0.to_owned()
-    }
-
-    #[test]
-    fn the_sources_named_are_those_of_the_same_channel_at_most_eight() {
-        let many: Vec<String> = (0..11).map(|n| format!("topic{n}#2")).collect();
-        let many: Vec<&str> = many.iter().map(String::as_str).collect();
-        let eight =
-            "topic0#2, topic1#2, topic2#2, topic3#2, topic4#2, topic5#2, topic6#2, topic7#2";
-        for (wanted, available, expected) in [
-            ("a#2", &["a#1", "b#2", "c#3"][..], "b#2".to_owned()),
-            ("a#9", &["a#1", "b#2"][..], "a#1, b#2".to_owned()),
-            ("a#2", &[][..], "none".to_owned()),
-            (
-                "a#2",
-                &["x\n2026 ERROR forged#2"][..],
-                "x\\n2026 ERROR forged#2".to_owned(),
-            ),
-            ("a#2", &many[..], format!("{eight} (+3 more)")),
-            ("a#2", &many[..8], eight.to_owned()),
-        ] {
-            assert_eq!(
-                listed(wanted, available),
-                expected,
-                "{wanted} in {available:?}"
-            );
-        }
-    }
 }

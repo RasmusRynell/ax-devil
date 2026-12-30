@@ -1,8 +1,17 @@
 import { describe, expect, it } from "vite-plus/test";
 import { scenario } from "../session/fakeScenario";
-import { hiddenOf } from "./hidden";
+import { hiddenOf, keptVisibility, visibleSlots } from "./hidden";
 
 describe("hidden", () => {
+  it("keeps the selected slot when a later clip renames and reorders its lanes", () => {
+    const tree = scenario("tree");
+    const original = { id: tree.ids["mot/A"], lanes: ["GT", "DPM"], slots: ["truth", "tracks"] };
+    const kept = visibleSlots(original, hiddenOf(tree.doc().workspace.rows));
+    const next = { lanes: ["GT", "Annotations"], slots: ["tracks", "truth"] };
+    const selection = keptVisibility(next, kept);
+    expect(next.lanes.filter((lane) => !selection?.lane("next", lane))).toEqual(["Annotations"]);
+  });
+
   it("reads hidden entries and lanes from the rows", () => {
     // A playlist whose entry B and lane DPM of entry A are hidden.
     const { ids } = scenario("tree");

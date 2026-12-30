@@ -50,7 +50,7 @@ fn history() -> History {
                     event(
                         1,
                         Operation::Merge {
-                            sources: vec![id("a"), id("b")],
+                            sources: vec![id("a"), id("b"), id("a")],
                             target: id("c"),
                         },
                     ),
@@ -90,8 +90,7 @@ fn history() -> History {
     )
 }
 
-/// A 5 frame video at 40 ms; the file's samples are at these times and frames. Sample 0 is before the video and
-/// sample 4 beyond it, by time and by frame.
+/// A 5 frame video at 40 ms. Sample 0 predates the video only by time. Sample 4 is beyond it by both bases.
 fn keys() -> SampleKeys {
     SampleKeys {
         frames: Some(in_order(&[0, 1, 3, 4, 40])),
@@ -116,7 +115,11 @@ struct Fixture {
 }
 
 fn fixture(basis: MatchBasis) -> Fixture {
-    let (history, keys, cancel) = (history(), keys(), CancelToken::new());
+    placed(history(), keys(), basis)
+}
+
+fn placed(history: History, keys: SampleKeys, basis: MatchBasis) -> Fixture {
+    let cancel = CancelToken::new();
     let events =
         EventPlacement::new(&history, &keys, &timeline(), basis, &cancel).expect("not cancelled");
     let policy = MatchPolicy {
@@ -254,7 +257,7 @@ fn an_event_shows_each_object_once_where_it_is_seen_and_the_other_events_of_its_
     let named: Vec<_> = rename.objects.iter().map(|o| o.id.as_str()).collect();
     assert_eq!(named, ["a", "z"]);
     assert_eq!(rename.objects[0].classes, ["car"]);
-    // Frame 2 has no sample of its own and keeps showing sample 1 under the default tolerance.
+    // Frame 2 has no sample of its own and sticky keeps showing sample 1.
     assert_eq!(rename.objects[0].seen, Some([0, 2]));
     assert_eq!(rename.objects[0].presence, [[0, 2]]);
     assert_eq!(
@@ -281,6 +284,12 @@ fn an_event_shows_each_object_once_where_it_is_seen_and_the_other_events_of_its_
         .collect();
     assert_eq!(chips, [Some("car"), None]);
 
+    let merge = view.detail(2, 4, 9).expect("merge");
+    let chips: Vec<_> = merge.row.objects.iter().map(|o| o.id.as_str()).collect();
+    let involved: Vec<_> = merge.objects.iter().map(|o| o.id.as_str()).collect();
+    assert_eq!(chips, ["a", "b", "a", "c"]);
+    assert_eq!(involved, ["a", "b", "c"]);
+
     assert!(view.detail(6, 4, 9).is_none(), "the video does not show it");
     let events_of = |limit| {
         let (rows, more) = view.object_events("b", limit);
@@ -299,71 +308,66 @@ fn an_event_shows_each_object_once_where_it_is_seen_and_the_other_events_of_its_
 #[test]
 fn replacement_follows_the_nearest_equal_event_or_none() {
     let wide = "a".repeat(40_000);
-    let mut fixture = fixture(MatchBasis::Frame);
-    fixture.history = history_of(
-        &(0..5)
-            .map(|sample| {
-                scene_of(sample, &[])
-                    .with_events(vec![event(
-                        sample,
-                        Operation::Rename {
-                            from: id(&wide),
-                            to: id("z"),
-                        },
-                    )])
+    let renames = |order: [u32; 3], targets: [&str; 3]| {
+        let times = [0, 40_000, 80_000].map(MediaTime);
+        let scenes: Vec<_> = times
+            .into_iter()
+            .zip(targets)
+            .map(|(time, to)| {
+                let at = TimeSlice::at(SceneTime::Timestamp(time));
+                let rename = Operation::Rename {
+                    from: id(&wide),
+                    to: id(to),
+                };
+                Scene::new(at)
+                    .with_events(vec![Event::new(at, rename)])
                     .expect("same clock")
             })
-            .collect::<Vec<_>>(),
-        &policy_of(&[]),
-    );
+            .collect();
+        let keys = SampleKeys {
+            frames: Some(
+                order
+                    .into_iter()
+                    .enumerate()
+                    .map(|(frame, sample)| FrameKey {
+                        frame: frame as u64,
+                        sample,
+                    })
+                    .collect(),
+            ),
+            times: Some(times.into_iter().collect()),
+        };
+        placed(
+            history_of(&scenes, &policy_of(&[])),
+            keys,
+            MatchBasis::Frame,
+        )
+    };
+    let original = renames([0, 1, 2], ["z", "z", "x"]);
+    let replacement = renames([2, 1, 0], ["z", "y", "z"]);
     let cancel = CancelToken::new();
-    fixture.events = EventPlacement::new(
-        &fixture.history,
-        &keys(),
-        &timeline(),
-        MatchBasis::Frame,
-        &cancel,
-    )
-    .expect("not cancelled");
-    let view = fixture.view();
-    let mut previous = view.row(1).expect("rename");
-    previous.event = 99;
-    previous.frame = 2;
+    let nearest = |index| {
+        let previous = original.view().row(index).expect("rename");
+        replacement
+            .view()
+            .nearest(&previous.anchor, previous.frame, &cancel)
+    };
     assert_eq!(
-        view.nearest(&previous.anchor, previous.frame, &cancel)
-            .expect("not cancelled"),
-        Some(1),
-        "a tie takes the first event"
+        nearest(2).expect("not cancelled"),
+        None,
+        "rename to x disappeared"
     );
-    previous.frame = 4;
     assert_eq!(
-        view.nearest(&previous.anchor, previous.frame, &cancel)
-            .expect("not cancelled"),
-        Some(3)
+        nearest(0).expect("not cancelled"),
+        Some(2),
+        "the exact frame wins"
     );
-    previous.objects.reverse();
+    // Frame 1 renames to y. Frames 0 and 2 tie for z, but event 0 is now on frame 2.
     assert_eq!(
-        view.nearest(&previous.anchor, previous.frame, &cancel)
-            .expect("not cancelled"),
-        Some(3),
-        "display data never travels back as identity"
-    );
-    previous.anchor[0] ^= 1;
-    assert_eq!(
-        view.nearest(&previous.anchor, previous.frame, &cancel)
-            .expect("not cancelled"),
-        None
-    );
-    previous = view.row(1).expect("rename");
-    previous.anchor[31] ^= 1;
-    assert_eq!(
-        view.nearest(&previous.anchor, previous.frame, &cancel)
-            .expect("not cancelled"),
-        None
+        nearest(1).expect("not cancelled"),
+        Some(0),
+        "a tie takes the first file event"
     );
     cancel.cancel();
-    assert!(
-        view.nearest(&previous.anchor, previous.frame, &cancel)
-            .is_err()
-    );
+    assert!(nearest(1).is_err());
 }

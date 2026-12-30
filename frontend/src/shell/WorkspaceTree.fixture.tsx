@@ -3,7 +3,7 @@ import { useLayoutEffect } from "react";
 import { vi } from "vite-plus/test";
 import type { Access } from "../generated/api";
 import { scenario, type Scenario } from "../session/fakeScenario";
-import { FakeSocket, type Room } from "../session/fakeSession";
+import { FakeSocket, openJoinLink, type Room } from "../session/fakeSession";
 import { SessionProvider, useView } from "../session/session";
 import { KeptStateProvider } from "../kit/keptState";
 import { RevealShown, useFolds } from "./RevealShown";
@@ -44,11 +44,7 @@ export function OpenAll() {
 /** The tree of the window's own Session, or with `access` of one someone else shares with that access, showing `state` of `s`. */
 export async function renderTree(s: Scenario = TREE, state = "initial", access?: Access) {
   const shared = access && FakeSocket.host(access);
-  if (shared)
-    window.sessionStorage.setItem(
-      "ax-devil.credential",
-      JSON.stringify({ kind: "join", session: shared.id, secret: shared.secret }),
-    );
+  if (shared) openJoinLink(shared.link);
   render(
     <SessionProvider>
       <KeptStateProvider>

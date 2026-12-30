@@ -223,17 +223,30 @@ mod tests {
             reconnect: Reconnect::RTSP,
         };
         let mut stream = open_stream(&camera, request);
-        let mut waits = Vec::new();
-        while waits.len() < 5 {
-            stream.status.changed().await.unwrap();
-            if let Status::Reconnecting { error, next_in } = &*stream.status.borrow() {
-                assert_eq!(error.kind, ErrorKind::TimedOut);
-                waits.push(*next_in);
-            }
+        let mut backoff = Duration::ZERO;
+        for ms in [250, 500, 1000, 2000, 2000] {
+            let start = tokio::time::Instant::now();
+            // Each failed attempt takes its full request timeout, in addition to the advertised wait.
+            let due = backoff + camera.timeout;
+            timeout(due + Duration::from_millis(20), stream.status.changed())
+                .await
+                .expect("retry overdue")
+                .expect("status channel");
+            assert!(
+                start.elapsed() >= due,
+                "retry started before the backoff elapsed"
+            );
+            let status = stream.status.borrow();
+            let Status::Reconnecting { error, next_in } = &*status else {
+                panic!("unexpected status: {status:?}");
+            };
+            assert_eq!(error.kind, ErrorKind::TimedOut);
+            assert_eq!(*next_in, Duration::from_millis(ms));
+            backoff = *next_in;
         }
-        let ms = |n| Duration::from_millis(n);
-        assert_eq!(waits, [ms(250), ms(500), ms(1000), ms(2000), ms(2000)]);
         assert_eq!(stream.stats().reconnects, 0, "no connection was ever live");
-        stream.close().await;
+        timeout(Duration::from_millis(100), stream.close())
+            .await
+            .expect("close interrupts the pending retry");
     }
 }

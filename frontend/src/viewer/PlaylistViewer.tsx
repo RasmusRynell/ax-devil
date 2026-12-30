@@ -20,7 +20,7 @@ import { useHidden } from "./useViewers";
  * The entry `step` places from `from` (negative is back) that the user has not hidden, or `undefined` when there is
  * none that way. Entries do not wrap around.
  */
-export function adjacentEntry(
+function adjacentEntry(
   entries: readonly EntryInfo[],
   hidden: Hidden,
   from: number,
@@ -125,10 +125,10 @@ export function PlaylistViewer({ item, viewer, content }: ViewerProps<"Playlist"
   const actions = useMemo<ViewerActions>(
     () => ({
       ...inner,
-      ...(previousId && { "previous-entry": () => choose(previousId) }),
-      ...(nextId && { "next-entry": () => choose(nextId) }),
+      ...(canChoose && previousId && { "previous-entry": () => choose(previousId) }),
+      ...(canChoose && nextId && { "next-entry": () => choose(nextId) }),
     }),
-    [inner, previousId, nextId, choose],
+    [inner, canChoose, previousId, nextId, choose],
   );
   useViewerActions(actions);
 
@@ -146,7 +146,7 @@ export function PlaylistViewer({ item, viewer, content }: ViewerProps<"Playlist"
       icon="chevron-left"
       label="Previous entry"
       data-cursor-id="entry:previous"
-      disabled={!previous}
+      disabled={!canChoose || !previous}
       onClick={() => previous && choose(previous.id)}
     />
   );
@@ -155,7 +155,7 @@ export function PlaylistViewer({ item, viewer, content }: ViewerProps<"Playlist"
       icon="chevron-right"
       label="Next entry"
       data-cursor-id="entry:next"
-      disabled={!next}
+      disabled={!canChoose || !next}
       onClick={() => next && choose(next.id)}
     />
   );
@@ -216,6 +216,7 @@ export function PlaylistViewer({ item, viewer, content }: ViewerProps<"Playlist"
                           kind: "check" as const,
                           id: entry.id,
                           label: entry.label,
+                          disabled: !canChoose,
                         })),
                       ]}
                       checked={new Set(kept ? [current.id, "keep"] : [current.id])}

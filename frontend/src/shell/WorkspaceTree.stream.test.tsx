@@ -5,34 +5,32 @@ import { commands, KINDS, renderTree, shown, useTreeHarness } from "./WorkspaceT
 
 useTreeHarness();
 
-const menuOf = (name: RegExp) => {
-  fireEvent.contextMenu(screen.getByRole("treeitem", { name }));
-  const names = screen.getAllByRole("menuitem").map((entry) => entry.textContent);
-  fireEvent.keyDown(document, { key: "Escape" });
-  return names;
-};
-
-it("starts a live stream beside the open viewers from its row and stops it by closing its viewer", async () => {
+it("starts a pinned stream from its row and asks to close it on Stop", async () => {
   await renderTree(KINDS);
-  const live = () => screen.getByRole("treeitem", { name: /^Lobby/ });
-  expect(menuOf(/^Lobby/)).toEqual([
-    "Start stream",
-    "Information",
-    "Copy address",
-    "Edit",
-    "Remove",
-  ]);
-
   fireEvent.click(screen.getByRole("button", { name: "Start Lobby" }));
   await act(async () => {});
   expect(commands()).toEqual([{ type: "openViewer", item: KINDS.ids.cam }]);
-  expect(shown().viewers).toMatchObject({ 1: { item: KINDS.ids.cam } });
-  expect(live().getAttribute("aria-current")).toBe("true");
-  expect(menuOf(/^Lobby/)[0]).toBe("Stop stream");
+  expect(shown().viewers).toMatchObject({ 1: { item: KINDS.ids.cam, pinned: true } });
+  fireEvent.contextMenu(screen.getByRole("treeitem", { name: /^Lobby/, current: true }));
+  expect(screen.getByRole("menuitem", { name: "Stop stream" })).toHaveProperty("disabled", false);
+  fireEvent.keyDown(document, { key: "Escape" });
 
   fireEvent.click(screen.getByRole("button", { name: "Stop Lobby" }));
   await act(async () => {});
   expect(commands().at(-1)).toEqual({ type: "closeViewer", item: KINDS.ids.cam });
+});
+
+it("shows an already open stream beside the recording preview without opening it twice", async () => {
+  const room = await renderTree(KINDS, "all-open");
+  act(() => room.publish({ ...room.presenter, ...viewing(KINDS.ids.v) }));
+  fireEvent.contextMenu(screen.getByRole("treeitem", { name: /^Lobby/ }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Start stream" }));
+  await act(async () => {});
+  expect(shown().viewers).toMatchObject({
+    1: { item: KINDS.ids.v, pinned: false },
+    2: { item: KINDS.ids.cam, pinned: true },
+  });
+  expect(commands()).toEqual([]);
 });
 
 it("keeps a seat without the content power from starting a live stream, saying so, while it still brings a running one forward and opens a recording", async () => {
@@ -49,9 +47,8 @@ it("keeps a seat without the content power from starting a live stream, saying s
   const front = () => shown().active;
   expect(front()).toBe(2);
 
-  fireEvent.doubleClick(row(/^Dock/));
   fireEvent.click(row(/^Dock/));
-  fireEvent.keyDown(row(/^Dock/).parentElement!, { key: "Enter" });
+  fireEvent.keyDown(screen.getByRole("tree", { name: "Live" }), { key: "Enter" });
   await act(async () => {});
   expect(Object.keys(shown().viewers)).toEqual(["1", "2"]);
   expect(commands()).toEqual([]);

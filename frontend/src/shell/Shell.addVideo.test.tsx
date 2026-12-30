@@ -16,7 +16,7 @@ const enabled = () =>
   waitFor(() => expect(waits(screen.getByRole("button", { name: "Add" }))).toBe(false));
 
 describe("add video", () => {
-  const chooses = (video: string | null) => {
+  const chooses = (video: string) => {
     window.axDevilWindow = {
       minimize() {},
       toggleMaximize() {},
@@ -40,13 +40,17 @@ describe("add video", () => {
   const commands = () => FakeSocket.latest.received.filter((message) => message.type === "command");
 
   const serve = () =>
-    vi.stubGlobal(
-      "fetch",
-      async (url: string) =>
-        new Response(
-          JSON.stringify(url === "/api/files/check" ? [] : { decoders: [], resolvers: [] }),
-        ),
-    );
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url.startsWith("/api/files/folder")) {
+        const path = new URL(url, location.origin).searchParams.get("path");
+        return Response.json(
+          path
+            ? { path, entries: [{ name: "a.mp4", folder: false }], places: [] }
+            : { entries: [], places: [{ name: "Clips", path: "/srv/clips" }] },
+        );
+      }
+      return Response.json(url === "/api/files/check" ? [] : { decoders: [], resolvers: [] });
+    });
   it("opens the dialog, sends nothing until Add, and adds the file the chooser gave", async () => {
     serve();
     chooses("/clips/a.mp4");
@@ -74,59 +78,40 @@ describe("add video", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it.each([
-    ["a remote server's window", true],
-    ["a browser", false],
-  ])(
-    "asks %s for a path on the server, and says why the backend refused it",
-    async (_, desktop) => {
-      serve();
-      if (desktop) {
-        chooses(null);
-        // A window on another machine's server is offered no file dialog of this machine's.
-        window.axDevilWindow = Object.fromEntries(
-          Object.entries(window.axDevilWindow!).filter(([name]) => !name.startsWith("pick")),
-        ) as unknown as WindowBridge;
-      }
-      await renderShell();
-      FakeSocket.latest.defer = true;
-      fireEvent.keyDown(document, { key: "n", ctrlKey: true });
-      expect(screen.queryByRole("button", { name: "Choose video file" })).toBeNull();
-      fireEvent.change(screen.getByRole("textbox", { name: "Video path" }), {
-        target: { value: " /srv/clips/a.mp4 " },
-      });
-      await enabled();
-      fireEvent.click(screen.getByRole("button", { name: "Add" }));
-      await act(async () => {});
-      expect(commands()).toMatchObject([
-        {
-          cmd: {
-            type: "content",
-            command: {
-              type: "addItems",
-              items: [{ type: "Video", path: "/srv/clips/a.mp4", overlays: [] }],
-              open: true,
-            },
-          },
-        },
-      ]);
-      await act(async () =>
-        FakeSocket.latest.emit({
-          type: "ack",
-          seq: commands()[0]!.seq,
-          outcome: { status: "refused", code: "Invalid" },
-        }),
-      );
-      expect(screen.getByRole("dialog", { name: "Add Video" }).textContent).toContain(
-        "cannot open",
-      );
-      // The dialog stays for another try, which closes it once accepted.
-      FakeSocket.latest.defer = false;
-      fireEvent.click(screen.getByRole("button", { name: "Add" }));
-      await act(async () => {});
-      expect(screen.queryByRole("dialog")).toBeNull();
-    },
-  );
+  it("lets a browser Owner browse the server and edit a refused path before retrying", async () => {
+    serve();
+    await renderShell();
+    FakeSocket.latest.defer = true;
+    fireEvent.keyDown(document, { key: "n", ctrlKey: true });
+    fireEvent.click(screen.getByRole("button", { name: "Choose video file" }));
+    fireEvent.click(await screen.findByRole("option", { name: "a.mp4" }));
+    fireEvent.click(screen.getByRole("button", { name: "Choose" }));
+    await enabled();
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await act(async () => {});
+    expect(commands()).toMatchObject([
+      { cmd: { command: { items: [{ path: "/srv/clips/a.mp4" }] } } },
+    ]);
+    await act(async () =>
+      FakeSocket.latest.emit({
+        type: "ack",
+        seq: commands()[0]!.seq,
+        outcome: { status: "refused", code: "Invalid" },
+      }),
+    );
+    expect(screen.getByRole("dialog", { name: "Add Video" }).textContent).toContain("cannot open");
+    FakeSocket.latest.defer = false;
+    fireEvent.change(screen.getByRole("textbox", { name: "Video path" }), {
+      target: { value: " /srv/clips/b.mp4 " },
+    });
+    await enabled();
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await act(async () => {});
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(commands()[1]).toMatchObject({
+      cmd: { command: { items: [{ path: "/srv/clips/b.mp4" }] } },
+    });
+  });
 });
 
 describe("add video with an overlay", () => {

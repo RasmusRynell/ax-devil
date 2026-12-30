@@ -30,32 +30,25 @@ vi.mock("../playback/VideoViewer", () => ({
 
 installFakeSession({ afterEach: () => vi.clearAllMocks() });
 
-describe("menu bar", () => {
-  it("lists only the menus with a working command, each with its shortcut", async () => {
-    await renderShell();
-    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
-      "File",
-      "View",
-      "Plugins",
-      "Help",
-    ]);
-    fireEvent.click(screen.getByRole("menuitem", { name: "File" }));
-    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toContain(
-      "SettingsCtrl+,",
-    );
-  });
+it("offers an editable workspace title to the Owner and plain text to a watching Guest", async () => {
+  await renderShell();
+  expect(screen.getByRole("button", { name: "Untitled" })).toBeTruthy();
+  cleanup();
+  await showShell({ guestOf: FakeSocket.host("watch") });
+  expect(screen.getByText("Untitled")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Untitled" })).toBeNull();
+});
 
-  it("opens the plugin manager without changing sources, and the Settings button's tooltip names its key", async () => {
-    await renderShell();
-    expect(screen.getByRole("button", { name: "Settings" }).getAttribute("title")).toBe(
-      "Settings (Ctrl+,)",
-    );
+describe("menu bar", () => {
+  it("shows a custom Settings shortcut and opens the plugin manager without changing sources", async () => {
+    await renderShell({ shortcuts: { settings: "Ctrl+J" } });
+    expect(screen.getByRole("button", { name: "Settings" }).title).toBe("Settings (Ctrl+J)");
     fireEvent.click(screen.getByRole("menuitem", { name: "Plugins" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Manage plugins" }));
     expect(screen.getByRole("dialog", { name: "Manage plugins" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Sources", pressed: true })).toBeTruthy();
     // Selecting a command does not trap focus on the menu bar button (where Space would reopen the menu).
-    expect(document.activeElement).not.toBe(screen.getByRole("menuitem", { name: "View" }));
+    expect(document.activeElement).not.toBe(screen.getByRole("menuitem", { name: "Plugins" }));
   });
 
   it("opens with the keyboard and closes with Escape", async () => {
@@ -63,7 +56,9 @@ describe("menu bar", () => {
     const view = screen.getByRole("menuitem", { name: "View" });
     view.focus();
     fireEvent.keyDown(view, { key: "ArrowDown" });
-    expect(document.activeElement?.textContent).toBe("FullscreenF11");
+    expect(document.activeElement).toBe(
+      screen.getByRole("menuitemcheckbox", { name: /^Fullscreen/ }),
+    );
     fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
     expect(screen.queryByRole("menu")).toBeNull();
     expect(document.activeElement).toBe(view);
@@ -279,24 +274,6 @@ describe("view menu checks", () => {
   });
 });
 
-describe("add playlist", () => {
-  it("opens from the shortcut and from the File menu", async () => {
-    vi.stubGlobal(
-      "fetch",
-      async () => new Response(JSON.stringify({ decoders: [], resolvers: [] })),
-    );
-    await renderShell();
-    fireEvent.keyDown(document, { key: "N", ctrlKey: true, shiftKey: true });
-    expect(await screen.findByRole("dialog", { name: "Add Playlist" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
-
-    fireEvent.click(screen.getByRole("menuitem", { name: "File" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: /Add Playlist/ }));
-    expect(await screen.findByRole("dialog", { name: "Add Playlist" })).toBeTruthy();
-  });
-});
-
 describe("viewer shortcuts", () => {
   async function openViewer(shortcuts?: Partial<Record<CommandId, string | null>>) {
     const room = await renderShell({ shortcuts });
@@ -323,13 +300,16 @@ describe("viewer shortcuts", () => {
     expect(playback.togglePlay).toHaveBeenCalledTimes(1);
   });
 
-  it("leave Enter alone: it opens Open Workspace only while the welcome area shows, which returns with the last viewer's close", async () => {
+  it("let Enter open a workspace only after the last viewer closes", async () => {
+    vi.stubGlobal("fetch", async (url: string) =>
+      Response.json(url.startsWith("/api/files/folder") ? { entries: [], places: [] } : []),
+    );
     await openViewer();
     fireEvent.keyDown(document.body, { key: "Enter" });
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.queryByText("Configure")).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Open workspace" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Close this pane" }));
-    expect(screen.getByText("Configure")).toBeTruthy();
+    fireEvent.keyDown(document.body, { key: "Enter" });
+    expect(await screen.findByRole("dialog", { name: "Open workspace" })).toBeTruthy();
   });
 
   it("do nothing, and leave the key alone, while no viewer is open", async () => {
@@ -341,18 +321,14 @@ describe("viewer shortcuts", () => {
 });
 
 describe("a Guest", () => {
-  it("shows the presenter's window and cannot add to it", async () => {
+  it("can see the presenter’s window but cannot close the pane", async () => {
     const room = FakeSocket.host();
     room.show(videos, "a-open");
     room.publish({
       sidebar: { view: "live", open: true },
       ...viewing(videos.ids.a),
     });
-    window.sessionStorage.setItem(
-      "ax-devil.credential",
-      JSON.stringify({ kind: "join", session: room.id, secret: room.secret }),
-    );
-    await showShell();
+    await showShell({ guestOf: room });
     expect(screen.getByRole("radio", { name: "Live", checked: true })).toBeTruthy();
     expect(screen.getByRole("group", { name: "a.mp4", current: true })).toBeTruthy();
     expect(
@@ -360,19 +336,14 @@ describe("a Guest", () => {
     ).toBe(true);
   });
 
-  it("cannot open a workspace with Enter, as the greyed-out button cannot", async () => {
+  it("cannot open a workspace from the welcome screen", async () => {
     const room = FakeSocket.host();
     room.publish(EMPTY_VIEW);
-    window.sessionStorage.setItem(
-      "ax-devil.credential",
-      JSON.stringify({ kind: "join", session: room.id, secret: room.secret }),
+    await showShell({ guestOf: room });
+    expect(screen.getByRole("button", { name: /^Open Workspace/ })).toHaveProperty(
+      "disabled",
+      true,
     );
-    await showShell();
-    expect(
-      (screen.getByRole("button", { name: /Open Workspace/ }) as HTMLButtonElement).disabled,
-    ).toBe(true);
-    fireEvent.keyDown(document.body, { key: "Enter" });
-    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   /** A Guest of a session whose Doc has "a" and "b" open and whose presenter shows "a". */
@@ -383,11 +354,7 @@ describe("a Guest", () => {
       sidebar: { view: "offline", open: true },
       ...viewing(videos.ids.a, videos.ids.b),
     });
-    window.sessionStorage.setItem(
-      "ax-devil.credential",
-      JSON.stringify({ kind: "join", session: room.id, secret: room.secret }),
-    );
-    await showShell();
+    await showShell({ guestOf: room });
     return room;
   }
   const selected = () =>

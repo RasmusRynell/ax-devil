@@ -28,7 +28,7 @@ pub use encoded::{CodecFamily, EncodedPacket, EncodedStreamInfo, PacketReader};
 pub use encoder::{EncodeFormat, Encoder, Picture, Quality, optional_openh264};
 pub use first_frame::{MAX_JPEG_BYTES, first_frame, first_frame_identity, whole_jpeg};
 pub use index::{Cadence, FrameIndex, PtsTiming, ScanKind, VideoInfo};
-pub use index_file::{INDEX_EXTENSION, INDEX_FOLDER, write_atomic};
+pub use index_file::{INDEX_FOLDER, is_index_file, write_atomic};
 pub use input::{ImageSequenceInput, VideoInput};
 pub use jpeg::{Jpeg, fitted, frame_jpeg, frame_jpeg_stream};
 pub use stream::{StreamCodec, StreamDecoder};

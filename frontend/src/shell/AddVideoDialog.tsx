@@ -28,13 +28,11 @@ export interface VideoDraft {
 
 /**
  * Asks for a video on the machine that runs the backend, by its path, with a name that is the file's when left blank,
- * and any number of overlay files, each with the handler that reads it and the options that handler declares. The
- * desktop's own window can choose the video and each overlay in a file dialog; a remote server's window or a browser
- * types the path. A blank overlay is left out. Add waits for a video that the backend finds readable, as it does each
- * overlay, and a handler for every overlay; it asks the backend about the files once more before it sends, and a file
- * gone meanwhile stays here as the reason. The backend's intake judges the options, and its refusal stays here. `initial` fills the
- * form in, read once; with `editing`, the id of an item, Save replaces that item (it keeps its id and place) instead of
- * adding one.
+ * and any number of overlay files, each with the handler that reads it and the options that handler declares.
+ * An Owner can type a path or browse with the native dialog or the backend picker. A blank overlay is left out.
+ * Add waits for readable files and a handler for each overlay, then checks the files again before submission.
+ * The dialog stays open on a missing file or refused option. `initial` fills the form once. With `editing`,
+ * Save replaces that item and keeps its id and place.
  */
 export function AddVideoDialog({
   initial,

@@ -57,6 +57,22 @@ pub(super) struct ServeArgs {
     tls_key: Option<PathBuf>,
 }
 
+impl ServeArgs {
+    fn native_tls(&self, bound: SocketAddr) -> bool {
+        self.tls
+            || self.tls_cert.is_some()
+            || (!self.no_tls
+                && !self.behind_proxy
+                && self.public_url.is_none()
+                && !bound.ip().is_loopback())
+    }
+}
+
+/// A reverse proxy may encrypt the public link even when the listener itself speaks HTTP.
+fn warn_plain_http(bound: SocketAddr, base: &LinkBase) -> bool {
+    !bound.ip().is_loopback() && !base.is_https()
+}
+
 /// Runs the server for other machines; protected by `AX_DEVIL_SERVER_PASSWORD` or a generated one.
 pub(super) async fn run(
     paths: &Paths,
@@ -83,12 +99,7 @@ pub(super) async fn run(
             kind: error.kind(),
         })?;
     let bound = listener.local_addr()?;
-    let use_tls = args.tls
-        || args.tls_cert.is_some()
-        || (!args.no_tls
-            && !args.behind_proxy
-            && args.public_url.is_none()
-            && !bound.ip().is_loopback());
+    let use_tls = args.native_tls(bound);
     let tls_config = if use_tls {
         let config = match (&args.tls_cert, &args.tls_key) {
             (Some(cert), Some(key)) => {
@@ -105,7 +116,7 @@ pub(super) async fn run(
         None
     };
     let base = LinkBase::for_listener(args.public_url, bound, use_tls);
-    if !bound.ip().is_loopback() && !base.is_https() {
+    if warn_plain_http(bound, &base) {
         tracing::warn!(
             "Serving plain HTTP on {bound}: the password and everything shown cross the network unencrypted. \
              Use a trusted network, remove --no-tls, or put a TLS reverse proxy in front with --public-url https://..."
@@ -148,4 +159,49 @@ pub(super) async fn run(
         services.serve(listener, app(state)).await?;
     }
     Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cli::{Command, tests::parse};
+
+    #[test]
+    fn off_loopback_defaults_to_tls_and_warns_only_for_plain_public_links() {
+        // A specific documentation address keeps link generation independent of the host's network.
+        let public = "192.0.2.1";
+        for (bind, options, tls, warn) in [
+            ("127.0.0.1", &[][..], false, false),
+            (public, &[], true, false),
+            (public, &["--no-tls"], false, true),
+            (public, &["--behind-proxy"], false, true),
+            (public, &["--behind-proxy", "--tls"], true, false),
+            (
+                public,
+                &["--public-url", "https://share.example"],
+                false,
+                false,
+            ),
+            (
+                public,
+                &["--public-url", "http://share.example"],
+                false,
+                true,
+            ),
+        ] {
+            let mut args = vec!["serve", "--bind", bind];
+            args.extend_from_slice(options);
+            let Some(Command::Serve(serve)) = parse(&args).unwrap().command else {
+                panic!("expected serve");
+            };
+            let bound = SocketAddr::new(serve.bind, serve.port);
+            let native = serve.native_tls(bound);
+            let base = LinkBase::for_listener(serve.public_url, bound, native);
+            assert_eq!(
+                (native, warn_plain_http(bound, &base)),
+                (tls, warn),
+                "{args:?}"
+            );
+        }
+    }
 }

@@ -2,7 +2,13 @@ import { apiFetch, failWith } from "../client/api";
 import { ask } from "../client/ask";
 import { reasonOf } from "../client/errors";
 import { chooseFile, chooseFolder, type PickPath } from "../client/pickPath";
-import type { DocWire, ErrorWire, PluginsInfo, SessionCommand } from "../generated/api";
+import type {
+  DocWire,
+  ErrorWire,
+  LaneScenesQuery,
+  PluginsInfo,
+  SessionCommand,
+} from "../generated/api";
 import type { OpenSource } from "../viewer/sceneSources";
 import { pluginViewer, presented } from "./viewer";
 import type { Show } from "../viewer/useViewers";
@@ -308,13 +314,12 @@ export function createPluginContext(
       readScenes: ownerOnly(
         "Reading lane scenes",
         async ({ item, entry: entryId }, slot, from, count) => {
-          const query = new URLSearchParams({
-            item,
-            entry: entryId,
-            slot,
-            from: String(from),
-            count: String(count),
-          });
+          const session = getLatest().sessionId;
+          if (!session) throw new PluginRefusal("not_found", "No active session");
+          const params: LaneScenesQuery = { session, item, entry: entryId, slot, from, count };
+          const query = new URLSearchParams(
+            Object.entries(params).map(([key, value]) => [key, String(value)]),
+          );
           const response = await apiFetch(`/api/lanes/scenes?${query}`, {
             signal: controller.signal,
           });
@@ -339,7 +344,8 @@ export function createPluginContext(
           ? AbortSignal.any([controller.signal, options.signal])
           : controller.signal;
         return streamTask(
-          { item: options?.item ?? null, entry: options?.entry ?? null },
+          getLatest().sessionId,
+          options,
           { ...task, handler: handlerId(task.handler) },
           options?.onProgress ?? (() => {}),
           signal,

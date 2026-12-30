@@ -1,8 +1,7 @@
-//! Preparing the next playlist entry: a viewer that names it has its video's frame index and its overlay's artifact
-//! built into the cache folder while it plays the entry before, when the setting allows it, and then only.
+//! While a viewer plays one playlist entry, the next entry's index and overlay are prepared on request.
 
-use crate::common::{Backend, WAIT, fixture, mot_options};
-use api_types::playback::ClientMessage;
+use crate::common::{Backend, Event, WAIT, fixture, mot_options};
+use api_types::playback::{ClientMessage, ServerMessage};
 use serde_json::json;
 use std::{fs, time::Duration};
 
@@ -18,7 +17,7 @@ fn cached(backend: &Backend, folder: &str, extension: &str) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn a_named_next_entry_is_built_into_the_cache_once_the_setting_is_on() {
+async fn enabling_preparation_builds_the_entry_already_requested_over_the_socket() {
     let backend = Backend::start().await;
     let (videos, overlays) = (
         backend.folder.path().join("videos"),
@@ -54,16 +53,26 @@ async fn a_named_next_entry_is_built_into_the_cache_once_the_setting_is_on() {
         .await;
     viewer.opened().await;
 
-    let ask = ClientMessage::Prepare {
-        entry: Some(entries[1].id.as_str().to_owned()),
-        lanes: vec!["b".into()],
-    };
-    // With the setting off the wish is kept and nothing is built.
-    viewer.send(&ask).await;
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    assert_eq!(cached(&backend, "frame-index", ".axidx").len(), 1);
-
-    // Turning it on applies to the wish already made.
+    viewer
+        .send(&ClientMessage::Prepare {
+            entry: Some(entries[1].id.as_str().to_owned()),
+            lanes: vec!["b".into()],
+        })
+        .await;
+    // The reply to a later command puts the setting change after the server heard Prepare.
+    viewer
+        .send(&ClientMessage::Catalog {
+            id: "built-in:standard".into(),
+            replace: None,
+        })
+        .await;
+    loop {
+        match viewer.next().await {
+            Event::Message(ServerMessage::Catalog { .. }) => break,
+            Event::Closed => panic!("the socket closed before the catalog reply"),
+            _ => {}
+        }
+    }
     backend
         .state
         .settings

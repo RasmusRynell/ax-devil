@@ -10,7 +10,7 @@ import { seedOf, type AddSeed } from "../live/cameras";
 import { askResolutions, askSources, DEBOUNCE_MS, sizesOf, useDiscovery } from "../live/discovery";
 import { useExpansions } from "../live/expansions";
 import { fetchHandlers } from "../resolvers/handlers";
-import { useCommand, useDoc } from "../session/session";
+import { useCommand, useDoc, useSessionId } from "../session/session";
 import { useSettings } from "../client/settings";
 import {
   ConnectionRows,
@@ -112,6 +112,7 @@ export function AddLiveStreamDialog({
   const settings = useSettings();
   const values = useMemo(() => formValues(settings), [settings]);
   const items = useDoc()?.workspace.items ?? [];
+  const session = useSessionId();
   const [start] = useState(() => initial ?? seedOf(seed, items));
   const like = editing ?? seed.like;
   const [form, setForm] = useState<LiveForm>(() => formFrom(values, start));
@@ -131,10 +132,13 @@ export function AddLiveStreamDialog({
   const edited = useRef({ mode: false, handler: false });
 
   const hostDefault = textOf(values["camera.host"]);
-  const hostKnown = !!(form.host.trim() || hostDefault.trim());
+  const hostKnown = !!(form.host.trim() || hostDefault.trim()) && (!like || !!session);
   const discover = hostKnown && !saveFavorite;
   // Questions are asked as the stream will be added: `like` lets the backend use that stream's saved login.
-  const connection: LiveConnection = { ...connectionOf(form, false, !!editing), like };
+  const connection: LiveConnection = {
+    ...connectionOf(form, false, !!editing),
+    like: like && session ? { session, item: like } : undefined,
+  };
   const connectionKey = JSON.stringify(connection);
   // The camera lists every head's sizes in one answer, kept for the connection while the head is chosen from it.
   const resolutions = useDiscovery(
@@ -336,7 +340,7 @@ export function AddLiveStreamDialog({
     }
   };
 
-  if (inspecting) {
+  if (inspecting && hostKnown) {
     return (
       <CameraInspector
         name={connection.host ?? ""}

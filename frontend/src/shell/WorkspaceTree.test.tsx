@@ -92,7 +92,7 @@ describe("rows", () => {
 });
 
 describe("opening", () => {
-  it("marks the rows a viewer shows as current, and says so in the hover text of a row with no picture", async () => {
+  it("opens the selected entry and marks both it and its playlist as current", async () => {
     await renderTree();
     const row = () => screen.getByRole("treeitem", { name: /^A/ });
     const playlist = () => screen.getByRole("treeitem", { name: /^mot/ });
@@ -100,6 +100,12 @@ describe("opening", () => {
     expect(playlist().title).not.toContain("Open in a viewer");
     fireEvent.doubleClick(row());
     await act(async () => {});
+    expect(commands()).toEqual([{ type: "openViewer", item: TREE.ids.mot }]);
+    expect(shown()).toEqual({
+      active: 1,
+      viewers: { 1: { item: TREE.ids.mot, pinned: false, entry: TREE.ids["mot/A"] } },
+    });
+    expect(playlist().getAttribute("aria-current")).toBe("true");
     expect(playlist().title).toContain("Open in a viewer");
     // A picture shows in place of a text tip.
     expect(row().title).toBe("");
@@ -108,41 +114,22 @@ describe("opening", () => {
     expect(screen.getByRole("treeitem", { name: /^GT/ }).getAttribute("aria-current")).toBeNull();
   });
 
-  it("opens the item's viewer on the entry whose row is double-clicked", async () => {
-    await renderTree();
-    fireEvent.doubleClick(screen.getByRole("treeitem", { name: /^A/ }));
-    await act(async () => {});
-    expect(commands()).toEqual([{ type: "openViewer", item: TREE.ids.mot }]);
-    expect(shown()).toEqual({
-      active: 1,
-      viewers: { 1: { item: TREE.ids.mot, pinned: false, entry: TREE.ids["mot/A"] } },
-    });
-  });
-
-  it("opens an item without choosing its entry, and a lane's entry", async () => {
-    await renderTree();
-    fireEvent.doubleClick(screen.getByRole("treeitem", { name: /^v\.mp4/ }));
-    await act(async () => {});
-    expect(shown()).toEqual({ active: 1, viewers: { 1: { item: TREE.ids.v, pinned: false } } });
-    fireEvent.doubleClick(screen.getByRole("treeitem", { name: /^GT/ }));
-    await act(async () => {});
-    expect(shown()).toMatchObject({
-      active: 2,
-      viewers: { 2: { item: TREE.ids.mot, entry: TREE.ids["mot/A"] } },
-    });
-  });
-
-  it("asks the viewer a lane opens to give that lane the keyboard, and a row that is not a lane asks nothing", async () => {
+  it("opens a video without choosing a lane, then gives the selected playlist lane the keyboard", async () => {
     await renderTree();
     const apply = vi.fn();
     const pane = (viewer: number, entry: string) =>
       renderHook(() => useLaneFocus(viewer, entry, ["GT"], [0], true, apply));
     fireEvent.doubleClick(screen.getByRole("treeitem", { name: /^v\.mp4/ }));
     await act(async () => {});
+    expect(shown()).toEqual({ active: 1, viewers: { 1: { item: TREE.ids.v, pinned: false } } });
     pane(1, "");
     expect(apply).not.toHaveBeenCalled();
     fireEvent.doubleClick(screen.getByRole("treeitem", { name: /^GT/ }));
     await act(async () => {});
+    expect(shown()).toMatchObject({
+      active: 2,
+      viewers: { 2: { item: TREE.ids.mot, entry: TREE.ids["mot/A"] } },
+    });
     pane(2, TREE.ids["mot/A"]);
     expect(apply).toHaveBeenCalledExactlyOnceWith(0);
   });
@@ -212,7 +199,7 @@ describe("opening", () => {
     const tree = screen.getByRole("tree", { name: "Playlists" });
     const row = screen.getByRole("treeitem", { name: /^A/ });
     fireEvent.click(row);
-    fireEvent.keyDown(tree, { key: " " });
+    expect(fireEvent.keyDown(tree, { key: " ", cancelable: true })).toBe(true);
     await act(async () => {});
     expect(commands()).toEqual([]);
     expect(tree.getAttribute("aria-activedescendant")).toBe(row.id);
@@ -264,53 +251,38 @@ describe("opening", () => {
     fireEvent.doubleClick(screen.getByRole("treeitem", { name: /^v\.mp4/ }));
     await act(async () => {});
     const before = shown();
-    expect(before.active).toBeDefined();
+    expect(before.viewers[before.active].item).toBe(TREE.ids.v);
     FakeSocket.refuseContent = "TooManyStreams";
     fireEvent.doubleClick(screen.getByRole("treeitem", { name: /^A/ }));
     await act(async () => {});
     expect(screen.getByRole("alert").textContent).toBe("Too many videos are open.");
     // The backend may settle the entry of the first viewer meanwhile; no pane was added or replaced.
     expect(shown().active).toBe(before.active);
-    expect(Object.keys(shown().viewers)).toEqual(Object.keys(before.viewers));
+    expect(shown().viewers[before.active].item).toBe(TREE.ids.v);
+    expect(Object.keys(shown().viewers)).toHaveLength(1);
   });
 });
 
 describe("items", () => {
-  const menuOf = (name: RegExp) => {
-    fireEvent.contextMenu(screen.getByRole("treeitem", { name }));
-    const names = screen.getAllByRole("menuitem").map((entry) => entry.textContent);
-    fireEvent.keyDown(document, { key: "Escape" });
-    return names;
-  };
-
-  it("offers each row what its item can do: Open says why when it cannot, Edit needs a readable item, nested rows leave the item alone", async () => {
+  it("allows editing a readable item, and keeps item edits and removal off nested rows", async () => {
     await renderTree(KINDS);
-    expect(menuOf(/^v\.mp4/)).toEqual([
-      "Open",
-      "Open to the Side",
-      "Information",
-      "Copy path",
-      "Export video",
-      "Edit",
-      "Remove",
-    ]);
-    expect(menuOf(/^bad\.mp4/)).toEqual([
-      "Open",
-      "Open to the Side",
-      "Information",
-      "Edit",
-      "Remove",
-    ]);
-    expect(menuOf(/^wait\.mp4/)).toEqual(["Edit", "Remove"]);
-    expect(menuOf(/^mystery/)).toEqual(["Open", "Open to the Side", "Information", "Remove"]);
-    expect(menuOf(/^A/)).toEqual([
-      "Open",
-      "Open to the Side",
-      "Information",
-      "Copy path",
-      "Export video",
-      "Hide",
-    ]);
+    const menu = (name: RegExp) => fireEvent.contextMenu(screen.getByRole("treeitem", { name }));
+    const action = (name: string) => screen.queryByRole("menuitem", { name });
+    menu(/^bad\.mp4/);
+    expect(action("Edit")).toHaveProperty("disabled", false);
+    fireEvent.keyDown(document, { key: "Escape" });
+    menu(/^wait\.mp4/);
+    expect(action("Open")).toBeNull();
+    expect(action("Edit")).toHaveProperty("disabled", false);
+    fireEvent.keyDown(document, { key: "Escape" });
+    menu(/^mystery/);
+    expect(action("Edit")).toBeNull();
+    expect(action("Remove")).toHaveProperty("disabled", false);
+    fireEvent.keyDown(document, { key: "Escape" });
+    menu(/^A/);
+    expect(action("Edit")).toBeNull();
+    expect(action("Remove")).toBeNull();
+    expect(action("Hide")).toHaveProperty("disabled", false);
   });
 
   it("exports a video from its row once a viewer shows it, and says to open it first until then", async () => {
@@ -377,33 +349,28 @@ describe("items", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("lists what a row stands for: a video and its overlays, a playlist's entries numbered inside it, why an item is unavailable", async () => {
+  it("shows selectable video details, numbered playlist entries and the reason a file is unavailable", async () => {
     const info = (name: RegExp) => {
-      fireEvent.contextMenu(screen.getAllByRole("treeitem", { name })[0]);
+      fireEvent.contextMenu(screen.getByRole("treeitem", { name }));
       fireEvent.click(screen.getByRole("menuitem", { name: "Information" }));
-      const dialog = screen.getByRole("dialog");
-      const value = within(dialog).getAllByRole("textbox")[0];
-      value.focus();
-      expect(document.activeElement).toBe(value);
-      window.getSelection()?.removeAllRanges();
-      fireEvent.keyDown(value, { key: "a", ctrlKey: true });
-      expect(window.getSelection()?.toString()).toBe(value.textContent);
-      const text = within(dialog)
-        .getAllByRole("row")
-        .map((row) => row.textContent);
-      fireEvent.keyDown(dialog, { key: "Escape" });
-      fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-      return text;
+      return within(screen.getByRole("dialog"));
     };
     await renderTree(KINDS);
-    expect(info(/^v\.mp4/)).toEqual(
-      expect.arrayContaining([
-        "typeseekable video",
-        "overlays1",
-        "path/data/v/v.mp4",
-        "handler typeMOT_FILE",
-      ]),
-    );
-    expect(info(/^bad\.mp4/)).toContain("UnavailableFile not found");
+    const video = info(/^v\.mp4/);
+    expect(video.getByText("seekable video")).toBeTruthy();
+    expect(video.getByRole("textbox", { name: "overlays" }).textContent).toBe("1");
+    expect(video.getByRole("textbox", { name: "handler type" }).textContent).toBe("MOT_FILE");
+    const path = video.getByText("/data/v/v.mp4");
+    path.focus();
+    window.getSelection()?.removeAllRanges();
+    fireEvent.keyDown(path, { key: "a", ctrlKey: true });
+    expect(window.getSelection()?.toString()).toBe("/data/v/v.mp4");
+    fireEvent.click(video.getByRole("button", { name: "Close" }));
+
+    const playlist = info(/^mot/);
+    expect(playlist.getByRole("button", { name: "mot / Entry 2" })).toBeTruthy();
+    fireEvent.click(playlist.getByRole("button", { name: "Close" }));
+    const failed = info(/^bad\.mp4/);
+    expect(failed.getByRole("textbox", { name: "Unavailable" }).textContent).toBe("File not found");
   });
 });

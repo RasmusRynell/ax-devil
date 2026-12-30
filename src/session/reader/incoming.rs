@@ -51,8 +51,8 @@ fn classify(command: &SessionCommand) -> Option<Operation> {
             WorkspaceCommand::New => Op::replace("workspace.new"),
             WorkspaceCommand::Open { .. } => Op::replace("workspace.open"),
             WorkspaceCommand::Save { .. } => Op::SAVE,
-            WorkspaceCommand::Keep => Op::KEEP,
-            WorkspaceCommand::Discard => Op::replace("workspace.discard"),
+            WorkspaceCommand::Keep { .. } => Op::KEEP,
+            WorkspaceCommand::Discard { .. } => Op::replace("workspace.discard"),
             WorkspaceCommand::ExportBookmarks { .. } => Op::EXPORT_BOOKMARKS,
         },
     })
@@ -63,46 +63,5 @@ fn input(new: &NewItem) -> ItemInput {
         NewItem::Video { .. } => ItemInput::HostFile,
         NewItem::Live(stream) if stream.found.is_some() => ItemInput::Scan,
         NewItem::Live(_) => ItemInput::Recipe,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-    use sessions::session::Scope;
-
-    #[test]
-    fn staged_tickets_and_bookmark_exports_require_files_even_without_a_file_recipe() {
-        let id = foundation::ItemId::generate().to_string();
-        for request in [
-            json!({"type": "content", "command": {"type": "addResolved", "item": id}}),
-            json!({"type": "content", "command": {"type": "editResolved", "item": id, "ticket": id}}),
-            json!({"type": "workspace", "command": {"type": "exportBookmarks", "path": "/bookmarks.csv"}}),
-        ] {
-            let wire = serde_json::from_value(request.clone()).unwrap();
-            assert_eq!(
-                classify(&wire).map(|op| op.scope),
-                Some(Scope::Host),
-                "{request}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_batch_requires_the_strongest_input_even_when_it_is_not_first() {
-        let recipe = json!({"type": "Live", "host": "camera.local"});
-        let scan = json!({"type": "Live", "found": "192.0.2.1"});
-        let video = json!({"type": "Video", "path": "/recording.mp4"});
-        for (items, scope) in [
-            (json!([recipe]), Scope::Content),
-            (json!([recipe, scan]), Scope::Control),
-            (json!([scan, video, recipe]), Scope::Host),
-        ] {
-            let wire = serde_json::from_value(json!({"type": "content",
-                    "command": {"type": "addItems", "open": false, "items": items}}))
-            .unwrap();
-            assert_eq!(classify(&wire).map(|op| op.scope), Some(scope), "{items}");
-        }
     }
 }

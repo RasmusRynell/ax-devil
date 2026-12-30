@@ -110,7 +110,6 @@ export interface MarkPlan {
   readonly spec: MarkSpec;
   readonly kind: KindValue;
   readonly index: number;
-  readonly layer: number;
   /** Null when the mark has no condition of its own. */
   readonly when: Scalar | null;
   /** A condition that is constant false: the mark is never drawn. */
@@ -143,7 +142,6 @@ export interface MarkPlan {
 
 /** A layer ready to run. */
 export interface LayerPlan {
-  readonly index: number;
   readonly relations: boolean;
   /** Bit of the layer's feature in `EvalStyle.hidden`, 0 for none. */
   readonly featureBit: number;
@@ -258,7 +256,6 @@ function planMark(spec: MarkSpec): MarkPlan {
     spec,
     kind: MARK_TYPES.indexOf(spec.type) as KindValue,
     index: spec.index,
-    layer: spec.layer,
     when: when && when.constant === undefined ? when : null,
     never: when !== null && when.constant !== undefined && when.constant !== 1,
     on: boxOf(field("on")),
@@ -292,7 +289,6 @@ function planMark(spec: MarkSpec): MarkPlan {
 function planLayer(spec: LayerSpec): LayerPlan {
   const when = spec.when;
   return {
-    index: spec.index,
     relations: spec.relations,
     featureBit: spec.feature === null ? 0 : 1 << FEATURES.indexOf(spec.feature),
     when: when && when.constant === undefined ? when : null,

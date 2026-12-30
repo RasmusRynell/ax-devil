@@ -2,6 +2,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 import { Motion, SampleFormatError, readSample, type SampleView } from "./columns";
+import { makeSample } from "./expr/sampleFixture";
 
 // The goldens are the encoder's real bytes (crates/scene/src/serial/columns/tests.rs writes them); the Scenes they
 // were encoded from are the oracle sheets and the MOT scenes next to them.
@@ -90,6 +91,12 @@ function itemWith(rows: number, attributes: number, laidOut: number): ArrayBuffe
   );
   return words.buffer;
 }
+
+it("keeps a leading U+FEFF in an entity id distinct from the same id without it", () => {
+  const ids = ["7", "\uFEFF7"];
+  const { strings, entityId } = makeSample(ids.map((id) => ({ id })));
+  expect([...entityId].map((id) => strings.string(id))).toEqual(ids);
+});
 
 describe("readSample", () => {
   it("reads every golden as the oracle Scene it was encoded from", () => {

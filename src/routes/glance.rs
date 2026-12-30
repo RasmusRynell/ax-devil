@@ -6,8 +6,8 @@
 //! as unknown without a request, so opening a workspace file sends nothing. A found camera's picture uses the scan login the scan
 //! already signed in with. Nothing here returns or logs a login.
 
-use crate::{AppState, access::Caller, session::live::defaults};
-use api_types::live::{ExpansionsRequest, LiveCheckRequest, LiveExpansions, NetworkSignIn};
+use crate::{AppState, session::live::defaults};
+use api_types::live::{ExpansionsRequest, LiveExpansions, LiveItemRef, NetworkSignIn};
 use axum::{
     Json,
     extract::{Path, State},
@@ -16,29 +16,8 @@ use axum::{
 };
 use bytes::Bytes;
 use live::{Camera, Head, Host, Scheme, Web, camera_of, glance::SNAPSHOT_TIMEOUT};
-use sessions::session::HeldItem;
 use std::net::Ipv4Addr;
-use workspace::{
-    Connection, Content, Environment, HostReading, ItemId, LiveVideoContent, Protocol,
-    ResolvedCamera,
-};
-
-/// The live stream `id` names and what it resolved to, if it is a resolved live stream.
-fn live_item(
-    state: &AppState,
-    caller: Option<Caller>,
-    id: &str,
-) -> Option<(HeldItem, LiveVideoContent)> {
-    let id = ItemId::parse(id)?;
-    let held = match caller {
-        Some(caller) => caller.find_item(state, id)?,
-        None => state.sessions.find_item(id)?,
-    };
-    match held.content.clone()? {
-        Content::LiveVideo(content) => Some((held, *content)),
-        Content::SeekableVideo(_) | Content::Playlist(_) => None,
-    }
-}
+use workspace::{Connection, Content, Environment, HostReading, Protocol, ResolvedCamera};
 
 /// Whether the user started the stream's host (its viewer is `open`, or one was opened for the host), so its own login
 /// may be sent there.
@@ -59,24 +38,6 @@ pub(super) fn jpeg(picture: Option<Bytes>) -> Response {
             .into_response(),
         None => StatusCode::NOT_FOUND.into_response(),
     }
-}
-
-/// The picture of the stream `item` names, 404 when it is not a resolved live stream or has none. A Guest only sees
-/// streams in its own session.
-pub(super) async fn snapshot(
-    caller: Caller,
-    State(state): State<AppState>,
-    Path(item): Path<String>,
-) -> Response {
-    let Some((held, content)) = live_item(&state, Some(caller), &item) else {
-        return jpeg(None);
-    };
-    jpeg(
-        state
-            .glances
-            .stream_picture(&state.live, &content, held.open)
-            .await,
-    )
 }
 
 /// A snapshot of the first head of a camera the scan found, with the scan login that signed in to it.
@@ -115,7 +76,7 @@ pub(super) async fn found_snapshot(
 /// What signing in with the stream's own login finds, as a scan row; 204 when nothing is known (see the module).
 pub(super) async fn check(
     State(state): State<AppState>,
-    Json(request): Json<LiveCheckRequest>,
+    Json(request): Json<LiveItemRef>,
 ) -> Response {
     let unknown = || StatusCode::NO_CONTENT.into_response();
     // Signing in to the workspace's cameras is the user's to turn off with the scan's own sign-in setting.
@@ -128,7 +89,10 @@ pub(super) async fn check(
     if !signs_in {
         return unknown();
     }
-    let Some((held, content)) = live_item(&state, None, &request.item) else {
+    let Some(held) = super::live::saved_stream(&state, &request) else {
+        return unknown();
+    };
+    let Some(Content::LiveVideo(content)) = held.content else {
         return unknown();
     };
     let resolved = &content.camera;
@@ -145,11 +109,7 @@ pub(super) async fn check(
     if !started(&state, held.open, resolved) {
         return unknown();
     }
-    match state
-        .glances
-        .check(&format!("item/{}", request.item), addr, web, login)
-        .await
-    {
+    match state.glances.check(&request, addr, web, login).await {
         Some(row) => Json(row).into_response(),
         None => unknown(),
     }

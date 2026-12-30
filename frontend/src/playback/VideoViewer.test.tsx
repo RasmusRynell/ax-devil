@@ -25,7 +25,6 @@ import {
 // The picture needs WebGL; this suite is about the stream behind it. The canvas stands in with a one-lane geometry,
 // and shows the zoom it is given; a click on it zooms to 2.
 vi.mock("./VideoCanvas", async () => {
-  const { FIT } = await import("./viewport");
   const { useEffect } = await import("react");
   const cell = { x: 0, y: 0, width: 160, height: 90 };
   const geometry = { reference: () => ({ cell, image: cell }), boxes: () => [] };
@@ -291,7 +290,7 @@ describe("video viewer", () => {
     await settled(String(own.frame));
   });
 
-  it("shows an Owner seat the viewport another Owner seat set and sends its own, whose echo it ignores", async () => {
+  it("adopts another Owner seat's newer viewport once its own pending zoom settles", async () => {
     const room = follower("attach");
     await settled("20");
     const zoom = () => screen.getByTestId("canvas").dataset.zoom;
@@ -306,15 +305,12 @@ describe("video viewer", () => {
 
     fireEvent.click(screen.getByTestId("canvas"));
     expect(zoom()).toBe("2");
-    await waitFor(() => expect(room.presenter.viewers[1]?.viewport).toMatchObject({ w: 0.5 }));
+    expect(room.presenter.viewers[1]?.viewport).toMatchObject({ w: 0.5 });
     expect(room.presenterBy).toBe(2);
-    // Its own change coming back is not applied over the window.
-    expect(zoom()).toBe("2");
 
-    // Another seat's newer region that arrives while its own change is unanswered is taken once it is answered.
-    await act(() => new Promise((done) => setTimeout(done, 120)));
-    fireEvent.click(screen.getByTestId("canvas"));
+    // The socket echoed our change synchronously, but the command promise is still pending.
     act(() => room.publish(region(0.25), 1));
+    expect(zoom()).toBe("2");
     await waitFor(() => expect(zoom()).toBe("4"));
   });
 
@@ -422,8 +418,14 @@ describe("video viewer", () => {
       expect(screen.queryByRole("button", { name: "Hide lane" })).toBeNull();
     });
 
-    it("has no transport while every lane is hidden, and has it again once one is shown", async () => {
+    it("suspends transport and subscriptions until a hidden lane is shown again", async () => {
       const sent: ClientMessage[] = [];
+      const subscribed = () => {
+        const policies = sent.filter((message) => message.type === "LanePolicy");
+        return LANES.map(
+          (_, i) => policies.filter((policy) => policy.lane === i).at(-1)?.subscribed,
+        );
+      };
       const hide = (...labels: string[]): Hidden => ({
         ...NOTHING_HIDDEN,
         lane: (_, label) => labels.includes(label),
@@ -437,10 +439,14 @@ describe("video viewer", () => {
       await act(async () => {});
       act(() => FakeSocket.rooms.get("room-1")!.show(s));
       await slider();
+      expect(subscribed()).toEqual([true, true]);
       mounted.rerender(view(hide("DPM", "GT")));
+      expect(subscribed()).toEqual([false, false]);
       expect(screen.getByRole("status").textContent).toBe("All lanes are hidden");
       expect(screen.queryByRole("slider", { name: "Timeline" })).toBeNull();
       mounted.rerender(view(hide("DPM")));
+      expect(subscribed()).toEqual([false, true]);
+      expect(screen.getByRole("button", { name: "GT: settings" })).toBeTruthy();
       expect(screen.getByRole("slider", { name: "Timeline" })).toBeTruthy();
     });
 

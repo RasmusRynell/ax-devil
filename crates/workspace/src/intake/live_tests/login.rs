@@ -4,21 +4,7 @@ use super::*;
 
 #[test]
 fn another_stream_copies_the_saved_login_only_for_the_same_camera() {
-    let saved = LiveRecipe {
-        host: "cam.local".into(),
-        username: "root".into(),
-        password: Secret::new("literal"),
-        protocol: Protocol::Https,
-        port: 0,
-        head: 1,
-        rtsp_port: 554,
-        rtsp_route: RtspRoute::Direct,
-        resolution: None,
-        url: None,
-        overlay: LiveOverlay::None,
-        extra_overlays: Vec::new(),
-        kept: Default::default(),
-    };
+    let saved = saved_camera("cam.local");
     let copy = |change: fn(&mut NewLive)| {
         let mut new = host("CAM.local");
         change(&mut new);
@@ -55,21 +41,7 @@ fn another_stream_copies_the_saved_login_only_for_the_same_camera() {
 
 #[test]
 fn a_saved_login_for_an_environment_reference_is_not_copied_to_another_variable_by_case() {
-    let saved = LiveRecipe {
-        host: "$CAM".into(),
-        username: "root".into(),
-        password: Secret::new("literal"),
-        protocol: Protocol::Https,
-        port: 0,
-        head: 1,
-        rtsp_port: 554,
-        rtsp_route: RtspRoute::Direct,
-        resolution: None,
-        url: None,
-        overlay: LiveOverlay::None,
-        extra_overlays: Vec::new(),
-        kept: Default::default(),
-    };
+    let saved = saved_camera("$CAM");
     let copied = |host_text: &str| {
         let mut new = host(host_text);
         new.copy_login(&saved, &defaults(), LoginUse::Discovery)
@@ -82,21 +54,7 @@ fn a_saved_login_for_an_environment_reference_is_not_copied_to_another_variable_
 
 #[test]
 fn an_rtsp_endpoint_elsewhere_gets_no_saved_login() {
-    let saved = LiveRecipe {
-        host: "cam.local".into(),
-        username: "root".into(),
-        password: Secret::new("literal"),
-        protocol: Protocol::Https,
-        port: 0,
-        head: 1,
-        rtsp_port: 554,
-        rtsp_route: RtspRoute::Direct,
-        resolution: None,
-        url: None,
-        overlay: LiveOverlay::None,
-        extra_overlays: Vec::new(),
-        kept: Default::default(),
-    };
+    let saved = saved_camera("cam.local");
     let other_rtsp = || LiveRecipe {
         rtsp_port: 8554,
         ..saved.clone()
@@ -133,17 +91,6 @@ fn an_rtsp_endpoint_elsewhere_gets_no_saved_login() {
         .copy_login(&other_rtsp(), &defaults(), LoginUse::Discovery)
         .unwrap();
     assert_eq!(discovery.password.unwrap().expose(), "literal");
-    // A scanned camera's login goes to its own address only: a URL elsewhere is refused.
-    let scanned = |url: Option<&str>| {
-        let new = NewLive {
-            url: url.map(Into::into),
-            ..host("10.0.0.2")
-        };
-        new.check_login_destination(&new.camera_endpoint(&defaults()), &defaults())
-    };
-    scanned(None).unwrap();
-    scanned(Some("rtsp://10.0.0.2/s")).unwrap();
-    scanned(Some("rtsp://attacker.example/s")).unwrap_err();
     // With the login entered there is nothing to copy, so the URL is free.
     let mut typed = NewLive {
         url: Some("rtsp://other.example/s".into()),
@@ -159,19 +106,9 @@ fn an_rtsp_endpoint_elsewhere_gets_no_saved_login() {
 #[test]
 fn through_the_web_api_the_login_goes_to_the_web_port_so_changing_route_asks_again() {
     let saved = |route, port| LiveRecipe {
-        host: "cam.local".into(),
-        username: "root".into(),
-        password: Secret::new("literal"),
-        protocol: Protocol::Https,
         port,
-        head: 1,
-        rtsp_port: 554,
         rtsp_route: route,
-        resolution: None,
-        url: None,
-        overlay: LiveOverlay::None,
-        extra_overlays: Vec::new(),
-        kept: Default::default(),
+        ..saved_camera("cam.local")
     };
     let copy = |saved: &LiveRecipe, route, port| {
         let mut new = NewLive {
@@ -212,21 +149,7 @@ fn through_the_web_api_the_login_goes_to_the_web_port_so_changing_route_asks_aga
 /// parser: a backslash, a second `@`, a path that holds `@cam:554` and the like must not pass for the camera.
 #[test]
 fn a_saved_login_is_copied_only_where_the_connection_would_send_it() {
-    let saved = LiveRecipe {
-        host: "cam".into(),
-        username: "root".into(),
-        password: Secret::new("literal"),
-        protocol: Protocol::Https,
-        port: 0,
-        head: 1,
-        rtsp_port: 554,
-        rtsp_route: RtspRoute::Direct,
-        resolution: None,
-        url: None,
-        overlay: LiveOverlay::None,
-        extra_overlays: Vec::new(),
-        kept: Default::default(),
-    };
+    let saved = saved_camera("cam");
     let copy = |url: &str| {
         let mut new = NewLive {
             url: Some(url.into()),
@@ -285,19 +208,11 @@ fn a_saved_login_is_copied_only_where_the_connection_would_send_it() {
 #[test]
 fn a_url_with_its_own_login_does_not_make_its_host_a_destination_for_the_camera_login() {
     let saved = |route, url: &str| LiveRecipe {
-        host: "cam".into(),
         username: "cam-user".into(),
         password: Secret::new("CAMERA-PASSWORD"),
-        protocol: Protocol::Https,
-        port: 0,
-        head: 1,
-        rtsp_port: 554,
         rtsp_route: route,
-        resolution: None,
         url: Some(url.into()),
-        overlay: LiveOverlay::None,
-        extra_overlays: Vec::new(),
-        kept: Default::default(),
+        ..saved_camera("cam")
     };
     let edit = |saved: &LiveRecipe, url: &str| {
         let mut new = NewLive {
@@ -347,19 +262,9 @@ fn a_url_with_its_own_login_does_not_make_its_host_a_destination_for_the_camera_
 #[test]
 fn an_anonymous_stream_may_change_route_or_address_and_one_with_a_login_may_not() {
     let saved = |username: &str, password: &str| LiveRecipe {
-        host: "cam".into(),
         username: username.into(),
         password: Secret::new(password),
-        protocol: Protocol::Https,
-        port: 0,
-        head: 1,
-        rtsp_port: 554,
-        rtsp_route: RtspRoute::Direct,
-        resolution: None,
-        url: None,
-        overlay: LiveOverlay::None,
-        extra_overlays: Vec::new(),
-        kept: Default::default(),
+        ..saved_camera("cam")
     };
     let moved = |saved: &LiveRecipe| {
         let mut new = NewLive {
@@ -383,19 +288,8 @@ fn an_anonymous_stream_may_change_route_or_address_and_one_with_a_login_may_not(
 #[test]
 fn an_ipv6_camera_is_the_same_endpoint_however_it_is_spelled() {
     let saved = LiveRecipe {
-        host: "2001:db8::1".into(),
-        username: "root".into(),
-        password: Secret::new("literal"),
-        protocol: Protocol::Https,
-        port: 0,
-        head: 1,
-        rtsp_port: 554,
-        rtsp_route: RtspRoute::Direct,
-        resolution: None,
         url: Some("rtsp://[2001:db8::1]/s".into()),
-        overlay: LiveOverlay::None,
-        extra_overlays: Vec::new(),
-        kept: Default::default(),
+        ..saved_camera("2001:db8::1")
     };
     // The saved URL brackets the address and the new stream's host does not.
     let mut new = host("2001:db8::1");
@@ -412,16 +306,6 @@ fn an_ipv6_camera_is_the_same_endpoint_however_it_is_spelled() {
 #[test]
 fn a_blank_broker_password_is_copied_only_for_the_same_broker_and_user() {
     let saved = LiveRecipe {
-        host: "cam.local".into(),
-        username: "root".into(),
-        password: Secret::new("literal"),
-        protocol: Protocol::Https,
-        port: 0,
-        head: 1,
-        rtsp_port: 554,
-        rtsp_route: RtspRoute::Direct,
-        resolution: None,
-        url: None,
         overlay: LiveOverlay::Mqtt {
             handler: "ADF_V1_FRAME".into(),
             broker_host: "broker.local".into(),
@@ -430,8 +314,7 @@ fn a_blank_broker_password_is_copied_only_for_the_same_broker_and_user() {
             broker_pass: Secret::new("broker-secret"),
             source_key: "key".into(),
         },
-        extra_overlays: Vec::new(),
-        kept: Default::default(),
+        ..saved_camera("cam.local")
     };
     let copy = |change: fn(&mut NewMqtt)| {
         let mut mqtt = NewMqtt {

@@ -10,8 +10,8 @@ use scene_store::{Op, Row, Search, Sort, SortKey, Term};
 use std::{path::Path, time::Duration};
 use workspace::OverlayRef;
 
-/// A viewer of a MOT file on two lanes, ready, whose lanes have policy revision 1: object 1 is on every one of 90
-/// frames and object 2 on the first 30. Returns the data revision.
+/// A viewer of a MOT file on three ready lanes at policy revision 1. Sticky fills the missing 30th frame, so
+/// object 1 is on all 90 frames and object 2 on the first 30. Returns the data revision.
 pub(super) async fn viewer(folder: &Path) -> (ViewerOverlays, u32) {
     viewer_with_peer(folder, false).await
 }
@@ -19,6 +19,7 @@ pub(super) async fn viewer(folder: &Path) -> (ViewerOverlays, u32) {
 async fn viewer_with_peer(folder: &Path, changed: bool) -> (ViewerOverlays, u32) {
     let gt = folder.join("gt.txt");
     let rows: String = (1..=90)
+        .filter(|&frame| frame != 30)
         .flat_map(|frame| {
             (1..=2)
                 .filter(move |id| *id == 1 || frame <= 30)
@@ -55,13 +56,13 @@ async fn viewer_with_peer(folder: &Path, changed: bool) -> (ViewerOverlays, u32)
         peer.source = workspace::LaneSource::File(path);
     }
     let mut viewer = service.open_viewer(
-        vec![Some(overlay), Some(peer)],
+        vec![Some(overlay.clone()), Some(peer), Some(overlay)],
         timeline,
         53_687_091,
         scene_store::Admission::Compute,
     );
     let (mut ready, mut revision) = (0_u8, 0);
-    while ready != 0b11 {
+    while ready != 0b111 {
         let event = tokio::time::timeout(Duration::from_secs(20), viewer.next_event(None))
             .await
             .expect("an event in time")
@@ -276,17 +277,17 @@ async fn a_page_lists_the_objects_the_video_shows_under_the_revisions_the_lane_h
         "a page of the listing"
     );
 
-    viewer.set_policy(0, 2, Some(scene::matching::MatchPolicy::default()), true);
+    let mut matching = scene::matching::MatchPolicy::default();
+    matching.sticky.enabled = false;
+    viewer.set_policy(0, 2, Some(matching), true);
     scopes.ask(&viewer, true, ask(4, None, 0, 10)).ok().unwrap();
-    assert_eq!(
-        rows(next(&mut scopes).await).1,
-        2,
-        "the lane's policy revision now"
-    );
+    let (data, policy, _, _, listed) = rows(next(&mut scopes).await);
+    assert_eq!((data, policy), (revision, 2));
+    assert_eq!(listed[1].last_frame, 28, "sticky no longer fills the gap");
 }
 
 #[tokio::test]
-async fn a_follower_is_refused_and_only_the_newest_request_of_a_lane_is_answered() {
+async fn a_follower_is_refused_and_its_question_is_answered_when_it_owns_again() {
     let folder = tempfile::tempdir().unwrap();
     let (viewer, _) = viewer(folder.path()).await;
     let mut scopes = FileScopes::new(Audience::HOST);
@@ -298,7 +299,10 @@ async fn a_follower_is_refused_and_only_the_newest_request_of_a_lane_is_answered
     assert_eq!(answered(next(&mut scopes).await), (1, following()));
     // The question is held: it is answered under its own id once the viewer owns.
     scopes.authority(&viewer, true, false);
-    assert_eq!(answered(next(&mut scopes).await).0, 1);
+    assert!(matches!(
+        answered(next(&mut scopes).await),
+        (1, FileAnswer::Found { .. })
+    ));
 
     // An owner that follows and owns again before the next refresh is still answered for what it asked meanwhile.
     scopes
@@ -307,21 +311,10 @@ async fn a_follower_is_refused_and_only_the_newest_request_of_a_lane_is_answered
         .unwrap();
     assert_eq!(answered(next(&mut scopes).await), (2, following()));
     scopes.authority(&viewer, true, false);
-    assert_eq!(answered(next(&mut scopes).await).0, 2);
-
-    for request in [3, 4] {
-        scopes
-            .ask(&viewer, true, ask(request, None, 0, 10))
-            .ok()
-            .unwrap();
-    }
-    assert_eq!(answered(next(&mut scopes).await).0, 4);
-    assert!(
-        tokio::time::timeout(Duration::from_millis(300), scopes.next())
-            .await
-            .is_err(),
-        "the replaced request is never answered"
-    );
+    assert!(matches!(
+        answered(next(&mut scopes).await),
+        (2, FileAnswer::Found { .. })
+    ));
 
     let outside = FileQueryWire {
         lane: 5,
@@ -369,32 +362,35 @@ async fn the_lanes_keep_no_more_than_the_budget_and_the_longest_unused_goes_firs
     let folder = tempfile::tempdir().unwrap();
     let (viewer, _) = viewer(folder.path()).await;
     let mut scopes = FileScopes::new(Audience::HOST);
-    let other = |request| FileQueryWire {
-        lane: 1,
+    let list = |lane, request| FileQueryWire {
+        lane,
         ..ask(request, None, 0, 10)
     };
 
-    scopes.ask(&viewer, true, ask(1, None, 0, 10)).ok().unwrap();
+    scopes.ask(&viewer, true, list(0, 1)).ok().unwrap();
     rows(next(&mut scopes).await);
     let one = scopes.cache.held()[0].1;
-    scopes.cache = Arc::new(Cache::new(one + one / 2));
+    scopes.cache = Arc::new(Cache::new(2 * one));
 
-    // Over a budget that fits one lane, the lane asked last is kept and so is its paging.
-    for (request, ask) in [(2, ask(2, None, 0, 10)), (3, other(3)), (4, other(4))] {
-        scopes.ask(&viewer, true, ask).ok().unwrap();
+    for (lane, request) in [(0, 2), (1, 3)] {
+        scopes.ask(&viewer, true, list(lane, request)).ok().unwrap();
         rows(next(&mut scopes).await);
-        let held = scopes.cache.held();
-        assert!(held.iter().map(|(_, bytes)| bytes).sum::<usize>() <= one + one / 2);
-        assert_eq!(
-            held.last().map(|held| held.0),
-            Some(if request == 2 { 0 } else { 1 })
-        );
     }
-    assert_eq!(
-        scopes.cache.held().len(),
-        1,
-        "the lane used longest ago was dropped"
-    );
+    assert_eq!(scopes.cache.held(), [(0, one), (1, one)]);
+    // Asking for appearances reuses lane 0's placement without changing its listing.
+    let spans = AppearancesWire {
+        lane: 0,
+        request: 4,
+        entity: "2".into(),
+    };
+    scopes.ask_appearances(&viewer, true, spans).ok().unwrap();
+    assert!(matches!(
+        body(next(&mut scopes).await).2,
+        FileBody::Appearances { .. }
+    ));
+    scopes.ask(&viewer, true, list(2, 5)).ok().unwrap();
+    rows(next(&mut scopes).await);
+    assert_eq!(scopes.cache.held(), [(0, one), (2, one)]);
 }
 
 #[tokio::test]
@@ -441,35 +437,20 @@ async fn the_spans_of_an_object_come_beside_the_list() {
         .unwrap();
     assert_eq!(found(next(&mut scopes).await).3, Vec::<[u64; 2]>::new());
 
-    // Of two requests for a lane in a row only the newer is answered, even though the older one ran.
-    for request in [6, 7] {
-        let ask = AppearancesWire {
-            request,
-            ..spans("2")
-        };
-        scopes.ask_appearances(&viewer, true, ask).ok().unwrap();
-    }
-    assert_eq!(answered(next(&mut scopes).await).0, 7);
-    assert!(
-        tokio::time::timeout(Duration::from_millis(300), scopes.next())
-            .await
-            .is_err(),
-        "the replaced request is never answered"
-    );
-
     // Callers that need a lane's history and placement together read them once.
     scopes.release(&viewer, 0).ok().unwrap();
     scopes.cache.open(0);
     let reads = std::sync::atomic::AtomicU32::new(0);
+    let start = std::sync::Barrier::new(2);
+    let input = viewer.file_scope(0).ok().unwrap();
     std::thread::scope(|threads| {
         for _ in 0..2 {
-            let input = viewer.file_scope(0).ok().unwrap();
-            let (cache, reads) = (&scopes.cache, &reads);
-            threads.spawn(move || {
-                cache
+            threads.spawn(|| {
+                start.wait();
+                scopes
+                    .cache
                     .prepared(0, &input, || {
                         reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                        std::thread::sleep(Duration::from_millis(200));
                         read(&input, &CancelToken::new(), Audience::HOST)
                     })
                     .ok()
@@ -480,23 +461,23 @@ async fn the_spans_of_an_object_come_beside_the_list() {
     assert_eq!(reads.into_inner(), 1);
 }
 
+fn event_list(request: u32) -> EventsAsk {
+    EventsAsk::List(EventQueryWire {
+        lane: 0,
+        request,
+        query: Search::default(),
+        offset: 0,
+        limit: 10,
+        locate: None,
+        frame: Some(3),
+    })
+}
+
 #[tokio::test]
-async fn event_answers_carry_their_revisions_a_follower_is_refused_and_a_newer_request_replaces_the_older()
- {
+async fn event_list_and_detail_have_revisions_and_releasing_the_detail_keeps_the_list() {
     let folder = tempfile::tempdir().unwrap();
     let (viewer, revision) = viewer(folder.path()).await;
     let mut scopes = FileScopes::new(Audience::HOST);
-    let list = |request| {
-        EventsAsk::List(EventQueryWire {
-            lane: 0,
-            request,
-            query: Search::default(),
-            offset: 0,
-            limit: 10,
-            locate: None,
-            frame: Some(3),
-        })
-    };
     let one = |request| {
         EventsAsk::Detail(EventAskWire {
             lane: 0,
@@ -507,7 +488,10 @@ async fn event_answers_carry_their_revisions_a_follower_is_refused_and_a_newer_r
     };
 
     // A MOT file has no events: the answers are empty but made under the lane's revisions.
-    scopes.ask_events(&viewer, true, list(1)).ok().unwrap();
+    scopes
+        .ask_events(&viewer, true, event_list(1))
+        .ok()
+        .unwrap();
     scopes.ask_events(&viewer, true, one(2)).ok().unwrap();
     let mut answers = [next(&mut scopes).await, next(&mut scopes).await];
     answers.sort_by_key(|message| answered(message.clone()).0);
@@ -536,24 +520,27 @@ async fn event_answers_carry_their_revisions_a_follower_is_refused_and_a_newer_r
     ));
     assert_eq!((data, policy), (revision, 1));
 
-    // Of two requests in a row only the newer is answered.
-    for request in [2, 3] {
-        scopes
-            .ask_events(&viewer, true, list(request))
-            .ok()
-            .unwrap();
-    }
-    assert_eq!(answered(next(&mut scopes).await).0, 3);
+    // Both subscriptions would replay on regaining authority. Only the list still wants an answer.
+    scopes.ask_events(&viewer, false, one(3)).ok().unwrap();
+    assert_eq!(answered(next(&mut scopes).await), (3, following()));
+    scopes.release_event(&viewer, 0).ok().unwrap();
+    scopes.authority(&viewer, true, false);
+    assert!(matches!(
+        answered(next(&mut scopes).await),
+        (
+            1,
+            FileAnswer::Found {
+                body: FileBody::Events { .. },
+                ..
+            }
+        )
+    ));
     assert!(
         tokio::time::timeout(Duration::from_millis(300), scopes.next())
             .await
             .is_err(),
-        "the replaced request is never answered"
+        "the released detail is not replayed"
     );
-
-    // A follower is refused when it asks.
-    scopes.ask_events(&viewer, false, one(4)).ok().unwrap();
-    assert_eq!(answered(next(&mut scopes).await).1, following());
 }
 
 #[tokio::test]
@@ -563,26 +550,37 @@ async fn an_answer_changes_only_its_own_listing_in_the_entry_of_its_revisions() 
     let mut scopes = FileScopes::new(Audience::HOST);
     scopes.ask(&viewer, true, ask(1, None, 0, 10)).ok().unwrap();
     rows(next(&mut scopes).await);
-    let kept = scopes.cache.held()[0].1;
+    let input = viewer.file_scope(0).ok().unwrap();
+    let cache = Arc::clone(&scopes.cache);
+    let kept = || {
+        cache
+            .prepared::<()>(0, &input, || panic!("placement was lost"))
+            .unwrap()
+    };
+    let objects = kept().listing.expect("objects").1;
 
     scopes
-        .cache
-        .update(0, (revision, 2), |kept| kept.listing = None);
-    assert_eq!(
-        scopes.cache.held()[0].1,
-        kept,
-        "other revisions are not its entry"
-    );
+        .ask_events(&viewer, true, event_list(2))
+        .ok()
+        .unwrap();
+    assert!(matches!(
+        body(next(&mut scopes).await).2,
+        FileBody::Events { .. }
+    ));
+    let both = kept();
+    assert!(Arc::ptr_eq(&objects, &both.listing.expect("objects").1));
+    let events = both.event_listing.expect("events").1;
+
     scopes
-        .cache
-        .update(0, (revision, 1), |kept| kept.event_listing = None);
-    assert_eq!(
-        scopes.cache.held()[0].1,
-        kept,
-        "the objects listing is not the events'"
-    );
-    scopes
-        .cache
-        .update(0, (revision, 1), |kept| kept.listing = None);
-    assert!(scopes.cache.held()[0].1 < kept);
+        .ask(&viewer, true, ask(3, Some(("id", "2")), 0, 10))
+        .ok()
+        .unwrap();
+    assert_eq!(rows(next(&mut scopes).await).3, 1);
+    assert!(Arc::ptr_eq(
+        &events,
+        &kept().event_listing.expect("events").1
+    ));
+    cache.update(0, (revision, 2), |_| {
+        panic!("a different revision was updated")
+    });
 }

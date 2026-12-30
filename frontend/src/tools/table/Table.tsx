@@ -11,13 +11,13 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
+import { writeClipboard } from "../../client/clipboard";
 import { ContextMenu } from "../../kit/ContextMenu";
 import { Icon } from "../../kit/Icon";
 import type { MenuEntry } from "../../kit/Menu";
 import { MiddleElided } from "../../kit/MiddleElided";
 import { useRowWindow } from "../../kit/useRowWindow";
 import { categoryDot } from "../category";
-import { writeClipboard } from "./clipboard";
 import { KINDS, rowText, type Column, type SortOf } from "./columns";
 import { useLineFollow, type Follow } from "./lineFollow";
 import { useColumns } from "./useColumns";
@@ -313,9 +313,19 @@ export function Table<Row>({
     const timer = setTimeout(() => setCopied(null), COPIED_MS);
     return () => clearTimeout(timer);
   }, [copied]);
+  const latestCopy = useRef<typeof copied>(null);
+  useLayoutEffect(
+    () => () => {
+      latestCopy.current = null;
+    },
+    [],
+  );
   /** Copies the text of the row with `key`; the check shows once the clipboard has it. */
   const copy = useCallback(async (key: string, text: string) => {
-    if (await writeClipboard(text)) setCopied({ key });
+    const mark = { key };
+    latestCopy.current = mark;
+    const current = () => latestCopy.current === mark;
+    if ((await writeClipboard(text, current)) === "copied" && current()) setCopied(mark);
   }, []);
   const copyRow = useCallback(
     (index: number) => {

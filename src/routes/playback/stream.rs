@@ -124,7 +124,12 @@ pub(super) async fn stream(
         exports: Exports::new(setup.entry, setup.audience, setup.exports, setup.videos),
         file_scopes: FileScopes::new(setup.audience),
         cached: CachedFeed::new(),
-        preparing: Preparing::new(setup.content, setup.preparer, setup.settings),
+        preparing: Preparing::new(
+            setup.content,
+            setup.preparer,
+            setup.settings,
+            setup.admission,
+        ),
         incoming,
         outbox,
         closing,
@@ -206,8 +211,8 @@ impl<I: Incoming> Playing<'_, I> {
                 self.preparing.ask(entry.as_deref(), &lanes);
                 Ok(())
             }
-            Some(Ok(ClientMessage::Catalog { id })) => {
-                self.catalogs.ask(id);
+            Some(Ok(ClientMessage::Catalog { id, replace })) => {
+                self.catalogs.ask(id, replace.as_deref());
                 Ok(())
             }
             Some(Ok(

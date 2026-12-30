@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { EventDetailWire, EventRowWire } from "../generated/api";
-import { after, found, readyLane, unavailable } from "./fakeFileAnswer";
+import { after, found, READY, readyLane, unavailable } from "./fakeFileAnswer";
 import { FileScope } from "./fileScope";
 import type { ClientMessage } from "../stream/protocol";
 
@@ -23,7 +23,8 @@ const DETAIL: EventDetailWire = {
 /** A file scope over one Ready lane, a recording socket and fake timers. */
 function scope() {
   const sent: ClientMessage[] = [];
-  const files = new FileScope(readyLane(), (message) => sent.push(message), after);
+  const lanes = readyLane();
+  const files = new FileScope(lanes, (message) => sent.push(message), after);
   const queries = () =>
     sent.filter(
       (message): message is Extract<ClientMessage, { type: "EventQuery" }> =>
@@ -35,16 +36,16 @@ function scope() {
   ) =>
     found(request, {
       kind: "Events",
-      total: 30,
-      matched: 1,
+      total: 60,
+      matched: 60,
       offset: 0,
-      rows: [ROW],
+      rows: [{ ...ROW, event: 0 }],
       located: null,
       frame_row: null,
       ...over,
     });
   const last = () => queries().at(-1)?.request ?? 0;
-  return { files, events: files.events, sent, queries, rows, last };
+  return { lanes, files, events: files.events, sent, queries, rows, last };
 }
 
 beforeEach(() => vi.useFakeTimers());
@@ -81,27 +82,27 @@ describe("the Events list", () => {
 
   it("asks where a frame is at most every quarter second however often the frame moves", () => {
     const { events, files, rows, queries, last } = scope();
-    events.request(0, "", 0, 200, null, null);
+    events.request(0, "", 0, 1, null, null);
     vi.advanceTimersByTime(150);
     files.receive(rows(last()));
     // A frame the rows do not reach, moving as the video plays.
     for (let frame = 300; frame < 310; frame++) {
-      events.request(0, "", 0, 200, null, frame);
+      events.request(0, "", 0, 1, null, frame);
       vi.advanceTimersByTime(40);
     }
     expect(queries().map(({ frame }) => frame)).toEqual([null, 306]);
-    files.receive(rows(last()));
+    files.receive(rows(last(), { frame_row: 50 }));
     vi.advanceTimersByTime(250);
     expect(queries().map(({ frame }) => frame)).toEqual([null, 306, 309]);
   });
 
   it("sends no new question about the frame while one is out, so a slow answer is never stale", () => {
     const { events, files, rows, queries, last } = scope();
-    events.request(0, "", 0, 200, 4, 300);
+    events.request(0, "", 0, 1, 7, 300);
     vi.advanceTimersByTime(150);
     // The answer takes 400 ms; the frame moves every 40 ms meanwhile.
     for (let frame = 301; frame < 311; frame++) {
-      events.request(0, "", 0, 200, 4, frame);
+      events.request(0, "", 0, 1, 7, frame);
       vi.advanceTimersByTime(40);
     }
     expect(queries()).toHaveLength(1);
@@ -109,7 +110,7 @@ describe("the Events list", () => {
     // The page keeps the frame it was asked about and the event it located.
     expect(events.view(0)).toMatchObject({
       pending: false,
-      page: { total: 30, located: { event: 4, row: 7 }, frame: 300, frameRow: 50 },
+      page: { total: 60, located: { event: 7, row: 7 }, frame: 300, frameRow: 50 },
     });
     vi.advanceTimersByTime(250);
     expect(queries().map(({ frame }) => frame)).toEqual([300, 310]);
@@ -117,16 +118,21 @@ describe("the Events list", () => {
 });
 
 describe("one event", () => {
-  it("asks for the event at once, and an event the file does not have is an answer too", () => {
-    const { events, files, sent } = scope();
+  it("waits for the requested event, clears stale details on refresh and accepts an absent event", () => {
+    const { lanes, events, files, sent } = scope();
     events.want(0, 4, 64);
     expect(sent).toEqual([{ type: "Event", lane: 0, request: 1, event: 4, bins: 64 }]);
     expect(events.event(0)).toBeNull();
+    files.receive(found(1, { kind: "Event", event: 5, detail: null }));
+    expect(events.event(0)).toBeNull();
     files.receive(found(1, { kind: "Event", event: 4, detail: DETAIL }));
     expect(events.event(0)).toMatchObject({ event: 4, detail: { same_moment_truncated: true } });
-    events.want(0, 5, 64);
-    files.receive(found(2, { kind: "Event", event: 5, detail: null }));
-    expect(events.event(0)).toMatchObject({ event: 5, detail: null });
+    lanes.setStatus(0, { ...READY, data_revision: 2 });
+    files.refresh();
+    expect(sent.at(-1)).toMatchObject({ type: "Event", event: 4, request: 2 });
+    expect(events.event(0)).toBeNull();
+    files.receive(found(2, { kind: "Event", event: 4, detail: null }, { data_revision: 2 }));
+    expect(events.event(0)).toMatchObject({ event: 4, detail: null, revision: 2 });
     files.suspend();
     sent.length = 0;
     events.want(0, null);

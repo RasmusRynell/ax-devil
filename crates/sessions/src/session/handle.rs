@@ -3,7 +3,7 @@
 use super::{
     Command, GrantId, Lease, Refusal, SeatId, SessionState, Ticket,
     roster::RosterEntry,
-    service::{Service, apply},
+    service::{Service, Sessions, apply},
     streams::MAX_STREAMS_PER_SEAT,
     transition::{Fresh, Input, Outcome},
     views::View,
@@ -19,8 +19,9 @@ use std::{
     },
 };
 use tokio::sync::{broadcast, watch};
-use workspace::Content;
 use workspace::Entry as ContentEntry;
+use workspace::store::{DocCommand, Resolution, WorkspaceState};
+use workspace::{Content, ItemId, Watch};
 
 /// What a new or resumed handle needs.
 pub(super) struct Entry {
@@ -108,6 +109,15 @@ impl Handle {
 
     /// Asks for `command` as this seat. Carried releases commit even when admission is refused.
     pub fn command(&self, command: Command) -> Result<Reply, Refusal> {
+        self.command_with_sources(command, None)
+    }
+
+    /// Like [`Self::command`], installing the staged read's watch only if the command commits new Content.
+    pub fn command_with_sources(
+        &self,
+        command: Command,
+        sources: Option<(ItemId, Watch)>,
+    ) -> Result<Reply, Refusal> {
         let fresh = Fresh::now();
         let ticket = Ticket(fresh.secret.clone());
         let wants_ticket = matches!(command, Command::RequestTicket(..));
@@ -140,12 +150,61 @@ impl Handle {
                     );
                 }
             }
-            apply(sessions, self.session, input, deferred)
+            // A name-only edit keeps the old Content, including any change seen on the first of two polls.
+            let generation = |sessions: &Sessions, item: &ItemId| {
+                let workspace = &sessions.get(&self.session)?.state.doc.workspace;
+                match workspace.resolutions.get(item)? {
+                    Resolution::Resolved { generation, .. } => Some(*generation),
+                    _ => None,
+                }
+            };
+            let before = sources
+                .as_ref()
+                .and_then(|(item, _)| generation(sessions, item));
+            let applied = apply(sessions, self.session, input, deferred)?;
+            if let Some((item, watch)) = sources
+                && let Some(after) = generation(sessions, &item)
+                && Some(after) != before
+            {
+                self.service.record_sources(self.session, item, watch);
+            }
+            Ok(applied)
         })?;
         Ok(if wants_ticket {
             Reply::Ticket(ticket)
         } else {
             Reply::Done
+        })
+    }
+
+    /// Commits a file operation against the workspace seen before its I/O. Returns false if another
+    /// Owner changed the persisted state. Resolving items or opening viewers does not invalidate it.
+    pub fn commit_workspace(
+        &self,
+        before: &WorkspaceState,
+        command: DocCommand,
+    ) -> Result<bool, Refusal> {
+        let fresh = Fresh::now();
+        self.service.locked(|sessions, deferred| {
+            let live = sessions.get(&self.session).ok_or(Refusal::SeatGone)?;
+            let current = &live.state.doc.workspace;
+            // An unchanged document can share the entire workspace, including a large saved snapshot.
+            if !std::ptr::eq(current, before)
+                && (current.epoch != before.epoch
+                    || current.file != before.file
+                    || current.workspace != before.workspace
+                    || current.saved != before.saved)
+            {
+                return Ok(false);
+            }
+            let input = Input::Command {
+                seat: self.seat,
+                lease: self.lease,
+                command: Command::Content(command),
+                fresh,
+            };
+            apply(sessions, self.session, input, deferred)?;
+            Ok(true)
         })
     }
 
