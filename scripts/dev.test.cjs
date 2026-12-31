@@ -1,6 +1,7 @@
 const { test, posixTest } = require("./test-platform.cjs").platformTests();
 const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
+const crypto = require("node:crypto");
 const events = require("node:events");
 const fs = require("node:fs");
 const net = require("node:net");
@@ -9,6 +10,8 @@ const { localPassword } = require("../desktop/local-owner.cjs");
 const { STARTUP_TIMEOUT_MS, PROBE_TIMEOUT_MS } = require("./dev.cjs");
 // Allow for the initial port probe, startup and the last polling interval of each service.
 const START_LIMIT_MS = 2 * (STARTUP_TIMEOUT_MS + 2 * PROBE_TIMEOUT_MS);
+const TRANSIENT_KEY = new Set(["ENOENT", "EPERM", "EBUSY"]);
+const TRANSIENT_NET = new Set(["ECONNREFUSED", "ECONNRESET", "UND_ERR_SOCKET"]);
 
 async function freePorts() {
   const servers = [net.createServer(), net.createServer()];
@@ -26,13 +29,14 @@ async function freePorts() {
   }
 }
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-async function waitFor(check, limitMs = 10000) {
+async function waitFor(check, limitMs = 10000, describe) {
   const deadline = Date.now() + limitMs;
   while (Date.now() < deadline) {
     if (await check()) return;
     await delay(50);
   }
-  throw new Error("Timed out waiting for development services");
+  const detail = describe ? `\n${describe()}` : "";
+  throw new Error(`Timed out waiting for development services${detail}`);
 }
 async function listening(port) {
   return new Promise((resolve) => {
@@ -108,23 +112,54 @@ for (const mode of modes) {
       void exited.catch(() => undefined);
       try {
         const origin = `http://127.0.0.1:${port}`;
-        const ready = () =>
-          waitFor(async () => {
-            assert.ok(
-              child.exitCode === null && child.signalCode === null,
-              `Supervisor exited before readiness:\n${diagnostics(output)}`,
-            );
-            if (mode === "web") return output.includes("Website:");
-            // Vite can try to reconnect during the rebuild. Wait for the new backend's Owner.
-            if (!output.includes(`ax-devil: ${origin}`)) return false;
-            const response = await fetch(`${origin}/api/sessions`, {
-              headers: { Authorization: `Bearer ${localPassword(origin)}` },
-              redirect: "error",
-              signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
-            });
-            assert.equal(response.status, 200);
-            return (await response.json()).some((session) => session.ownerPresent);
-          }, START_LIMIT_MS);
+        const ready = (previousPid) =>
+          waitFor(
+            async () => {
+              assert.ok(
+                child.exitCode === null && child.signalCode === null,
+                `Supervisor exited before readiness:\n${diagnostics(output)}`,
+              );
+              if (mode === "web") return output.includes("Website:");
+              // Vite can try to reconnect during the rebuild. Wait for the new backend's Owner.
+              if (!output.includes(`ax-devil: ${origin}`)) return false;
+              let password;
+              try {
+                password = localPassword(origin);
+              } catch (error) {
+                if (TRANSIENT_KEY.has(error.code)) return false;
+                throw error;
+              }
+              let response;
+              try {
+                if (previousPid !== undefined) {
+                  const current = await fetch(`${origin}/api/info`, {
+                    redirect: "error",
+                    signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+                  });
+                  if (!current.ok || (await current.json()).pid === previousPid) return false;
+                }
+                response = await fetch(`${origin}/api/sessions`, {
+                  headers: { Authorization: `Bearer ${password}` },
+                  redirect: "error",
+                  signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+                });
+              } catch (error) {
+                if (
+                  TRANSIENT_NET.has(error.cause?.code) ||
+                  error.name === "AbortError" ||
+                  error.name === "TimeoutError"
+                )
+                  return false;
+                throw error;
+              }
+              // The key can rotate between reading it and sending the request during a rebuild.
+              if (response.status === 401) return false;
+              assert.equal(response.status, 200, diagnostics(output));
+              return (await response.json()).some((session) => session.ownerPresent);
+            },
+            START_LIMIT_MS,
+            () => diagnostics(output),
+          );
         await ready();
         assert.doesNotMatch(
           diagnostics(output),
@@ -148,10 +183,11 @@ for (const mode of modes) {
         assert.equal(info[0].owner, false);
         if (mode === "desktop") {
           output = "";
-          const folder = fs.mkdtempSync("src/dev-reload-");
-          t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
-          fs.writeFileSync(`${folder}/change.rs`, "// watched edit\n");
-          await ready();
+          // Emit one watched filesystem event instead of mkdir + writeFile (which can trigger back-to-back restarts).
+          const marker = `src/dev-reload-${crypto.randomBytes(4).toString("hex")}.rs`;
+          t.after(() => fs.rmSync(marker, { force: true }));
+          fs.writeFileSync(marker, "// watched edit\n");
+          await ready(info[0].pid);
           const [backend, proxy] = await services();
           assert.notEqual(backend.pid, info[0].pid, "the watched change must restart the backend");
           assert.equal(proxy.pid, backend.pid);
@@ -169,7 +205,11 @@ for (const mode of modes) {
         interrupt();
         interrupted = true;
         assert.deepEqual(await exited, [0, null], diagnostics(output));
-        await waitFor(async () => !(await listening(port)) && !(await listening(uiPort)));
+        await waitFor(
+          async () => !(await listening(port)) && !(await listening(uiPort)),
+          10000,
+          () => diagnostics(output),
+        );
         assert.throws(
           () => localPassword(origin),
           { code: "ENOENT" },

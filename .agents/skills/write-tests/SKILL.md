@@ -61,6 +61,23 @@ other (so `selectAll()` can land after `insertText()`), and a layout that trails
 runner and fails on macOS and Windows. `desktop/smoke-hygiene.test.cjs` enforces this, and
 `AX_DEVIL_SMOKE_SLOWDOWN=4 make test-desktop` runs the smoke four times slower to show timing races locally.
 
+Polling helpers (`waitFor`, `until`) waiting on a child process or local service must check process exit first, treat
+transient startup/restart states (`ENOENT`/`EPERM`/`EBUSY` on key/state files, `ECONNREFUSED`/`ECONNRESET` on sockets,
+`401` across a key rotation) as not-yet-ready rather than fatal exceptions, and attach redacted child output on both
+early exit and timeout. Trigger watched rebuilds with a single filesystem write and assert the new process identity so
+a double restart cannot race the probe.
+
+Account for Windows and macOS before pushing:
+
+- Process trees: use `scripts/child.cjs` (`spawnOwned` with `windowsTree: true`) instead of ad-hoc `taskkill` calls,
+  because Windows reports `Access is denied` for descendants already in kernel teardown and does not kill grandchildren
+  automatically.
+- UI layout and transitions: Linux fonts hide Windows (`Segoe UI`) line wraps and overlaps; verify dialog fit across
+  zoom levels (100%–200%) and text sizes with Windows font metrics when changing dialog layout, and make sure CSS
+  transitions cannot momentarily overflow containers during resize or text-size changes.
+- Stress timing-sensitive tests locally before pushing: repeat new process/integration tests several times and run
+  changed smoke scenarios with `AX_DEVIL_SMOKE_SLOWDOWN=4`.
+
 For a flaky test, first decide whether its assertion protects a real requirement. If it does, tell a product defect
 from a synchronization problem before repairing it; if not, delete it. Never just raise the timeout, relax the
 comparison, or retry.

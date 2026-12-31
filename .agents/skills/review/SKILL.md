@@ -63,7 +63,9 @@ Tests tied to incidental implementation details (private names, call sequences, 
 method) are deleted, not rewritten to follow a rename; if a user-visible behavior is lost, it is covered at its
 owner. A rule is tested once, at the layer that owns it. Keep expectations independent of the implementation and
 verify that the test exercises the behavior it claims to protect. Strengthen an existing meaningful case before
-adding redundant coverage. Flag tests of removed or merged code left behind, production code exposed only for
+adding redundant coverage. Flag flaky test mechanics — polling loops that fail on transient startup/restart states
+or omit child diagnostics on failure, fixed sleeps where a state predicate exists, and Linux-only process or font
+assumptions. Flag tests of removed or merged code left behind, production code exposed only for
 tests, and net test growth in a change that removes or merges code without a stated reason.
 
 ### 5. Keep documentation at its layer

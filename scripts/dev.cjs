@@ -5,6 +5,7 @@ const { BACKEND_STOP_MS } = require("../desktop/child.cjs");
 const { localUrl, onRestart, ownerFile } = require("../desktop/local-owner.cjs");
 const STARTUP_TIMEOUT_MS = 60_000;
 const PROBE_TIMEOUT_MS = 1000;
+const TRANSIENT_NET = new Set(["ECONNREFUSED", "ECONNRESET", "UND_ERR_SOCKET"]);
 const mode = process.argv[2];
 const bash = process.env.DEV_BASH || "bash";
 const port = process.env.PORT || "7332";
@@ -75,6 +76,7 @@ async function available(url, startup) {
     const response = await fetch(`${url}/api/info`, {
       signal: startup ?? AbortSignal.timeout(PROBE_TIMEOUT_MS),
     });
+    if (startup && !response.ok) return false;
     const data = await response.json();
     if (!data.development)
       throw new Error(
@@ -87,7 +89,9 @@ async function available(url, startup) {
       throw new Error(`Incompatible app at ${url}`);
     return true;
   } catch (error) {
-    if (error.cause?.code === "ECONNREFUSED" || startup?.aborted) return false;
+    const code = error.cause?.code;
+    if (code === "ECONNREFUSED" || (startup && (startup.aborted || TRANSIENT_NET.has(code))))
+      return false;
     throw error;
   }
 }
