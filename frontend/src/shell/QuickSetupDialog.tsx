@@ -63,7 +63,7 @@ function ThemePreview({ theme }: { theme: string }) {
   return (
     <span
       aria-hidden="true"
-      className="relative block aspect-8/5 w-preview [@media(max-height:20rem)]:hidden"
+      className="relative block aspect-8/5 w-preview compact-tiles:w-row [@media(max-height:20rem)]:hidden"
     >
       {theme !== "dark" && <MiniWindow theme="light" />}
       {theme !== "light" && (
@@ -86,7 +86,7 @@ function TextPreview({ size }: { size: string }) {
   return (
     <span
       aria-hidden="true"
-      className={`flex aspect-5/4 w-sample items-end justify-center font-semibold [@media(max-height:20rem)]:hidden ${SAMPLE_SIZE[size] ?? ""}`}
+      className={`flex aspect-5/4 w-sample items-end justify-center font-semibold compact-tiles:aspect-auto compact-tiles:w-auto [@media(max-height:20rem)]:hidden ${SAMPLE_SIZE[size] ?? ""}`}
     >
       Aa
     </span>
@@ -141,7 +141,7 @@ export function QuickSetupDialog({
       <DialogBody>
         <fieldset
           disabled={saving}
-          className="relative m-0 flex w-setup max-w-full shrink-0 min-w-0 flex-col gap-m border-0 p-0 [@media(max-height:20rem)]:gap-s [&_[role=radiogroup]]:flex [&_[role=radiogroup]]:flex-wrap"
+          className="relative m-0 flex w-setup max-w-full shrink-0 min-w-0 flex-col gap-m border-0 p-xs short-dialog:gap-s [&_[role=radiogroup]]:flex [&_[role=radiogroup]]:flex-wrap"
         >
           {ROWS.map((row) => {
             if (row.key === "ui.agent_video") {
@@ -150,6 +150,7 @@ export function QuickSetupDialog({
                 <section key={row.key} className="flex flex-col gap-xs" data-agent-private="">
                   <Checkbox
                     label={row.label}
+                    help={row.description ?? undefined}
                     leading
                     checked={draft[row.key] === true}
                     disabled={!draft["ui.agent_access"]}
@@ -158,7 +159,9 @@ export function QuickSetupDialog({
                       setDraft({ ...draft, [row.key]: checked });
                     }}
                   />
-                  <p className="m-0 text-small text-pretty text-muted">{row.description}</p>
+                  <p className="m-0 text-small text-pretty text-muted short-dialog:leading-tight">
+                    {row.description}
+                  </p>
                 </section>
               );
             }
@@ -170,6 +173,7 @@ export function QuickSetupDialog({
                     <FormSection heading={row.label} />
                     <SegmentedControl
                       label={row.label}
+                      help={row.description ?? undefined}
                       options={[
                         ["on", "On"],
                         ["off", "Off"],
@@ -181,7 +185,9 @@ export function QuickSetupDialog({
                       }}
                     />
                   </div>
-                  <p className="m-0 text-small text-pretty text-muted">{row.description}</p>
+                  <p className="m-0 text-small text-pretty text-muted short-dialog:leading-tight">
+                    {row.description}
+                  </p>
                 </section>
               );
             }
@@ -197,17 +203,12 @@ export function QuickSetupDialog({
             };
             const preview = PREVIEWS[row.key];
             return (
-              <section
-                key={row.key}
-                className="flex flex-col gap-s [@media(max-height:20rem)]:flex-row [@media(max-height:20rem)]:items-center [@media(max-height:20rem)]:justify-between"
-              >
+              <section key={row.key} className="flex flex-wrap items-center justify-between gap-s">
                 <FormSection heading={row.label} />
                 {preview ? (
                   <TileChoice {...choice} preview={preview} />
                 ) : (
-                  <div className="grow">
-                    <SegmentedControl {...choice} wide />
-                  </div>
+                  <SegmentedControl {...choice} />
                 )}
               </section>
             );

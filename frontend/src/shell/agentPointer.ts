@@ -61,6 +61,8 @@ export function agentPointer(layer: HTMLElement, signal: AbortSignal) {
   const pulse = layer.querySelector<HTMLElement>("[data-agent-pulse]")!;
   const hint = layer.querySelector<HTMLElement>("[data-agent-hint]")!;
   const text = hint.querySelector<HTMLElement>("[data-agent-text]")!;
+  const counter = hint.querySelector<HTMLElement>("[data-agent-progress]")!;
+  const detail = hint.querySelector<HTMLElement>("[data-agent-detail]")!;
   const choices = hint.querySelector<HTMLElement>("[data-agent-wait]")!;
   const next = choices.querySelector<HTMLButtonElement>("[data-agent-next]")!;
   const cancel = choices.querySelector<HTMLButtonElement>("[data-agent-cancel]")!;
@@ -177,7 +179,7 @@ export function agentPointer(layer: HTMLElement, signal: AbortSignal) {
     clearTimeout(dismiss);
     const fresh = hint.hidden || text.textContent !== caption;
     hint.hidden = false;
-    text.textContent = caption;
+    if (fresh) text.textContent = caption;
     for (const animation of hint.getAnimations()) animation.cancel();
     placeCaption();
     if (fresh)
@@ -195,7 +197,10 @@ export function agentPointer(layer: HTMLElement, signal: AbortSignal) {
 
   // These controls are private to the user. No timer, tool invocation or synthetic
   // click may advance a review, even if the highlighted target disappears.
-  async function wait(caption: string, last = false) {
+  async function wait(
+    caption: string,
+    review?: { current: number; total: number; detail?: string },
+  ) {
     await ready();
     const previous = document.activeElement;
     // A native modal makes everything outside it inert, including top-layer
@@ -206,6 +211,9 @@ export function agentPointer(layer: HTMLElement, signal: AbortSignal) {
     if (modal) modal.append(layer);
     say(caption);
     clearTimeout(dismiss);
+    const last = review !== undefined && review.current === review.total;
+    counter.textContent = review ? `${review.current} of ${review.total}` : "";
+    detail.textContent = review?.detail ?? "";
     choices.hidden = false;
     next.textContent = last ? "Done" : "Next";
     cancel.hidden = last;
@@ -229,6 +237,7 @@ export function agentPointer(layer: HTMLElement, signal: AbortSignal) {
         if (choices.contains(document.activeElement) && previous instanceof HTMLElement)
           previous.focus({ preventScroll: true });
         choices.hidden = hint.hidden = true;
+        counter.textContent = detail.textContent = "";
         if (modal) {
           home.append(layer);
           if (accepted && !signal.aborted) show();

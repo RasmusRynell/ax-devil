@@ -21,7 +21,8 @@ module.exports.run = async ({ window }) => {
   for (const size of ["system", "larger"]) {
     const suffix = size === "system" ? "-normal" : "";
     for (const theme of ["light", "dark"]) {
-      for (const zoom of [1, 1.5]) {
+      // At 120% the previews shrink before the rest of the dialog does.
+      for (const zoom of size === "larger" ? [1, 1.2, 1.5] : [1, 1.5]) {
         await setView(window, [1000, 800], 1);
         await click("[data-top]", "Help");
         await wait("document.querySelector('[role=menu]')");
@@ -40,16 +41,15 @@ module.exports.run = async ({ window }) => {
         await frames({ js });
         await saveScreenshot(window, `appearance-${theme}-${zoom}${suffix}.webp`);
         assert.deepEqual(
-          await js(`(${fit.dialog.toString()})()`),
+          await js(`[...(${fit.dialog.toString()})(), ...(${fit.fixed.toString()})()]`),
           [],
-          `Quick Setup, ${theme}, ${zoom * 100}%`,
+          `Quick Setup must show the agent and video choices before Done, ${theme}, ${zoom * 100}%`,
         );
         for (const group of ["Theme", "Text size"]) {
           assert.equal(
             await js(`(() => {
           const row = document.querySelector('[role=radiogroup][aria-label="${group}"]');
           return [...row.querySelectorAll('label')].every(label => {
-            label.scrollIntoView({ block: 'nearest' });
             const box = label.getBoundingClientRect();
             const preview = label.querySelector('[aria-hidden=true]').getBoundingClientRect();
             return preview.width > 0 && preview.height > 0 && box.top >= 0 && box.bottom <= innerHeight;
@@ -81,7 +81,7 @@ module.exports.run = async ({ window }) => {
             );
             await wait("document.querySelector('[role=tabpanel] input[role=spinbutton]')");
           }
-          if (tab === "Playback" || (tab === "AI agent" && size === "system")) {
+          if (tab === "Playback" || tab === "AI agent") {
             assert.equal(
               await js(
                 `(() => { const panel = document.querySelector('[role=tabpanel]'); let box = panel; while (getComputedStyle(box).overflowY !== 'auto') box = box.parentElement; const view = box.getBoundingClientRect(); return [...panel.querySelectorAll('input, select, button')].every((c) => { const r = c.getBoundingClientRect(); return r.top >= view.top - 1 && r.bottom <= view.bottom + 1; }); })()`,
@@ -114,6 +114,11 @@ module.exports.run = async ({ window }) => {
         }
         await click("dialog button", "Cancel");
         await wait("!document.querySelector('dialog')");
+        assert.deepEqual(
+          await js(`(${fit.page.toString()})()`),
+          [],
+          `Window controls must fit at ${size} text, ${zoom * 100}%`,
+        );
       }
     }
   }

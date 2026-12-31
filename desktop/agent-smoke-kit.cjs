@@ -101,7 +101,7 @@ async function checkReview(window, call) {
   await wait("!document.querySelector('dialog[open]')");
   await setView(window, [960, 600], 1.5);
   const [visit] = await Promise.all([
-    call("review_frames", { frames: [3, 5, 9] }),
+    call("review_frames", { frames: [3, 105, 9] }),
     (async () => {
       await wait(`${choices} && ${SHOWN} === 3`);
       await js(`${next}.click()`);
@@ -120,13 +120,17 @@ async function checkReview(window, call) {
         );
         await saveScreenshot(window, `agent-review-${theme}.webp`);
       }
+      // The next stop can have a longer frame number. Keep the button under the user's pointer.
+      const nextX = () => js(`${next}.getBoundingClientRect().left`);
+      const before = await nextX();
       pressShortcut(window, "Enter", { character: true });
-      await wait(`${choices} && ${SHOWN} === 5`);
+      await wait(`${choices} && ${SHOWN} === 105`);
+      assert.equal(await nextX(), before, "Next moved between review stops");
       await clickVisible(window, 'document.querySelector("[data-agent-cancel]")');
     })(),
   ]);
   assert.ok(visit.stopped);
-  assert.equal(await js(SHOWN), 5);
+  assert.equal(await js(SHOWN), 105);
   await setView(window, [1200, 780], 1);
   // Frame 11 stays visible for the 2050 ms sticky interval, through frame 72 at 30 fps.
   await call("review_frames", { frames: [3, 3], mode: "bookmark" });
@@ -138,6 +142,17 @@ async function checkReview(window, call) {
   await wait(`${rows}.length === 73`);
   assert.deepEqual((await call("compare", { mode: "bookmark" })).added, []);
   assert.equal(await js(`${rows}.length`), 73);
+  const [last] = await Promise.all([
+    call("compare", { mode: "review" }),
+    (async () => {
+      await wait(`${choices} && ${next}.textContent === "Done"`);
+      await frames({ js });
+      await saveScreenshot(window, "agent-difference.webp");
+      await clickVisible(window, next);
+    })(),
+  ]);
+  assert.equal(last.shown.length, 1);
+  assert.ok(!last.stopped);
 }
 
 // Zoom around the right edge until the second picture's center is behind its neighbor.

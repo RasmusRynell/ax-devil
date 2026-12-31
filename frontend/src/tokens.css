@@ -100,7 +100,7 @@
   --color-agent-edge: var(--presence-fg);
   --color-agent-caption: #c4b5fd; /* on the fixed dark video scrim in both themes */
   --spacing-subtitle: calc(var(--spacing-bar) + var(--spacing-row) + var(--spacing-m));
-  --spacing-caption: min(var(--spacing-setup), 100vw - 2 * var(--spacing-xl));
+  --spacing-caption: min(60ch, 100vw - 2 * var(--spacing-xl));
   --drop-shadow-agent: 0 1px 2px var(--color-canvas-scrim);
 
   --spacing-xs: 2px;
@@ -196,13 +196,16 @@
   --container-transport-steps: 26ch;
   --container-transport-least: 16ch;
   --container-pages: 64ch; /* the room a list of pages needs beside its page; in less it runs along the top */
+  /* The title bar keeps the Stop label longest as zoom or text size increases. */
+  --container-title-stop: 72ch;
+  --container-title-full: 108ch;
   --spacing-panel: 48ch;
   --spacing-popover: 44ch;
   --spacing-lane-menu: 62ch;
   --spacing-popover-limit: calc(
     var(--spacing-lane-menu) + 2 * (var(--spacing-m) + var(--spacing-hairline))
   );
-  --spacing-setup: calc(var(--text-size-larger) * 26); /* room for all five text-size tiles */
+  --spacing-setup: calc(var(--text-size-larger) * 29); /* heading and all five text-size tiles */
   --spacing-preview: calc(var(--text-size-system) * 6.4); /* the miniature window on a theme tile */
   --spacing-sample: calc(
     var(--text-size-larger) * 2
@@ -211,6 +214,9 @@
 
 /* Short viewports (e.g. minimum window at 150% zoom) tighten vertical chrome when needed. */
 @custom-variant short (@media (max-height: 25rem));
+/* Inline tile previews first, then tighten dialog spacing when even one-line rows need the room. */
+@custom-variant compact-tiles (@media (height < 37.5rem));
+@custom-variant short-dialog (@media (max-height: 30rem));
 
 /* Strokes: the accent edge of a selected tab or view, and the keyboard focus ring (inset where an edge would clip it; `within` for a label around a hidden native input). */
 @utility border-b-edge {

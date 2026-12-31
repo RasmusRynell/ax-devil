@@ -39,7 +39,7 @@ export function TitleBar({ onStartSharing, onRun, ...menu }: Props) {
   return (
     <header
       data-cursor-region="titleBar"
-      className={`grid h-bar shrink-0 grid-cols-[minmax(max-content,1fr)_minmax(0,max-content)_minmax(max-content,1fr)] items-center border-b border-line bg-panel ${manual ? "[-webkit-app-region:no-drag]" : "[-webkit-app-region:drag]"}`}
+      className={`@container/title grid h-bar shrink-0 grid-cols-[minmax(max-content,1fr)_minmax(0,max-content)_minmax(max-content,1fr)] items-center border-b border-line bg-panel ${manual ? "[-webkit-app-region:no-drag]" : "[-webkit-app-region:drag]"}`}
       {...drag}
     >
       <div className="flex h-full items-center pl-s">

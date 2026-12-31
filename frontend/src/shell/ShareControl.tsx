@@ -40,9 +40,15 @@ export function ShareControl({ onStartSharing }: { onStartSharing: () => void })
   if (state === "none")
     return sessions ? (
       <div className={wrap}>
-        <button type="button" data-cursor-id="share" className={QUIET} onClick={onStartSharing}>
+        <button
+          type="button"
+          data-cursor-id="share"
+          title="Start sharing"
+          className={QUIET}
+          onClick={onStartSharing}
+        >
           <Icon name="radio" />
-          <span className="max-sm:sr-only">Start sharing</span>
+          <span className="@max-title-full/title:sr-only">Start sharing</span>
         </button>
       </div>
     ) : null;

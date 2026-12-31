@@ -84,17 +84,20 @@ export function AgentControl({ bridge }: { bridge: AgentBridge }) {
             }
           >
             <Icon name={video ? "eye" : "eye-off"} />
-            <span className="max-lg:sr-only">{video ? "Video shared" : "Video hidden"}</span>
+            <span className="@max-title-full/title:sr-only">
+              {video ? "Video shared" : "Video hidden"}
+            </span>
           </button>
           <button
             className={`${QUIET} text-agent!`}
             type="button"
             onClick={() => bridge.stop()}
             aria-label="Stop agent"
+            aria-keyshortcuts="Shift+Escape"
             title="Stop agent and turn off access (Shift+Esc)"
           >
-            <Icon name="mouse-pointer-2" />
-            <span className="max-lg:sr-only">Stop agent</span>
+            <Icon name="square-filled" />
+            <span className="@max-title-stop/title:sr-only">Stop agent</span>
           </button>
         </div>
       )}
@@ -126,18 +129,34 @@ export function AgentControl({ bridge }: { bridge: AgentBridge }) {
         <div
           data-agent-hint=""
           hidden
-          className="absolute left-1/2 bottom-subtitle flex w-max max-w-caption -translate-x-1/2 items-center gap-m rounded-popup border border-canvas-chip-line bg-canvas-chip px-xl py-m text-center text-heading font-medium text-balance wrap-anywhere text-on-canvas shadow-float"
+          className="absolute left-1/2 bottom-subtitle flex w-max max-w-caption -translate-x-1/2 items-center gap-l rounded-popup border border-canvas-chip-line bg-canvas-chip px-l py-m text-heading font-medium text-on-canvas shadow-float has-[[data-agent-progress]:not(:empty)]:w-popover"
         >
-          <Icon name="mouse-pointer-2" className="text-agent-caption" />
-          <span data-agent-text="" aria-live="polite" />
+          <div
+            className="flex min-w-0 flex-1 items-center gap-m"
+            aria-live="polite"
+            aria-atomic="true"
+          >
+            <span
+              data-agent-progress=""
+              className="peer shrink-0 text-small text-agent-caption tabular-nums empty:hidden"
+            />
+            <Icon name="mouse-pointer-2" className="text-agent-caption peer-not-empty:hidden" />
+            <div className="min-w-0 text-pretty wrap-anywhere tabular-nums">
+              <span data-agent-text="" />
+              <span
+                data-agent-detail=""
+                className="block text-small font-normal text-on-canvas-muted empty:hidden"
+              />
+            </div>
+          </div>
           <div
             data-agent-wait=""
             hidden
-            className="pointer-events-auto flex shrink-0 items-center gap-s"
+            className="pointer-events-auto flex shrink-0 items-center gap-m"
           >
             <Button
               size="small"
-              className="bg-surface! enabled:hover:bg-surface-subtle!"
+              className="text-on-canvas-muted! enabled:hover:bg-canvas-hover!"
               data-agent-cancel=""
             >
               End review

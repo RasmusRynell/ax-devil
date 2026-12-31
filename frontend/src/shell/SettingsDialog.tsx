@@ -6,6 +6,7 @@ import { Button } from "../kit/Button";
 import { Dialog } from "../kit/Dialog";
 import { Form, FormRow, FormSection, FormStack } from "../kit/Form";
 import { Icon } from "../kit/Icon";
+import { KeyChips } from "../kit/KeyChips";
 import { Tabs } from "../kit/Tabs";
 import { useHandlers } from "../resolvers/useHandlers";
 import { settingsPatch, useSettings } from "../client/settings";
@@ -26,17 +27,17 @@ function AgentConfig({ bridge }: { bridge: AgentBridge }) {
       await navigator.clipboard.writeText(await bridge.configuration());
       setMessage("Copied");
     } catch {
-      setMessage("Could not copy the configuration.");
+      setMessage("Copy failed");
     }
   };
   return (
-    <div className="flex flex-wrap items-center gap-m">
-      <Button size="small" onClick={() => void copy()}>
+    <div data-agent-private="" className="flex flex-wrap items-center justify-end gap-m">
+      <span role="status" className="text-small text-muted">
+        {message}
+      </span>
+      <Button size="small" icon="copy" onClick={() => void copy()}>
         Copy MCP config
       </Button>
-      <span role="status" className="text-small text-muted">
-        {message || "Shift+Esc stops the agent and turns access off."}
-      </span>
     </div>
   );
 }
@@ -116,7 +117,12 @@ export function SettingsDialog({
       <>
         {[...new Set(rows.map((row) => row.section))].map((section) => (
           <Fragment key={section}>
-            {section && <FormSection heading={section} />}
+            {section && (
+              <FormSection
+                heading={section}
+                action={name === "AI agent" && agent && <AgentConfig bridge={agent} />}
+              />
+            )}
             {rows
               .filter((row) => row.section === section)
               .map((row) => {
@@ -149,7 +155,9 @@ export function SettingsDialog({
                       note={
                         <>
                           {row.kind.type === "bool" && row.description && (
-                            <p className="m-0 text-small text-muted">{row.description}</p>
+                            <p className="m-0 text-small text-muted short-dialog:leading-tight">
+                              {row.description}
+                            </p>
                           )}
                           {warning && <PlainTextNote id={note} reference={row.env} />}
                           {refusal?.location === row.key && <Refusal reason={reasonOf(refusal)} />}
@@ -167,13 +175,6 @@ export function SettingsDialog({
               })}
           </Fragment>
         ))}
-        {name === "AI agent" && agent && (
-          <div className="contents" data-agent-private="">
-            <FormRow label="Chat setup">
-              <AgentConfig bridge={agent} />
-            </FormRow>
-          </div>
-        )}
         {name === "Advanced" &&
           file &&
           (
@@ -207,6 +208,14 @@ export function SettingsDialog({
         title={<span className="sr-only [@media(min-height:20rem)]:not-sr-only">Settings</span>}
         onOk={() => void ok()}
         onCancel={onClose}
+        footerStart={
+          page === "AI agent" && (
+            <span data-agent-private="" className="flex items-center gap-m text-small text-muted">
+              <KeyChips shortcut="Shift+Esc" />
+              Stop agent and turn off access
+            </span>
+          )
+        }
         busy={saving}
         error={refusal && !refusedRow ? reasonOf(refusal) : null}
       >

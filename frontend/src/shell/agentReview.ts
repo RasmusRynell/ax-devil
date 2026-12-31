@@ -352,13 +352,9 @@ export async function reviewFrames(
       const node = picture(laneIndex);
       return region && node && visible(node, region);
     });
-    const caption = [
-      review && `${index + 1} of ${runs.length}`,
-      rangeLabel(range),
-      first && `${first.lane} · ${first.label}`.slice(0, 76),
-    ]
-      .filter(Boolean)
-      .join(" · ");
+    const title = rangeLabel(range);
+    const detail = first && `${first.lane} · ${first.label}`.slice(0, 76);
+    const caption = !review && detail ? `${title} · ${detail}` : title;
     const locate = () => {
       if (!here()) return null;
       return first ? picture(first.laneIndex) : control("frame");
@@ -367,7 +363,7 @@ export async function reviewFrames(
     if (error) return { ...report, shown, error };
     shown.push({ frame: start, objects: index < 12 ? objects : undefined });
     if (!review) break;
-    const confirmed = await pointer.wait(caption, index + 1 === runs.length);
+    const confirmed = await pointer.wait(title, { current: index + 1, total: runs.length, detail });
     if (!confirmed)
       return {
         ...report,
