@@ -235,7 +235,7 @@ export function TreeList<S>(props: Props<S>) {
           const { key, level, expanded, position, siblings, can } = placed;
           const shown = placed.look;
           const index = start + offset;
-          const columns = props.compact ? Number(expanded !== null) : 2;
+          const columns = props.compact ? Number(expanded !== null || level === 1) : 2;
           const isCurrent = index === at;
           const fold = () => onFold(placed, expanded === true);
           const chevron = expanded !== null && (
@@ -290,6 +290,7 @@ export function TreeList<S>(props: Props<S>) {
                 {chevron ? (
                   <span
                     aria-hidden
+                    className="flex"
                     onClick={(event) => {
                       event.stopPropagation();
                       fold();
@@ -299,7 +300,7 @@ export function TreeList<S>(props: Props<S>) {
                     {chevron}
                   </span>
                 ) : (
-                  !props.compact && <span aria-hidden className="size-icon shrink-0" />
+                  columns > 0 && <span aria-hidden className="size-icon shrink-0" />
                 )}
                 {(!props.compact || shown.mark.className !== MARK_COLOR.muted) && (
                   <Icon name={shown.mark.icon} className={shown.mark.className} />

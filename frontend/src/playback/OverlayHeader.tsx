@@ -177,14 +177,13 @@ export function OverlayHeader({
                         type="button"
                         disabled={!visible}
                         aria-pressed={selected === index}
-                        className={`${QUIET} min-w-0 flex-1 justify-between text-left aria-pressed:bg-accent/15`}
+                        className={`${QUIET} min-w-0 flex-1 justify-start text-left aria-pressed:bg-accent/15 aria-pressed:text-accent`}
                         onClick={() => {
                           onChoose(index);
                           close();
                         }}
                       >
                         <bdi className="wrap-anywhere">{caption(index)}</bdi>
-                        {selected === index && <Icon name="check" />}
                       </button>
                     </div>
                   );

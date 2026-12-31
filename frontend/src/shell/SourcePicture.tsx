@@ -76,9 +76,9 @@ export function SourcePicture({
             </span>
           )}
           {!match && !placeholder && url && (
-            <span className="absolute inset-x-0 bottom-0 hidden flex-col bg-canvas-scrim px-m py-s group-hover/picture:flex group-focus-within/picture:flex">
+            <span className="absolute inset-x-0 bottom-0 flex flex-col bg-linear-to-t from-canvas-scrim to-transparent px-m pt-l pb-s group-hover/picture:bg-canvas-scrim group-focus-within/picture:bg-canvas-scrim">
               <span className="truncate font-medium">{label}</span>
-              <span className="truncate text-on-canvas-muted">
+              <span className="hidden truncate text-on-canvas-muted group-hover/picture:block group-focus-within/picture:block">
                 {[row.facts, info.detail || info.location].filter(Boolean).join(" · ")}
               </span>
             </span>

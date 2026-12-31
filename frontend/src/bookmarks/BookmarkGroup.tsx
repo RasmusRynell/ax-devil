@@ -137,12 +137,15 @@ export function BookmarkGroup({
               aria-disabled={!openable}
               aria-current={bookmark.id === active || undefined}
               onClick={() => openable && actions.open(group, bookmark)}
-              className="flex w-full min-w-0 items-center gap-m rounded-control border-l-edge border-transparent bg-transparent py-xs pr-m pl-l text-left text-fg not-aria-disabled:hover:bg-hover focus-ring-inset aria-[current=true]:border-accent aria-[current=true]:bg-hover aria-disabled:cursor-default"
+              className="flex w-full min-w-0 items-center rounded-control border-l-edge border-transparent bg-transparent py-xs pr-m text-left text-fg not-aria-disabled:hover:bg-hover focus-ring-inset aria-[current=true]:border-accent aria-[current=true]:bg-hover aria-disabled:cursor-default"
             >
               <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate">{labelOf(bookmark)}</span>
-                <span className="flex items-center gap-s text-small text-muted tabular-nums">
+                <span className="flex min-w-0 items-center gap-xs">
                   <Icon name="bookmark" className={MARKS[bookmark.kind]} />
+                  <span className="min-w-0 truncate">{labelOf(bookmark)}</span>
+                </span>
+                <span className="flex gap-xs text-small text-muted tabular-nums">
+                  <span aria-hidden className="w-icon shrink-0" />
                   <span className="min-w-0 truncate">
                     {missing ? "Missing" : subtitleOf(bookmark)}
                   </span>

@@ -402,7 +402,7 @@ export function Transport({
       }
       right={
         <>
-          <span className="inline-flex min-w-0 items-center gap-xs whitespace-nowrap @max-compact:text-small">
+          <span className="inline-flex min-w-0 items-center gap-s whitespace-nowrap @max-compact:text-small">
             <FrameField
               shown={frame}
               last={last}
@@ -411,7 +411,7 @@ export function Transport({
               onSeek={seekTo}
             />
             <span
-              className="truncate font-mono text-on-canvas-muted tabular-nums"
+              className="truncate font-mono text-on-canvas-muted tabular-nums @max-transport-wide:hidden"
               title={`Last frame: ${last}`}
             >
               / {last}
