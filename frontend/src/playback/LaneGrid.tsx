@@ -234,12 +234,19 @@ export function LaneGrid({
   return (
     <div
       ref={box}
+      data-lane-width={size.width}
+      data-lane-height={size.height}
       className="absolute inset-0 flex"
       onPointerMove={(event) => {
         if ((event.target as Element | null)?.closest('[role="dialog"]')) return;
         onPoint?.(laneOf(event));
       }}
       onPointerLeave={() => onPoint?.(null)}
+      onContextMenu={(event) => {
+        // A context menu can be opened independently of the last hovered lane.
+        const lane = laneOf(event);
+        if (lane !== null) onContextLane?.(lane);
+      }}
       onPointerDown={(event) => {
         if ((event.target as Element | null)?.closest('[role="dialog"]')) return;
         const lane = laneOf(event);
@@ -273,6 +280,7 @@ export function LaneGrid({
           return viewsOn(lanes[index].label).map((plugin) => (
             <div
               key={`${lanes[index].label}|${plugin.fullId}`}
+              data-lane-label={lanes[index].label}
               className="pointer-events-none absolute overflow-hidden"
               style={{
                 left: cell.x,
@@ -299,6 +307,7 @@ export function LaneGrid({
           aria-label={caption(index)}
           aria-current={(active && current === index) || undefined}
           data-lane={index}
+          data-lane-label={lanes[index].label}
           className="pointer-events-none absolute flex flex-col items-start overflow-hidden picture-edge"
           style={{ left: cell.x, top: cell.y, width: cell.width, height: cell.height }}
         >

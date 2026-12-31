@@ -10,6 +10,8 @@ export type MenuEntry =
       id: string;
       label: string;
       shortcut?: string;
+      /** Contributed by a plugin, with its fully qualified command or view id. */
+      plugin?: string;
       disabled?: boolean;
       /** Why it is disabled, shown as its tooltip. */
       reason?: string;
@@ -132,11 +134,16 @@ function Entries({ entries, checked, expanded, toggle, onSelect }: EntriesProps)
       );
     }
     const isChecked = checked.has(entry.id);
+    const keys = entry.shortcut ? shortcutDisplay(entry.shortcut).text : undefined;
     return (
       <button
         key={entry.id}
         type="button"
         role={entry.kind === "check" ? "menuitemcheckbox" : "menuitem"}
+        data-plugin-contribution={entry.plugin}
+        aria-label={entry.label}
+        aria-description={keys}
+        data-agent-shortcut={keys}
         aria-checked={entry.kind === "check" ? isChecked : undefined}
         disabled={entry.disabled}
         title={entry.disabled ? entry.reason : entry.tip}
@@ -149,9 +156,7 @@ function Entries({ entries, checked, expanded, toggle, onSelect }: EntriesProps)
           <span className="size-icon shrink-0">{isChecked && <Icon name="check" />}</span>
         )}
         <span className="flex-1 whitespace-nowrap">{entry.label}</span>
-        {entry.shortcut && (
-          <span className="ml-xl text-muted">{shortcutDisplay(entry.shortcut).text}</span>
-        )}
+        {keys && <span className="ml-xl text-muted">{keys}</span>}
       </button>
     );
   });

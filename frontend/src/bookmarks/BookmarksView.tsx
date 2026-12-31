@@ -188,7 +188,9 @@ export function BookmarksView({ onAdd }: { onAdd?: () => void } = {}) {
       )}
       {groups.length === 0 ? (
         <div className="flex flex-col items-start gap-m px-m py-s">
-          <p className="m-0 text-muted">No bookmarks</p>
+          <p role="status" className="m-0 text-muted">
+            No bookmarks
+          </p>
           {mayEdit &&
             (onAdd ? (
               <Button primary size="small" onClick={onAdd}>
@@ -202,7 +204,9 @@ export function BookmarksView({ onAdd }: { onAdd?: () => void } = {}) {
             ))}
         </div>
       ) : shown.length === 0 ? (
-        <p className="m-0 px-m text-small text-muted">No matches</p>
+        <p role="status" className="m-0 px-m text-small text-muted">
+          No matches
+        </p>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           {shown.map((group, index) => (

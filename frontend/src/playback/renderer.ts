@@ -11,7 +11,8 @@
 import { TextAtlas } from "../overlay/atlas";
 import { AtlasText } from "../overlay/atlasText";
 import { canvasGlyphs } from "../overlay/canvasGlyphs";
-import { OverlayPainter, type CellRect } from "../overlay/painter";
+import { overlayImage } from "../overlay/layer";
+import { OverlayPainter, type CellRect, type LaneDrawing } from "../overlay/painter";
 import type { Region } from "../present";
 import type { LaneFrame, Picked, Selection, Viewport } from "../lanes/contract";
 import { describeRow, LaneLayouts, type FoundRow } from "./laneLayouts";
@@ -24,6 +25,13 @@ import { reaches, strokeWidth, type Outline } from "./outlines";
 import { FIT, intersection, panBy, pictureRect, toImage, zoomAt } from "./viewport";
 
 export type { CellRect } from "../overlay/painter";
+
+const overlays = new WeakMap<HTMLCanvasElement, () => ImageData | undefined>();
+
+/** Snapshot only the painted marks of a viewer canvas. Unknown canvases contribute no pixels. */
+export function viewerOverlays(canvas: HTMLCanvasElement): ImageData | undefined {
+  return overlays.get(canvas)?.();
+}
 
 /** Where a lane is drawn on the canvas, in device pixels. */
 export type LaneCell = { lane: number; rect: CellRect };
@@ -85,6 +93,7 @@ export class VideoRenderer {
   #viewport: Viewport = FIT;
   /** Where the last draw put each lane. */
   #placed: readonly Placed[] = [];
+  #drawings: readonly (LaneDrawing | undefined)[] = [];
   /** Called at the end of every draw, once the geometry is current. */
   onDrawn: (() => void) | null = null;
   /** The glyph atlas is the renderer's, so a restored context starts on a fresh page. */
@@ -144,6 +153,15 @@ export class VideoRenderer {
         error instanceof Error ? error.message : "overlays cannot be drawn",
       );
     }
+    overlays.set(canvas, () => {
+      if (!this.#placed.length || !this.#drawings.some(Boolean) || gl.isContextLost()) return;
+      return overlayImage(gl, (target) => {
+        this.#placed.forEach(({ picture, cell }, at) => {
+          const drawing = this.#drawings[at];
+          if (drawing) this.#painter.draw(drawing, picture, cell, target);
+        });
+      });
+    });
   }
 
   /** Sets the lane cells, `null` for one cell covering the canvas, and draws again. */
@@ -228,6 +246,7 @@ export class VideoRenderer {
         visible: onScreen(picture, cell, dpr),
       })),
     );
+    this.#drawings = drawings;
     // After the lanes, whose layout may start a new atlas page: tags are laid out on whichever page is current.
     const names = this.#names;
     const tags = placed.map(({ lane, cell }) =>
@@ -400,6 +419,7 @@ export class VideoRenderer {
 
   /** Frees the GPU's copy of the picture and the overlay painter. */
   dispose(): void {
+    overlays.delete(this.#canvas);
     this.#planes.dispose();
     this.#frame = undefined;
     this.#painter.dispose();

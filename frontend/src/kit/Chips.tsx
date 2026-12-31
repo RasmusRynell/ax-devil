@@ -102,6 +102,8 @@ export function ChipRow({ label, children }: { label?: string; children: ReactNo
 interface ChoiceProps<T extends string> {
   /** The accessible name of the group. */
   label: string;
+  /** Explain the consequence of a choice when entering the group. */
+  help?: string;
   /** Each choice as `[value, label]`. */
   options: readonly (readonly [T, string])[];
   /** The chosen value; the first option when it is none of them, so one is always chosen. */
@@ -118,6 +120,7 @@ interface ChoiceProps<T extends string> {
  */
 function Radios<T extends string>({
   label,
+  help,
   options,
   value,
   onChange,
@@ -144,6 +147,7 @@ function Radios<T extends string>({
     <div
       role="radiogroup"
       aria-label={label}
+      aria-description={help}
       onKeyDown={chipKeys}
       onKeyUp={chipKeys}
       className={className}
@@ -205,19 +209,24 @@ export function SegmentedControl<T extends string>({
 const TILE_CHOSEN =
   "has-checked:-m-hairline has-checked:border-edge has-checked:border-accent has-checked:bg-accent/15 has-checked:font-semibold has-disabled:has-checked:border-line-strong/50";
 
-const TILE = `${CONTROL_IN} ${TILE_CHOSEN} flex-col py-s [@media(max-height:20rem)]:px-s [@media(max-height:20rem)]:py-0`;
+const TILE = `${CONTROL_IN} ${TILE_CHOSEN} flex-col py-s compact-tiles:flex-row compact-tiles:px-s compact-tiles:py-0 compact-tiles:text-small`;
 
-/** Cards of which exactly one is chosen, each a `preview` above its label: a choice that is easier to pick by looking. */
+/** Single-choice cards. Wide tiles share the row equally and keep their preview above the label. */
 export function TileChoice<T extends string>({
   preview,
+  wide,
   ...props
-}: ChoiceProps<T> & { preview: (value: T) => ReactNode }) {
+}: ChoiceProps<T> & { preview: (value: T) => ReactNode; wide?: boolean }) {
   return (
     <Radios
       {...props}
       preview={preview}
-      className="grid w-fit max-w-full grid-flow-col auto-cols-fr gap-m"
-      itemClass={TILE}
+      className={`grid ${wide ? "w-full" : "w-fit"} max-w-full grid-flow-col auto-cols-fr gap-m compact-tiles:gap-s`}
+      itemClass={
+        wide
+          ? `${CONTROL_IN} ${TILE_CHOSEN} min-w-0 flex-col px-s! py-s text-aside short-dialog:gap-xs short-dialog:text-small`
+          : TILE
+      }
     />
   );
 }

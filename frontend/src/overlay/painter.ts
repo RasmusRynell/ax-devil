@@ -127,7 +127,12 @@ export class OverlayPainter {
   /**
    * Draws the lane stretched onto `picture` and clipped to `cell`, both in canvas device pixels, layer after layer.
    */
-  draw(drawing: LaneDrawing, picture: CellRect, cell: CellRect): void {
+  draw(
+    drawing: LaneDrawing,
+    picture: CellRect,
+    cell: CellRect,
+    target: WebGLFramebuffer | null = null,
+  ): void {
     const { quads, view, opacity } = drawing;
     const count = quads.quads.count;
     if (
@@ -151,6 +156,7 @@ export class OverlayPainter {
     try {
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       if (faded) this.#fade.begin(gl);
+      else if (target) gl.bindFramebuffer(gl.FRAMEBUFFER, target);
       const scaleX = picture.width / view.width;
       const scaleY = picture.height / view.height;
       if (quads.fills.length > 0) {
@@ -169,7 +175,7 @@ export class OverlayPainter {
       const drawn = this.#drawFills(buffers, quads, view.width / picture.width);
       this.#drawQuads(buffers, drawn, count);
       gl.bindVertexArray(null);
-      if (faded) this.#fade.composite(gl, opacity);
+      if (faded) this.#fade.composite(gl, opacity, target);
     } finally {
       // Whatever went wrong, the canvas is what the next draw finds bound, with the state it expects.
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);

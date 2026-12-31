@@ -21,7 +21,19 @@ frame: number,
 /**
  * The frame's time in microseconds, not negative.
  */
-timeUs: number, } | { "type": "edit", 
+timeUs: number, } | { "type": "addMissing", 
+/**
+ * The item.
+ */
+item: string, 
+/**
+ * The entry marked, as for a single bookmark.
+ */
+entry: string, 
+/**
+ * Pairs of frame index and presentation time in microseconds.
+ */
+frames: [number, number][], } | { "type": "edit", 
 /**
  * The bookmark.
  */

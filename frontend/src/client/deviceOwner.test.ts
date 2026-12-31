@@ -146,7 +146,7 @@ for (const scenario of ["two windows", "replacement document"] as const) {
       if (scenario === "two windows") {
         const b = openWindow();
         const second = createDeviceStore(shellBacking(b.bridge));
-        // Quick Setup retains its unsaved preview after refusal. Settings then explicitly
+        // Initial Setup retains its unsaved preview after refusal. Settings then explicitly
         // chooses the persisted System value, which must still reach the ordering owner.
         second.preview("ui.theme", "light");
         expect(second.read()["ui.theme"]).toBe("light");

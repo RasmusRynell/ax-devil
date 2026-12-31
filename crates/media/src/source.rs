@@ -178,7 +178,9 @@ pub(crate) fn probe(opened: &Opened, path: &Path) -> Result<VideoInfo, UserError
                 )
             }
         };
-    let frame_rate = opened.input.stream(opened.stream).and_then(|stream| {
+    let stream = opened.input.stream(opened.stream);
+    let source_codec = stream.as_ref().map(|s| s.parameters().id().name());
+    let frame_rate = stream.and_then(|stream| {
         [stream.avg_frame_rate(), stream.rate()]
             .into_iter()
             .find_map(|rate| {
@@ -190,6 +192,7 @@ pub(crate) fn probe(opened: &Opened, path: &Path) -> Result<VideoInfo, UserError
     });
     let encoded = crate::encoded::probe_encoded(opened, width, height);
     Ok(VideoInfo {
+        source_codec,
         width,
         height,
         frame_rate,

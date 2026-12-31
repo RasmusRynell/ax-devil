@@ -78,7 +78,7 @@ Choose the scope with the first question that answers yes:
 
 1. Must everyone looking at the same Session have the same value to see the same thing? It is not a setting. It
    belongs to the Session: the Presenter View or the Workspace.
-2. Does the right value belong to this user's screen or browser (theme, text size, quick setup)? **User**.
+2. Does the right value belong to this user's screen or browser (theme, text size, agent access)? **User**.
 3. Otherwise it is shared across the server: **Global** (shortcuts, scan/camera defaults, storage, playback, overlay defaults).
 
 Rules:
@@ -103,6 +103,16 @@ Restart and opening the log folder exist only in a desktop window on the server'
 shell bridge and shows the control only then, never inferring it from the Role. File and folder dialogs have a
 server-side stand-in: `usePickPath` uses the shell's dialog when offered, else the path picker, which an Owner uses
 to browse the server through `GET /api/files/folder`.
+
+Only a local Owner document with completed setup and a saved Device choice of On advertises an
+MCP connection in the user's private state folder. A chat attaches to one document, receives no backend
+credential or seat and loses access on reload. The pointer and captions stay local.
+Actions that change the Presenter View are shared normally.
+
+Once access is granted, MCP screenshots include video by default. When video is disabled or its
+Device setting is invalid, the renderer reconstructs the UI with only the viewer's overlay layer on
+black. A failure must never fall back to a native capture. Neither the agent nor a remote window
+can change these permissions.
 
 ## Adding Something
 

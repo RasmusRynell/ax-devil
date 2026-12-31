@@ -6,6 +6,8 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const fit = require("./fit.cjs");
+const { chooseDropdown } = require("./smoke-input.cjs");
+const { localState } = require("./local-owner.cjs");
 const {
   SCENARIO_TIMEOUT_MS,
   START_TIMEOUT_MS,
@@ -23,8 +25,8 @@ const {
   watchCsp,
 } = require("./smoke-kit.cjs");
 
-// The first page of a first run, which every scenario starts from: it breaks no Content Security Policy rule, and Quick
-// Setup fits the smallest window until Done closes it.
+// The first page of a first run, which every scenario starts from: it breaks no Content Security Policy rule, and Initial
+// Setup fits the smallest window.
 async function start({ window, ownerCsp }) {
   const { js, wait } = page(window);
   await wait("document.querySelector('h1')?.textContent === 'ax-devil'");
@@ -53,10 +55,21 @@ async function start({ window, ownerCsp }) {
     await frame();
     await saveScreenshot(window, name);
   };
+  const checkFit = async (when) =>
+    assert.deepEqual(
+      await js(`(${fit.dialog.toString()})()`),
+      [],
+      `Initial Setup must fit the 960x600 window ${when}`,
+    );
 
-  // The isolated home is a first run, so Quick Setup is open: check it in the smallest window, then Done closes it.
+  // A fresh home must show the privacy choices before an agent can attach.
   const size = window.getSize();
-  await wait("document.querySelector('dialog[open] h2')?.textContent === 'Quick Setup'");
+  await wait("document.querySelector('dialog[open] h2')?.textContent.startsWith('Initial Setup')");
+  await wait("document.querySelector('dialog figure img')?.naturalWidth > 0");
+  assert.ok(
+    !(await fs.readdir(localState())).some((file) => file.startsWith("agent-")),
+    "No agent access before confirmation",
+  );
   for (const [theme, zoom] of [
     ["light", 1],
     ["dark", 1],
@@ -67,33 +80,23 @@ async function start({ window, ownerCsp }) {
     nativeTheme.themeSource = theme;
     await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
     await frame();
-    assert.deepEqual(
-      await js(`(${fit.dialog.toString()})()`),
-      [],
-      `Quick Setup must fit the 960x600 window at ${zoom * 100}% zoom`,
-    );
-    await shoot(`quick-setup-${theme}${zoom === 1 ? "" : `-${zoom * 100}`}.webp`);
+    await checkFit(`at ${zoom * 100}% zoom`);
+    await shoot(`initial-setup-${theme}${zoom === 1 ? "" : `-${zoom * 100}`}.webp`);
     if (zoom === 1) {
-      // The largest text size previews live and the dialog still fits; System goes back before Done stores it.
-      const textSize = async (value) => {
-        await js(`document.querySelector("input[type=radio][value=${value}]").click()`);
-        await wait(`document.documentElement.dataset.textSize === "${value}"`);
-        await frame();
-      };
-      await textSize("larger");
-      assert.deepEqual(
-        await js(`(${fit.dialog.toString()})()`),
-        [],
-        "Quick Setup must fit the 960x600 window at the largest text size",
-      );
-      await shoot(`quick-setup-larger-${theme}.webp`);
-      await textSize("system");
+      // Preview the largest text, then restore System before confirming.
+      const field = "document.querySelector('dialog [role=combobox]')";
+      await chooseDropdown(window, field, "Larger");
+      await wait("document.documentElement.dataset.textSize === 'larger'");
+      await frame();
+      await checkFit("at the largest text size");
+      await shoot(`initial-setup-larger-${theme}.webp`);
+      await chooseDropdown(window, field, "System");
+      await wait("document.documentElement.dataset.textSize === 'system'");
+      await checkFit("as text returns to System size");
     }
   }
   await setView(window, size, 1);
-  await js(
-    "[...document.querySelectorAll('dialog button')].find((b) => b.textContent === 'Done').click()",
-  );
+  await js("document.querySelector('dialog button[type=submit]').click()");
   await wait("!document.querySelector('dialog')");
 }
 

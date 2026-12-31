@@ -51,6 +51,7 @@
   --color-kind-lane: light-dark(#607080, #8f9aa6);
   /* Controls drawn over the footage always sit on a dark scrim. */
   --color-canvas: #0e0f10;
+  --color-video-mask: #000; /* what an agent sees in place of footage */
   --color-on-canvas: #ffffff;
   --color-on-canvas-muted: #dfe4ec;
   --color-canvas-hover: #ffffff24;
@@ -96,6 +97,12 @@
   --presence-6: light-dark(#4d7c0f, #a3e635);
   --presence-7: light-dark(#a16207, #facc15);
   --presence-fg: light-dark(#ffffff, #121314);
+  --color-agent: var(--presence-3);
+  --color-agent-edge: var(--presence-fg);
+  --color-agent-caption: #c4b5fd; /* on the fixed dark video scrim in both themes */
+  --spacing-subtitle: calc(var(--spacing-bar) + var(--spacing-row) + var(--spacing-m));
+  --spacing-caption: min(60ch, 100vw - 2 * var(--spacing-xl));
+  --drop-shadow-agent: 0 1px 2px var(--color-canvas-scrim);
 
   --spacing-xs: 2px;
   --spacing-s: 4px;
@@ -112,6 +119,8 @@
   --radius-mark: 2px; /* the small square before a caption */
 
   --shadow-*: initial;
+  --shadow-agent:
+    0 0 0 var(--stroke-focus) var(--presence-3), 0 0 0 var(--spacing-s) var(--presence-fg);
   --shadow-popup: 0 4px 12px light-dark(#26344526, #00000066);
   --shadow-float: 0 4px 16px #00000080;
 
@@ -148,6 +157,11 @@
   --spacing-row: calc(var(--text-body) + 10px);
   /* An icon button alone over the video: never below the WCAG 2.2 AA 24px target, while rows stay compact. */
   --spacing-target: max(24px, var(--spacing-row));
+  --spacing-switch: calc(var(--text-body) + var(--spacing-s) + var(--spacing-xs));
+  /* Travel in thumb widths so only toggling animates, even when the text size changes. */
+  --switch-travel: 1.2;
+  --spacing-switch-track: calc(var(--spacing-switch) + var(--switch-travel) * var(--text-body));
+  --translate-switch-thumb: calc(var(--switch-travel) * 100%);
   --spacing-header: calc(var(--text-body) + 16px);
   --spacing-bar: calc(var(--text-body) + 18px);
   --spacing-segment: calc(var(--spacing-row) - 2 * (var(--spacing-xs) + var(--spacing-hairline)));
@@ -188,21 +202,49 @@
   --container-transport-steps: 26ch;
   --container-transport-least: 16ch;
   --container-pages: 64ch; /* the room a list of pages needs beside its page; in less it runs along the top */
+  /* The title bar keeps the Stop label longest as zoom or text size increases. */
+  --container-title-stop: 72ch;
+  --container-title-full: 108ch;
   --spacing-panel: 48ch;
   --spacing-popover: 44ch;
   --spacing-lane-menu: 62ch;
   --spacing-popover-limit: calc(
     var(--spacing-lane-menu) + 2 * (var(--spacing-m) + var(--spacing-hairline))
   );
-  --spacing-setup: calc(var(--text-size-larger) * 26); /* room for all five text-size tiles */
-  --spacing-preview: calc(var(--text-size-system) * 6.4); /* the miniature window on a theme tile */
-  --spacing-sample: calc(
-    var(--text-size-larger) * 2
-  ); /* room for "Aa" at the largest size, whatever is chosen */
+  --spacing-setup: max(
+    48 * var(--text-size-system),
+    36 * var(--text-body)
+  ); /* appearance beside the agent preview */
+  --spacing-setup-icon: calc(var(--text-size-system) * 3.5);
+  --text-setup-title: calc(var(--text-body) + var(--spacing-m));
 }
 
 /* Short viewports (e.g. minimum window at 150% zoom) tighten vertical chrome when needed. */
 @custom-variant short (@media (max-height: 25rem));
+/* Inline tile previews first, then tighten dialog spacing when even one-line rows need the room. */
+@custom-variant compact-tiles (@media (height < 37.5rem));
+@custom-variant short-dialog (@media (max-height: 30rem));
+/* Large print needs less chrome. In the shortest windows move the preview below the shorter column. */
+@custom-variant compact-setup {
+  @media (height < 37.5rem) {
+    @slot;
+  }
+  @media (height < 44rem) {
+    :where(:root[data-text-size="large"], :root[data-text-size="larger"]) & {
+      @slot;
+    }
+  }
+}
+@custom-variant stack-setup {
+  @media (max-height: 20rem) {
+    @slot;
+  }
+  @media (max-height: 35rem) {
+    :where(:root[data-text-size="large"], :root[data-text-size="larger"]) & {
+      @slot;
+    }
+  }
+}
 
 /* Strokes: the accent edge of a selected tab or view, and the keyboard focus ring (inset where an edge would clip it; `within` for a label around a hidden native input). */
 @utility border-b-edge {

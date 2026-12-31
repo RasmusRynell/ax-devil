@@ -6,7 +6,7 @@ publishes one immutable `State`. Domain code takes settings as values; only the 
 
 ## Scopes and defaults
 
-Each row in `TABLE` has a `Scope`: User (the user's device/browser: theme, text size, quick setup) or Global (stored
+Each row in `TABLE` has a `Scope`: User (the user's device/browser: theme, text size, agent access) or Global (stored
 in the server's settings file: overlay defaults, storage, playback, camera defaults). User rows are declared here for
 the frontend's table and validation, but the service never holds one: they are absent from the state and the file, a
 patch naming one is refused as an unknown setting, and a file that still holds one loads and loses it with the next

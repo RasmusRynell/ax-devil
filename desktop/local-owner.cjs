@@ -2,15 +2,22 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
-function ownerFile(origin) {
-  const match = /^http:\/\/127\.0\.0\.1:(\d+)$/.exec(origin);
-  if (!match) throw new Error("Invalid local backend address");
+function stateHome() {
   const absolute = (dir) => dir && path.isAbsolute(dir);
   const state = process.env.XDG_STATE_HOME;
   const home = [process.env.HOME, process.env.USERPROFILE].find(absolute);
-  if (!absolute(state) && !home) throw new Error("Cannot find the local owner state folder");
-  const base = absolute(state) ? state : path.join(home, ".local/state");
-  return path.join(base, "ax-devil", "local", `${match[1]}.key`);
+  if (!absolute(state) && !home) throw new Error("Cannot find the local state folder");
+  return absolute(state) ? state : path.join(home, ".local/state");
+}
+
+function localState() {
+  return path.join(stateHome(), "ax-devil", "local");
+}
+
+function ownerFile(origin) {
+  const match = /^http:\/\/127\.0\.0\.1:(\d+)$/.exec(origin);
+  if (!match) throw new Error("Invalid local backend address");
+  return path.join(localState(), `${match[1]}.key`);
 }
 
 function localPassword(origin) {
@@ -31,4 +38,4 @@ function onRestart(origin, refresh) {
   });
 }
 
-module.exports = { localPassword, localUrl, onRestart, ownerFile };
+module.exports = { localPassword, localState, localUrl, onRestart, ownerFile, stateHome };

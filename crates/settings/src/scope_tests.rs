@@ -27,7 +27,7 @@ const MIXED: &[Setting] = &[
         live: true,
         env: false,
         secret: false,
-        quick_setup: false,
+        initial_setup: false,
         scope: Scope::Global,
     },
     Setting {
@@ -40,7 +40,7 @@ const MIXED: &[Setting] = &[
         live: true,
         env: true,
         secret: true,
-        quick_setup: false,
+        initial_setup: false,
         scope: Scope::Global,
     },
 ];
@@ -96,7 +96,7 @@ const LOGINS: &[Setting] = &[Setting {
     live: true,
     env: true,
     secret: true,
-    quick_setup: false,
+    initial_setup: false,
     scope: Scope::Global,
 }];
 

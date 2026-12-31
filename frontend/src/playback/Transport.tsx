@@ -1,4 +1,5 @@
 import { type CSSProperties, type ReactNode, useState } from "react";
+import type { Shortcuts } from "../client/commands";
 import { TextField } from "../kit/Fields";
 import { Icon } from "../kit/Icon";
 import { IconButton } from "../kit/IconButton";
@@ -17,15 +18,15 @@ export type Controls = Pick<
   "togglePlay" | "step" | "seek" | "setSpeed" | "frameTime"
 >;
 
-/** The Media tools button, with the key that does the same; it stays enabled for a seat that may not change the video, since the panel is a view-scope command. */
+/** The current shortcut bindings and Media tools, which remain available to a view-only seat. */
 export interface TransportTools {
   warnings?: ReactNode;
   open: boolean;
   selected?: boolean;
-  shortcut: string | null;
+  shortcuts: Shortcuts;
   onToggle: () => void;
   /** Current picture zoom factor (> 1 when zoomed in) and one-click reset to fit. */
-  zoom?: { factor: number; shortcut?: string | null; onReset?: () => void };
+  zoom?: { factor: number; onReset?: () => void };
 }
 
 const BUTTON = "size-row rounded-control";
@@ -91,6 +92,7 @@ export function TransportBar({
             icon={play.playing ? "pause" : "play"}
             label={play.playing ? "Pause" : "Play"}
             data-cursor-id="transport:play"
+            shortcut={tools?.shortcuts["play-pause"]}
             disabled={play.disabled}
             onClick={play.onToggle}
             className={BUTTON}
@@ -118,7 +120,7 @@ export function TransportBar({
                 {Math.round(zoomed.factor * 100)}%
               </span>
             }
-            shortcut={zoomed.shortcut}
+            shortcut={tools?.shortcuts["zoom-reset"]}
             data-cursor-id="transport:zoom-reset"
             disabled={!zoomed.onReset}
             onClick={zoomed.onReset}
@@ -137,7 +139,7 @@ export function TransportBar({
                 {tools.selected && !tools.open ? "Inspect" : "Media tools"}
               </span>
             }
-            shortcut={tools.shortcut}
+            shortcut={tools.shortcuts["media-tools"]}
             data-cursor-id="transport:media-tools"
             aria-pressed={tools.open}
             onClick={tools.onToggle}
@@ -283,7 +285,6 @@ interface Props {
   tools?: TransportTools;
   /** Saves a bookmark at the current frame; omitted when bookmarks cannot be added. */
   onBookmark?: () => void;
-  bookmarkShortcut?: string | null;
   /** Frames of this entry that currently hold a bookmark, marked along the seek bar. */
   bookmarkedFrames?: readonly number[];
 }
@@ -299,7 +300,6 @@ export function Transport({
   disabled = false,
   tools,
   onBookmark,
-  bookmarkShortcut,
   bookmarkedFrames = [],
 }: Props) {
   const last = Math.max(0, view.frameCount - 1);
@@ -356,6 +356,9 @@ export function Transport({
             type="range"
             aria-label="Timeline"
             data-cursor-id="transport:seek"
+            data-shown-frame={shown?.sequenceId}
+            data-paused-frame={playing ? undefined : view.playhead}
+            data-failed-frame={frameError?.sequenceId}
             aria-valuetext={`Frame ${position} of ${last}`}
             min={0}
             max={last}
@@ -380,6 +383,7 @@ export function Transport({
             icon="step-back"
             label="Back 1 frame"
             data-cursor-id="transport:step-back"
+            shortcut={tools?.shortcuts["step-back"]}
             disabled={disabled}
             onClick={() => stepBy(-1)}
             className={BUTTON}
@@ -389,6 +393,7 @@ export function Transport({
             icon="step-forward"
             label="Forward 1 frame"
             data-cursor-id="transport:step-forward"
+            shortcut={tools?.shortcuts["step-forward"]}
             disabled={disabled}
             onClick={() => stepBy(1)}
             className={BUTTON}
@@ -429,7 +434,7 @@ export function Transport({
               onCanvas
               icon={bookmarked ? "bookmark-filled" : "bookmark"}
               label="Add bookmark"
-              shortcut={bookmarkShortcut}
+              shortcut={tools?.shortcuts["add-bookmark"]}
               data-cursor-id="transport:bookmark"
               aria-pressed={bookmarked || undefined}
               disabled={disabled}

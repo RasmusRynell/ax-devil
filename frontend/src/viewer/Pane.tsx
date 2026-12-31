@@ -35,7 +35,7 @@ const HALF: Record<Side, string> = {
 
 /**
  * One pane of the split area: a header with the title, optional pin button and close button, over the content in
- * `children`. It sits at `rect` in the area. For a viewer pane, a press or focus anywhere inside makes it the active
+ * `children`. It sits at `rect` in the area. For a viewer pane, a press, click or focus anywhere inside makes it the active
  * pane, and only the active pane offers its viewer's commands to the shell. The header drags the pane (`dragged` holds
  * the key of the pane being dragged, which only this window's panes accept), and the pane takes drops of another pane:
  * while one is over it, the half it would land on is filled, and a drop calls `onDrop` with the dropped pane and side.
@@ -107,6 +107,10 @@ export function Pane({
     dragged.current !== paneKey &&
     event.dataTransfer.types.includes(PANE_MIME);
 
+  // A keyboard or agent click can arrive without a pointer press or a focus change.
+  const activate = () => {
+    if (!active) onActivate?.();
+  };
   const isViewer = typeof paneKey === "number";
   const headerTitle = onPin ? `${title}\n${pinned ? STATE.pinned : STATE.preview}` : title;
 
@@ -122,9 +126,11 @@ export function Pane({
       className="absolute flex min-h-0 min-w-0 flex-col overflow-hidden bg-surface"
       onPointerDownCapture={(event) => {
         onButton.current = (event.target as Element).closest("button, input, select") !== null;
-        if (!active) onActivate?.();
+        activate();
       }}
-      onFocusCapture={() => !active && onActivate?.()}
+      onFocusCapture={activate}
+      onClickCapture={activate}
+      onContextMenuCapture={activate}
       onDragEnter={(event) => {
         if (!takes(event)) return;
         over.current += 1;

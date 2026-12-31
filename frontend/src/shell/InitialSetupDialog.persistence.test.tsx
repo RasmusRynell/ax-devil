@@ -21,7 +21,7 @@ async function mount() {
   const { SettingsProvider, useSettings } = await import("../client/settings");
   const { ChangesProvider } = await import("../client/resource");
   const { AccessContext } = await import("../client/access");
-  const { QuickSetupDialog } = await import("./QuickSetupDialog");
+  const { InitialSetupDialog } = await import("./InitialSetupDialog");
   const { ChoiceDialog } = await import("../kit/ChoiceDialog");
   const { SettingsDialog } = await import("./SettingsDialog");
   function Host() {
@@ -37,19 +37,19 @@ async function mount() {
         >
           Reset choices
         </button>
-        <button onClick={() => setDialog("quick")}>Quick Setup</button>
+        <button onClick={() => setDialog("setup")}>Initial Setup</button>
         <button onClick={() => setDialog("settings")}>Settings</button>
         {notice && (
           <ChoiceDialog
-            title="Quick Setup"
+            title="Initial Setup"
             message={notice}
             choices={[{ id: "ok", label: "OK" }]}
             defaultId="ok"
             onChoose={() => setNotice("")}
           />
         )}
-        {dialog === "quick" && (
-          <QuickSetupDialog onClose={() => setDialog("")} onNotice={setNotice} />
+        {dialog === "setup" && (
+          <InitialSetupDialog onClose={() => setDialog("")} onNotice={setNotice} />
         )}
         {dialog === "settings" && (
           <SettingsDialog onClose={() => setDialog("")} onRestartNeeded={() => {}} />
@@ -68,7 +68,7 @@ async function mount() {
   );
 }
 
-it.each(["Done", "Escape", "Settings OK"])(
+it.each(["Finish setup", "Escape", "Settings OK"])(
   "persists retained previews after refusal, unmount and %s",
   async (confirm) => {
     let refused = true;
@@ -98,10 +98,10 @@ it.each(["Done", "Escape", "Settings OK"])(
       }),
     );
     await mount();
-    fireEvent.click(await screen.findByRole("button", { name: "Quick Setup" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Initial Setup" }));
     fireEvent.click(screen.getByRole("radio", { name: "Dark" }));
-    fireEvent.click(screen.getByRole("radio", { name: "Larger" }));
-    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    pickOption(screen.getByRole("combobox", { name: "Text size" }), "Larger");
+    fireEvent.click(screen.getByRole("button", { name: "Finish setup" }));
     await dismissRefusal();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByText("dark/larger/false")).toBeTruthy();
@@ -121,11 +121,11 @@ it.each(["Done", "Escape", "Settings OK"])(
       fireEvent.click(screen.getByRole("button", { name: "Settings" }));
       fireEvent.click(screen.getByRole("button", { name: "OK" }));
     } else {
-      fireEvent.click(screen.getByRole("button", { name: "Quick Setup" }));
+      fireEvent.click(screen.getByRole("button", { name: "Initial Setup" }));
       expect(screen.getByRole("radio", { name: "Dark" })).toHaveProperty("checked", true);
       if (confirm === "Escape")
         fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
-      else fireEvent.click(screen.getByRole("button", { name: "Done" }));
+      else fireEvent.click(screen.getByRole("button", { name: "Finish setup" }));
     }
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     cleanup();
@@ -228,8 +228,8 @@ it.each([
   ["Settings", "auto"],
   ["Settings", "light"],
   ["Settings and Server", "auto"],
-  ["Quick Setup", "auto"],
-  ["Quick Setup", "light"],
+  ["Initial Setup", "auto"],
+  ["Initial Setup", "light"],
   ["Reset choices", "auto"],
   ["Reset choices", "light"],
 ])("confirms %s over a retained preview with saved theme %s", async (where, saved) => {
@@ -269,11 +269,11 @@ it.each([
     }),
   );
   await mount();
-  fireEvent.click(await screen.findByRole("button", { name: "Quick Setup" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Initial Setup" }));
   fireEvent.click(screen.getByRole("radio", { name: "Dark" }));
-  fireEvent.click(screen.getByRole("radio", { name: "Larger" }));
+  pickOption(screen.getByRole("combobox", { name: "Text size" }), "Larger");
   fireEvent.click(screen.getByRole("radio", { name: "HTTP" }));
-  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  fireEvent.click(screen.getByRole("button", { name: "Finish setup" }));
   await dismissRefusal();
   expect(screen.getByText("dark/larger/false")).toBeTruthy();
   expect(screen.getByText("https")).toBeTruthy();
@@ -303,23 +303,19 @@ it.each([
         target: { value: "chosen.example" },
       });
     fireEvent.click(screen.getByRole("button", { name: "OK" }));
-  } else if (where === "Quick Setup") {
+  } else if (where === "Initial Setup") {
     fireEvent.click(
       within(screen.getByRole("radiogroup", { name: "Theme" })).getByRole("radio", {
         name: saved === "auto" ? "System" : "Light",
       }),
     );
-    fireEvent.click(
-      within(screen.getByRole("radiogroup", { name: "Text size" })).getByRole("radio", {
-        name: "System",
-      }),
-    );
+    pickOption(screen.getByRole("combobox", { name: "Text size" }), "System");
     fireEvent.click(screen.getByRole("radio", { name: "HTTP" }));
     fireEvent.click(screen.getByRole("radio", { name: "HTTPS" }));
-    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    fireEvent.click(screen.getByRole("button", { name: "Finish setup" }));
   }
   const chosen = where === "Reset choices" ? "auto" : saved;
-  const completed = where === "Quick Setup";
+  const completed = where === "Initial Setup";
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   await screen.findByText(`${chosen}/system/${completed}`);
   expect(browserBacking().read()).toEqual(

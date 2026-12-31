@@ -1,4 +1,4 @@
-// The only bridge from the page to the shell: the in-page title bar's window controls, the native dialogs that add
+// The only bridge from the page to the shell: the in-page title bar's window controls, local agent access, dialogs that add
 // videos, open and save workspaces, save an export and choose a folder, this device's own settings, moving the window between the local backend
 // and another machine's server, and restarting the app. A method exists only where its feature is offered: a window
 // on another machine's server has none of this machine's native features and can only disconnect. Main answers only a
@@ -20,8 +20,35 @@ contextBridge.exposeInMainWorld("axDevilWindow", {
   toggleMaximize: () => ipcRenderer.send("window:toggle-maximize"),
   close: () => ipcRenderer.send("window:close"),
   toggleFullScreen: () => ipcRenderer.send("window:toggle-fullscreen"),
-  // This machine's native dialogs, only in a window on the local backend.
+  // This machine's native features, only in a window on the local backend.
   ...(!remote && {
+    agent: {
+      configuration: () => ipcRenderer.invoke("agent:configuration"),
+      stop: () => ipcRenderer.send("agent:stop"),
+      listen: (request, active, error) => {
+        const handle = async (_event, message) => {
+          let reply;
+          try {
+            reply = await request(message);
+          } catch {
+            reply = { error: "The window changed. Observe again." };
+          }
+          ipcRenderer.send("agent:reply", message.id, reply);
+        };
+        const status = (_event, connected, leaveCue) => active(connected, leaveCue);
+        const failed = (_event, message) => error(message);
+        ipcRenderer.on("agent:request", handle);
+        ipcRenderer.on("agent:active", status);
+        ipcRenderer.on("agent:error", failed);
+        ipcRenderer.send("agent:ready");
+        return () => {
+          ipcRenderer.send("agent:leave");
+          ipcRenderer.off("agent:request", handle);
+          ipcRenderer.off("agent:active", status);
+          ipcRenderer.off("agent:error", failed);
+        };
+      },
+    },
     // Opens the native file dialog for a video; resolves to the chosen absolute path, null when it is cancelled.
     pickVideo: () => ipcRenderer.invoke("workspace:pick-file", "video"),
     // Opens the native file dialog for an overlay file, filtered to `extensions` (lowercase, with their dots); resolves

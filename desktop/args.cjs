@@ -3,9 +3,11 @@
 // The backend's global options that take a value; the command after them is the first argument without a dash.
 const GLOBAL_OPTIONS = new Set(["--config", "--cache-dir", "--log-level"]);
 
-// Backend subcommands that run in the terminal and never open a desktop window.
+// Terminal commands run without opening a desktop window. The shell handles MCP itself.
 const CLI_COMMANDS = new Set([
+  "skill",
   "list-handlers",
+  "mcp",
   "clear-cache",
   "openh264",
   "catalog",
@@ -61,7 +63,7 @@ function parseLaunch(args) {
 }
 
 /**
- * Arguments for a terminal-only backend command (`--help`, `--version`, `plugins`, `catalog`, `list-handlers`,
+ * Arguments for a terminal-only command (`--help`, `--version`, `skill`, `plugins`, `catalog`, `mcp`, `list-handlers`,
  * `clear-cache`, `serve`, or `<subcommand> --help`), or `undefined` when the launch should open the desktop shell.
  * Preserves argument order, unknown flags, and `--` so the backend's clap parser validates them as typed.
  */

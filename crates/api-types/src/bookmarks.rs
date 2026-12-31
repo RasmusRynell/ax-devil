@@ -29,6 +29,18 @@ pub enum BookmarkCommand {
         #[ts(type = "number")]
         time_us: i64,
     },
+    /// Mark these frames once, preserving existing bookmarks and notes on this entry.
+    AddMissing {
+        /// The item.
+        #[ts(type = "string")]
+        item: ItemId,
+        /// The entry marked, as for a single bookmark.
+        #[ts(type = "string")]
+        entry: ContentId,
+        /// Pairs of frame index and presentation time in microseconds.
+        #[ts(type = "[number, number][]")]
+        frames: Vec<(u64, i64)>,
+    },
     /// Changes a bookmark's text (an empty one clears it) or kind.
     Edit {
         /// The bookmark.

@@ -15,7 +15,7 @@ const {
 } = require("./smoke-shot.cjs");
 // How long one scenario may run before the launch fails naming it; a scenario that needs longer exports `timeoutMs`.
 const { SCENARIO_TIMEOUT_MS, START_TIMEOUT_MS } = require("./smoke-budget.cjs");
-// How long the start of every launch (the first page and Quick Setup) may take before the launch fails naming it.
+// How long the start of every launch (the first page and Initial Setup) may take before the launch fails naming it.
 
 // AX_DEVIL_SMOKE_SLOWDOWN=4 runs every page's scripts that many times slower, and makes the start and scenario timeouts and the launch
 // deadline that much longer; the waits inside a scenario keep their own limits.
@@ -265,19 +265,18 @@ async function reload(window) {
   await loaded;
 }
 
-// Reads what `expression` returns until two reads a frame apart agree, so an input event goes where the element is
-// staying, not where it was passing: a layout that follows a resize, a sidebar or a pane a frame late has moved
-// by the time a point read before it is clicked.
+// The expression can return undefined while its target is absent. Wait for two matching
+// measurements a frame apart so a resize cannot leave the input at stale coordinates.
 async function settled(window, expression) {
   const { js } = page(window);
   let last = JSON.stringify(await js(expression));
   for (let i = 0; i < 100; i++) {
     await frames({ js });
     const now = JSON.stringify(await js(expression));
-    if (now === last) return JSON.parse(now);
+    if (now !== undefined && now === last) return JSON.parse(now);
     last = now;
   }
-  throw new Error(`Timed out: ${expression} kept moving`);
+  throw new Error(`Timed out: ${expression} did not settle`);
 }
 
 // A real left click at the center of the element with this cursor id.

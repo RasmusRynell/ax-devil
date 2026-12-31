@@ -228,6 +228,10 @@ pub enum ServerMessage {
         height: u32,
         /// Frames per second the video's stream declares; `null` when it declares none.
         fps: Option<f64>,
+        /// Codec of the original video stream, when known and host details are allowed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        source_codec: Option<String>,
         /// Problems with the video that did not stop it from opening. Only for an audience with host details.
         warnings: Vec<String>,
         /// The lanes of the entry, in order.

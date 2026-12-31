@@ -5,6 +5,8 @@ import { IconButton } from "../kit/IconButton";
 import { useCan, useDoc, useRenameWorkspace } from "../session/session";
 import "../client/windowBridge";
 import { MenuBar } from "./MenuBar";
+import { AgentControl } from "./AgentControl";
+import { useAccess } from "../client/access";
 import { ShareControl } from "./ShareControl";
 import { UNTITLED, useWindowTitle } from "./useWindowTitle";
 import { useTitleDrag } from "./useTitleDrag";
@@ -25,6 +27,7 @@ interface Props {
 /** The workspace title edits the same document the window names. Its adjacent empty space stays draggable. */
 export function TitleBar({ onStartSharing, onRun, ...menu }: Props) {
   const { manual, ...drag } = useTitleDrag();
+  const agent = useAccess().owner && window.axDevilWindow?.agent;
   const workspace = useDoc()?.workspace;
   useWindowTitle(workspace);
   const rename = useRenameWorkspace();
@@ -36,7 +39,7 @@ export function TitleBar({ onStartSharing, onRun, ...menu }: Props) {
   return (
     <header
       data-cursor-region="titleBar"
-      className={`grid h-bar shrink-0 grid-cols-[minmax(max-content,1fr)_minmax(0,max-content)_minmax(max-content,1fr)] items-center border-b border-line bg-panel ${manual ? "[-webkit-app-region:no-drag]" : "[-webkit-app-region:drag]"}`}
+      className={`@container/title grid h-bar shrink-0 grid-cols-[minmax(max-content,1fr)_minmax(0,max-content)_minmax(max-content,1fr)] items-center border-b border-line bg-panel ${manual ? "[-webkit-app-region:no-drag]" : "[-webkit-app-region:drag]"}`}
       {...drag}
     >
       <div className="flex h-full items-center pl-s">
@@ -88,6 +91,7 @@ export function TitleBar({ onStartSharing, onRun, ...menu }: Props) {
       </div>
       <div className="flex h-full items-center">
         <div data-cursor-id="title:drag-end" className="h-full min-w-m flex-1" />
+        {agent && <AgentControl bridge={agent} />}
         <ShareControl onStartSharing={onStartSharing} />
         <IconButton
           label="Settings"

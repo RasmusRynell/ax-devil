@@ -1,10 +1,11 @@
 import { VideoCacheField, type ManualCache } from "./VideoCacheField";
 import type { ReactNode } from "react";
 import type { SettingsState } from "../generated/api";
-import type { SettingKey } from "../generated/settings";
+import type { SETTINGS, SettingKey } from "../generated/settings";
 import { SegmentedControl } from "../kit/Chips";
 import { FormCheck, FormInput, FormPath, FormRow, FormSelect } from "../kit/Form";
 import { Icon } from "../kit/Icon";
+import { Slider } from "../kit/Slider";
 import { SET_PASSWORD } from "../live/expansions";
 import { chooseFolder, useBrowse } from "../client/pickPath";
 import { isSecretState, secretStateOf, type Login } from "../client/secret";
@@ -13,18 +14,7 @@ import { LoginsEditor } from "./LoginsEditor";
 
 /** A setting's value as the backend tells it, or as edited: logins carry the passwords typed since. */
 export type Value = SettingsState["values"][SettingKey] | Login[];
-type KindTag =
-  | "bool"
-  | "sticky"
-  | "sync"
-  | "object_filter"
-  | "choice"
-  | "auto_or_whole"
-  | "whole"
-  | "text"
-  | "decoder"
-  | "folder"
-  | "records";
+type Kind = (typeof SETTINGS)[number]["kind"];
 
 /** A table row as the fields read it. */
 export interface Row {
@@ -32,8 +22,7 @@ export interface Row {
   readonly label: string;
   /** What the setting does, or `null`. */
   readonly description: string | null;
-  readonly kind: {
-    readonly type: KindTag;
+  readonly kind: Kind & {
     readonly options?: readonly (readonly [string, string])[];
     /** For a choice: whether it is a segmented control. */
     readonly toggle?: boolean;
@@ -45,7 +34,7 @@ export interface Row {
   readonly live: boolean;
   readonly env: boolean;
   readonly secret: boolean;
-  readonly quick_setup: boolean;
+  readonly initial_setup: boolean;
 }
 
 /**
@@ -98,8 +87,40 @@ function FolderField({ row, value, marker, note, onChange }: FieldProps) {
   );
 }
 
+// Give slow motion and fast-forward equal travel. Above 1× each five ticks doubles the speed.
+// Keep actual percentages in device settings so existing choices and accessible readouts stay exact.
+function AgentSpeedField({ row, value, marker, note, onChange }: FieldProps) {
+  if (row.kind.type !== "whole") return null;
+  const { min, max, default: normal } = row.kind;
+  const percent = Number(value);
+  const half = (normal - min) / 5;
+  const ratio = max / normal;
+  const position =
+    percent <= normal
+      ? (percent - normal) / 5
+      : half * (Math.log(percent / normal) / Math.log(ratio));
+  return (
+    <FormRow label={row.label} marker={marker} note={note}>
+      <Slider
+        label={row.label}
+        help={row.description ?? undefined}
+        value={Math.round(position)}
+        min={-half}
+        max={half}
+        step={1}
+        format={() => `${percent / normal}×`}
+        onChange={(tick) =>
+          onChange(
+            tick <= 0 ? normal + tick * 5 : 5 * Math.round((normal * ratio ** (tick / half)) / 5),
+          )
+        }
+      />
+    </FormRow>
+  );
+}
+
 /** The row for each kind of setting: a label and its control; a new kind is a new entry here, not a branch. */
-const FIELDS: Record<KindTag, (props: FieldProps) => ReactNode> = {
+const FIELDS: Record<Kind["type"], (props: FieldProps) => ReactNode> = {
   bool: ({ row, value, marker, note, onChange }) => (
     <FormCheck
       label={row.label}
@@ -162,15 +183,18 @@ const FIELDS: Record<KindTag, (props: FieldProps) => ReactNode> = {
         onChange={(text) => onChange(numericInput(text, "auto_or_whole", true))}
       />
     ),
-  whole: ({ row, value, marker, note, onChange }) => (
-    <FormInput
-      label={row.label}
-      marker={marker}
-      note={note}
-      value={textOf(value)}
-      onChange={(text) => onChange(numericInput(text, "whole", true))}
-    />
-  ),
+  whole: (props) =>
+    props.row.key === "ui.agent_speed" ? (
+      <AgentSpeedField {...props} />
+    ) : (
+      <FormInput
+        label={props.row.label}
+        marker={props.marker}
+        note={props.note}
+        value={textOf(props.value)}
+        onChange={(text) => props.onChange(numericInput(text, "whole", true))}
+      />
+    ),
   // The scan logins are the only list of records on a page (the confirmed references have none): edited in place,
   // saved with the rest on OK.
   records: ({ value, note, onChange }) => (

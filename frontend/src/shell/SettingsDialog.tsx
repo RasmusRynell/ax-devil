@@ -6,6 +6,7 @@ import { Button } from "../kit/Button";
 import { Dialog } from "../kit/Dialog";
 import { Form, FormRow, FormSection, FormStack } from "../kit/Form";
 import { Icon } from "../kit/Icon";
+import { KeyChips } from "../kit/KeyChips";
 import { Tabs } from "../kit/Tabs";
 import { useHandlers } from "../resolvers/useHandlers";
 import { settingsPatch, useSettings } from "../client/settings";
@@ -16,9 +17,34 @@ import type { ManualCache } from "./VideoCacheField";
 import { numericInput } from "./numericInput";
 import { useRepairIntent } from "./useRepairIntent";
 import { useSaveDialog } from "./useSaveDialog";
+import type { AgentBridge } from "../client/windowBridge";
+import { privateSetting } from "./agentSettings";
+
+function AgentConfig({ bridge }: { bridge: AgentBridge }) {
+  const [message, setMessage] = useState("");
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(await bridge.configuration());
+      setMessage("Copied");
+    } catch {
+      setMessage("Copy failed");
+    }
+  };
+  return (
+    <div data-agent-private="" className="flex flex-wrap items-center justify-end gap-m">
+      <span role="status" className="text-small text-muted">
+        {message}
+      </span>
+      <Button size="small" icon="copy" onClick={() => void copy()}>
+        Copy MCP config
+      </Button>
+    </div>
+  );
+}
 
 /** Every setting that has a page. */
 const PAGED: readonly Row[] = SETTINGS.filter((row) => row.page !== null);
+const agentSetting = (row: Row) => row.key.startsWith("ui.agent_");
 
 /**
  * The Settings dialog, built from the settings table: the Device rows for everyone, the Personal and Server rows for
@@ -36,7 +62,8 @@ export function SettingsDialog({
   const { values, savedValues, file, recovered } = useSettings();
   // A page that holds only a join link has only the User settings.
   const { owner } = useAccess();
-  const shown = PAGED.filter((row) => owner || row.scope === "user");
+  const agent = owner && window.axDevilWindow?.agent;
+  const shown = PAGED.filter((row) => (agentSetting(row) ? agent : owner || row.scope === "user"));
   const pages = [
     ...new Set([...shown.flatMap((row) => row.page ?? []), ...(file ? ["Advanced"] : [])]),
   ];
@@ -90,14 +117,26 @@ export function SettingsDialog({
       <>
         {[...new Set(rows.map((row) => row.section))].map((section) => (
           <Fragment key={section}>
-            {section && <FormSection heading={section} />}
+            {section && (
+              <FormSection
+                heading={section}
+                action={name === "AI agent" && agent && <AgentConfig bridge={agent} />}
+              />
+            )}
             {rows
               .filter((row) => row.section === section)
               .map((row) => {
                 const warning = literalSecret(row, draft[row.key]);
                 const note = `${panel}-${row.key}`;
                 return (
-                  <div key={row.key} title={row.description ?? row.key} className="contents">
+                  <div
+                    key={row.key}
+                    title={row.description ?? row.key}
+                    className="contents"
+                    data-agent-private={privateSetting(row) ? "" : undefined}
+                    data-agent-setting={row.key}
+                    data-agent-point-only={row.key.startsWith("ui.agent_") ? "" : undefined}
+                  >
                     <SettingField
                       row={row}
                       cacheDraft={
@@ -167,6 +206,14 @@ export function SettingsDialog({
         title={<span className="sr-only [@media(min-height:20rem)]:not-sr-only">Settings</span>}
         onOk={() => void ok()}
         onCancel={onClose}
+        footerStart={
+          page === "AI agent" && (
+            <span data-agent-private="" className="flex items-center gap-m text-small text-muted">
+              <KeyChips shortcut="Shift+Esc" />
+              Stop agent and turn off access
+            </span>
+          )
+        }
         busy={saving}
         error={refusal && !refusedRow ? reasonOf(refusal) : null}
       >

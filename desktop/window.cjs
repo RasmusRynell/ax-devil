@@ -4,6 +4,7 @@
 const { safeFileName } = require("../shared/file-name.mjs");
 const { installDeviceIpc } = require("./device-ipc.cjs");
 const { app, BrowserWindow, dialog, ipcMain, shell } = require("electron");
+const { installAgent } = require("./agent.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -236,6 +237,7 @@ function installIpc({ connect, disconnect, restart, device }) {
     });
   const handle = (channel, act) =>
     ipcMain.handle(channel, (event, ...args) => act(sender(event), ...args));
+  installAgent({ handle, on, device });
   handle("window:restore-drag", ({ window, manualRestore }, phase, height) => {
     if (manualRestore) restoreDrag(window, phase, height);
   });

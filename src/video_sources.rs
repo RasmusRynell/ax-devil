@@ -71,6 +71,7 @@ impl Details {
             pts: self.index.pts_timing(),
             cadence: self.index.cadence().cloned(),
             frame_rate: self.index.info().frame_rate,
+            source_codec: self.index.info().source_codec,
             gop_cache: self.gop_cache.clone(),
         }
     }
@@ -91,6 +92,8 @@ pub struct OpenedVideo {
     pub cadence: Option<Cadence>,
     /// The rate the stream declares; `None` when it declares none.
     pub frame_rate: Option<FrameRate>,
+    /// The codec of the source stream, before any conversion for the viewer.
+    pub source_codec: Option<&'static str>,
     /// Shared compressed GOP cache for WebCodecs streaming; `None` for image sequences or unsupported codecs.
     pub gop_cache: Option<Arc<GopCache>>,
 }

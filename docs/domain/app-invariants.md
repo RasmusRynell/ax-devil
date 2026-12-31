@@ -93,7 +93,7 @@ and the rest of the rules: [invariants](invariants.md).
 
 - Domain code takes settings as values; only the settings service reads and writes them.
 - Settings apply on OK. Settings that need a restart carry one shared marker, and saving one offers to restart after
-  the exit-time saves. Quick Setup is the one exception.
+  the exit-time saves. Initial Setup is the one exception.
 - A save names the keys it changes and validates the resulting state; the file is replaced atomically and only then
   are Owners notified. Server refusal commits nothing; after acceptance a Device persistence failure names
   the unsaved Device keys. Saves are not atomic across Server and Device. Startup storage folders stay active until restart.

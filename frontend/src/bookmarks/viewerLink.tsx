@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
+import type { BookmarkCommand } from "../generated/api";
 import type { PlaybackStream } from "../playback/stream";
 import type { PlaybackView } from "../playback/view";
 import {
@@ -73,30 +74,43 @@ export function useSeekRequest(
   }, [asked, done, status, stream, canChange, following, front]);
 }
 
-/**
- * The command that bookmarks the frame on screen of the entry `entry` of `item`, then shows the Bookmarks view while
- * the viewer stays in front. Does nothing before the viewer is ready.
- */
-export function useAddBookmark(stream: PlaybackStream, item: string, entry: string) {
+/** Add a bookmark to this entry. Always use media time, including on variable-rate recordings. */
+export function useBookmarkActions(stream: PlaybackStream, item: string, entry: string) {
   const command = useCommand();
   const setView = useSetView();
-  return useCallback(() => {
+  const send = useCallback(
+    async (mark: BookmarkCommand) => {
+      await command({ type: "content", command: { type: "bookmark", command: mark } });
+      setView((shown) =>
+        shown.sidebar.open && shown.sidebar.view === "bookmarks"
+          ? shown
+          : { ...shown, sidebar: { view: "bookmarks", open: true } },
+      );
+    },
+    [command, setView],
+  );
+  const current = useCallback(() => {
     const view = stream.getSnapshot();
     if (view.status !== "ready") return;
     const frame = view.shown?.sequenceId ?? view.playhead;
     const time = view.shown?.timestampUs ?? stream.frameTime(frame) ?? 0;
-    command({
-      type: "content",
-      command: {
-        type: "bookmark",
-        command: { type: "add", item, entry, frame, timeUs: Math.max(0, Math.round(time)) },
-      },
-    }).then(
-      () => setView((shown) => ({ ...shown, sidebar: { view: "bookmarks", open: true } })),
-      // A refused bookmark leaves the sidebar as it was, which says so.
+    // The session reports refusals. Keep the sidebar unchanged on failure.
+    void send({ type: "add", item, entry, frame, timeUs: Math.max(0, Math.round(time)) }).catch(
       () => undefined,
     );
-  }, [stream, item, entry, command, setView]);
+  }, [stream, send, item, entry]);
+  const add = useCallback(
+    async (numbers: number[]) => {
+      const frames = numbers.map((frame): [number, number] => {
+        const time = stream.frameTime(frame);
+        if (time === undefined) throw new Error("Frame time unavailable.");
+        return [frame, Math.max(0, Math.round(time))];
+      });
+      await send({ type: "addMissing", item, entry, frames });
+    },
+    [stream, send, item, entry],
+  );
+  return { current, add };
 }
 
 const SEEN = "ax-devil.sidebarEpoch";

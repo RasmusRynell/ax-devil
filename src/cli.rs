@@ -18,7 +18,7 @@ use handlers::Handlers;
 use plugins::PluginsCommand;
 use std::{
     net::SocketAddr,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Command as Process, ExitCode},
     sync::Arc,
 };
@@ -52,8 +52,10 @@ mod startup_tests;
 #[cfg(test)]
 mod tests;
 
-/// The links `--help` ends with, which the subcommands' help does not repeat.
+/// The guidance at the end of `--help`, which the subcommands' help does not repeat.
 const HELP_LINKS: &str = "\
+In-app guidance: ax-devil skill (print) or ax-devil skill --install <SKILLS_DIR>
+Open desktop window: ax-devil mcp --help
 Documentation: https://github.com/RasmusRynell/ax-devil
 Agent guidance: https://github.com/RasmusRynell/ax-devil/blob/main/AGENTS.md
 Agent skills:   https://github.com/RasmusRynell/ax-devil/tree/main/.agents/skills";
@@ -146,6 +148,15 @@ enum Command {
         /// The settings its arguments gave, keyed as the resolver's schema declares.
         settings: Settings,
     },
+    /// Print the agent skill for guiding a user in an open ax-devil window over MCP.
+    ///
+    /// Share the output with your chat or install it in your chat's skills folder.
+    /// The embedded SKILL.md matches this version and works offline.
+    Skill {
+        /// Write ax-devil/SKILL.md under this folder without replacing an existing file.
+        #[arg(long, value_name = "SKILLS_DIR", value_hint = ValueHint::DirPath)]
+        install: Option<PathBuf>,
+    },
     /// List the overlay decoders and playlist resolvers, then exit.
     ListHandlers,
     #[command(name = "openh264", about = openh264::CREDIT)]
@@ -185,6 +196,31 @@ struct AppArgs {
     server: Option<String>,
 }
 
+fn skill(install: Option<&Path>) -> catalog::Report {
+    use std::io::Write;
+    const GUIDE: &str = include_str!("../.agents/skills/ax-devil/SKILL.md");
+    let Some(root) = install else {
+        return catalog::Report {
+            text: GUIDE.to_owned(),
+            ok: true,
+        };
+    };
+    let folder = root.join("ax-devil");
+    let file = folder.join("SKILL.md");
+    let result = std::fs::create_dir_all(&folder).and_then(|()| {
+        let mut staged = tempfile::NamedTempFile::new_in(&folder)?;
+        staged.write_all(GUIDE.as_bytes())?;
+        staged.persist_noclobber(&file).map_err(|e| e.error)
+    });
+    catalog::Report {
+        ok: result.is_ok(),
+        text: match result {
+            Ok(_) => format!("Installed {}\n", file.display()),
+            Err(error) => format!("Could not install {}: {error}\n", file.display()),
+        },
+    }
+}
+
 /// Runs the command the user gave.
 pub async fn run() -> ExitCode {
     let registry = paths::plugins_file(&|name| std::env::var_os(name));
@@ -196,6 +232,7 @@ pub async fn run() -> ExitCode {
     // Paths resolve only the folders each command uses; services resolve both before starting.
     match command {
         Some(Command::OpenH264 { action }) => openh264::run(action),
+        Some(Command::Skill { install }) => skill(install.as_deref()).print(),
         Some(Command::ListHandlers) => {
             catalog::Report::listing(&plugins.handlers(), &plugins.info()).print()
         }

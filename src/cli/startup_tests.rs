@@ -4,6 +4,18 @@ use super::*;
 // SIGINT is process-wide. Concurrent tests could provide each other's missing signal.
 static SIGNALS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+#[test]
+fn installing_the_printed_skill_leaves_local_edits_intact() {
+    let root = tempfile::tempdir().unwrap();
+    let install = || skill(Some(root.path()));
+    assert!(install().ok);
+    let file = root.path().join("ax-devil/SKILL.md");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), skill(None).text);
+    std::fs::write(&file, "local edits").unwrap();
+    assert!(!install().ok);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "local edits");
+}
+
 /// Sends SIGINT to this process, which every Ctrl+C listener of the test binary receives.
 fn ctrl_c() {
     let sent = std::process::Command::new("kill")

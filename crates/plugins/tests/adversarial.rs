@@ -8,10 +8,10 @@ mod common;
 mod records;
 
 use std::{
+    fs::{File, TryLockError},
     io::Write,
     panic::{self, AssertUnwindSafe},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
     time::{Duration, Instant},
 };
 
@@ -22,6 +22,7 @@ use plugins::{LoadedPlugin, PluginDecoder};
 use scene::SceneTime;
 
 const MODE_PREFIX: &str = "--plugin=";
+const LOCK_LIFETIME: Duration = Duration::from_secs(10);
 const SECRET_NAMES: [&str; 3] = [
     "AX_DEVIL_TARGET_PASS",
     "AWS_SECRET_ACCESS_KEY",
@@ -52,8 +53,8 @@ fn main() {
             a_silent_plugin_is_killed_after_the_idle_timeout,
         ),
         (
-            "the_whole_process_group_is_killed",
-            the_whole_process_group_is_killed,
+            "timeout_stops_the_plugin_and_its_process_group",
+            timeout_stops_the_plugin_and_its_process_group,
         ),
         (
             "a_line_over_16_mib_ends_the_run_and_keeps_the_samples",
@@ -162,21 +163,25 @@ fn plugin(mode: &str) {
             out(r#"{"skipped":"row 9 has no id"}"#);
         }
         "hang" => sleep_forever(),
+        #[cfg(unix)]
         "grandchild" => {
-            // The orphan is the point: the host must kill it, and this plugin never waits for it.
-            #[allow(clippy::zombie_processes)]
-            let child = Command::new("sleep")
-                .arg("300")
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .expect("sleep starts");
-            out(&format!(
-                r#"{{"warning":{{"problem":"grandchild {}"}}}}"#,
-                child.id()
-            ));
-            sleep_forever();
+            // The grandchild reports readiness on the plugin's stdout.
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .arg(format!("{MODE_PREFIX}hold-lock"))
+                .arg(std::env::args_os().nth(2).unwrap())
+                .status()
+                .unwrap();
+            assert!(status.success());
+        }
+        "hold-lock" => {
+            let file = File::options()
+                .write(true)
+                .open(std::env::args_os().nth(2).unwrap())
+                .unwrap();
+            file.lock().unwrap();
+            out(r#"{"warning":{"problem":"locked"}}"#);
+            // Bound the fixture's lifetime even if the host fails to stop it.
+            std::thread::sleep(LOCK_LIFETIME);
         }
         "huge-line" => {
             out(&sample_line(0));
@@ -386,42 +391,52 @@ fn a_silent_plugin_is_killed_after_the_idle_timeout() {
     );
 }
 
-fn process_is_gone(pid: u32) -> bool {
-    match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
-        // "pid (name) S ..." with S = Z (zombie not yet reaped) or X (dead, being reaped).
-        Ok(stat) => stat
-            .rsplit(')')
-            .next()
-            .is_some_and(|rest| rest.trim_start().starts_with(['Z', 'X'])),
-        Err(_) if Path::new("/proc/self").exists() => true,
-        Err(_) => !Command::new("kill")
-            .args(["-0", &pid.to_string()])
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|status| status.success()),
-    }
-}
-
-fn the_whole_process_group_is_killed() {
-    let run = run_fake(
-        "grandchild",
-        r#","idle_timeout_s":1"#,
+fn timeout_stops_the_plugin_and_its_process_group() {
+    // Unix owns the whole process group. Windows owns only the direct child and
+    // a native PID cannot be checked with the Git Bash kill command.
+    let mode = if cfg!(unix) {
+        "grandchild"
+    } else {
+        "hold-lock"
+    };
+    let folder = tempfile::tempdir().unwrap();
+    let marker = tempfile::NamedTempFile::new_in(folder.path()).unwrap();
+    let mut manifest = common::base();
+    manifest["program"] = serde_json::json!([
+        std::env::current_exe().unwrap(),
+        format!("{MODE_PREFIX}{mode}"),
+        marker.path()
+    ]);
+    manifest["idle_timeout_s"] = 1.into();
+    let plugin = LoadedPlugin::load(&common::install(folder.path(), &manifest)).unwrap();
+    let started = Instant::now();
+    let run = decode(
+        &plugin.decoders[0],
+        &folder.path().join("input.test"),
+        &Settings::new(),
         &CancelToken::new(),
         TestSink::default(),
     );
-    run.failure();
-    let problem = &run.sink.warnings[0].problem;
-    let pid: u32 = problem
-        .trim_start_matches("grandchild ")
-        .parse()
-        .expect("pid in the warning");
+    assert!(
+        run.failure().contains("produced nothing"),
+        "{}",
+        run.failure()
+    );
+    assert_eq!(run.sink.warnings[0].problem, "locked");
     let deadline = Instant::now() + Duration::from_secs(3);
-    let mut gone = process_is_gone(pid);
-    while !gone && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(50));
-        gone = process_is_gone(pid);
+    loop {
+        match marker.as_file().try_lock() {
+            Ok(()) => break,
+            Err(TryLockError::WouldBlock) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(error) => panic!("The process kept its lock after timeout: {error}"),
+        }
     }
-    assert!(gone, "the grandchild {pid} outlived the run");
+    assert!(
+        started.elapsed() < LOCK_LIFETIME,
+        "fixture exited on its own"
+    );
 }
 
 fn a_line_over_16_mib_ends_the_run_and_keeps_the_samples() {

@@ -33,11 +33,13 @@ export function IconButton({
   className = "",
   ...rest
 }: Props) {
+  const keys = shortcut ? shortcutDisplay(shortcut).text : undefined;
   return (
     <button
       type="button"
       aria-label={label}
-      title={shortcut ? `${label} (${shortcutDisplay(shortcut).text})` : label}
+      data-agent-shortcut={keys}
+      title={keys ? `${label} (${keys})` : label}
       className={`${onCanvas ? ON_CANVAS : QUIET_ICON} ${SQUARE} shrink-0 ${className}`}
       {...rest}
     >

@@ -204,8 +204,8 @@ export function VideoCanvas({
   /** Whether the pointer may be over an object; the moves and pictures that follow a drop set it again. */
   const armed = useRef(false);
   const press = useRef<{ start: Point; last: Point; dragged: boolean } | null>(null);
-  /** Whether the last press moved far enough to be a drag, which the click after it must not count as. */
-  const dragged = useRef(false);
+  /** Suppress only the click produced by releasing a drag. */
+  const suppressClick = useRef(false);
 
   const pointAt = (event: { clientX: number; clientY: number }): Point => {
     const at = (box.current as HTMLDivElement).getBoundingClientRect();
@@ -370,7 +370,7 @@ export function VideoCanvas({
         if (event.button !== 0) return;
         const at = pointAt(event);
         press.current = { start: at, last: at, dragged: false };
-        dragged.current = false;
+        suppressClick.current = false;
         event.currentTarget.setPointerCapture(event.pointerId);
       }}
       onPointerMove={(event) => {
@@ -384,7 +384,6 @@ export function VideoCanvas({
         if (!held.dragged && Math.hypot(at.x - held.start.x, at.y - held.start.y) <= CLICK_SLOP)
           return;
         held.dragged = true;
-        dragged.current = true;
         change(
           renderer.current?.panBy(
             shown.current,
@@ -398,12 +397,17 @@ export function VideoCanvas({
       }}
       onPointerUp={(event) => {
         if (!press.current) return;
+        suppressClick.current = press.current.dragged;
         press.current = null;
         event.currentTarget.releasePointerCapture(event.pointerId);
       }}
       onClick={(event) => {
+        if (suppressClick.current) {
+          suppressClick.current = false;
+          return;
+        }
         // The second click of a double click resets the viewport; it selects nothing more.
-        if (dragged.current || event.detail > 1 || !live.current.objectDetails) return;
+        if (event.detail > 1 || !live.current.objectDetails) return;
         const at = pointAt(event);
         // A click on the bars around a picture changes nothing; on the picture but no object it clears.
         if (!renderer.current?.overPicture(at.x, at.y)) return;

@@ -15,7 +15,7 @@ const fn row(key: &'static str, kind: Kind, secret: bool) -> Setting {
         live: false,
         env: true,
         secret,
-        quick_setup: false,
+        initial_setup: false,
         scope: Scope::Global,
     }
 }

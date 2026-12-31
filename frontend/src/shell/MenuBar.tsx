@@ -34,6 +34,7 @@ export function MenuBar({ checked, activeMain, onMain, wired, onSelect }: Props)
   const views = [
     ...registry.sidebar.map(({ fullId, title }) => ({
       id: `sidebar:${fullId}`,
+      plugin: fullId,
       label: title,
       active:
         sidebar.open && typeof sidebar.view !== "string" && sidebar.view.plugin.view === fullId,
@@ -41,6 +42,7 @@ export function MenuBar({ checked, activeMain, onMain, wired, onSelect }: Props)
     })),
     ...registry.main.map(({ fullId, title }) => ({
       id: `main:${fullId}`,
+      plugin: fullId,
       label: title,
       active: activeMain.has(fullId),
       show: () => onMain(fullId),
@@ -56,7 +58,13 @@ export function MenuBar({ checked, activeMain, onMain, wired, onSelect }: Props)
     useSettings().shortcuts,
     recents,
     usePluginCommands(),
-    views.map(({ id, label }) => ({ kind: "check", id, label, disabled: !allowed.view })),
+    views.map(({ id, label, plugin }) => ({
+      kind: "check",
+      id,
+      label,
+      plugin,
+      disabled: !allowed.view,
+    })),
   );
   // Only one menu button is a Tab stop, so Tab leaves the bar instead of walking through it.
   const [tabStop, setTabStop] = useState(0);

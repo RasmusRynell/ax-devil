@@ -1,7 +1,7 @@
 /**
- * The offscreen layer a faded lane is drawn into. The lane's marks draw at full strength into the layer, which is then
- * blended onto the canvas once at the lane's opacity, so overlapping marks fade as one picture instead of darkening
- * where they overlap. Its stencil is the one the polygon fills use.
+ * Offscreen surfaces for marks. A faded lane draws at full strength into its own layer and is blended once at its
+ * opacity so overlapping marks fade together. Overlay snapshots use a separate black surface. Both need a stencil
+ * for polygon fills.
  */
 
 import { COMPOSITE_FRAGMENT, COMPOSITE_VERTEX, compileProgram } from "./shaders";
@@ -44,10 +44,10 @@ export class FadeLayer {
     gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
   }
 
-  /** Blends the layer onto the canvas inside the current scissor box at `opacity`, and leaves the canvas bound. */
-  composite(gl: WebGL2RenderingContext, opacity: number): void {
+  /** Blends the layer onto the requested surface inside the current scissor box at `opacity`. */
+  composite(gl: WebGL2RenderingContext, opacity: number, target: WebGLFramebuffer | null): void {
     if (!this.#target || !this.#composite) return;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target);
     gl.activeTexture(gl.TEXTURE0 + LAYER_UNIT);
     gl.bindTexture(gl.TEXTURE_2D, this.#target.color);
     gl.useProgram(this.#composite.program);
@@ -68,6 +68,41 @@ export class FadeLayer {
     gl.deleteTexture(this.#target.color);
     gl.deleteRenderbuffer(this.#target.stencil);
     this.#target = undefined;
+  }
+}
+
+/**
+ * Replay marks onto an opaque black layer using the viewer's own glyphs and geometry. Only this
+ * new attachment is read. The visible framebuffer and the video textures never supply any pixels.
+ */
+export function overlayImage(
+  gl: WebGL2RenderingContext,
+  paint: (target: WebGLFramebuffer) => void,
+): ImageData {
+  const { drawingBufferWidth: width, drawingBufferHeight: height } = gl;
+  const target = create(gl, width, height);
+  try {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
+    gl.clearColor(0, 0, 0, 1);
+    gl.clearStencil(0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+    paint(target.framebuffer);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, target.framebuffer);
+    if (gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) !== target.framebuffer)
+      throw new Error("Cannot read the overlay layer");
+    const stride = 4 * width;
+    const pixels = new Uint8Array(stride * height);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    // WebGL rows start at the bottom, ImageData at the top.
+    const image = new ImageData(width, height);
+    for (let y = 0; y < height; y++)
+      image.data.set(pixels.subarray(y * stride, (y + 1) * stride), (height - 1 - y) * stride);
+    return image;
+  } finally {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(target.framebuffer);
+    gl.deleteTexture(target.color);
+    gl.deleteRenderbuffer(target.stencil);
   }
 }
 

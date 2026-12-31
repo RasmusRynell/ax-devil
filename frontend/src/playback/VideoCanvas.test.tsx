@@ -233,13 +233,14 @@ describe("video canvas", () => {
       expect(onSelect).not.toHaveBeenCalled();
 
       drawn.renderer?.pick.mockReturnValue(picked("t7"));
+      // An agent click can follow the drag without its own pointerdown.
+      fireEvent.click(surface, { detail: 1, clientX: 12, clientY: 10 });
+      expect(onSelect).toHaveBeenLastCalledWith({ lane: 0, source: 3, entity: "t7" });
+      drawn.renderer?.pick.mockReturnValue(null);
       fireEvent.pointerDown(surface, { button: 0, clientX: 10, clientY: 10 });
       fireEvent.pointerMove(surface, { clientX: 12, clientY: 10 });
       fireEvent.pointerUp(surface);
       fireEvent.click(surface, { detail: 1, clientX: 12, clientY: 10 });
-      expect(onSelect).toHaveBeenLastCalledWith({ lane: 0, source: 3, entity: "t7" });
-      drawn.renderer?.pick.mockReturnValue(null);
-      fireEvent.click(surface, { detail: 1 });
       expect(onSelect).toHaveBeenLastCalledWith(null);
       fireEvent.click(surface, { detail: 2 });
       expect(onSelect).toHaveBeenCalledTimes(2);
