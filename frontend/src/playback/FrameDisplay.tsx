@@ -15,6 +15,7 @@ import { ContextMenu } from "../kit/ContextMenu";
 import type { LaneDisplay, Selection } from "../lanes/contract";
 import { comparisonNames } from "../lanes/comparisonNames";
 import { useDifferences } from "../lanes/LaneMenuDiff";
+import { bindReview, type FrameBookmarks } from "./frameReview";
 import { useDifferenceNavigation, type Recording } from "./DifferenceNavigation";
 import {
   comparisonCommand,
@@ -67,6 +68,7 @@ export type FrameSource = LaneDisplay &
 export function FrameDisplay({
   source,
   recording,
+  bookmarks,
   view,
   viewer,
   item,
@@ -88,6 +90,7 @@ export function FrameDisplay({
 }: {
   source: FrameSource;
   recording?: Recording;
+  bookmarks?: FrameBookmarks;
   view: PlaybackView;
   viewer: number;
   item: string;
@@ -141,6 +144,37 @@ export function FrameDisplay({
   const following = useFollowing();
   const diff = useDifferences(view.lanes, shown, following, comparisons);
   const navigation = useDifferenceNavigation(recording, view, diff, canSeek);
+  const { comparison } = diff;
+  const { runs, status, filter, failed } = navigation;
+  const review = useCallback(
+    (element: HTMLDivElement | null) => {
+      if (element && recording && canSeek && !following)
+        return bindReview(element, {
+          recording,
+          bookmarks,
+          objectDetails,
+          inspector: tools && objectDetails,
+          comparison,
+          runs,
+          status,
+          filter,
+          failed,
+        });
+    },
+    [
+      recording,
+      canSeek,
+      following,
+      bookmarks,
+      comparison,
+      runs,
+      status,
+      filter,
+      failed,
+      tools,
+      objectDetails,
+    ],
+  );
   const fullscreen = useLaneFullscreen(pane, shown, source);
   const shownViewport = useRef(viewport);
   shownViewport.current = viewport;
@@ -231,6 +265,7 @@ export function FrameDisplay({
       {ready ? (
         <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
           <div
+            ref={review}
             data-chrome-idle=""
             className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${tools ? "@max-tools:hidden" : ""}`}
           >
@@ -325,11 +360,10 @@ export function FrameDisplay({
                 ),
                 open: tools,
                 selected: outlined && view.selection != null,
-                shortcut: shortcuts["media-tools"] ?? null,
+                shortcuts,
                 onToggle: toggleTools,
                 zoom: {
                   factor: viewport.zoom,
-                  shortcut: shortcuts["zoom-reset"] ?? null,
                   onReset: onViewport ? () => onViewport(FIT) : undefined,
                 },
               })}

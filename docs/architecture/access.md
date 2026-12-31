@@ -104,6 +104,16 @@ shell bridge and shows the control only then, never inferring it from the Role. 
 server-side stand-in: `usePickPath` uses the shell's dialog when offered, else the path picker, which an Owner uses
 to browse the server through `GET /api/files/folder`.
 
+Only a local Owner document with completed setup and a saved Device choice of On advertises an
+MCP connection in the user's private state folder. A chat attaches to one document, receives no backend
+credential or seat and loses access on reload. The pointer and captions stay local.
+Actions that change the Presenter View are shared normally.
+
+Once access is granted, MCP screenshots include video by default. When video is disabled or its
+Device setting is invalid, the renderer reconstructs the UI with only the viewer's overlay layer on
+black. A failure must never fall back to a native capture. Neither the agent nor a remote window
+can change these permissions.
+
 ## Adding Something
 
 | Adding | Decide |

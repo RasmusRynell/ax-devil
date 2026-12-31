@@ -240,6 +240,51 @@ pub const TABLE: &[Setting] = &[
         ..BASE
     },
     Setting {
+        key: "ui.agent_access",
+        kind: Kind::Bool { default: true },
+        label: "AI agent access",
+        description: Some(
+            "Local AI chats can see this window, point, click and use plugins. Your AI provider may receive screenshots.",
+        ),
+        page: Some("AI agent"),
+        section: "This device",
+        env: false,
+        quick_setup: true,
+        scope: Scope::User,
+        ..BASE
+    },
+    Setting {
+        key: "ui.agent_video",
+        kind: Kind::Bool { default: true },
+        label: "Include video in AI screenshots",
+        description: Some(
+            "Turn off to show video and thumbnails as black. Overlays and data stay visible.",
+        ),
+        page: Some("AI agent"),
+        section: "This device",
+        env: false,
+        quick_setup: true,
+        scope: Scope::User,
+        ..BASE
+    },
+    Setting {
+        key: "ui.agent_speed",
+        kind: Kind::Whole {
+            min: 25,
+            max: 800,
+            default: 100,
+        },
+        label: "Agent speed",
+        description: Some(
+            "At 1× the pointer pauses half a second before and after each action. The slider scales movement, pauses and highlights together.",
+        ),
+        page: Some("AI agent"),
+        section: "This device",
+        env: false,
+        scope: Scope::User,
+        ..BASE
+    },
+    Setting {
         key: "camera.host",
         // What a new Live Stream starts from; a reference stays one in the item.
         kind: Kind::Text {

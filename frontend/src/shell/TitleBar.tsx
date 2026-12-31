@@ -5,6 +5,8 @@ import { IconButton } from "../kit/IconButton";
 import { useCan, useDoc, useRenameWorkspace } from "../session/session";
 import "../client/windowBridge";
 import { MenuBar } from "./MenuBar";
+import { AgentControl } from "./AgentControl";
+import { useAccess } from "../client/access";
 import { ShareControl } from "./ShareControl";
 import { UNTITLED, useWindowTitle } from "./useWindowTitle";
 import { useTitleDrag } from "./useTitleDrag";
@@ -25,6 +27,7 @@ interface Props {
 /** The workspace title edits the same document the window names. Its adjacent empty space stays draggable. */
 export function TitleBar({ onStartSharing, onRun, ...menu }: Props) {
   const { manual, ...drag } = useTitleDrag();
+  const agent = useAccess().owner && window.axDevilWindow?.agent;
   const workspace = useDoc()?.workspace;
   useWindowTitle(workspace);
   const rename = useRenameWorkspace();
@@ -88,6 +91,7 @@ export function TitleBar({ onStartSharing, onRun, ...menu }: Props) {
       </div>
       <div className="flex h-full items-center">
         <div data-cursor-id="title:drag-end" className="h-full min-w-m flex-1" />
+        {agent && <AgentControl bridge={agent} />}
         <ShareControl onStartSharing={onStartSharing} />
         <IconButton
           label="Settings"

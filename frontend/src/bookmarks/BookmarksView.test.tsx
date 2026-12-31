@@ -8,7 +8,7 @@ import { KeptStateProvider } from "../kit/keptState";
 import { BookmarksView } from "./BookmarksView";
 import {
   SeekProvider,
-  useAddBookmark,
+  useBookmarkActions,
   useAskSeek,
   useSidebarOnReplace,
   useSeekRequest,
@@ -68,7 +68,7 @@ const sent = () =>
 describe("the Bookmarks view", () => {
   it("says there is nothing, and offers no search or export, until a bookmark exists", async () => {
     await renderView();
-    expect(screen.getByText("No bookmarks")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("No bookmarks");
     expect(screen.queryByRole("searchbox")).toBeNull();
     expect(screen.queryByRole("button", { name: "Export CSV" })).toBeNull();
   });
@@ -78,7 +78,7 @@ describe("the Bookmarks view", () => {
     fireEvent.change(screen.getByRole("searchbox", { name: "Search bookmarks" }), {
       target: { value: "nothing like it" },
     });
-    expect(screen.getByText("No matches")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("No matches");
     act(() => room.show(marks, "reviewed"));
     expect(screen.queryByRole("searchbox")).toBeNull();
     expect(screen.getByRole("region", { name: "mot › A" })).toBeTruthy();
@@ -355,7 +355,7 @@ describe("a viewer and its bookmarks", () => {
   it("bookmarks the frame on screen and brings the Bookmarks view up", async () => {
     const { session } = stub("ready");
     function Add() {
-      const add = useAddBookmark(session, marks.ids.v, marks.ids.v);
+      const { current: add } = useBookmarkActions(session, marks.ids.v, marks.ids.v);
       const [sidebar] = useView("sidebar");
       return (
         <button type="button" onClick={add}>

@@ -19,7 +19,9 @@ function installDeviceIpc({ ipcMain, device, sender, windows }) {
   });
   ipcMain.handle("device:set", async (event, changes, batch) => {
     try {
-      sender(event);
+      const { remote } = sender(event);
+      if (remote && Object.keys(changes).some((key) => key.startsWith("ui.agent_")))
+        throw new Error("Not allowed");
       const sequence = await device.write(changes, batch);
       return { sequence, reason: null };
     } catch (error) {

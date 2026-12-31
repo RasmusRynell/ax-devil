@@ -30,6 +30,7 @@ module.exports = {
   ],
   workspace: [
     "plugins",
+    "agent",
     "items",
     "sidebar",
   ],

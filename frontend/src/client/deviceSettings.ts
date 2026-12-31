@@ -34,8 +34,11 @@ const DEVICE_ROWS = SETTINGS.filter((row) => row.scope === "user");
 function holds(row: (typeof DEVICE_ROWS)[number], value: unknown) {
   const { kind } = row;
   if (kind.type === "choice") return kind.options.some(([name]) => name === value);
-  if (kind.type === "bool") return typeof value === "boolean";
-  return kind.type === "text" && typeof value === "string";
+  if (kind.type === "whole")
+    return (
+      typeof value === "number" && Number.isInteger(value) && value >= kind.min && value <= kind.max
+    );
+  return kind.type === "bool" && typeof value === "boolean";
 }
 
 /** The values of *stored* that a Device row accepts; an unknown key or an invalid value is left out. */

@@ -80,12 +80,14 @@ module.exports.run = async ({ window }) => {
               "Manual",
             );
             await wait("document.querySelector('[role=tabpanel] input[role=spinbutton]')");
+          }
+          if (tab === "Playback" || (tab === "AI agent" && size === "system")) {
             assert.equal(
               await js(
                 `(() => { const panel = document.querySelector('[role=tabpanel]'); let box = panel; while (getComputedStyle(box).overflowY !== 'auto') box = box.parentElement; const view = box.getBoundingClientRect(); return [...panel.querySelectorAll('input, select, button')].every((c) => { const r = c.getBoundingClientRect(); return r.top >= view.top - 1 && r.bottom <= view.bottom + 1; }); })()`,
               ),
               true,
-              `Playback controls are in view without scrolling at ${zoom * 100}%`,
+              `${tab} controls are in view without scrolling at ${zoom * 100}%`,
             );
           }
           await frames({ js });

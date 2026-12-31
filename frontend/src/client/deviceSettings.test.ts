@@ -34,13 +34,14 @@ describe("device settings", () => {
     const { store, write } = kept({
       "ui.theme": { recoverable: "dark" },
       "ui.text_size": "large",
+      "ui.agent_speed": 0,
       future: 1,
     });
     expect(store.read()).toEqual({ "ui.text_size": "large" });
-    expect(store.readRecovered()).toEqual(["ui.theme"]);
+    expect(store.readRecovered()).toEqual(["ui.theme", "ui.agent_speed"]);
     await store.set("ui.text_size", "small");
     expect(write).toHaveBeenCalledExactlyOnceWith({ "ui.text_size": "small" });
-    await store.prepare([["ui.theme", "auto"]], [])();
+    await store.prepare([["ui.theme", "auto"]], ["ui.agent_speed"])();
     expect(store.readRecovered()).toEqual([]);
     expect(store.readSaved()).toEqual({ "ui.theme": "auto", "ui.text_size": "small" });
   });

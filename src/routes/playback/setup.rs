@@ -48,6 +48,8 @@ pub(super) struct Setup<'a> {
     pub(super) cadence: Option<Cadence>,
     /// The rate the video's stream declares; `None` when it declares none.
     pub(super) frame_rate: Option<FrameRate>,
+    /// Codec of the original stream, including when playback uses decoded frames.
+    pub(super) source_codec: Option<&'static str>,
     /// The catalogs a lane may draw with, which the viewer asks for by id.
     pub(super) library: &'a Library,
     /// Opens the lanes' overlays.
@@ -89,6 +91,10 @@ impl Setup<'_> {
             frame_bytes,
             width: self.size.width,
             height: self.size.height,
+            source_codec: self
+                .source_codec
+                .filter(|_| self.audience.host_details)
+                .map(str::to_owned),
             fps: self
                 .frame_rate
                 .map(|rate| f64::from(rate.num()) / f64::from(rate.den())),

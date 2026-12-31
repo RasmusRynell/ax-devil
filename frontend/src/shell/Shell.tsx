@@ -36,7 +36,7 @@ import { probeWebgl2 } from "../playback/webgl2Missing";
 import { HoldAutoplay } from "../playback/holdAutoplay";
 import { GraphicsBanner, GraphicsDialog } from "./GraphicsAlert";
 import { TitleBar } from "./TitleBar";
-import { QuickSetupDialog } from "./QuickSetupDialog";
+import { needsAgentChoice, QuickSetupDialog } from "./QuickSetupDialog";
 import { RECENT_ID, useRecents } from "../client/recents";
 import { SettingsDialog } from "./SettingsDialog";
 import { ShortcutsDialog } from "./ShortcutsDialog";
@@ -140,9 +140,8 @@ function ShellBody({ version }: { version: string }) {
   const { values, shortcuts, set } = useSettings();
   const overlays = useOverlays();
   const { owner } = useAccess();
-  // Settings arrive before the shell renders, so a first run is known here.
-  const [dialog, setDialog] = useState<Dialog | null>(
-    owner && values["ui.quick_setup_done"] === false ? "first-run" : null,
+  const [dialog, setDialog] = useState<Dialog | null>(() =>
+    owner && (!values["ui.quick_setup_done"] || needsAgentChoice()) ? "first-run" : null,
   );
   // A late close of one dialog cannot dismiss another that has opened since.
   const [addSeed, setAddSeed] = useState<AddSeed>({});

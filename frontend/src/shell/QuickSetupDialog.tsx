@@ -3,7 +3,9 @@ import { useEffect, useState, type ReactNode } from "react";
 import { SETTINGS, type SettingKey } from "../generated/settings";
 import { SegmentedControl, TileChoice } from "../kit/Chips";
 import { Dialog, DialogBody } from "../kit/Dialog";
+import { Checkbox } from "../kit/Fields";
 import { FormSection } from "../kit/Form";
+import { deviceStore } from "../client/deviceSettings";
 import { isEmpty, settingsPatch, useAppearance, useSettings } from "../client/settings";
 import { textOf, type Row } from "./SettingField";
 import { useRepairIntent } from "./useRepairIntent";
@@ -11,6 +13,13 @@ import { useSaveDialog } from "./useSaveDialog";
 
 /** The rows Quick Setup asks for: the settings a new user is most likely to want to choose first. */
 const ROWS: readonly Row[] = SETTINGS.filter((row) => row.quick_setup);
+
+/** Another device may already have completed this server's setup. */
+export function needsAgentChoice() {
+  return Boolean(
+    window.axDevilWindow?.agent && deviceStore.readSaved()["ui.agent_access"] === undefined,
+  );
+}
 
 /** The classes of a miniature window's parts in each theme, whatever theme the app itself shows. */
 const WINDOW = {
@@ -52,7 +61,10 @@ function MiniWindow({ theme, className = "" }: { theme: keyof typeof WINDOW; cla
 /** The System theme shows both windows, the dark one below the diagonal. */
 function ThemePreview({ theme }: { theme: string }) {
   return (
-    <span aria-hidden="true" className="relative block aspect-8/5 w-preview">
+    <span
+      aria-hidden="true"
+      className="relative block aspect-8/5 w-preview [@media(max-height:20rem)]:hidden"
+    >
       {theme !== "dark" && <MiniWindow theme="light" />}
       {theme !== "light" && (
         <MiniWindow theme="dark" className={theme === "auto" ? "clip-diagonal" : ""} />
@@ -74,7 +86,7 @@ function TextPreview({ size }: { size: string }) {
   return (
     <span
       aria-hidden="true"
-      className={`flex aspect-5/4 w-sample items-end justify-center font-semibold ${SAMPLE_SIZE[size] ?? ""}`}
+      className={`flex aspect-5/4 w-sample items-end justify-center font-semibold [@media(max-height:20rem)]:hidden ${SAMPLE_SIZE[size] ?? ""}`}
     >
       Aa
     </span>
@@ -113,12 +125,10 @@ export function QuickSetupDialog({
   useAppearance(textOf(draft["ui.theme"]), textOf(draft["ui.text_size"]));
   const { saving, submit } = useSaveDialog(onClose);
   const done = async () => {
-    const patch = settingsPatch(
-      base,
-      { ...draft, "ui.quick_setup_done": true },
-      opened,
-      repair.keys(),
-    );
+    const required = repair.keys();
+    // Record the local choice even when the default is accepted. No saved choice means no access.
+    if (needsAgentChoice()) required.push("ui.agent_access");
+    const patch = settingsPatch(base, { ...draft, "ui.quick_setup_done": true }, opened, required);
     if (isEmpty(patch)) return onClose();
     const outcome = await submit(patch);
     if (outcome.kind === "refused") {
@@ -131,9 +141,50 @@ export function QuickSetupDialog({
       <DialogBody>
         <fieldset
           disabled={saving}
-          className="relative m-0 flex w-setup max-w-full shrink-0 min-w-0 flex-col gap-m border-0 p-0 [@media(max-height:20rem)]:gap-0 [&_[role=radiogroup]]:flex [&_[role=radiogroup]]:flex-wrap"
+          className="relative m-0 flex w-setup max-w-full shrink-0 min-w-0 flex-col gap-m border-0 p-0 [@media(max-height:20rem)]:gap-s [&_[role=radiogroup]]:flex [&_[role=radiogroup]]:flex-wrap"
         >
           {ROWS.map((row) => {
+            if (row.key === "ui.agent_video") {
+              if (!window.axDevilWindow?.agent) return null;
+              return (
+                <section key={row.key} className="flex flex-col gap-xs" data-agent-private="">
+                  <Checkbox
+                    label={row.label}
+                    leading
+                    checked={draft[row.key] === true}
+                    disabled={!draft["ui.agent_access"]}
+                    onChange={(checked) => {
+                      repair.edit(row.key);
+                      setDraft({ ...draft, [row.key]: checked });
+                    }}
+                  />
+                  <p className="m-0 text-small text-pretty text-muted">{row.description}</p>
+                </section>
+              );
+            }
+            if (row.key === "ui.agent_access") {
+              if (!window.axDevilWindow?.agent) return null;
+              return (
+                <section key={row.key} className="flex flex-col gap-xs" data-agent-private="">
+                  <div className="flex items-center justify-between gap-m">
+                    <FormSection heading={row.label} />
+                    <SegmentedControl
+                      label={row.label}
+                      options={[
+                        ["on", "On"],
+                        ["off", "Off"],
+                      ]}
+                      value={draft[row.key] ? "on" : "off"}
+                      onChange={(choice) => {
+                        repair.edit(row.key);
+                        setDraft({ ...draft, [row.key]: choice === "on" });
+                      }}
+                    />
+                  </div>
+                  <p className="m-0 text-small text-pretty text-muted">{row.description}</p>
+                </section>
+              );
+            }
             const choice = {
               label: row.label,
               options: row.kind.options ?? [],
@@ -146,12 +197,17 @@ export function QuickSetupDialog({
             };
             const preview = PREVIEWS[row.key];
             return (
-              <section key={row.key} className="flex flex-col gap-s">
+              <section
+                key={row.key}
+                className="flex flex-col gap-s [@media(max-height:20rem)]:flex-row [@media(max-height:20rem)]:items-center [@media(max-height:20rem)]:justify-between"
+              >
                 <FormSection heading={row.label} />
                 {preview ? (
                   <TileChoice {...choice} preview={preview} />
                 ) : (
-                  <SegmentedControl {...choice} wide />
+                  <div className="grow">
+                    <SegmentedControl {...choice} wide />
+                  </div>
                 )}
               </section>
             );

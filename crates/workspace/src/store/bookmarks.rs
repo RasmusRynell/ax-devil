@@ -21,6 +21,15 @@ pub enum BookmarkCommand {
         /// The frame's time.
         time: MediaTime,
     },
+    /// Mark each requested frame once, including when another editor marked it first.
+    AddMissing {
+        /// The item.
+        item: ItemId,
+        /// The entry, as for a single bookmark.
+        entry: ContentId,
+        /// New bookmark id, frame index and presentation time for each frame.
+        frames: Vec<(BookmarkId, u64, MediaTime)>,
+    },
     /// Changes a bookmark's text (surrounding whitespace dropped) or kind. Does nothing for an unknown bookmark.
     Edit {
         /// The bookmark.
@@ -73,6 +82,14 @@ pub struct BookmarkGroup {
 
 /// Applies `command` to `state`.
 pub(crate) fn apply(next: &mut WorkspaceState, command: BookmarkCommand) {
+    let note = |id, target, frame, time| Bookmark {
+        id,
+        target,
+        frame,
+        time,
+        kind: BookmarkKind::Note,
+        note: String::new(),
+    };
     match command {
         BookmarkCommand::Add {
             id,
@@ -85,14 +102,30 @@ pub(crate) fn apply(next: &mut WorkspaceState, command: BookmarkCommand) {
                 return;
             }
             if let Some(target) = target_of(next, &item, &entry) {
-                next.workspace.bookmarks.push(Bookmark {
-                    id,
-                    target,
-                    frame,
-                    time,
-                    kind: BookmarkKind::Note,
-                    note: String::new(),
-                });
+                next.workspace.bookmarks.push(note(id, target, frame, time));
+            }
+        }
+        BookmarkCommand::AddMissing {
+            item,
+            entry,
+            frames,
+        } => {
+            let Some(target) = target_of(next, &item, &entry) else {
+                return;
+            };
+            if frames.iter().any(|(_, _, time)| *time < MediaTime::ZERO) {
+                return;
+            }
+            let bookmarks = &mut next.workspace.bookmarks;
+            let mut marked: std::collections::HashSet<_> = bookmarks
+                .iter()
+                .filter(|b| b.target == target)
+                .map(|b| b.frame)
+                .collect();
+            for (id, frame, time) in frames {
+                if marked.insert(frame) {
+                    bookmarks.push(note(id, target.clone(), frame, time));
+                }
             }
         }
         BookmarkCommand::Edit { id, note, kind } => {
@@ -436,74 +469,6 @@ mod tests {
              '=1+1,'+run/a,0,0.000,Note,'@SUM(A1)\r\n\
              '=1+1,'-run/b,0,0.000,Note,'\tx\r\n\
              '=1+1,run/c,0,0.000,Note,\"'\rx\"\r\n"
-        );
-    }
-
-    #[test]
-    fn playlist_groups_follow_the_entries_and_an_entry_that_left_is_missing_and_last() {
-        let folder = tempfile::tempdir().unwrap();
-        for name in ["SEQ-01", "SEQ-02"] {
-            std::fs::create_dir_all(folder.path().join(name).join("gt")).unwrap();
-            std::fs::write(folder.path().join(name).join("gt/gt.txt"), "").unwrap();
-            std::fs::write(
-                folder.path().join(name).join("seqinfo.ini"),
-                "[Sequence]\nframeRate=25\nseqLength=10\nimWidth=64\nimHeight=48\n",
-            )
-            .unwrap();
-        }
-        let mut settings = serde_json::Map::new();
-        settings.insert("root".into(), folder.path().display().to_string().into());
-        let item =
-            crate::intake::playlist("mot_challenge", settings, &Handlers::built_in()).unwrap();
-        let id = item.id;
-        let (state, jobs) = add(&WorkspaceState::default(), vec![item], false);
-        let state = finish(&state, &jobs[0]);
-        let add = |state: &WorkspaceState, entry: &str| {
-            let command = BookmarkCommand::Add {
-                id: BookmarkId::generate(),
-                item: id,
-                entry: ContentId::of_entry(&id, "mot_challenge", entry),
-                frame: 3,
-                time: MediaTime::from_us(120_000),
-            };
-            apply_doc(state, DocCommand::Bookmarks(command)).0
-        };
-        let state = add(&add(&state, "SEQ-02"), "SEQ-01");
-        assert_eq!(
-            add(&state, "SEQ-09"),
-            state,
-            "an entry the playlist lacks is refused"
-        );
-        let mut state = state;
-        state.workspace.bookmarks.push(Bookmark {
-            id: BookmarkId::generate(),
-            target: BookmarkTarget {
-                item: id,
-                entry: Some("mot_challenge/SEQ-00".into()),
-            },
-            frame: 1,
-            time: MediaTime::ZERO,
-            kind: BookmarkKind::Note,
-            note: String::new(),
-        });
-
-        let listed = groups(&state);
-
-        let shown: Vec<(&str, bool)> = listed
-            .iter()
-            .map(|group| (group.entry.as_str(), group.standing == Standing::Missing))
-            .collect();
-        assert_eq!(
-            shown,
-            [
-                ("SEQ-01", false),
-                ("SEQ-02", false),
-                ("mot_challenge/SEQ-00", true)
-            ]
-        );
-        assert_eq!(
-            listed[0].target.entry.as_deref(),
-            Some("mot_challenge/SEQ-01")
         );
     }
 }

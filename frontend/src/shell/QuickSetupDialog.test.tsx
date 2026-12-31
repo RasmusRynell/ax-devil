@@ -12,6 +12,7 @@ beforeAll(() => {
 });
 afterEach(async () => {
   cleanup();
+  vi.unstubAllGlobals();
   await deviceStore.reset("ui.theme");
   await deviceStore.reset("ui.text_size");
   delete document.documentElement.dataset.theme;
@@ -41,10 +42,42 @@ const pick = (group: string, option: string) =>
   );
 
 describe("quick setup dialog", () => {
+  it("saves a local agent choice even when the user accepts On, without enabling a preview", async () => {
+    vi.stubGlobal("axDevilWindow", { agent: {} });
+    for (const [enabled, share] of [
+      [true, false],
+      [true, true],
+      [false, true],
+    ]) {
+      const save = vi.fn(async () => null);
+      open(firstRun, save);
+      expect(screen.getByRole("radio", { name: "On" })).toHaveProperty("checked", true);
+      const video = screen.getByRole("checkbox", { name: "Include video in AI screenshots" });
+      expect(video).toHaveProperty("checked", true);
+      if (!share) fireEvent.click(video);
+      if (!enabled) pick("AI agent access", "Off");
+      expect(video).toHaveProperty("disabled", !enabled);
+      expect(deviceStore.read()["ui.agent_access"]).toBeUndefined();
+      expect(deviceStore.read()["ui.agent_video"]).toBeUndefined();
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+      await waitFor(() =>
+        expect(save).toHaveBeenCalledWith({
+          set: {
+            "ui.quick_setup_done": true,
+            "ui.agent_access": enabled,
+            ...(!share ? { "ui.agent_video": false } : {}),
+          },
+        }),
+      );
+      cleanup();
+    }
+  });
+
   it("previews theme and text size as they are picked and stores every choice, marked done, on Done", async () => {
     const save = vi.fn(async () => null);
     const onClose = vi.fn();
     open(firstRun, save, { onClose });
+    expect(screen.queryByRole("radiogroup", { name: "AI agent access" })).toBeNull();
     pick("Theme", "Dark");
     pick("Text size", "Larger");
     expect(document.documentElement.dataset.theme).toBe("dark");

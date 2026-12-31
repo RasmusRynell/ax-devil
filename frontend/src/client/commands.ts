@@ -130,6 +130,7 @@ export function pluginEntries(
       kind: "action",
       id,
       label: title,
+      plugin: id,
       shortcut: shortcuts[id] ?? undefined,
       disabled: !enabled,
     }));

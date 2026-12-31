@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { useAddBookmark, useSeekRequest } from "../bookmarks/viewerLink";
-import { useSettings } from "../client/settings";
+import { useBookmarkActions, useSeekRequest } from "../bookmarks/viewerLink";
 import { ExportDialog, ExportNotice } from "../export/ExportDialog";
 import { choicesOf } from "../export/lanes";
 import { useAllowed, useDoc, useSessionId } from "../session/session";
@@ -42,7 +41,6 @@ export function Playback({
   onCompareLane?: React.ComponentProps<typeof FrameDisplay>["onCompareLane"];
 }) {
   const view = useSyncExternalStore(stream.subscribe, stream.getSnapshot);
-  const { shortcuts } = useSettings();
   const allowed = useAllowed();
   // Export is open, for every lane or for the one the lane menu was used on.
   const [exporting, setExporting] = useState<{ lane: number | null } | null>(null);
@@ -82,7 +80,7 @@ export function Playback({
     () => (sessionId ? offlineSnapshots(stream, sessionId, entry) : undefined),
     [sessionId, entry, stream],
   );
-  const addBookmark = useAddBookmark(stream, item, entry);
+  const { current: addBookmark, add } = useBookmarkActions(stream, item, entry);
   const bookmarkGroups = useDoc()?.workspace.bookmarks;
   const bookmarkedFrames = useMemo(() => {
     const match = bookmarkGroups?.find(
@@ -91,6 +89,10 @@ export function Playback({
     );
     return match ? [...new Set(match.bookmarks.map((bookmark) => bookmark.frame))] : [];
   }, [bookmarkGroups, item, entry]);
+  const bookmarks = useMemo(
+    () => (allowed.content ? { add, frames: bookmarkedFrames } : undefined),
+    [add, allowed.content, bookmarkedFrames],
+  );
   useSeekRequest(stream, view.status, entry);
   const actions = useCallback(
     () => ({
@@ -111,6 +113,7 @@ export function Playback({
     <FrameDisplay
       source={stream}
       recording={stream}
+      bookmarks={bookmarks}
       view={view}
       viewer={viewer}
       item={item}
@@ -132,7 +135,6 @@ export function Playback({
           disabled={!canChange}
           tools={tools}
           onBookmark={allowed.content ? addBookmark : undefined}
-          bookmarkShortcut={shortcuts["add-bookmark"] ?? null}
           bookmarkedFrames={bookmarkedFrames}
         />
       )}

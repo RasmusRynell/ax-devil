@@ -5,7 +5,12 @@
 Work out from the request which of two people you are helping; it decides what to read and what you may change.
 
 - **Using ax-devil**: opening recordings, connecting cameras, comparing results, restyling overlays, or making
-  ax-devil read their own data. For building or running CLI commands, read the `use-cli` skill;
+  ax-devil read their own data. For a walkthrough in the open window, use ax-devil MCP immediately.
+  Call known tools directly, including deferred ones. Use `compare` for two results, `review_frames`
+  for a selected object or known frames, and `show_setting` for settings.
+  Use `perform` for a known path, `start` when only the first safe click is clear, or `observe` to find
+  controls. The `ax-devil` skill has details and a CLI fallback.
+  For building or running CLI commands, read the `use-cli` skill;
   for their own data, read [plugins](docs/plugins.md) and the `write-plugin` skill. Their catalogs and plugins live outside
   this repository; leave the app's source unchanged. If what they want needs an app change (a bug or missing
   feature), say so and ask before switching to development.
@@ -23,14 +28,15 @@ never-released shapes freely. Preserve the meaning of released inputs.
 
 ## Agent Skills
 
-Task-specific instructions for any agent live in `.agents/skills/<name>/SKILL.md`; read the matching one before doing
-that task. `.claude/skills` links to the same folder for Claude Code.
+Task-specific instructions live in `.agents/skills/<name>/SKILL.md`. For in-app walkthroughs the MCP tools
+carry the quick instructions. For other tasks read the matching skill first. `.claude/skills` links to the same folder for Claude Code.
 Add no `CLAUDE.md` or agent definitions: this file is the one entry point.
 When writing or editing a skill or this file, the `writing-for-agents` and `write-a-skill` skills help if your agent
 has them; they are optional and not part of this repository.
 
 | Skill | Use it when |
 |-------|-------------|
+| `.agents/skills/ax-devil/SKILL.md` | Guiding a user or operating their open ax-devil window over MCP |
 | `.agents/skills/review/SKILL.md` | Reviewing changes for real problems, module depth, architectural ownership, tests worth merging, and documentation placement |
 | `.agents/skills/write-tests/SKILL.md` | Deciding whether a test is worth having, deleting tests, writing regression coverage, changing assertions, or repairing flaky tests |
 | `.agents/skills/write-ui/SKILL.md` | Adding or restyling application UI: windows, dialogs, panels, fonts, spacing, colors |

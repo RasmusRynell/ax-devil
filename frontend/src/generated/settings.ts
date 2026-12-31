@@ -280,6 +280,56 @@ export const SETTINGS = [
     "scope": "global"
   },
   {
+    "key": "ui.agent_access",
+    "kind": {
+      "type": "bool",
+      "default": true
+    },
+    "label": "AI agent access",
+    "description": "Local AI chats can see this window, point, click and use plugins. Your AI provider may receive screenshots.",
+    "page": "AI agent",
+    "section": "This device",
+    "live": true,
+    "env": false,
+    "secret": false,
+    "quick_setup": true,
+    "scope": "user"
+  },
+  {
+    "key": "ui.agent_video",
+    "kind": {
+      "type": "bool",
+      "default": true
+    },
+    "label": "Include video in AI screenshots",
+    "description": "Turn off to show video and thumbnails as black. Overlays and data stay visible.",
+    "page": "AI agent",
+    "section": "This device",
+    "live": true,
+    "env": false,
+    "secret": false,
+    "quick_setup": true,
+    "scope": "user"
+  },
+  {
+    "key": "ui.agent_speed",
+    "kind": {
+      "type": "whole",
+      "min": 25,
+      "max": 800,
+      "default": 100
+    },
+    "label": "Agent speed",
+    "description": "At 1× the pointer pauses half a second before and after each action. The slider scales movement, pauses and highlights together.",
+    "page": "AI agent",
+    "section": "This device",
+    "live": true,
+    "env": false,
+    "secret": false,
+    "quick_setup": false,
+    "scope": "user"
+  },
+  {
     "key": "camera.host",
     "kind": {
       "type": "text",

@@ -90,7 +90,11 @@ function MountInner({
 
   return (
     <div className={className ?? "relative h-full w-full min-h-0 min-w-0"}>
-      <div ref={hostRef} className={error ? "hidden" : "h-full w-full min-h-0 min-w-0"} />
+      <div
+        ref={hostRef}
+        data-plugin-contribution={name}
+        className={error ? "hidden" : "h-full w-full min-h-0 min-w-0"}
+      />
       {error && (
         <div role="alert" className="p-3 text-xs text-danger">
           Plugin mount {name} failed: {error}
@@ -172,7 +176,11 @@ export function VideoPluginMountHost({
     <div
       className={`${capture ? "pointer-events-auto" : "pointer-events-none"} absolute inset-0 overflow-hidden`}
     >
-      <div ref={hostRef} className={error ? "hidden" : "h-full w-full"} />
+      <div
+        ref={hostRef}
+        data-plugin-contribution={name}
+        className={error ? "hidden" : "h-full w-full"}
+      />
       {error && (
         <div role="alert" className="pointer-events-none p-2 text-xs text-danger">
           Plugin overlay {name} failed: {error}

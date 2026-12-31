@@ -16,9 +16,34 @@ import type { ManualCache } from "./VideoCacheField";
 import { numericInput } from "./numericInput";
 import { useRepairIntent } from "./useRepairIntent";
 import { useSaveDialog } from "./useSaveDialog";
+import type { AgentBridge } from "../client/windowBridge";
+import { privateSetting } from "./agentSettings";
+
+function AgentConfig({ bridge }: { bridge: AgentBridge }) {
+  const [message, setMessage] = useState("");
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(await bridge.configuration());
+      setMessage("Copied");
+    } catch {
+      setMessage("Could not copy the configuration.");
+    }
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-m">
+      <Button size="small" onClick={() => void copy()}>
+        Copy MCP config
+      </Button>
+      <span role="status" className="text-small text-muted">
+        {message || "Shift+Esc stops the agent and turns access off."}
+      </span>
+    </div>
+  );
+}
 
 /** Every setting that has a page. */
 const PAGED: readonly Row[] = SETTINGS.filter((row) => row.page !== null);
+const agentSetting = (row: Row) => row.key.startsWith("ui.agent_");
 
 /**
  * The Settings dialog, built from the settings table: the Device rows for everyone, the Personal and Server rows for
@@ -36,7 +61,8 @@ export function SettingsDialog({
   const { values, savedValues, file, recovered } = useSettings();
   // A page that holds only a join link has only the User settings.
   const { owner } = useAccess();
-  const shown = PAGED.filter((row) => owner || row.scope === "user");
+  const agent = owner && window.axDevilWindow?.agent;
+  const shown = PAGED.filter((row) => (agentSetting(row) ? agent : owner || row.scope === "user"));
   const pages = [
     ...new Set([...shown.flatMap((row) => row.page ?? []), ...(file ? ["Advanced"] : [])]),
   ];
@@ -97,7 +123,14 @@ export function SettingsDialog({
                 const warning = literalSecret(row, draft[row.key]);
                 const note = `${panel}-${row.key}`;
                 return (
-                  <div key={row.key} title={row.description ?? row.key} className="contents">
+                  <div
+                    key={row.key}
+                    title={row.description ?? row.key}
+                    className="contents"
+                    data-agent-private={privateSetting(row) ? "" : undefined}
+                    data-agent-setting={row.key}
+                    data-agent-point-only={row.key.startsWith("ui.agent_") ? "" : undefined}
+                  >
                     <SettingField
                       row={row}
                       cacheDraft={
@@ -134,6 +167,13 @@ export function SettingsDialog({
               })}
           </Fragment>
         ))}
+        {name === "AI agent" && agent && (
+          <div className="contents" data-agent-private="">
+            <FormRow label="Chat setup">
+              <AgentConfig bridge={agent} />
+            </FormRow>
+          </div>
+        )}
         {name === "Advanced" &&
           file &&
           (

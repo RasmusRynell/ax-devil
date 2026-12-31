@@ -186,6 +186,10 @@ height: number,
  */
 fps: number | null, 
 /**
+ * Codec of the original video stream, when known and host details are allowed.
+ */
+source_codec?: string, 
+/**
  * Problems with the video that did not stop it from opening. Only for an audience with host details.
  */
 warnings: Array<string>, 

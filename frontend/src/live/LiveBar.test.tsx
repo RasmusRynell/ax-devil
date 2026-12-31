@@ -20,7 +20,7 @@ function setup(
     retry: vi.fn(),
   };
   const onToggle = vi.fn();
-  const tools = { open: toolsOpen, shortcut: "I", onToggle };
+  const tools = { open: toolsOpen, shortcuts: { "media-tools": "I" }, onToggle };
   const result = render(
     <LiveBar view={liveView(change)} controls={controls} disabled={disabled} tools={tools} />,
   );

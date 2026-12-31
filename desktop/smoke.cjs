@@ -6,6 +6,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const fit = require("./fit.cjs");
+const { localState } = require("./local-owner.cjs");
 const {
   SCENARIO_TIMEOUT_MS,
   START_TIMEOUT_MS,
@@ -57,6 +58,14 @@ async function start({ window, ownerCsp }) {
   // The isolated home is a first run, so Quick Setup is open: check it in the smallest window, then Done closes it.
   const size = window.getSize();
   await wait("document.querySelector('dialog[open] h2')?.textContent === 'Quick Setup'");
+  assert.equal(
+    await js(`document.querySelector('[aria-label="AI agent access"] input:checked')?.value`),
+    "on",
+  );
+  assert.ok(
+    !(await fs.readdir(localState())).some((file) => file.startsWith("agent-")),
+    "No agent access before Done",
+  );
   for (const [theme, zoom] of [
     ["light", 1],
     ["dark", 1],

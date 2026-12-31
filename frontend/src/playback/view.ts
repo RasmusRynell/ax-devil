@@ -36,6 +36,8 @@ export type PlaybackView = {
   height: number;
   /** The size, frame rate and length for the pane header, such as `640×480 · 25 fps · 0:04`; empty until described. */
   details: string;
+  /** Source stream codec, independent of the transport used to display the frames. */
+  sourceCodec?: string;
   /** Problems with the video itself, such as overlay sizes that do not match it. Empty for a Guest. */
   warnings: readonly string[];
   /** How evenly the video's frames are spaced; `null` until it is ready or for a one-frame video. */
@@ -88,6 +90,7 @@ export const sameView = (a: PlaybackView, b: PlaybackView): boolean =>
   a.width === b.width &&
   a.height === b.height &&
   a.details === b.details &&
+  a.sourceCodec === b.sourceCodec &&
   a.warnings === b.warnings &&
   a.cached === b.cached &&
   a.videoPts === b.videoPts;
@@ -147,6 +150,7 @@ export function buildView(parts: ViewParts): PlaybackView {
     width: opened?.width ?? 0,
     height: opened?.height ?? 0,
     details: opened ? cachedVideoDetails(opened) : "",
+    sourceCodec: opened?.source_codec,
     warnings: opened?.warnings ?? INITIAL_VIEW.warnings,
     cadence: opened?.cadence ?? null,
     cached: parts.cached,

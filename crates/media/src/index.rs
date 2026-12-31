@@ -35,6 +35,8 @@ pub enum ScanKind {
 /// What a viewer needs to know about the video stream before any frame arrives.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VideoInfo {
+    /// FFmpeg's codec name for the selected source stream, independent of how frames are delivered.
+    pub source_codec: Option<&'static str>,
     /// Width in pixels.
     pub width: u32,
     /// Height in pixels.

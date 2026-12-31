@@ -12,11 +12,71 @@ export interface DeviceReply {
 
 import { useEffect, useState } from "react";
 
+/** Fractions of the visible target's picture, before window scaling. */
+export interface AgentRegion {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+interface AgentTarget {
+  ref?: number;
+  target?: string;
+  plugin?: string;
+  pane?: string;
+  lane?: string;
+  frame?: number;
+  role?: string;
+  caption?: string;
+}
+
+/** One action in a batch. Names can address controls revealed by earlier steps. */
+export type AgentStep =
+  | { action: "clear" }
+  | { action: "say"; caption: string }
+  | { action: "wait"; caption: string }
+  | (AgentTarget &
+      (
+        | { action: "activate"; region?: AgentRegion; button?: "left" | "right" }
+        | { action: "highlight"; region?: AgentRegion }
+        | { action: "scroll"; direction: "up" | "down" }
+        | { action: "set_value"; value: string }
+      ));
+
+/** The same stops can be visited with the user or bookmarked when explicitly requested. */
+export type FrameRequest = {
+  pane?: string;
+} & (
+  | { name: "compare"; mode?: "first" | "review" | "bookmark" }
+  | { name: "review_frames"; frames: number[] | "selected"; mode?: "review" | "bookmark" }
+);
+
+/** Window-local actions. The desktop shell handles screenshots and connection lifetime. */
+export type AgentRequest =
+  | FrameRequest
+  | { name: "capture_window" }
+  | { name: "observe" }
+  | { name: "show_setting"; setting: string; caption?: string }
+  | { name: "perform"; steps: AgentStep[]; observe?: boolean };
+
+/** A single chat can use a local Owner document while the device setting is enabled. */
+export interface AgentBridge {
+  configuration(): Promise<string>;
+  stop(): void;
+  listen(
+    request: (action: AgentRequest) => Promise<object>,
+    active: (connected: boolean, leaveCue: boolean) => void,
+    error: (message: string) => void,
+  ): () => void;
+}
+
 /**
  * What the Electron shell's preload exposes to the page; absent in a plain browser. A method the shell does not offer
  * this window is absent too: a window on another machine's server has none of this machine's native features.
  */
 export interface WindowBridge {
+  agent?: AgentBridge;
   /** Linux fallback for a maximized title drag; other platforms use their native drag region. */
   restoreDrag?(phase: "start" | "move" | "end", titleHeight?: number): void;
   minimize(): void;

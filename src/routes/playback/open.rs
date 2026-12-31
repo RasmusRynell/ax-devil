@@ -65,6 +65,7 @@ pub(super) async fn run(
         pts,
         cadence,
         frame_rate,
+        source_codec,
         gop_cache,
     } = opened;
     let wire = Wire::of(&state.policy);
@@ -88,6 +89,7 @@ pub(super) async fn run(
         pts,
         cadence,
         frame_rate,
+        source_codec,
         library: &state.catalogs,
         overlays: &state.overlays,
         exports: &state.exports,

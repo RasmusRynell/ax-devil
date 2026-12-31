@@ -121,6 +121,7 @@ impl Rig {
             pts: None,
             cadence: None,
             frame_rate: None,
+            source_codec: None,
             library: &self.library,
             overlays: &self.service,
             exports: &self.exports,

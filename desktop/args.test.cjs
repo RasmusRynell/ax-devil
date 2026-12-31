@@ -80,6 +80,9 @@ void test("a restart keeps the global options and switches but not the server, l
 
 void test("terminal-only CLI commands and help/version pass straight to the backend, GUI launches do not", () => {
   assert.deepEqual(cliPassthroughArgs(["--help"]), ["--help"]);
+  assert.deepEqual(cliPassthroughArgs(["--no-sandbox", "skill"]), ["skill"]);
+  const guide = ["mcp", "show_setting", "Agent speed"];
+  assert.deepEqual(cliPassthroughArgs(["--no-sandbox", ...guide]), guide);
   assert.deepEqual(cliPassthroughArgs(["--no-sandbox", "-V"]), ["-V"]);
   assert.deepEqual(cliPassthroughArgs(["--config", "a.json", "plugins", "list"]), [
     "--config",

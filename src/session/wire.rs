@@ -254,7 +254,21 @@ fn bookmark_command(wire: BookmarkWire) -> Result<BookmarkCommand, Refusal> {
             frame,
             time: MediaTime::from_us(time_us),
         },
-        BookmarkWire::Add { .. } => return Err(Refusal::Invalid),
+        BookmarkWire::AddMissing {
+            item,
+            entry,
+            frames,
+        } if !frames.is_empty() && frames.iter().all(|(_, time)| *time >= 0) => {
+            BookmarkCommand::AddMissing {
+                item,
+                entry,
+                frames: frames
+                    .into_iter()
+                    .map(|(frame, time)| (BookmarkId::generate(), frame, MediaTime::from_us(time)))
+                    .collect(),
+            }
+        }
+        BookmarkWire::Add { .. } | BookmarkWire::AddMissing { .. } => return Err(Refusal::Invalid),
         BookmarkWire::Edit { id, note, kind } => BookmarkCommand::Edit { id, note, kind },
         BookmarkWire::Remove { id } => BookmarkCommand::Remove(id),
         BookmarkWire::SetReviewed {

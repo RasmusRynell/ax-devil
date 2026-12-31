@@ -309,6 +309,12 @@ void test("a window on another machine's server is refused this machine's channe
   for (const [channel, args] of Object.entries(channels))
     await assert.rejects(async () => ask(remote, channel, ...args), /Not allowed/, channel);
   await assert.rejects(async () => ask(local, "window:disconnect"), /Not allowed/);
+  assert.equal(await ask(remote, "agent:configuration"), undefined);
+  for (const key of ["ui.agent_access", "ui.agent_video", "ui.agent_speed"])
+    for (const value of [key === "ui.agent_speed" ? 100 : true, null]) {
+      const reply = await ask(remote, "device:set", { [key]: value });
+      assert.match(reply.reason, /Not allowed/);
+    }
   ask(remote, "app:restart");
   assert.deepEqual([restarts, calls.opens, calls.saves, calls.folders], [0, [], [], []]);
 });

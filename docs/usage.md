@@ -16,6 +16,25 @@ Builds are unsigned. Windows SmartScreen or macOS Gatekeeper may block the first
   a build you trust, use **Open Anyway** in System Settings under Privacy & Security. For terminal use,
   symlink `/Applications/ax-devil.app/Contents/MacOS/ax-devil` into a folder on `PATH`.
 
+## Connecting a chat
+
+Use the local desktop's MCP configuration with a chat that supports stdio servers. The server
+provides its own instructions. Copy the configuration again if you move the app. Both programs
+must run as the same user with the same state folder.
+
+For chats with terminal access, `ax-devil mcp --help` shows how to guide the window without server
+setup. The installed CLI prints its offline [agent skill](../.agents/skills/ax-devil/SKILL.md)
+with `ax-devil skill` or installs it in your chat's skills folder with `ax-devil skill --install <SKILLS_DIR>`.
+
+Quick Setup asks once per device. With access on, chats under your account can operate the window
+and its plugins without a separate prompt. They can select a window by title and focus. Closing or
+reloading it ends the connection. Stopping the agent turns access off across this device.
+
+Your AI provider may receive MCP screenshots, including video by default. Turning off video sharing
+blacks out video and thumbnails and hides unverified plugin images and canvases. Overlays, text,
+file names and other data remain visible. This choice applies to all local windows on this device
+and only to ax-devil's MCP screenshots. Other screen capture tools and file access are unaffected.
+
 ## Comparing overlays
 
 For a frame-by-frame comparison, attach both results to **one recording**. Its lanes share playback, zoom and

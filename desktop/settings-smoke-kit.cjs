@@ -14,8 +14,8 @@ function pointFor(expression) {
       const clip = parent.getBoundingClientRect();
       if (/(auto|scroll|hidden|clip)/.test(style.overflowX) && (box.left < clip.left - 1 || box.right > clip.right + 1)) return null;
       if (/(auto|scroll|hidden|clip)/.test(style.overflowY) && (box.top < clip.top - 1 || box.bottom > clip.bottom + 1)) return null;
-      // A modal is in the top layer and escapes the clipping of its DOM ancestors.
-      if (parent.matches("dialog[open]")) break;
+      // Top-layer elements escape the clipping of their DOM ancestors.
+      if (parent.matches("dialog[open], :popover-open")) break;
     }
     const x = (box.left + box.right) / 2, y = (box.top + box.bottom) / 2;
     return element.contains(document.elementFromPoint(x, y)) ? { x, y } : null;

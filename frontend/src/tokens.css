@@ -96,6 +96,12 @@
   --presence-6: light-dark(#4d7c0f, #a3e635);
   --presence-7: light-dark(#a16207, #facc15);
   --presence-fg: light-dark(#ffffff, #121314);
+  --color-agent: var(--presence-3);
+  --color-agent-edge: var(--presence-fg);
+  --color-agent-caption: #c4b5fd; /* on the fixed dark video scrim in both themes */
+  --spacing-subtitle: calc(var(--spacing-bar) + var(--spacing-row) + var(--spacing-m));
+  --spacing-caption: min(var(--spacing-setup), 100vw - 2 * var(--spacing-xl));
+  --drop-shadow-agent: 0 1px 2px var(--color-canvas-scrim);
 
   --spacing-xs: 2px;
   --spacing-s: 4px;
@@ -112,6 +118,8 @@
   --radius-mark: 2px; /* the small square before a caption */
 
   --shadow-*: initial;
+  --shadow-agent:
+    0 0 0 var(--stroke-focus) var(--presence-3), 0 0 0 var(--spacing-s) var(--presence-fg);
   --shadow-popup: 0 4px 12px light-dark(#26344526, #00000066);
   --shadow-float: 0 4px 16px #00000080;
 

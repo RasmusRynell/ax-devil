@@ -10,7 +10,7 @@ import { usePlaylistDifferences } from "./playlistDifferences";
 import type { PlaybackStream } from "./stream";
 import type { PlaybackView } from "./view";
 
-export type Recording = Pick<PlaybackStream, "files" | "getSnapshot" | "pause" | "seek">;
+export type Recording = Pick<PlaybackStream, "files" | "getSnapshot" | "pause" | "seek" | "shown">;
 
 function basis(lane?: LaneState) {
   const status = lane?.status;
@@ -111,7 +111,8 @@ export function useDifferenceNavigation(
     };
     return { "next-difference": () => jump("next"), "previous-difference": () => jump("previous") };
   }, [recording, runs, canSeek]);
-  if (!recording || !enabled) return { actions, bar: null, filter };
+  if (!recording || !enabled)
+    return { actions, bar: null, filter, runs: null, status: null, failed: false };
   const summary = () => {
     if (following) return "Not available while following";
     if (!comparison) return "Comparison pair missing";
@@ -160,5 +161,12 @@ export function useDifferenceNavigation(
       />
     </div>
   );
-  return { actions, bar, filter };
+  return {
+    actions,
+    bar,
+    filter,
+    runs,
+    status,
+    failed: failed || typeof maskResult === "string" || !!(result && "status" in result),
+  };
 }

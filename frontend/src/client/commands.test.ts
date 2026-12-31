@@ -71,7 +71,14 @@ it("lists plugin commands in a Plugins menu before Help, changing the workspace 
     (found) => found.label === "Plugins",
   );
   expect(menu?.entries).toEqual([
-    { kind: "action", id: "acme.export", label: "Export", shortcut: "Ctrl+Alt+E", disabled: true },
+    {
+      kind: "action",
+      id: "acme.export",
+      label: "Export",
+      plugin: "acme.export",
+      shortcut: "Ctrl+Alt+E",
+      disabled: true,
+    },
   ]);
   expect(scopeOf("acme.export")).toBe("content");
 });
