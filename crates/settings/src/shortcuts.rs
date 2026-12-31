@@ -378,7 +378,7 @@ pub const COMMANDS: &[Command] = &[
     ),
     command(
         "quick-setup",
-        "Quick Setup",
+        "Initial Setup",
         Category::Application,
         CommandScope::App,
         None,

@@ -10,9 +10,9 @@ import { windowActions } from "./agentTargets";
 
 /** This control lives only in a local Owner window. The manual popover stays above dialogs without taking focus. */
 export function AgentControl({ bridge }: { bridge: AgentBridge }) {
-  const { values, savedValues, recovered } = useSettings();
+  const { values, savedValues } = useSettings();
   const saved = useSavedDeviceValues();
-  const video = savedValues["ui.agent_video"] === true && !recovered?.includes("ui.agent_video");
+  const video = savedValues["ui.agent_video"] === true;
   const enabled =
     saved["ui.agent_access"] === true && values["ui.agent_access"] && values["ui.quick_setup_done"];
   const surface = useRef<HTMLDivElement>(null);

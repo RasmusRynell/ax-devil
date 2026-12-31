@@ -51,11 +51,11 @@ async function inBackendWindow(
       },
     });
     const { js, wait } = page(window);
-    // The first run's Quick Setup comes first when this backend's page has not seen it.
+    // The first run's Initial Setup comes first when this backend's page has not seen it.
     await wait("document.querySelector('h1')?.textContent === 'ax-devil'");
     if (dismissSetup)
       await js(
-        "[...document.querySelectorAll('dialog button')].find((b) => b.textContent === 'Done')?.click()",
+        "[...document.querySelectorAll('dialog button')].find((b) => b.textContent === 'Finish setup')?.click()",
       );
     await scenario(window, served.origin);
   } finally {

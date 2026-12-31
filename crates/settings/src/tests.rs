@@ -5,7 +5,7 @@ use migrate::Migration;
 use serde_json::json;
 use std::fs;
 
-/// Every setting the server holds at its default, with the overlay mode `theme` and the quick setup done.
+/// Every setting the server holds at its default, with the overlay mode `theme` and the initial setup done.
 fn values(theme: &str) -> BTreeMap<String, Value> {
     let mut all: BTreeMap<String, Value> = TABLE
         .iter()

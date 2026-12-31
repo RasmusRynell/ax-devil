@@ -30,7 +30,7 @@ export const SETTINGS = [
     "live": true,
     "env": false,
     "secret": false,
-    "quick_setup": true,
+    "initial_setup": true,
     "scope": "user"
   },
   {
@@ -69,7 +69,7 @@ export const SETTINGS = [
     "live": true,
     "env": false,
     "secret": false,
-    "quick_setup": true,
+    "initial_setup": true,
     "scope": "user"
   },
   {
@@ -78,14 +78,14 @@ export const SETTINGS = [
       "type": "bool",
       "default": false
     },
-    "label": "Quick Setup done",
+    "label": "Initial Setup done",
     "description": null,
     "page": null,
     "section": "",
     "live": true,
     "env": false,
     "secret": false,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "global"
   },
   {
@@ -101,7 +101,7 @@ export const SETTINGS = [
     "live": true,
     "env": false,
     "secret": false,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "global"
   },
   {
@@ -117,7 +117,7 @@ export const SETTINGS = [
     "live": true,
     "env": false,
     "secret": false,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "global"
   },
   {
@@ -133,7 +133,7 @@ export const SETTINGS = [
     "live": true,
     "env": false,
     "secret": false,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "global"
   },
   {
@@ -149,7 +149,7 @@ export const SETTINGS = [
     "live": true,
     "env": false,
     "secret": false,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "global"
   },
   {
@@ -167,7 +167,7 @@ export const SETTINGS = [
     "live": true,
     "env": false,
     "secret": false,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "global"
   },
   {
@@ -187,7 +187,7 @@ export const SETTINGS = [
     "live": true,
     "env": false,
     "secret": false,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "global"
   },
   {
@@ -216,7 +216,7 @@ export const SETTINGS = [
     "live": true,
     "env": false,
     "secret": false,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "global"
   },
   {
@@ -233,7 +233,7 @@ export const SETTINGS = [
     "live": true,
     "env": false,
     "secret": false,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "global"
   },
   {
@@ -249,7 +249,7 @@ export const SETTINGS = [
     "live": true,
     "env": false,
     "secret": false,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "global"
   },
   {
@@ -276,7 +276,7 @@ export const SETTINGS = [
     "live": true,
     "env": false,
     "secret": false,
-    "quick_setup": true,
+    "initial_setup": true,
     "scope": "global"
   },
   {
@@ -292,7 +292,7 @@ export const SETTINGS = [
     "live": true,
     "env": false,
     "secret": false,
-    "quick_setup": true,
+    "initial_setup": true,
     "scope": "user"
   },
   {
@@ -308,7 +308,7 @@ export const SETTINGS = [
     "live": true,
     "env": false,
     "secret": false,
-    "quick_setup": true,
+    "initial_setup": true,
     "scope": "user"
   },
   {
@@ -326,7 +326,7 @@ export const SETTINGS = [
     "live": true,
     "env": false,
     "secret": false,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "user"
   },
   {
@@ -342,7 +342,7 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": false,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "global"
   },
   {
@@ -358,7 +358,7 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": false,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "global"
   },
   {
@@ -374,7 +374,7 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": true,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "global"
   },
   {
@@ -392,7 +392,7 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": false,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "global"
   },
   {
@@ -419,7 +419,7 @@ export const SETTINGS = [
     "live": true,
     "env": false,
     "secret": false,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "global"
   },
   {
@@ -437,7 +437,7 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": false,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "global"
   },
   {
@@ -455,7 +455,7 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": false,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "global"
   },
   {
@@ -471,7 +471,7 @@ export const SETTINGS = [
     "live": true,
     "env": false,
     "secret": false,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "global"
   },
   {
@@ -506,7 +506,7 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": false,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "global"
   },
   {
@@ -522,7 +522,7 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": false,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "global"
   },
   {
@@ -538,7 +538,7 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": false,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "global"
   },
   {
@@ -556,7 +556,7 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": false,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "global"
   },
   {
@@ -572,7 +572,7 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": false,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "global"
   },
   {
@@ -588,7 +588,7 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": true,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "global"
   },
   {
@@ -604,7 +604,7 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": false,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "global"
   },
   {
@@ -620,7 +620,7 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": false,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "global"
   },
   {
@@ -636,7 +636,7 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": false,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "global"
   },
   {
@@ -654,7 +654,7 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": false,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "global"
   },
   {
@@ -670,7 +670,7 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": false,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "global"
   },
   {
@@ -686,7 +686,7 @@ export const SETTINGS = [
     "live": true,
     "env": false,
     "secret": false,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "global"
   },
   {
@@ -702,7 +702,7 @@ export const SETTINGS = [
     "live": true,
     "env": false,
     "secret": false,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "global"
   },
   {
@@ -718,7 +718,7 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": false,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "global"
   },
   {
@@ -743,7 +743,7 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": true,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "global"
   },
   {
@@ -758,7 +758,7 @@ export const SETTINGS = [
     "live": false,
     "env": true,
     "secret": false,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "global"
   },
   {
@@ -773,7 +773,7 @@ export const SETTINGS = [
     "live": false,
     "env": true,
     "secret": false,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "global"
   },
   {
@@ -789,7 +789,7 @@ export const SETTINGS = [
     "live": true,
     "env": false,
     "secret": false,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "global"
   },
   {
@@ -805,7 +805,7 @@ export const SETTINGS = [
     "live": true,
     "env": true,
     "secret": true,
-    "quick_setup": false,
+    "initial_setup": false,
     "scope": "global"
   }
 ] as const;
@@ -1129,7 +1129,7 @@ export const COMMANDS = [
   },
   {
     "id": "quick-setup",
-    "label": "Quick Setup",
+    "label": "Initial Setup",
     "category": "Application",
     "scope": "app",
     "key": null,

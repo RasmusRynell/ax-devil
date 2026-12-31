@@ -77,17 +77,17 @@ describe("menu bar", () => {
   });
 });
 
-describe("quick setup", () => {
+describe("initial setup", () => {
   it("opens on the first run only, and again from the Help menu", async () => {
     await renderShell();
-    expect(screen.queryByRole("dialog", { name: "Quick Setup" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Initial Setup" })).toBeNull();
     fireEvent.click(screen.getByRole("menuitem", { name: "Help" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Quick Setup" }));
-    expect(screen.getByRole("dialog", { name: "Quick Setup" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Initial Setup" }));
+    expect(screen.getByRole("dialog", { name: "Initial Setup" })).toBeTruthy();
 
     cleanup();
     await renderShell({ values: { "ui.quick_setup_done": false } });
-    expect(screen.getByRole("dialog", { name: "Quick Setup" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Initial Setup" })).toBeTruthy();
   });
 
   it("is not offered to a page that is not the Owner", async () => {
@@ -95,9 +95,9 @@ describe("quick setup", () => {
       access: { owner: false },
       values: { "ui.quick_setup_done": false },
     });
-    expect(screen.queryByRole("dialog", { name: "Quick Setup" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Initial Setup" })).toBeNull();
     fireEvent.click(screen.getByRole("menuitem", { name: "Help" }));
-    expect(screen.queryByRole("menuitem", { name: "Quick Setup" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Initial Setup" })).toBeNull();
   });
 
   it("keeps shortcuts from running under a dialog the shell did not open", async () => {
@@ -115,7 +115,7 @@ describe("quick setup", () => {
     await renderShell({ values: { "ui.quick_setup_done": false } });
     fireEvent.keyDown(document.body, { key: ",", ctrlKey: true });
     expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull();
-    expect(screen.getByRole("dialog", { name: "Quick Setup" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Initial Setup" })).toBeTruthy();
   });
 });
 

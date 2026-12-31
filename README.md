@@ -68,5 +68,5 @@ vehicles cross it in each direction as the video plays.
 
 Footage and annotations: [UVG-VCM](https://tie-ultravideo.rd.tuni.fi/UVG-VCM/index.html),
 Ultra Video Group, Tampere University ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) ·
-[paper](https://ieeexplore.ieee.org/document/11618360)). Resized for the demos. The highway comparison
+[paper](https://ieeexplore.ieee.org/document/11618360)). Resized for the demos and setup preview. The highway comparison
 and shared review simulate a missed detection.

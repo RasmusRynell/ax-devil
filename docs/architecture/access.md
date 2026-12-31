@@ -78,7 +78,7 @@ Choose the scope with the first question that answers yes:
 
 1. Must everyone looking at the same Session have the same value to see the same thing? It is not a setting. It
    belongs to the Session: the Presenter View or the Workspace.
-2. Does the right value belong to this user's screen or browser (theme, text size, quick setup)? **User**.
+2. Does the right value belong to this user's screen or browser (theme, text size, agent access)? **User**.
 3. Otherwise it is shared across the server: **Global** (shortcuts, scan/camera defaults, storage, playback, overlay defaults).
 
 Rules:

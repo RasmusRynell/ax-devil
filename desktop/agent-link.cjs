@@ -151,7 +151,7 @@ async function join(selected, receive) {
   }
   return {
     error:
-      "No available window. Open the local desktop, finish Quick Setup and check AI agent access in Settings.",
+      "No available window. Open the local desktop, finish Initial Setup and check AI agent access in Settings.",
   };
 }
 

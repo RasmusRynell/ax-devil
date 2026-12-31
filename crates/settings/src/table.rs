@@ -34,8 +34,8 @@ pub struct Setting {
     pub env: bool,
     /// Whether the value is a credential: write-only, a client learns whether it is set, never the literal.
     pub secret: bool,
-    /// Whether Quick Setup asks for it.
-    pub quick_setup: bool,
+    /// Whether Initial Setup asks for it.
+    pub initial_setup: bool,
     /// Who the setting belongs to.
     pub scope: Scope,
 }
@@ -60,7 +60,7 @@ const BASE: Setting = Setting {
     live: true,
     env: true,
     secret: false,
-    quick_setup: false,
+    initial_setup: false,
     scope: Scope::Global,
 };
 
@@ -77,7 +77,7 @@ pub const TABLE: &[Setting] = &[
         page: Some("General"),
         section: "Appearance",
         env: false,
-        quick_setup: true,
+        initial_setup: true,
         scope: Scope::User,
         ..BASE
     },
@@ -98,14 +98,14 @@ pub const TABLE: &[Setting] = &[
         page: Some("General"),
         section: "Appearance",
         env: false,
-        quick_setup: true,
+        initial_setup: true,
         scope: Scope::User,
         ..BASE
     },
     Setting {
         key: "ui.quick_setup_done",
         kind: Kind::Bool { default: false },
-        label: "Quick Setup done",
+        label: "Initial Setup done",
         page: None,
         section: "",
         env: false,
@@ -235,7 +235,7 @@ pub const TABLE: &[Setting] = &[
         page: Some("Stream defaults"),
         section: "Device",
         env: false,
-        quick_setup: true,
+        initial_setup: true,
         scope: Scope::Global,
         ..BASE
     },
@@ -249,7 +249,7 @@ pub const TABLE: &[Setting] = &[
         page: Some("AI agent"),
         section: "This device",
         env: false,
-        quick_setup: true,
+        initial_setup: true,
         scope: Scope::User,
         ..BASE
     },
@@ -261,7 +261,7 @@ pub const TABLE: &[Setting] = &[
         page: Some("AI agent"),
         section: "This device",
         env: false,
-        quick_setup: true,
+        initial_setup: true,
         scope: Scope::User,
         ..BASE
     },

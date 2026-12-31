@@ -34,7 +34,7 @@ export interface Row {
   readonly live: boolean;
   readonly env: boolean;
   readonly secret: boolean;
-  readonly quick_setup: boolean;
+  readonly initial_setup: boolean;
 }
 
 /**

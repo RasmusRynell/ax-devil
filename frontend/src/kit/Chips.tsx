@@ -211,17 +211,22 @@ const TILE_CHOSEN =
 
 const TILE = `${CONTROL_IN} ${TILE_CHOSEN} flex-col py-s compact-tiles:flex-row compact-tiles:px-s compact-tiles:py-0 compact-tiles:text-small`;
 
-/** Single-choice cards with a preview above each label, or beside it in short windows. */
+/** Single-choice cards. Wide tiles share the row equally and keep their preview above the label. */
 export function TileChoice<T extends string>({
   preview,
+  wide,
   ...props
-}: ChoiceProps<T> & { preview: (value: T) => ReactNode }) {
+}: ChoiceProps<T> & { preview: (value: T) => ReactNode; wide?: boolean }) {
   return (
     <Radios
       {...props}
       preview={preview}
-      className="grid w-fit max-w-full grid-flow-col auto-cols-fr gap-m compact-tiles:gap-s"
-      itemClass={TILE}
+      className={`grid ${wide ? "w-full" : "w-fit"} max-w-full grid-flow-col auto-cols-fr gap-m compact-tiles:gap-s`}
+      itemClass={
+        wide
+          ? `${CONTROL_IN} ${TILE_CHOSEN} min-w-0 flex-col px-s! py-s text-aside short-dialog:gap-xs short-dialog:text-small`
+          : TILE
+      }
     />
   );
 }

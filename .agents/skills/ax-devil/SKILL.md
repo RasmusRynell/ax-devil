@@ -65,5 +65,5 @@ echo '{"steps":[{"action":"highlight","target":"Forward 1 frame"}]}' | ax-devil 
 
 In PowerShell, pipe the JSON string to `& '.\ax-devil.exe' mcp perform -`. For persistent
 highlights and screenshots, copy the MCP config in Settings → AI agent. Run as the same user.
-If no window is available, check the app is open and Quick Setup is complete. Respect disabled
+If no window is available, check the app is open and Initial Setup is complete. Respect disabled
 access and stopped sessions.

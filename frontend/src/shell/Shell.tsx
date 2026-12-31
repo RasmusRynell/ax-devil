@@ -36,7 +36,7 @@ import { probeWebgl2 } from "../playback/webgl2Missing";
 import { HoldAutoplay } from "../playback/holdAutoplay";
 import { GraphicsBanner, GraphicsDialog } from "./GraphicsAlert";
 import { TitleBar } from "./TitleBar";
-import { needsAgentChoice, QuickSetupDialog } from "./QuickSetupDialog";
+import { needsAgentChoice, InitialSetupDialog } from "./InitialSetupDialog";
 import { RECENT_ID, useRecents } from "../client/recents";
 import { SettingsDialog } from "./SettingsDialog";
 import { ShortcutsDialog } from "./ShortcutsDialog";
@@ -75,7 +75,7 @@ type Dialog =
   | "restart"
   | "shortcuts"
   | "clear-cache"
-  | "quick-setup"
+  | "initial-setup"
   | "first-run"
   | "about"
   | "add-video"
@@ -198,7 +198,7 @@ function ShellBody({ version }: { version: string }) {
     plugins: () => setDialog("plugins"),
     ...(libraryOwner && { favorites: () => setDialog("favorites") }),
     ...(owner && { "keyboard-shortcuts": () => setDialog("shortcuts") }),
-    ...(owner && { "quick-setup": () => setDialog("quick-setup") }),
+    ...(owner && { "quick-setup": () => setDialog("initial-setup") }),
     ...(owner && { "clear-cache": () => setDialog("clear-cache") }),
     about: () => setDialog("about"),
     "add-video": () => setDialog("add-video"),
@@ -432,10 +432,10 @@ function ShellBody({ version }: { version: string }) {
               }}
             />
           )}
-          {(dialog === "quick-setup" || dialog === "first-run") && (
-            <QuickSetupDialog
+          {(dialog === "initial-setup" || dialog === "first-run") && (
+            <InitialSetupDialog
               onClose={closer(dialog)}
-              onNotice={(message) => setRefused({ title: "Quick Setup", message })}
+              onNotice={(message) => setRefused({ title: "Initial Setup", message })}
             />
           )}
           {dialog === "about" && <AboutDialog version={version} onClose={closer("about")} />}

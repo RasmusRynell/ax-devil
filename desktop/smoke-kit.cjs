@@ -15,7 +15,7 @@ const {
 } = require("./smoke-shot.cjs");
 // How long one scenario may run before the launch fails naming it; a scenario that needs longer exports `timeoutMs`.
 const { SCENARIO_TIMEOUT_MS, START_TIMEOUT_MS } = require("./smoke-budget.cjs");
-// How long the start of every launch (the first page and Quick Setup) may take before the launch fails naming it.
+// How long the start of every launch (the first page and Initial Setup) may take before the launch fails naming it.
 
 // AX_DEVIL_SMOKE_SLOWDOWN=4 runs every page's scripts that many times slower, and makes the start and scenario timeouts and the launch
 // deadline that much longer; the waits inside a scenario keep their own limits.

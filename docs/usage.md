@@ -25,7 +25,7 @@ must run as the same user with the same state folder.
 Chats with terminal access can also use the bundled [agent skill](../.agents/skills/ax-devil/SKILL.md)
 to guide the window without configuring an MCP server.
 
-Quick Setup asks once per device. With access on, chats under your account can operate the window
+Initial Setup asks once per device. With access on, chats under your account can operate the window
 and its plugins without a separate prompt. They can select a window by title and focus. Closing or
 reloading it ends the connection. Stopping the agent turns access off across this device.
 

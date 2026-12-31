@@ -105,7 +105,7 @@ module.exports.run = async () => {
             const second = page(other);
             await second.wait("document.querySelector('h1')?.textContent === 'ax-devil'");
             await second.js(
-              "[...document.querySelectorAll('dialog button')].find(b => b.textContent === 'Done')?.click()",
+              "[...document.querySelectorAll('dialog button')].find(b => b.textContent === 'Finish setup')?.click()",
             );
             await second.js("document.querySelector('[aria-label=Sessions]').click()");
             await second.wait("document.querySelector('[aria-label=\"Other sessions\"] button')");

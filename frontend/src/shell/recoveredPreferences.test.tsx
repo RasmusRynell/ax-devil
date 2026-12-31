@@ -5,7 +5,7 @@ import { AccessContext } from "../client/access";
 import { browserBacking, deviceStore } from "../client/deviceSettings";
 import { DEFAULT_SETTINGS, FakeSettings } from "../client/fakeSettings";
 import { SettingsProvider } from "../client/settings";
-import { QuickSetupDialog } from "./QuickSetupDialog";
+import { InitialSetupDialog } from "./InitialSetupDialog";
 import { SettingsDialog } from "./SettingsDialog";
 import { ShortcutsDialog } from "./ShortcutsDialog";
 
@@ -21,10 +21,15 @@ afterEach(() => {
   window.dispatchEvent(new StorageEvent("storage", { key: null }));
 });
 
-it.each(["Settings", "Quick Setup"])(
+it.each(["Settings", "Initial Setup"])(
   "%s repairs an explicitly edited Device fallback, keeps an untouched neighbor, and skips a valid round trip",
   async (dialog) => {
-    const raw = { "ui.theme": { damaged: true }, "ui.text_size": "invalid" };
+    const raw = {
+      "ui.theme": { damaged: true },
+      "ui.agent_access": true,
+      "ui.agent_video": "invalid",
+    };
+    vi.stubGlobal("axDevilWindow", { agent: {} });
     window.localStorage.setItem("ax-devil.device", JSON.stringify(raw));
     window.dispatchEvent(new StorageEvent("storage", { key: null }));
     vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => DEFAULT_SETTINGS }));
@@ -38,7 +43,7 @@ it.each(["Settings", "Quick Setup"])(
             {dialog === "Settings" ? (
               <SettingsDialog onClose={close} onRestartNeeded={() => {}} />
             ) : (
-              <QuickSetupDialog onClose={close} onNotice={() => {}} />
+              <InitialSetupDialog onClose={close} onNotice={() => {}} />
             )}
           </SettingsProvider>
         </AccessContext.Provider>,
@@ -48,10 +53,13 @@ it.each(["Settings", "Quick Setup"])(
         for (const name of ["Dark", "System"]) pickOption(theme, name);
       } else {
         const theme = await screen.findByRole("radiogroup", { name: "Theme" });
+        expect(screen.getByRole("img", { name: /Video hidden/ })).toBeTruthy();
         for (const name of ["Dark", "System"])
           fireEvent.click(within(theme).getByRole("radio", { name }));
       }
-      fireEvent.click(screen.getByRole("button", { name: dialog === "Settings" ? "OK" : "Done" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: dialog === "Settings" ? "OK" : "Finish setup" }),
+      );
       await waitFor(() => expect(close).toHaveBeenCalled());
       expect(JSON.parse(stored()!)).toEqual({ ...raw, "ui.theme": "auto" });
       if (!recovered) expect(stored()).toBe(before);
@@ -59,7 +67,7 @@ it.each(["Settings", "Quick Setup"])(
       close.mockClear();
       // Reload the persisted document through the store's real external-change path.
       await act(() => window.dispatchEvent(new StorageEvent("storage", { key: null })));
-      expect(deviceStore.readRecovered()).toEqual(["ui.text_size"]);
+      expect(deviceStore.readRecovered()).toEqual(["ui.agent_video"]);
     }
   },
 );

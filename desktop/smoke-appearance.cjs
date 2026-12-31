@@ -18,48 +18,55 @@ module.exports.run = async ({ window }) => {
       window,
       `[...document.querySelectorAll(${JSON.stringify(selector)})].find(b => b.textContent === ${JSON.stringify(text)})`,
     );
+  const openSetup = async (theme, size) => {
+    await setView(window, [1000, 800], 1);
+    await click("[data-top]", "Help");
+    await wait("document.querySelector('[role=menu]')");
+    await click("[role=menuitem]", "Initial Setup");
+    await wait("document.querySelector('dialog[open]')");
+    // Electron can deliver the theme click after the dropdown opens, dismissing it.
+    const applied = `document.documentElement.dataset.theme === "${theme}"`;
+    if (!(await js(applied))) {
+      await clickVisible(
+        window,
+        `document.querySelector('dialog input[value="${theme}"]').closest('label')`,
+      );
+      await wait(applied);
+    }
+    await chooseDropdown(
+      window,
+      "document.querySelector('dialog [role=combobox]')",
+      size === "system" ? "System" : "Larger",
+    );
+    await wait(`document.documentElement.dataset.textSize === "${size}"`);
+  };
   for (const size of ["system", "larger"]) {
     const suffix = size === "system" ? "-normal" : "";
     for (const theme of ["light", "dark"]) {
-      // At 120% the previews shrink before the rest of the dialog does.
+      // At 120% the preview moves below the appearance choices.
       for (const zoom of size === "larger" ? [1, 1.2, 1.5] : [1, 1.5]) {
-        await setView(window, [1000, 800], 1);
-        await click("[data-top]", "Help");
-        await wait("document.querySelector('[role=menu]')");
-        await click("[role=menuitem]", "Quick Setup");
-        await wait("document.querySelector('dialog[open]')");
-        await click(
-          '[role=radiogroup][aria-label="Theme"] label',
-          theme === "light" ? "Light" : "Dark",
-        );
-        await clickVisible(
-          window,
-          `document.querySelector('input[value="${size}"]').closest("label")`,
-        );
-        await wait(`document.documentElement.dataset.textSize === "${size}"`);
+        await openSetup(theme, size);
         await setView(window, [960, 600], zoom);
         await frames({ js });
         await saveScreenshot(window, `appearance-${theme}-${zoom}${suffix}.webp`);
         assert.deepEqual(
           await js(`[...(${fit.dialog.toString()})(), ...(${fit.fixed.toString()})()]`),
           [],
-          `Quick Setup must show the agent and video choices before Done, ${theme}, ${zoom * 100}%`,
+          `Initial Setup must show the agent and video choices before confirmation, ${theme}, ${zoom * 100}%`,
         );
-        for (const group of ["Theme", "Text size"]) {
-          assert.equal(
-            await js(`(() => {
-          const row = document.querySelector('[role=radiogroup][aria-label="${group}"]');
-          return [...row.querySelectorAll('label')].every(label => {
-            const box = label.getBoundingClientRect();
-            const preview = label.querySelector('[aria-hidden=true]').getBoundingClientRect();
-            return preview.width > 0 && preview.height > 0 && box.top >= 0 && box.bottom <= innerHeight;
-          });
-        })()`),
-            true,
-            `${group} previews remain reachable`,
-          );
-        }
-        await click("dialog button", "Done");
+        assert.ok(
+          await js(`(() => {
+            const dialog = document.querySelector("dialog[open]");
+            const preview = dialog.querySelector("figure");
+            const controls = dialog.querySelectorAll('[role=switch], [role=combobox], [role=radiogroup] label');
+            return [preview, ...controls].every((item) => {
+              const box = item.getBoundingClientRect();
+              return box.width && box.height && box.top >= 0 && box.bottom <= innerHeight;
+            });
+          })()`),
+          "The preview and all setup choices remain in view",
+        );
+        await click("dialog button", "Finish setup");
         await wait("!document.querySelector('dialog')");
         await openSettings(window);
         await wait("document.querySelector('dialog[open]')");
@@ -122,13 +129,7 @@ module.exports.run = async ({ window }) => {
       }
     }
   }
-  await setView(window, [1000, 800], 1);
-  await click("[data-top]", "Help");
-  await wait("document.querySelector('[role=menu]')");
-  await click("[role=menuitem]", "Quick Setup");
-  await wait("document.querySelector('dialog[open]')");
-  await clickVisible(window, "document.querySelector('input[value=auto]').closest('label')");
-  await clickVisible(window, "document.querySelector('input[value=system]').closest('label')");
-  await click("dialog button", "Done");
+  await openSetup("auto", "system");
+  await click("dialog button", "Finish setup");
   await wait("!document.querySelector('dialog')");
 };

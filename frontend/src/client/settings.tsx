@@ -32,9 +32,9 @@ export interface SettingsApi extends SettingsState {
     id: string,
     validate: () => Promise<number | undefined>,
   ) => Promise<ErrorWire | null>;
-  /** Baseline for edits: confirmed values without Quick Setup previews; Device persistence is best effort. */
+  /** Baseline for edits: confirmed values without Initial Setup previews; Device persistence is best effort. */
   savedValues: SettingsState["values"];
-  /** Previews a Device choice without storing it; Quick Setup keeps it on refusal. */
+  /** Previews a Device choice without storing it; Initial Setup keeps it on refusal. */
   previewDevice: (key: SettingKey, value: DeviceValue) => void;
   /** Saves the server part atomically, then confirms Device changes with best-effort persistence; not atomic across scopes. */
   apply: (patch: SettingsPatch) => Promise<ErrorWire | null>;
@@ -218,7 +218,10 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     }
   }, []);
   const remote = settings.value ?? null;
-  const values = { ...DEFAULT_VALUES, ...remote?.values, ...device };
+  const baseline = { ...DEFAULT_VALUES, ...remote?.values };
+  // Match the desktop capture policy. A missing choice uses the default, a damaged one hides video.
+  if (recoveredDevice.includes("ui.agent_video")) baseline["ui.agent_video"] = false;
+  const values = { ...baseline, ...device };
   useAppearance(values["ui.theme"] as string, values["ui.text_size"] as string);
 
   if (deviceStore.problem())
@@ -258,7 +261,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       value={{
         revision: remote?.revision ?? 0,
         values,
-        savedValues: { ...DEFAULT_VALUES, ...remote?.values, ...savedDevice },
+        savedValues: { ...baseline, ...savedDevice },
         resolved: remote?.resolved,
         recovered: [...(remote?.recovered ?? []), ...recoveredDevice],
         recoveredShortcuts: remote?.recoveredShortcuts,
