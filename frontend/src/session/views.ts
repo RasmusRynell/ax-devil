@@ -54,6 +54,9 @@ export function shareView(previous: View, next: View): View {
 /** The most panes a window lays out; the backend refuses a view with more. */
 export const MAX_PANES = 8;
 
+/** Why another pane cannot open. */
+export const PANES_FULL = `Up to ${MAX_PANES} panes can be open`;
+
 /** What a seat may change in `scope`; `false` before the backend has said what the seat can do. */
 export function canDo(can: Can | null, scope: Scope): boolean {
   return scope === "app" || (can?.[scope] ?? false);

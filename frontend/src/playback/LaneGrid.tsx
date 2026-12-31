@@ -145,7 +145,7 @@ export function LaneGrid({
   const grouped =
     names &&
     only === null &&
-    ((shown.length === 2 && space >= 20) || (shown.length === 3 && space >= 30));
+    ((shown.length === 2 && space >= 24) || (shown.length === 3 && space >= 30));
   const caption = (index: number) => comparisons?.get(lanes[index].label) ?? lanes[index].label;
   // A plain video is already named by the pane. Its file name can differ from the workspace label.
   const alias =
@@ -339,7 +339,8 @@ export function LaneGrid({
         difference={current !== null && diff?.controls(current)?.active}
       >
         {current !== null && (
-          <div key={lanes[current].label} className="min-w-0">
+          // Beside picture names only the names give way; the buttons would spill onto their neighbors.
+          <div key={lanes[current].label} className={grouped ? "shrink-0" : "min-w-0"}>
             {controls(current)}
           </div>
         )}

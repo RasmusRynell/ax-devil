@@ -1,6 +1,6 @@
 import { reasonOf } from "../client/errors";
 import { useState } from "react";
-import { IconButton } from "../kit/IconButton";
+import { Button } from "../kit/Button";
 import { LoadingIndicator } from "../kit/LoadingIndicator";
 import type { PlaybackView } from "./view";
 
@@ -24,7 +24,9 @@ export function Status({
           <p className="m-0 text-small break-all text-video-muted">{view.failure.location}</p>
         )}
         {onDismiss && (
-          <IconButton icon="x" label="Dismiss" onClick={onDismiss} className="self-center" />
+          <span className="self-center">
+            <Button onClick={onDismiss}>Dismiss</Button>
+          </span>
         )}
       </div>
     );

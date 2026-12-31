@@ -56,7 +56,7 @@ const STATES: Record<
     problem: false,
   },
   Live: {
-    label: "● Live",
+    label: "Live",
     description: "Connected to the device.",
     tone: "success",
     problem: false,
@@ -74,7 +74,7 @@ const STATES: Record<
     problem: true,
   },
   Failed: {
-    label: "✕ Failed",
+    label: "Failed",
     description: "The connection failed and is not retried automatically.",
     tone: "danger",
     problem: true,
@@ -87,7 +87,7 @@ export const describe = (status: LiveFeedStatus): string => STATES[status.status
 /** The tone of a feed's tag: trouble is told apart, a feed that is up or on its way is not. */
 export const toneOf = (status: LiveFeedStatus): Tone => STATES[status.status].tone;
 
-/** A feed's short state text, with the attempt while it reconnects: `Reconnecting (2)`, `● Live`. */
+/** A feed's short state text, with the attempt while it reconnects: `Reconnecting (2)`, `Live`. */
 export function headline(status: LiveFeedStatus): string {
   const { label } = STATES[status.status];
   return status.status === "Reconnecting" ? `${label} (${status.attempt})` : label;
@@ -106,15 +106,13 @@ function because(status: LiveFeedStatus, alternatives?: string): string {
   return reasonText(status.reason);
 }
 
-/** The line a problem gets under the bar, `Video: Failed - Login rejected`; `null` for a feed that is not in trouble. */
+/** The line a problem gets above the bar, `Video: Login rejected`, whose tag already names the state; `null` for a feed that is not in trouble. */
 export function problemLine(
   feed: string,
   status: LiveFeedStatus,
   alternatives?: string,
 ): string | null {
-  return STATES[status.status].problem
-    ? `${feed}: ${headline(status)} - ${because(status, alternatives)}`
-    : null;
+  return STATES[status.status].problem ? `${feed}: ${because(status, alternatives)}` : null;
 }
 
 /** What the pane says until the first picture: the video's state, then why, such as `Connecting…`, `Waiting for the device to answer.`. */

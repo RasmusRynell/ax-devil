@@ -107,7 +107,8 @@ interface Props<S> {
   current: string | null;
   /** Whether Ctrl, Alt and Meta keys are the tree's (see `treeKey`). */
   chords: boolean;
-  /** Action lists open on the first click instead of selecting for a double click. */
+  /** Action lists open on the first click instead of selecting for a double click, and never fold, so they keep no
+   * chevron column. */
   singleClick?: boolean;
   onCurrent: (key: string) => void;
   /** The keyboard moved to a place in the rows, which may be outside them. */
@@ -235,7 +236,11 @@ export function TreeList<S>(props: Props<S>) {
           const { key, level, expanded, position, siblings, can } = placed;
           const shown = placed.look;
           const index = start + offset;
-          const columns = props.compact ? Number(expanded !== null || level === 1) : 2;
+          const columns = props.compact
+            ? Number(expanded !== null || level === 1)
+            : props.singleClick
+              ? 1
+              : 2;
           const isCurrent = index === at;
           const fold = () => onFold(placed, expanded === true);
           const chevron = expanded !== null && (
@@ -300,7 +305,9 @@ export function TreeList<S>(props: Props<S>) {
                     {chevron}
                   </span>
                 ) : (
-                  columns > 0 && <span aria-hidden className="size-icon shrink-0" />
+                  columns > (props.singleClick ? 1 : 0) && (
+                    <span aria-hidden className="size-icon shrink-0" />
+                  )
                 )}
                 {(!props.compact || shown.mark.className !== MARK_COLOR.muted) && (
                   <Icon name={shown.mark.icon} className={shown.mark.className} />

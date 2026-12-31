@@ -148,7 +148,7 @@ describe("opening", () => {
       true,
     );
     expect(commands().filter(({ type }) => type === "openViewer")).toHaveLength(8);
-    expect(screen.getByText("Cap at 8 panes")).toBeTruthy();
+    expect(screen.getByText("Up to 8 panes can be open")).toBeTruthy();
   });
 
   it("reopens the preview from the beginning for the same row or another entry", async () => {

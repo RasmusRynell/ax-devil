@@ -66,7 +66,7 @@ export function ShareControl({ onStartSharing }: { onStartSharing: () => void })
     { kind: "check", id: "share", label: "Share My Cursor" },
     { kind: "separator" },
     ...openInApp,
-    { kind: "action", id: "leave", label: owner ? "Stop sharing" : "Leave" },
+    { kind: "action", id: "leave", label: owner ? "Stop Sharing" : "Leave" },
   ];
   const checked = new Set([
     ...(cursorOptions.show ? ["show"] : []),

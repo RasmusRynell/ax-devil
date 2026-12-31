@@ -149,7 +149,7 @@ export function AddVideoDialog({
   };
   return (
     <Dialog
-      title={saveFavorite ? "Video favorite" : editing ? "Edit Video" : "Add Video"}
+      title={saveFavorite ? "Video Favorite" : editing ? "Edit Video" : "Add Video"}
       okLabel={saveFavorite ? "Save favorite" : editing ? "Save" : "Add"}
       onOk={ok}
       onCancel={() => {

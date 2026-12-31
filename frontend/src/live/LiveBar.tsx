@@ -106,7 +106,7 @@ export function LiveBar({
         <>
           {paused && (
             <Chip onCanvas tone="danger">
-              PAUSED
+              Paused
             </Chip>
           )}
           <FeedChip name="Video" status={video} />
@@ -116,8 +116,8 @@ export function LiveBar({
         </>
       }
       right={
-        <div className="flex max-w-full flex-wrap items-center justify-end gap-x-s">
-          {shown && (
+        shown && (
+          <div className="flex max-w-full flex-wrap items-center justify-end gap-x-s">
             <output
               aria-label="Video resolution"
               title="Decoded video resolution"
@@ -125,22 +125,22 @@ export function LiveBar({
             >
               {`${view.width}×${view.height}`}
             </output>
-          )}
-          <output
-            aria-label="Frame"
-            title="Live frame number"
-            className="border border-transparent px-xs text-right font-mono text-on-canvas tabular-nums"
-          >
-            {shown ? `#${shown.sequenceId}` : "…"}
-          </output>
-          <output
-            aria-label="Time"
-            style={{ "--chars": "15" } as CSSProperties}
-            className="chars-wide border border-transparent px-xs text-right font-mono text-on-canvas-muted tabular-nums"
-          >
-            {shown ? utcTime(shown.timestampUs) : "…"}
-          </output>
-        </div>
+            <output
+              aria-label="Frame"
+              title="Live frame number"
+              className="border border-transparent px-xs text-right font-mono text-on-canvas tabular-nums"
+            >
+              {`#${shown.sequenceId}`}
+            </output>
+            <output
+              aria-label="Time"
+              style={{ "--chars": "15" } as CSSProperties}
+              className="chars-wide border border-transparent px-xs text-right font-mono text-on-canvas-muted tabular-nums"
+            >
+              {utcTime(shown.timestampUs)}
+            </output>
+          </div>
+        )
       }
       tools={tools}
     />

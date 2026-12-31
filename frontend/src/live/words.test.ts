@@ -5,23 +5,21 @@ import { headline, needsRetry, placeholderLines, problemLine, utcTime } from "./
 it("shows feed failures, retry attempts and capture time in UTC", () => {
   const reconnecting = { status: "Reconnecting", attempt: 2, reason: "Unreachable" } as const;
   expect(headline(reconnecting)).toBe("Reconnecting (2)");
-  expect(problemLine("Video", reconnecting)).toBe("Video: Reconnecting (2) - Unreachable");
+  expect(problemLine("Video", reconnecting)).toBe("Video: Unreachable");
   expect(problemLine("Overlay", { status: "Failed", reason: "LoginRejected" })).toBe(
-    "Overlay: ✕ Failed - Login rejected",
+    "Overlay: Login rejected",
   );
   expect(problemLine("Overlay", { status: "Failed", reason: "SourceUnavailable" })).toBe(
-    "Overlay: ✕ Failed - Data source not available. Choose another in Edit.",
+    "Overlay: Data source not available. Choose another in Edit.",
   );
   expect(
     problemLine("Overlay", { status: "Failed", reason: "SourceUnavailable" }, "scene#2, tracks#2"),
   ).toBe(
-    "Overlay: ✕ Failed - Data source not available. Available sources: scene#2, tracks#2. Choose another in Edit.",
+    "Overlay: Data source not available. Available sources: scene#2, tracks#2. Choose another in Edit.",
   );
-  expect(problemLine("Video", { status: "Stalled", seconds: 5 })).toBe(
-    "Video: Stalled - No frames for 5 s",
-  );
+  expect(problemLine("Video", { status: "Stalled", seconds: 5 })).toBe("Video: No frames for 5 s");
   expect(problemLine("Video", { status: "Failed", reason: "NoCaptureTime" })).toBe(
-    "Video: ✕ Failed - No capture timestamps. Include onvifreplayext=1 in custom Axis stream URLs.",
+    "Video: No capture timestamps. Include onvifreplayext=1 in custom Axis stream URLs.",
   );
   expect(problemLine("Video", { status: "Connecting" })).toBeNull();
   // The empty pane says the same of the video, whether or not it is a problem.

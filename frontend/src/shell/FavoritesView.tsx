@@ -60,7 +60,6 @@ function place(row: Favorite, index: number, all: Favorite[]): Placed<Favorite> 
       dim: false,
       open: false,
       buttons: [
-        { id: "edit", icon: "sliders-horizontal", label: "Edit", plain: true, disabled: false },
         {
           id: "duplicate",
           icon: "copy",
@@ -77,6 +76,7 @@ function place(row: Favorite, index: number, all: Favorite[]): Placed<Favorite> 
           disabled: false,
           faint: true,
         },
+        { id: "edit", icon: "sliders-horizontal", label: "Edit", plain: true, disabled: false },
       ],
     },
   };

@@ -141,56 +141,58 @@ export function OverlayHeader({
         onContextMenu={() => selected !== null && onContextLane?.(selected)}
       >
         {choose ? (
-          <Popover
-            label={selected === null ? "Show overlays" : "Choose overlays"}
-            onCanvas={onCanvas}
-            className="justify-center px-s"
-            trigger={
-              <>
-                <Icon name="layers" />
-                {space >= 12 && label && <bdi className="max-w-nav truncate">{label}</bdi>}
-                {!grouped && shown.length > 1 && space >= 10 && <span>{shown.length}</span>}
-                {space >= 12 && <Icon name="chevron-down" />}
-              </>
-            }
-          >
-            {(close) => (
-              <div className="flex max-w-popover flex-col gap-xs">
-                {lanes.map((lane, index) => {
-                  const visible = shown.includes(index);
-                  const change = visible ? onHide : onShow;
-                  return (
-                    <div key={lane.label} className="flex items-center gap-s">
-                      {(onShow || onHide) && (
-                        <label className="flex size-row shrink-0 items-center justify-center">
-                          <input
-                            type="checkbox"
-                            className={CHECK}
-                            aria-label={`Show ${caption(index)}`}
-                            checked={visible}
-                            disabled={!change}
-                            onChange={() => change?.(lane.label)}
-                          />
-                        </label>
-                      )}
-                      <button
-                        type="button"
-                        disabled={!visible}
-                        aria-pressed={selected === index}
-                        className={`${QUIET} min-w-0 flex-1 justify-start text-left aria-pressed:bg-accent/15 aria-pressed:text-accent`}
-                        onClick={() => {
-                          onChoose(index);
-                          close();
-                        }}
-                      >
-                        <bdi className="wrap-anywhere">{caption(index)}</bdi>
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </Popover>
+          <div className={grouped ? "shrink-0" : "min-w-0"}>
+            <Popover
+              label={selected === null ? "Show overlays" : "Choose overlays"}
+              onCanvas={onCanvas}
+              className="justify-center px-s"
+              trigger={
+                <>
+                  <Icon name="layers" />
+                  {space >= 12 && label && <bdi className="max-w-nav truncate">{label}</bdi>}
+                  {!grouped && shown.length > 1 && space >= 10 && <span>{shown.length}</span>}
+                  {space >= 12 && <Icon name="chevron-down" />}
+                </>
+              }
+            >
+              {(close) => (
+                <div className="flex max-w-popover flex-col gap-xs">
+                  {lanes.map((lane, index) => {
+                    const visible = shown.includes(index);
+                    const change = visible ? onHide : onShow;
+                    return (
+                      <div key={lane.label} className="flex items-center gap-s">
+                        {(onShow || onHide) && (
+                          <label className="flex size-row shrink-0 items-center justify-center">
+                            <input
+                              type="checkbox"
+                              className={CHECK}
+                              aria-label={`Show ${caption(index)}`}
+                              checked={visible}
+                              disabled={!change}
+                              onChange={() => change?.(lane.label)}
+                            />
+                          </label>
+                        )}
+                        <button
+                          type="button"
+                          disabled={!visible}
+                          aria-pressed={selected === index}
+                          className={`${QUIET} min-w-0 flex-1 justify-start text-left aria-pressed:bg-accent/15 aria-pressed:text-accent`}
+                          onClick={() => {
+                            onChoose(index);
+                            close();
+                          }}
+                        >
+                          <bdi className="wrap-anywhere">{caption(index)}</bdi>
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </Popover>
+          </div>
         ) : (
           label &&
           active &&
