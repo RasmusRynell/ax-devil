@@ -356,20 +356,18 @@ async function exercise(window, other, call) {
   } finally {
     if (installed) await plugin("remove", { target: "derived-demo" });
   }
-  // Stop after arrival, while the user can still prevent the first click.
-  const stopOnArrival = async () => {
-    const cursor = `document.querySelector('[data-agent-cursor]')`;
-    await wait(`${cursor}.getAnimations().length > 0`);
-    const resting = await js(`(async () => {
-      await ${cursor}.getAnimations()[0]?.finished;
-      await new Promise(requestAnimationFrame);
+  // Stop after arrival. Reduced motion shows the caption without a flight.
+  const [resting] = await Promise.all([
+    js(`(async () => {
+      const paint = () => new Promise(requestAnimationFrame);
+      const caption = document.querySelector('[data-agent-text]');
+      while (!caption.textContent.startsWith("Forward 1 frame")) await paint();
+      await document.querySelector('[data-agent-cursor]').getAnimations()[0]?.finished;
+      await paint();
       const quiet = !document.querySelector('[data-agent-pulse]').getAnimations().length;
       ${stopButton}.click();
       return quiet;
-    })()`);
-    assert.ok(resting, "The pointer should arrive before the click begins");
-  };
-  await Promise.all([
+    })()`),
     steps(
       [
         { action: "activate", target: "Forward 1 frame" },
@@ -377,8 +375,8 @@ async function exercise(window, other, call) {
       ],
       /disconnected/,
     ),
-    stopOnArrival(),
   ]);
+  assert.ok(resting, "The pointer should arrive before the click begins");
   await wait(`${idle} && ${access}===false`);
   await call("capture_window", {}, /disconnected/);
   await call("connect", {}, /No available window/);
