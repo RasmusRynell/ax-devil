@@ -257,9 +257,7 @@ pub const TABLE: &[Setting] = &[
         key: "ui.agent_video",
         kind: Kind::Bool { default: true },
         label: "Include video in AI screenshots",
-        description: Some(
-            "Turn off to show video and thumbnails as black. Overlays and data stay visible.",
-        ),
+        description: Some("When off, video and thumbnails go black. Overlays and data remain."),
         page: Some("AI agent"),
         section: "This device",
         env: false,

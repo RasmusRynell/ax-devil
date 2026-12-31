@@ -159,9 +159,7 @@ export function QuickSetupDialog({
                       setDraft({ ...draft, [row.key]: checked });
                     }}
                   />
-                  <p className="m-0 text-small text-pretty text-muted short-dialog:leading-tight">
-                    {row.description}
-                  </p>
+                  <p className="m-0 text-small text-pretty text-muted">{row.description}</p>
                 </section>
               );
             }
@@ -185,9 +183,7 @@ export function QuickSetupDialog({
                       }}
                     />
                   </div>
-                  <p className="m-0 text-small text-pretty text-muted short-dialog:leading-tight">
-                    {row.description}
-                  </p>
+                  <p className="m-0 text-small text-pretty text-muted">{row.description}</p>
                 </section>
               );
             }

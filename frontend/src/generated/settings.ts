@@ -302,7 +302,7 @@ export const SETTINGS = [
       "default": true
     },
     "label": "Include video in AI screenshots",
-    "description": "Turn off to show video and thumbnails as black. Overlays and data stay visible.",
+    "description": "When off, video and thumbnails go black. Overlays and data remain.",
     "page": "AI agent",
     "section": "This device",
     "live": true,

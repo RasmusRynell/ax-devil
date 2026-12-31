@@ -155,9 +155,7 @@ export function SettingsDialog({
                       note={
                         <>
                           {row.kind.type === "bool" && row.description && (
-                            <p className="m-0 text-small text-muted short-dialog:leading-tight">
-                              {row.description}
-                            </p>
+                            <p className="m-0 text-small text-muted">{row.description}</p>
                           )}
                           {warning && <PlainTextNote id={note} reference={row.env} />}
                           {refusal?.location === row.key && <Refusal reason={reasonOf(refusal)} />}
