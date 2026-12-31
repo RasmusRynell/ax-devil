@@ -17,7 +17,7 @@ const {
 const { test, posixTest } = platformTests();
 const { passed } = require("./smoke-verdict.cjs");
 const { supervise } = require("./smoke-process.cjs");
-const { observe, spawnOwned } = require("./child.cjs");
+const { killWindowsTree, observe, spawnOwned } = require("./child.cjs");
 
 const bounded = (promise) =>
   Promise.race([
@@ -471,3 +471,54 @@ for (const mapping of ["4000000000", "missing", "invalid"])
       }
     },
   );
+
+void test("Windows tree kill tolerates exiting descendants and rejects unkillable ones", {}, () => {
+  const denied =
+    "ERROR: The process with PID 4368 (child process of PID 7920) could not be terminated.\r\nReason: Access is denied.\r\n";
+  const gone = 'ERROR: The process "7920" not found.\r\n';
+  const pause = () => {};
+
+  assert.equal(
+    killWindowsTree(7920, {
+      run: () => ({ status: 128, stderr: gone }),
+      alive: () => false,
+      pause,
+    }),
+    false,
+    "already-gone root returns false",
+  );
+
+  // A descendant mid-teardown answers Access is denied once, then disappears.
+  let checks = 0;
+  assert.equal(
+    killWindowsTree(7920, {
+      run: () => ({ status: 1, stderr: denied }),
+      alive: (pid) => (pid === 4368 ? ++checks < 2 : false),
+      pause,
+    }),
+    true,
+    "exiting descendant that disappears within the grace window succeeds",
+  );
+
+  // A genuinely unkillable process stays alive and must still fail loudly.
+  assert.throws(
+    () =>
+      killWindowsTree(7920, {
+        run: () => ({ status: 1, stderr: denied }),
+        alive: (pid) => pid === 4368,
+        pause,
+      }),
+    /taskkill failed:[\s\S]*Access is denied/,
+  );
+
+  // An empty or unrecognized stderr must never be mistaken for an already-gone process.
+  assert.throws(
+    () =>
+      killWindowsTree(7920, {
+        run: () => ({ status: 1, stderr: "" }),
+        alive: () => false,
+        pause,
+      }),
+    /taskkill failed:/,
+  );
+});
