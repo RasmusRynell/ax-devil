@@ -28,7 +28,6 @@ type Layout =
 
 const SEPARATOR = { kind: "separator" } as const;
 const action = (id: CommandId): Layout => ({ kind: "action", id });
-
 const check = (id: CommandId): Layout => ({ kind: "check", id });
 /** The viewer commands that switch something, which every menu shows with a tick while it is on. */
 export const VIEWER_CHECKS: ReadonlySet<CommandId> = new Set([
