@@ -143,7 +143,7 @@ module.exports.run = async ({ window }) =>
         await wait("document.querySelector('dialog[open] table')");
         assert.match(
           await js("document.querySelector('dialog[open]').textContent"),
-          /overlay sourceRTSP/,
+          /Overlay sourceRTSP/,
         );
         await shoot(`rows-live-information-${shown}-${zoom * 100}.webp`);
         await js(

@@ -312,7 +312,11 @@ export function TreeList<S>(props: Props<S>) {
                 {(!props.compact || shown.mark.className !== MARK_COLOR.muted) && (
                   <Icon name={shown.mark.icon} className={shown.mark.className} />
                 )}
-                {shown.tag && <Chip>{shown.tag}</Chip>}
+                {shown.tag && (
+                  <span className="flex shrink-0">
+                    <Chip>{shown.tag}</Chip>
+                  </span>
+                )}
                 <span
                   dir={shown.keepEnd ? "rtl" : undefined}
                   className={`${props.compact ? "min-w-0" : "min-w-title-least"} flex-auto truncate text-left`}

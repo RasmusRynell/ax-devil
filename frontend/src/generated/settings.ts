@@ -922,7 +922,7 @@ export const COMMANDS = [
   },
   {
     "id": "lane-fullscreen",
-    "label": "Toggle Lane Fullscreen",
+    "label": "Lane Fullscreen",
     "category": "View",
     "scope": "view",
     "key": "F",
@@ -958,7 +958,7 @@ export const COMMANDS = [
   },
   {
     "id": "media-tools",
-    "label": "Toggle Media Tools Panel",
+    "label": "Media Tools",
     "category": "View",
     "scope": "view",
     "key": "Ctrl+B",
@@ -1093,7 +1093,7 @@ export const COMMANDS = [
   },
   {
     "id": "info-overlay",
-    "label": "Toggle Info Overlay",
+    "label": "Info Overlay",
     "category": "View",
     "scope": "view",
     "key": "I",

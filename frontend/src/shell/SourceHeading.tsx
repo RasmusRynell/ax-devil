@@ -15,6 +15,7 @@ export function SourceHeading({
   label: string;
   count: string | number;
   note?: string;
+  /** A stream inside is live: a dot says so while the rows that show it are folded away. */
   lit?: boolean;
   expanded: boolean;
   onToggle: () => void;
@@ -30,11 +31,11 @@ export function SourceHeading({
         onClick={onToggle}
       >
         <span className="flex min-w-0 items-center gap-s">
-          <Icon
-            name={expanded ? "chevron-down" : "chevron-right"}
-            className={lit ? "text-kind-live" : "text-muted"}
-          />
+          <Icon name={expanded ? "chevron-down" : "chevron-right"} className="text-muted" />
           {label}
+          {lit && !expanded && (
+            <span aria-hidden className="size-s shrink-0 rounded-pill bg-kind-live" />
+          )}
         </span>
         <span className="ml-auto pr-xs text-small font-normal text-muted tabular-nums">
           {count}

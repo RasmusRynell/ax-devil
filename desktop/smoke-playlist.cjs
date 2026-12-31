@@ -82,7 +82,7 @@ module.exports.run = async ({ window }) => {
     if (resolver === "Folder Pair") {
       await fill("Videos", DATASET);
       await fill("Overlays", DATASET);
-      await choose(`${labelled("Decoder")}.control`, "MOT Annotations (MOT_FILE)");
+      await choose(`${labelled("Decoder")}.control`, "MOT Annotations");
       await wait(
         "/Image width/.test(document.querySelector('dialog[open]').innerText) && /Image height/.test(document.querySelector('dialog[open]').innerText)",
       );
@@ -92,7 +92,7 @@ module.exports.run = async ({ window }) => {
       );
       return;
     }
-    await fill("MOT Root", DATASET);
+    await fill("MOT root", DATASET);
     await clickButton("Scan");
     await wait("/MINI-01/.test(document.querySelector('dialog[open]').innerText)");
     await wait("/MINI-02/.test(document.querySelector('dialog[open]').innerText)");
@@ -117,7 +117,7 @@ module.exports.run = async ({ window }) => {
   await choose("document.querySelector('dialog[open] [role=combobox]')", "Folder Pair");
   await fill("Videos", DATASET);
   await fill("Overlays", DATASET);
-  await choose(`${labelled("Decoder")}.control`, "MOT Annotations (MOT_FILE)");
+  await choose(`${labelled("Decoder")}.control`, "MOT Annotations");
   await wait("/Image width/.test(document.querySelector('dialog[open]').innerText)");
   const populated = await dialogSize({ js });
   for (const source of ["MOT Challenge", "Select a source", "Folder Pair", "MOT Challenge"]) {

@@ -270,9 +270,7 @@ const CONTROLS: Record<FieldKind["kind"], Control> = {
       value={text(form, field)}
       options={[
         ["", "Select a decoder"],
-        ...form.decoders.map(
-          (decoder) => [decoder.handler, `${decoder.display_name} (${decoder.handler})`] as const,
-        ),
+        ...form.decoders.map((decoder) => [decoder.handler, decoder.display_name] as const),
       ]}
       onChange={(value) => form.set(field.key, value)}
     />

@@ -146,7 +146,7 @@ export function TransportBar({
             onKeyDown={BUTTON_KEYS}
             onKeyUp={BUTTON_KEYS}
             aria-description={tools.selected && !tools.open ? "Inspect selected object" : undefined}
-            className={`rounded-control aria-pressed:bg-canvas-hover @deck:w-auto @deck:gap-s @deck:px-s ${tools.selected && !tools.open ? "bg-canvas-accent/50" : ""}`}
+            className={`ml-auto rounded-control aria-pressed:bg-canvas-hover @deck:w-auto @deck:gap-s @deck:px-s ${tools.selected && !tools.open ? "bg-canvas-accent/50" : ""}`}
           />
         )}
       </div>

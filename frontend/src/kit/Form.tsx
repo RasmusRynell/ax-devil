@@ -14,12 +14,18 @@ const GRID =
  * A form of labelled rows. The labels sit in one column left of the controls; in a container too narrow for both,
  * each label sits over its control. Rows are `FormInput`, `FormPath`, `FormSelect`, `FormCombo`, `FormRow` around any
  * other control, `FormCheck`, with `FormSection` captions between them. Text boxes, drop-downs and paths fill the
- * control column; a segmented control keeps its own width at its left.
+ * control column; a segmented control keeps its own width at its left. `paged` is for a form that is one `FormStack`:
+ * it gives way to the flex column around it, and each page scrolls by itself.
  */
-export function Form({ children }: { children: ReactNode }) {
+export function Form({ paged = false, children }: { paged?: boolean; children: ReactNode }) {
   return (
-    <div className="@container min-w-0">
-      <div className={GRID}>{children}</div>
+    <div
+      data-paged={paged || undefined}
+      className={`group/form @container min-w-0 ${paged ? "flex min-h-0 flex-1 flex-col" : ""}`}
+    >
+      <div className={`${GRID} ${paged ? "min-h-0 flex-1 grid-rows-[minmax(0,1fr)]" : ""}`}>
+        {children}
+      </div>
     </div>
   );
 }
@@ -61,8 +67,8 @@ export function FormSection({
 /**
  * Pages of rows that share the form's columns, so their labels line up with the rows around them. Only the `current`
  * page shows, and the stack is as tall as its tallest page, so the form keeps its size from page to page. Put it in
- * a box that scrolls when the window cannot hold that height: the scrollbar then belongs to the box, not to a page.
- * With a `panelId` the pages are the panels of tabs: the current
+ * a box that scrolls when the window cannot hold that height, or in a `paged` form where each page scrolls, so a short
+ * page never scrolls into the room a taller one needs. With a `panelId` the pages are the panels of tabs: the current
  * one is the tab panel with that id.
  */
 export function FormStack({
@@ -75,7 +81,7 @@ export function FormStack({
   panelId?: string;
 }) {
   return (
-    <div className="col-span-full grid grid-cols-subgrid">
+    <div className="col-span-full grid min-h-0 grid-cols-subgrid grid-rows-[minmax(0,1fr)]">
       {Object.entries(pages).map(([name, rows]) => {
         const shown = name === current;
         return (
@@ -87,7 +93,7 @@ export function FormStack({
             inert={!shown}
             aria-hidden={shown ? undefined : true}
             // Positioned, so the hidden radios of a toggle further down stay in their page.
-            className={`relative col-span-full row-start-1 grid grid-cols-subgrid content-start gap-y-s ${shown ? "" : "invisible"}`}
+            className={`relative col-span-full row-start-1 grid grid-cols-subgrid content-start gap-y-s group-data-paged/form:overflow-y-auto group-data-paged/form:[scrollbar-gutter:stable] ${shown ? "" : "invisible"}`}
           >
             {rows}
           </div>

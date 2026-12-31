@@ -3,6 +3,7 @@ import { ask } from "../client/ask";
 import { writeNativeClipboard } from "../client/clipboard";
 import { Button } from "../kit/Button";
 import { Dialog } from "../kit/Dialog";
+import { Icon } from "../kit/Icon";
 
 /** An error nobody caught, as the dialog shows it. */
 interface Uncaught {
@@ -109,12 +110,15 @@ export function UncaughtErrors() {
         <p className="m-0">An unexpected error occurred:</p>
         <p className="m-0 font-semibold [overflow-wrap:anywhere]">{shown.summary}</p>
         <p className="m-0 text-muted">ax-devil will try to continue, but some features may fail.</p>
-        <details className="flex flex-col gap-m">
-          <summary className="cursor-pointer">Details</summary>
-          <pre className="m-0 max-h-[40vh] overflow-auto rounded-control border border-line p-m text-small whitespace-pre-wrap select-text [overflow-wrap:anywhere]">
+        <details className="group">
+          <summary className="flex min-h-row cursor-pointer list-none items-center gap-s rounded-control focus-ring-inset">
+            <Icon name="chevron-right" className="group-open:rotate-90" />
+            Details
+          </summary>
+          <pre className="m-0 mt-s max-h-[40vh] overflow-auto rounded-control border border-line p-m text-small whitespace-pre-wrap select-text [overflow-wrap:anywhere]">
             {shown.details}
           </pre>
-          <Button icon="copy" className="self-start" onClick={() => void copy(shown.details)}>
+          <Button icon="copy" className="mt-m" onClick={() => void copy(shown.details)}>
             Copy
           </Button>
         </details>

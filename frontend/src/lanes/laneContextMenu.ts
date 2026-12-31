@@ -1,4 +1,11 @@
-import { command, pluginEntries, scopeOf, type Scope, type Shortcuts } from "../client/commands";
+import {
+  command,
+  pluginEntries,
+  scopeOf,
+  VIEWER_CHECKS,
+  type Scope,
+  type Shortcuts,
+} from "../client/commands";
 import type { CommandInfo } from "../generated/api";
 import type { CommandId } from "../generated/settings";
 import type { MenuEntry } from "../kit/Menu";
@@ -60,7 +67,7 @@ export function laneContextEntries(
   const entries: MenuEntry[] = commands.map((id) => {
     const waits = id === "export-video" && cold;
     return {
-      kind: "action",
+      kind: VIEWER_CHECKS.has(id) ? "check" : "action",
       id,
       label: id === "export-video" ? "Export Video" : command(id).label,
       shortcut: shortcuts[id] ?? undefined,

@@ -402,17 +402,17 @@ async function fullscreen(window) {
     );
     for (const type of ["mouseMove", "mouseDown", "mouseUp"])
       window.webContents.sendInputEvent({ type, x, y, button: "right", clickCount: 1 });
-    await wait("document.querySelector('[role=menu] [role=menuitem]')");
+    await wait("document.querySelector('[role=menu] [role^=menuitem]')");
     const items = await js(
-      "[...document.querySelectorAll('[role=menu] [role=menuitem]')].map((item) => item.textContent)",
+      "[...document.querySelectorAll('[role=menu] [role^=menuitem]')].map((item) => item.textContent)",
     );
     const shortcuts = await js(
       `${ownerFetch}('/api/settings').then(r => r.json()).then(state => state.shortcuts)`,
     );
     const expected = [
       ["Export Video", "export-video"],
-      ["Toggle Media Tools Panel", "media-tools"],
-      ["Toggle Lane Fullscreen", "lane-fullscreen"],
+      ["Media Tools", "media-tools"],
+      ["Lane Fullscreen", "lane-fullscreen"],
       ["Add Bookmark", "add-bookmark"],
       ["Reset Zoom", "zoom-reset"],
     ].map(([label, id]) => `${label}${shortcuts[id] ? shortcutDisplay(shortcuts[id]).text : ""}`);

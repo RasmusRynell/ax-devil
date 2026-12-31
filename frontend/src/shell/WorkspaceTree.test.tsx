@@ -358,8 +358,8 @@ describe("items", () => {
     await renderTree(KINDS);
     const video = info(/^v\.mp4/);
     expect(video.getByText("seekable video")).toBeTruthy();
-    expect(video.getByRole("textbox", { name: "overlays" }).textContent).toBe("1");
-    expect(video.getByRole("textbox", { name: "handler type" }).textContent).toBe("MOT_FILE");
+    expect(video.getByRole("textbox", { name: "Overlays" }).textContent).toBe("1");
+    expect(video.getByRole("textbox", { name: "Decoder" }).textContent).toBe("MOT_FILE");
     const path = video.getByText("/data/v/v.mp4");
     path.focus();
     window.getSelection()?.removeAllRanges();

@@ -406,7 +406,7 @@ describe("stream menu", () => {
     ]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Information" }));
     const dialog = await screen.findByRole("dialog");
-    expect(dialog.textContent).toContain("device API protocol");
+    expect(dialog.textContent).toContain("Device API protocol");
     expect(dialog.textContent).toContain("HTTPS");
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     fireEvent.contextMenu(await screen.findByText("Video only"));

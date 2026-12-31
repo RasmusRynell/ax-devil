@@ -394,7 +394,7 @@ describe("split area", () => {
       within(information)
         .getAllByRole("row")
         .map((row) => row.textContent),
-    ).toContain("entries4");
+    ).toContain("Entries4");
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     fireEvent.contextMenu(pane("list").querySelector("[draggable]") as HTMLElement);
     fireEvent.click(screen.getByRole("menuitem", { name: "Remove" }));

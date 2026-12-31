@@ -20,7 +20,7 @@ import {
   useView,
 } from "../session/session";
 import { useSettings } from "../client/settings";
-import { NO_ACTIONS, ViewerActionsContext, type ViewerActions } from "../viewer/actions";
+import { checkedOf, NO_ACTIONS, ViewerActionsContext, type ViewerActions } from "../viewer/actions";
 import { PANES_FULL } from "../session/views";
 import { useFrontViewer, useViewers } from "../viewer/useViewers";
 import { SplitArea } from "./SplitArea";
@@ -323,6 +323,7 @@ function ShellBody({ version }: { version: string }) {
             checked={
               new Set([
                 ...checked,
+                ...checkedOf(viewerActions),
                 ...(fullscreen ? ["fullscreen"] : []),
                 ...(sidebar.open ? ["sidebar"] : []),
                 ...Object.entries(OVERLAY_CHECKS)

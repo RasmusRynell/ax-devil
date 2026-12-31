@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useState } from "react";
 import { useAccess } from "../client/access";
 import { reasonOf } from "../client/errors";
 import { SETTINGS } from "../generated/settings";
@@ -83,10 +83,10 @@ export function SettingsDialog({
   const panel = useId();
   const shortcuts = useId();
   // Every page shows from its top.
-  const scroller = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (scroller.current) scroller.current.scrollTop = 0;
-  }, [page]);
+    const shownPage = document.getElementById(panel);
+    if (shownPage) shownPage.scrollTop = 0;
+  }, [panel, page]);
   // Only a decoder of streaming, timestamped records can decode a live stream.
   const decoders = (useHandlers().handlers?.decoders ?? [])
     .filter((decoder) => decoder.live)
@@ -230,9 +230,8 @@ export function SettingsDialog({
                 orientation="vertical"
               />
             </div>
-            {/* Positioned, so the hidden radios of a toggle further down scroll with it instead of stretching the dialog. */}
-            <div ref={scroller} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto">
-              <Form>
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+              <Form paged>
                 <FormStack
                   current={page}
                   panelId={panel}

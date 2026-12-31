@@ -130,7 +130,7 @@ impl Overlay {
         let decoder = handlers.decoder(id).ok_or_else(|| {
             UserError::new(
                 ErrorCode::UnknownHandler,
-                format!("Unknown live overlay handler type: {id}"),
+                format!("Unknown live decoder: {id}"),
             )
         })?;
         let values = decoder.spec().options.validate(&Settings::new())?;

@@ -320,7 +320,7 @@ describe("resolver form", () => {
     expect((screen.getByLabelText("Format") as HTMLInputElement).value).toBe("Select a decoder");
     expect(screen.queryByLabelText("Image width")).toBeNull();
     expect(settings()).toBeNull();
-    pickOption(screen.getByLabelText("Format"), "MOT Annotations (MOT_FILE)");
+    pickOption(screen.getByLabelText("Format"), "MOT Annotations");
     const width = screen.getByLabelText("Image width") as HTMLInputElement;
     expect(width.value).toBe("1920");
     expect((screen.getByLabelText("Scale") as HTMLInputElement).value).toBe("1");
@@ -341,7 +341,7 @@ describe("resolver form", () => {
   it("scans with the values resolution would use: defaults, integers and decoder option maps", () => {
     const scans = stubScans();
     render(<Harness resolver={DEPTH} />);
-    pickOption(screen.getByLabelText("Format"), "MOT Annotations (MOT_FILE)");
+    pickOption(screen.getByLabelText("Format"), "MOT Annotations");
     expect(screen.getByRole("button", { name: "Scan" })).toHaveProperty("disabled", false);
     fireEvent.change(screen.getByLabelText("Image width"), { target: { value: "640" } });
     scan();
@@ -369,7 +369,7 @@ describe("resolver form", () => {
     expect(scans).toHaveLength(0);
     // A folder is sent without the spaces around it.
     fireEvent.change(screen.getByLabelText("Videos"), { target: { value: " /v " } });
-    pickOption(screen.getByLabelText("Format"), "MOT Annotations (MOT_FILE)");
+    pickOption(screen.getByLabelText("Format"), "MOT Annotations");
     expect(scans).toHaveLength(0);
     expect(screen.queryByRole("status")).toBeNull();
     expect(settings()).toEqual({ videos: "/v", format: "MOT_FILE" });
@@ -392,7 +392,7 @@ describe("resolver form", () => {
     await respond(scans, 2, "a", "b");
     expect(screen.getByRole("status").textContent).toBe("Found 2 of 2.");
     pickOption(screen.getByLabelText("Format"), "Select a decoder");
-    pickOption(screen.getByLabelText("Format"), "MOT Annotations (MOT_FILE)");
+    pickOption(screen.getByLabelText("Format"), "MOT Annotations");
     expect(screen.getByRole("status").textContent).toBe("Found 2 of 2.");
     expect(settings()).toEqual({ videos: "/v", format: "MOT_FILE" });
     expect(screen.getByRole("button", { name: "After" })).toHaveProperty("disabled", true);

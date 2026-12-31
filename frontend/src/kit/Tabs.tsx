@@ -124,7 +124,7 @@ export function Tabs<T extends string>({
             onKeyDown(event, at);
           }}
           onKeyUp={keys}
-          className={`${QUIET} ${scrolls ? "shrink-0 whitespace-nowrap" : "-mb-hairline"} ${column ? "@pages:-ml-hairline @pages:border-b-0 @pages:border-l-edge" : ""} relative border-b-edge border-transparent focus-ring-inset aria-selected:border-accent aria-selected:bg-hover/60 aria-selected:font-medium`}
+          className={`${QUIET} ${scrolls ? "shrink-0 whitespace-nowrap" : "-mb-hairline"} ${column ? "@pages:-ml-hairline @pages:border-b-0 @pages:border-l-edge" : ""} relative border-b-edge border-transparent focus-ring-inset aria-selected:border-accent aria-selected:bg-accent/15 aria-selected:font-medium`}
         >
           {name}
           {active[name] && (
