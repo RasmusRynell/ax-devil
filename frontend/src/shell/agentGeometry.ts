@@ -1,4 +1,18 @@
 import type { AgentRegion } from "../client/windowBridge";
+import { intersection } from "../playback/viewport";
+
+/** Match the frame anchor to the cell that clips it in this viewer. */
+export function pictureCell(node: Element) {
+  const lane = node.getAttribute("data-cursor-id")?.match(/^frame:.*:(\d+)$/)?.[1];
+  if (lane === undefined) return;
+  return node.closest("[data-lane-width]")?.querySelector<HTMLElement>(`[data-lane="${lane}"]`);
+}
+
+/** Whole pictures and highlight rings stay inside their lane, even when zoomed. */
+export function clipToCell(node: Element, box: DOMRect) {
+  const cell = pictureCell(node)?.getBoundingClientRect();
+  return cell ? DOMRect.fromRect(intersection(box, cell) ?? {}) : box;
+}
 
 /** A target or a normalized region of a picture, in viewport pixels. */
 export function rectOf(node: Element, region?: AgentRegion) {
@@ -29,7 +43,8 @@ export function visible(node: Element, region?: AgentRegion) {
     !node.checkVisibility({ opacityProperty: true, visibilityProperty: true })
   )
     return false;
-  const r = rectOf(node, region);
+  // Regions are relative to the full picture. Never move a hidden click into the visible crop.
+  const r = region ? rectOf(node, region) : clipToCell(node, node.getBoundingClientRect());
   if (r.width < 2 || r.height < 2) return false;
   const { clientX: x, clientY: y } = pointIn(r, region);
   let hit = document.elementFromPoint(x, y);

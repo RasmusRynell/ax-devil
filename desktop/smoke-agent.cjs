@@ -5,6 +5,7 @@ const {
   once,
   checkReview,
   checkPictures,
+  checkCroppedPicture,
   checkPermissions,
 } = require("./agent-smoke-kit.cjs");
 const path = require("node:path");
@@ -146,6 +147,7 @@ async function exercise(window, other, call) {
   );
   await goToFrame(window, 3);
   await checkCapture(window, call);
+  await checkCroppedPicture(window, call, step);
   await call("start", { target: "Missing panel" });
   await step("activate", { target: "Forward 1 frame" }, /First click failed/);
   assert.equal(await js(SHOWN), 3);

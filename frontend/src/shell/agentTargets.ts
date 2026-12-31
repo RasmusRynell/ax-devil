@@ -1,4 +1,4 @@
-import { rectOf, pointIn, visible, resizing } from "./agentGeometry";
+import { clipToCell, pictureCell, rectOf, pointIn, visible, resizing } from "./agentGeometry";
 import { pictureDetails, recordingDetails } from "../playback/frameReview";
 import { reviewFrames } from "./agentReview";
 import {
@@ -98,15 +98,12 @@ function boundsOf(node: Target) {
 function pictureOf(node: Target) {
   if (!node.matches(PICTURE)) return;
   const pane = surrounding(node, "[data-chrome-idle]");
-  const index = node.dataset.cursorId?.match(/:(\d+)$/)?.[1];
+  const cell = pictureCell(node) ?? surrounding(node, "[data-lane-label]");
   const shown = pane?.querySelector<HTMLElement>('[data-cursor-id="transport:seek"]')?.dataset
     .shownFrame;
   return {
     frame: shown === undefined ? undefined : Number(shown),
-    lane:
-      index === undefined
-        ? surrounding(node, "[data-lane-label]")?.dataset.laneLabel
-        : pane?.querySelector<HTMLElement>(`[data-lane="${index}"]`)?.dataset.laneLabel,
+    lane: cell?.dataset.laneLabel,
   };
 }
 
@@ -162,7 +159,7 @@ function describe(node: Target, plugin: string | undefined, scroll: boolean) {
   };
 }
 
-function snapshot(wanted?: Command) {
+function snapshot(wanted?: Command, region?: AgentRegion) {
   const targets = new Map<Target, ReturnType<typeof describe>>();
   const context: string[] = [];
   const dialog = [...document.querySelectorAll<HTMLDialogElement>("dialog[open]")].at(-1);
@@ -203,7 +200,7 @@ function snapshot(wanted?: Command) {
         node.scrollHeight > node.clientHeight + 1 &&
         /^(auto|scroll)$/.test(getComputedStyle(node).overflowY);
       const heading = !wanted && node.matches("h1,h2,h3,[role=status],[role=alert],output");
-      if ((!simple && !scroll && !heading) || !visible(node)) continue;
+      if ((!simple && !scroll && !heading) || !visible(node, region)) continue;
       if (heading && context.length < 24) {
         const label = compact(textOf(node));
         if (label) context.push(label);
@@ -305,21 +302,21 @@ export function windowActions(pointer: ReturnType<typeof agentPointer>, signal: 
       viewport: { width: innerWidth, height: innerHeight },
     };
   }
-  async function resolve(step: Command | LocatedStep) {
+  async function resolve(step: Command | LocatedStep, region?: AgentRegion) {
     if ("locate" in step) {
       const node = step.locate();
       if (!node || surrounding(node, PRIVATE) || surrounding(node, "[data-plugin-contribution]"))
         return changed;
       node.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
-      return visible(node) ? reference(node, describe(node, undefined, false)) : changed;
+      return visible(node, region) ? reference(node, describe(node, undefined, false)) : changed;
     }
     if (step.ref !== undefined) {
       const ref = refs.get(step.ref);
-      return ref && matches(ref.info, step) && live(ref) ? ref : changed;
+      return ref && matches(ref.info, step) && live(ref, region) ? ref : changed;
     }
     // A plugin or Inspect can populate the new panel asynchronously. A known,
     // unique name proceeds immediately. Never retry a stale ref or a click.
-    const find = () => [...snapshot(step).targets];
+    const find = () => [...snapshot(step, region).targets];
     let found = find();
     while (!found.length && performance.now() < readyUntil) {
       await nextPaint();
@@ -348,11 +345,10 @@ export function windowActions(pointer: ReturnType<typeof agentPointer>, signal: 
     const region =
       step.action === "activate" || step.action === "highlight" ? step.region : undefined;
     if (region && !(await picturesReady())) return changed;
-    const ref = await resolve(step);
+    const ref = await resolve(step, region);
     if ("error" in ref) return ref;
     const { node, info } = ref;
-    if (region && (!info.bounds || !visible(node, region)))
-      return { error: "Picture region unavailable." };
+    if (region && !info.bounds) return { error: "Picture region unavailable." };
     if (step.action !== "highlight" && info.pointOnly)
       return { error: "This control can only be highlighted." };
     if (step.action !== "highlight" && disabled(node)) return { error: "Control disabled." };
@@ -371,7 +367,10 @@ export function windowActions(pointer: ReturnType<typeof agentPointer>, signal: 
       (!/^\d+$/.test(step.value.trim()) || Number(step.value) > Number(timeline.max))
     )
       return { error: `Choose a frame from 0 to ${timeline.max}.` };
-    const rect = () => rectOf(node, region);
+    const rect = () => {
+      const box = rectOf(node, region);
+      return step.action === "highlight" ? clipToCell(node, box) : box;
+    };
     const point = (r: DOMRect) =>
       step.action === "highlight"
         ? {

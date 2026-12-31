@@ -22,9 +22,8 @@ Use the local desktop's MCP configuration with a chat that supports stdio server
 provides its own instructions. Copy the configuration again if you move the app. Both programs
 must run as the same user with the same state folder.
 
-For chats with terminal access, `ax-devil mcp --help` shows how to guide the window without server
-setup. The installed CLI prints its offline [agent skill](../.agents/skills/ax-devil/SKILL.md)
-with `ax-devil skill` or installs it in your chat's skills folder with `ax-devil skill --install <SKILLS_DIR>`.
+Chats with terminal access can also use the bundled [agent skill](../.agents/skills/ax-devil/SKILL.md)
+to guide the window without configuring an MCP server.
 
 Quick Setup asks once per device. With access on, chats under your account can operate the window
 and its plugins without a separate prompt. They can select a window by title and focus. Closing or

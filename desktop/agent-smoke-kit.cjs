@@ -140,6 +140,40 @@ async function checkReview(window, call) {
   assert.equal(await js(`${rows}.length`), 73);
 }
 
+// Zoom around the right edge until the second picture's center is behind its neighbor.
+async function checkCroppedPicture(window, call, step) {
+  const { js, wait } = page(window);
+  const pictures = async () => (await call("observe", { view: "objects" })).controls;
+  const [, right] = await pictures();
+  const { x, y, width, height } = right.bounds;
+  const clientX = x + width * 0.85;
+  const clientY = y + height / 2;
+  const at = `document.elementFromPoint(${clientX}, ${clientY})`;
+  const box = `${at}.getBoundingClientRect()`;
+  await js(`(() => {
+    const picture = ${at};
+    for (let i = 0; i < 9; i++) picture.dispatchEvent(new WheelEvent("wheel", {
+      bubbles: true, deltaY: -100, clientX: ${clientX}, clientY: ${clientY}
+    }));
+  })()`);
+  await wait(`${box}.width > ${width * 3}`);
+  const zoomed = (await pictures()).find((p) => p.lane === right.lane);
+  assert.ok(zoomed, "A partially visible picture must stay in the observation");
+  assert.ok(zoomed.bounds.x + zoomed.bounds.width / 2 < x);
+  const region = { x: 0.8, y: 0.45, width: 0.1, height: 0.1 };
+  await step("highlight", { lane: right.lane, frame: right.frame, region });
+  await wait(
+    `document.querySelector('[data-agent-ring]:not([hidden])')?.getBoundingClientRect().left > ${x}`,
+  );
+  await step(
+    "activate",
+    { ref: zoomed.ref, region: { ...region, x: 0.45 } },
+    /changed|unavailable/,
+  );
+  await js(`${at}.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))`);
+  await wait(`Math.abs(${box}.width - ${width}) < 2`);
+}
+
 function checkPictures(image, width, lanes, shared) {
   const scale = image.getSize().width / width;
   for (const { bounds, lane } of lanes) {
@@ -173,4 +207,11 @@ async function checkPermissions(call) {
   }
 }
 
-module.exports = { withChat, once, checkReview, checkPictures, checkPermissions };
+module.exports = {
+  withChat,
+  once,
+  checkReview,
+  checkPictures,
+  checkCroppedPicture,
+  checkPermissions,
+};
