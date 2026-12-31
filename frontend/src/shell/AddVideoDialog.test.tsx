@@ -70,7 +70,7 @@ const open = async () => {
 const overlays = () => screen.findAllByLabelText("Overlay path");
 const overlay = async (path: string, at = 0) =>
   fireEvent.change((await overlays())[at], { target: { value: path } });
-const handlerAt = (at = 0) => screen.getAllByLabelText("Data handler")[at] as HTMLInputElement;
+const handlerAt = (at = 0) => screen.getAllByLabelText("Decoder")[at] as HTMLInputElement;
 const add = () => screen.getByRole("button", { name: "Add" });
 /** Waits for the backend to answer about the files typed, which Add waits for too. */
 const answered = () => waitFor(() => expect(waits(add())).toBe(false));

@@ -44,8 +44,8 @@ describe("menu bar", () => {
     await renderShell({ shortcuts: { settings: "Ctrl+J" } });
     expect(screen.getByRole("button", { name: "Settings" }).title).toBe("Settings (Ctrl+J)");
     fireEvent.click(screen.getByRole("menuitem", { name: "Plugins" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Manage plugins" }));
-    expect(screen.getByRole("dialog", { name: "Manage plugins" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Manage Plugins" }));
+    expect(screen.getByRole("dialog", { name: "Manage Plugins" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Sources", pressed: true })).toBeTruthy();
     // Selecting a command does not trap focus on the menu bar button (where Space would reopen the menu).
     expect(document.activeElement).not.toBe(screen.getByRole("menuitem", { name: "Plugins" }));
@@ -306,10 +306,10 @@ describe("viewer shortcuts", () => {
     );
     await openViewer();
     fireEvent.keyDown(document.body, { key: "Enter" });
-    expect(screen.queryByRole("dialog", { name: "Open workspace" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Open Workspace" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Close this pane" }));
     fireEvent.keyDown(document.body, { key: "Enter" });
-    expect(await screen.findByRole("dialog", { name: "Open workspace" })).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: "Open Workspace" })).toBeTruthy();
   });
 
   it("do nothing, and leave the key alone, while no viewer is open", async () => {

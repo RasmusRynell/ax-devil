@@ -196,7 +196,7 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
                       : serverText);
                   return (
                     <li key={id} className="flex flex-col border-b border-line">
-                      <div className="flex min-h-row items-center gap-m">
+                      <div className="group/shortcut flex min-h-row items-center gap-m">
                         <span className="min-w-0 flex-1">{label}</span>
                         <button
                           type="button"
@@ -231,14 +231,14 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
                           label={`Reset ${label}`}
                           disabled={draft[id] === standard && !repair.repairable.has(id)}
                           onClick={() => assign(id, standard, true)}
-                          className="rounded-control"
+                          className="rounded-control disabled:opacity-0"
                         />
                         <IconButton
                           icon="x"
                           label={`Clear ${label}`}
                           disabled={draft[id] === null && !repair.repairable.has(id)}
                           onClick={() => assign(id, null)}
-                          className="rounded-control"
+                          className="rounded-control opacity-0 group-hover/shortcut:opacity-100 group-focus-within/shortcut:opacity-100 disabled:opacity-0! [@media(hover:none)]:opacity-100"
                         />
                       </div>
                       {text && (

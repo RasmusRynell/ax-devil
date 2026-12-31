@@ -387,7 +387,7 @@ export function SessionsView() {
                             className="flex min-h-row flex-wrap items-center gap-s py-xs"
                           >
                             <span className="min-w-title-least flex-auto truncate" title={name}>
-                              {name}
+                              {other.id.slice(0, SHORT_ID)}
                             </span>
                             <span
                               className="flex items-center gap-s text-muted"

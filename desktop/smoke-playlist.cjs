@@ -244,12 +244,12 @@ module.exports.run = async ({ window }) => {
   const cell = (name) => `document.querySelector('[data-lane][aria-label="${name}"]')`;
   await js(`${button("Hide DPM")}.click()`);
   await wait(`!${cell("DPM")}`);
-  await context(`${button("GT: settings")}.closest('[data-lane-header]')`, "Show only this lane");
+  await context(`${button("GT: settings")}.closest('[data-lane-header]')`, "Show Only This Lane");
   for (const theme of ["light", "dark"]) {
     await setTheme(theme);
     await shoot(`lane-menu-${theme}.webp`);
   }
-  await js(`${menuItem("Show only this lane")}.click()`);
+  await js(`${menuItem("Show Only This Lane")}.click()`);
   await wait(`!!${button("Unhide DPM")} && !!${button("Unhide FRCNN")} && !${cell("FRCNN")}`);
   await shoot("lane-only-dark.webp");
   await js(`${button("Unhide DPM")}.click()`);
@@ -258,7 +258,7 @@ module.exports.run = async ({ window }) => {
     await setView(window, zoom === 1 ? [1100, 720] : [1800, 1200], zoom);
     await kit.moveTo(window, 8, 8);
     await setTheme(theme);
-    await context(`${button("Hide GT")}.closest('[role=treeitem]')`, "Restore previous lanes");
+    await context(`${button("Hide GT")}.closest('[role=treeitem]')`, "Restore Previous Lanes");
     assert.deepEqual(await js(`(${fit.panel.toString()})('[role=menu]')`), []);
     await shoot(`lane-compare-${theme}-${zoom}.webp`);
     await js(
@@ -267,8 +267,8 @@ module.exports.run = async ({ window }) => {
     await wait("!document.querySelector('[role=menu]')");
   }
   await setView(window, [1100, 720], 1);
-  await context(`${button("Hide GT")}.closest('[role=treeitem]')`, "Restore previous lanes");
-  await js(`${menuItem("Restore previous lanes")}.click()`);
+  await context(`${button("Hide GT")}.closest('[role=treeitem]')`, "Restore Previous Lanes");
+  await js(`${menuItem("Restore Previous Lanes")}.click()`);
   await wait(`!${cell("DPM")} && !${button("Unhide DPM")} && !!${cell("FRCNN")}`);
   await kit.toggleHiddenItems(window);
   await wait(`!!${button("Unhide DPM")}`);
@@ -281,14 +281,14 @@ module.exports.run = async ({ window }) => {
   await js("document.querySelector('header [aria-label=Sidebar]').click()");
   // MINI-01's selected detectors are absent from MINI-02. Its usual DET lane stays on screen.
   const entryMenu = `document.querySelector('[aria-label^="Entry: "]')`;
-  const keep = `[...document.querySelectorAll('[role=menuitemcheckbox]')].find((b) => b.textContent === 'Keep lane selection')`;
+  const keep = `[...document.querySelectorAll('[role=menuitemcheckbox]')].find((b) => b.textContent === 'Keep Lane Selection')`;
   await js(`${entryMenu}.click()`);
   await wait(`!!${keep}`);
   await js(`${keep}.click()`);
   // Hide now edits the temporary selection, not the workspace comparison.
   await js(`${button("Select GT")}.click()`);
   await context(`${button("GT: settings")}.closest('[data-lane-header]')`, "Hide");
-  assert.equal(await js(`!!${menuItem("Show only this lane")}`), false);
+  assert.equal(await js(`!!${menuItem("Show Only This Lane")}`), false);
   await js(`${menuItem("Hide")}.click()`);
   await wait(`!${cell("GT")}`);
   await js("document.querySelector('[aria-label=\"Previous entry\"]').click()");

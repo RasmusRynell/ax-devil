@@ -1,4 +1,4 @@
-// The smoke test's tree-row scenario: a lane hidden itself offers Unhide and open and says why Open is off, and a live
+// The smoke test's tree-row scenario: a lane hidden itself offers Unhide and Open and says why Open is off, and a live
 // item's row carries the mark of its stream. Screenshots in both themes. The live stream points at this machine's
 // own loopback, so nothing leaves it.
 const assert = require("node:assert/strict");
@@ -61,7 +61,7 @@ module.exports.run = async ({ window }) =>
         const inside = items.slice(from, rest < 0 ? undefined : from + 1 + rest);
         inside.find((r) => r.getAttribute('aria-expanded') === 'false')?.querySelector('span[aria-hidden]').click();
       })()`);
-    // A lane hidden itself: Open is off with its reason, and Unhide and open follows Open to the Side.
+    // A lane hidden itself: Open is off with its reason, and Unhide and Open follows Open to the Side.
     await wait(`!!${button("Hide DPM")}`);
     await js(`${button("Hide DPM")}.click()`);
     await wait(`!${row("DPM")}`);
@@ -77,10 +77,10 @@ module.exports.run = async ({ window }) =>
         [
           ["Open", true],
           ["Open to the Side", true],
-          ["Unhide and open", false],
+          ["Unhide and Open", false],
           ["Information", false],
-          ["Copy path", false],
-          ["Show only this lane", false],
+          ["Copy Path", false],
+          ["Show Only This Lane", false],
           ["Unhide", false],
         ],
       );
@@ -110,7 +110,7 @@ module.exports.run = async ({ window }) =>
       "RTSP Embedded",
     );
     // The initial shared handler arrives even when its discovery finishes after the mode edit.
-    const handler = `document.getElementById([...document.querySelectorAll('dialog[open] label')].find(l => l.textContent === 'Data handler').htmlFor)`;
+    const handler = `document.getElementById([...document.querySelectorAll('dialog[open] label')].find(l => l.textContent === 'Decoder').htmlFor)`;
     await wait(`${handler}?.value === 'ADF v1 Frame'`);
     const add =
       "[...document.querySelectorAll('dialog[open] button')].find((b) => b.textContent === 'Add')";
@@ -135,7 +135,7 @@ module.exports.run = async ({ window }) =>
           await js(
             "[...document.querySelectorAll('[role=menu] [role=menuitem]')].map((m) => m.textContent)",
           ),
-          ["Stop stream", "Information", "Edit", "Remove", "Copy address"],
+          ["Stop Stream", "Information", "Edit", "Remove", "Copy Address"],
         );
         await js(
           "[...document.querySelectorAll('[role=menu] [role=menuitem]')].find((item) => item.textContent === 'Information').click()",

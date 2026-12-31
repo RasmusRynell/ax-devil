@@ -168,7 +168,6 @@ export function AddVideoDialog({
               label="Video path"
               what="video file"
               value={path}
-              placeholder="Required"
               required
               error={videoProblem ?? (tried && !path.trim() ? "Required" : undefined)}
               browse={pick && (() => void choose(VIDEO, (chosen) => setPath(chosen)))}

@@ -113,21 +113,21 @@ describe("lane menu", () => {
         "fetch",
         vi.fn(async () => Response.json({ revision: 2, document: "{}" })),
       );
-      fireEvent.click(screen.getByRole("button", { name: "Use as default" }));
+      fireEvent.click(screen.getByRole("button", { name: "Make default" }));
       await screen.findByRole("alert");
       expect(save).not.toHaveBeenCalled();
       vi.stubGlobal(
         "fetch",
         vi.fn(async () => Response.json({ revision: 1, document: catalogDocument })),
       );
-      fireEvent.click(screen.getByRole("button", { name: "Use as default" }));
+      fireEvent.click(screen.getByRole("button", { name: "Make default" }));
       await waitFor(() => expect(save).toHaveBeenCalled());
       expect(save).toHaveBeenCalledWith({
         catalogRevision: 1,
         set: { "overlays.default_catalog": "built-in:tracking" },
       });
       show({ catalogProblem: "/layers: unknown" });
-      const use = screen.getByRole("button", { name: "Use as default" }) as HTMLButtonElement;
+      const use = screen.getByRole("button", { name: "Make default" }) as HTMLButtonElement;
       expect(use.disabled).toBe(true);
       // Still loading: the lane draws a fallback, which is not what would be saved.
       show({ catalogRevision: undefined });
@@ -140,7 +140,7 @@ describe("lane menu", () => {
         params: {},
         reason: "no room",
       }));
-      fireEvent.click(screen.getByRole("button", { name: "Use as default" }));
+      fireEvent.click(screen.getByRole("button", { name: "Make default" }));
       await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("no room"));
     });
 
@@ -187,13 +187,13 @@ describe("lane menu", () => {
     expect(onApplyAll).not.toHaveBeenCalled();
   });
 
-  it("offers neither Apply to all nor Use as default once the listing says the catalog is gone or failing, though the lane still has its compiled revision", () => {
+  it("offers neither Apply to all nor Make default once the listing says the catalog is gone or failing, though the lane still has its compiled revision", () => {
     const lane = { settings: { ...LANE_SETTINGS, catalog: "built-in:tracking" } };
     const others = CATALOGS.filter((entry) => entry.id !== "built-in:tracking");
     const failing = { id: "built-in:tracking", name: "Tracking", description: "", problem: "x" };
     for (const catalogs of [others, [...others, failing]]) {
       setup(lane, READY, undefined, null, { catalogs });
-      for (const name of ["Apply to all lanes", "Use as default"])
+      for (const name of ["Apply to all lanes", "Make default"])
         expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(true);
       cleanup();
     }

@@ -13,7 +13,7 @@ describe("lane context menu", () => {
     expect(offersHide(false)).toBe(false);
   });
 
-  it("offers Export video only once the clicked lane's render catalog has loaded", () => {
+  it("offers Export Video only once the clicked lane's render catalog has loaded", () => {
     const exportEntry = (cold: boolean) =>
       laneContextEntries(LANE_COMMANDS, ALLOWED, {}, false, cold).find(
         (entry) => entry.kind === "action" && entry.id === "export-video",

@@ -207,7 +207,7 @@ export function PlaylistViewer({ item, viewer, content }: ViewerProps<"Playlist"
                         {
                           kind: "check",
                           id: "keep",
-                          label: "Keep lane selection",
+                          label: "Keep Lane Selection",
                           disabled: !canChoose || (!kept && !visible.length),
                           tip: "Use these lanes across this playlist without changing saved choices",
                         },

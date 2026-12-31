@@ -485,7 +485,7 @@ export function InspectorLines({
                   {
                     kind: "action" as const,
                     id: "copy-path",
-                    label: `Copy path (${longPath[1]} bytes)`,
+                    label: `Copy Path (${longPath[1]} bytes)`,
                   },
                 ]
               : []),

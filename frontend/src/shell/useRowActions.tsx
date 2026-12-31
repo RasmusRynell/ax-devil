@@ -44,7 +44,7 @@ export type RowActions = {
 };
 
 /**
- * The actions of a workspace row: open, Hide and Unhide, Information, Export video, Edit and Remove, and the menu that
+ * The actions of a workspace row: open, Hide and Unhide, Information, Export Video, Edit and Remove, and the menu that
  * offers them. Each decides by the same rules (`rowMenu`, `canEdit`, `isHiddenLane`), whichever surface asks. The tree
  * reads the one `problem` the hook keeps for it; a surface that owns its failure passes `say` with the action, and the
  * hook keeps nothing for it.
@@ -89,7 +89,7 @@ export function useRowActions(): RowActions {
       fail(say),
     );
   };
-  // A row that cannot open says why and sends nothing; one still resolving, or a lane hidden itself (Unhide and open
+  // A row that cannot open says why and sends nothing; one still resolving, or a lane hidden itself (Unhide and Open
   // opens that), does nothing.
   const open = (row: TreeRow, side = false, say: Say = setProblem) => {
     const { status } = row.info;

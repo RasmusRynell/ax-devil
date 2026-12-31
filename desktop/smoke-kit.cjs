@@ -86,7 +86,7 @@ async function showSources(window, display) {
 async function toggleHiddenItems(window) {
   const { js, wait } = page(window);
   await js("document.querySelector('aside [aria-label=\"Sort and filter\"]').click()");
-  const option = `[...document.querySelectorAll('[role=menuitemcheckbox]')].find((item) => item.textContent === 'Show hidden items')`;
+  const option = `[...document.querySelectorAll('[role=menuitemcheckbox]')].find((item) => item.textContent === 'Show Hidden Items')`;
   await wait(option);
   await js(`${option}.click()`);
   await wait("!document.querySelector('[role=menu]')");

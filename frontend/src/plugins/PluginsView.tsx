@@ -201,7 +201,7 @@ function Row({
   const name = nameOf(plugin);
   const menu: MenuEntry[] = installed
     ? [
-        { kind: "action", id: "copy-manifest", label: "Copy manifest path" },
+        { kind: "action", id: "copy-manifest", label: "Copy Manifest Path" },
         ...(onChange
           ? [
               { kind: "separator" as const },
@@ -270,7 +270,7 @@ function Row({
   );
 }
 
-/** Manage plugins lists failed, installed and bundled plugins and offers install, update and removal. */
+/** Manage Plugins lists failed, installed and bundled plugins and offers install, update and removal. */
 export function PluginsView() {
   // `apply` shows a change's answer instead of any read still pending.
   const { value: info, error, apply, reload } = usePluginListing();

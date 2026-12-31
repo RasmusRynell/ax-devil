@@ -70,7 +70,6 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
             <FormInput
               label="Server address or join link"
               value={target}
-              placeholder="Required"
               required
               error={attempted && missing ? "Required" : undefined}
               onChange={(text) => {

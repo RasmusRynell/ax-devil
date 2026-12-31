@@ -67,7 +67,7 @@ export function LaneChip({
   onReload?: () => void;
   /** Dismisses the action-only Apply refusal. */
   onDismissCatalogAction?: () => void;
-  /** Adds Export video to the menu; see `LaneMenu`. */
+  /** Adds Export Video to the menu; see `LaneMenu`. */
   onExport?: { run: () => void; waits: boolean };
   onCanvas?: boolean;
   hideName?: boolean;

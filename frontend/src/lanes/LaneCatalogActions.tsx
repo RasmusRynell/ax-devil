@@ -215,7 +215,7 @@ export function LaneCatalogActions({
             disabled={revision === undefined || savedAsDefault || busy}
             onClick={() => void setDefault(catalog)}
           >
-            Use as default
+            Make default
           </Button>
           {onReload && <Button onClick={() => reread(onReload)}>Reload</Button>}
           {mayChange && (

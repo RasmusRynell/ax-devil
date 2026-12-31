@@ -410,7 +410,7 @@ async function fullscreen(window) {
       `${ownerFetch}('/api/settings').then(r => r.json()).then(state => state.shortcuts)`,
     );
     const expected = [
-      ["Export video", "export-video"],
+      ["Export Video", "export-video"],
       ["Toggle Media Tools Panel", "media-tools"],
       ["Toggle Lane Fullscreen", "lane-fullscreen"],
       ["Add Bookmark", "add-bookmark"],

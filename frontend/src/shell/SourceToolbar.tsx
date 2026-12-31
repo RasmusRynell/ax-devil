@@ -32,7 +32,7 @@ function PlaylistChoices({
     disabled: !allowed[scopeOf("add-playlist")],
   }));
   const choices = [...entries];
-  if (items.length) choices.splice(2, 0, { kind: "submenu", label: "Playlist resolvers", items });
+  if (items.length) choices.splice(2, 0, { kind: "submenu", label: "Playlist Resolvers", items });
   return <Menu entries={choices} checked={EMPTY} onSelect={({ id }) => onChoose(id)} />;
 }
 

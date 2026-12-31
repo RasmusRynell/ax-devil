@@ -36,18 +36,18 @@ export const ACTIONS: Record<
   RowAction,
   { menu: string; icon?: IconName; tip: string; group: number }
 > = {
-  start: { menu: "Start stream", icon: "play", tip: "", group: 0 },
-  stop: { menu: "Stop stream", icon: "square-filled", tip: "", group: 0 },
+  start: { menu: "Start Stream", icon: "play", tip: "", group: 0 },
+  stop: { menu: "Stop Stream", icon: "square-filled", tip: "", group: 0 },
   add: { menu: "Add", icon: "plus", tip: "", group: 0 },
   addStream: {
-    menu: "Add stream",
+    menu: "Add Stream",
     icon: "plus",
     tip: "Add another stream from this camera",
     group: 0,
   },
-  copyAddress: { menu: "Copy address", tip: "", group: 1 },
+  copyAddress: { menu: "Copy Address", tip: "", group: 1 },
   information: { menu: "Information", tip: "", group: 1 },
-  inspect: { menu: "Inspect camera", tip: "", group: 1 },
+  inspect: { menu: "Inspect Camera", tip: "", group: 1 },
   edit: { menu: "Edit", tip: "", group: 2 },
   remove: { menu: "Remove", tip: "", group: 2 },
 };
@@ -398,7 +398,7 @@ function sorted(rows: readonly Row[], order: Order): Row[] {
 }
 
 /**
- * The Live view's sections: the workspace's cameras (always listed, with the Add stream button), then, once a scan has
+ * The Live view's sections: the workspace's cameras (always listed, with the Add Stream button), then, once a scan has
  * started, the cameras it found that the workspace holds no stream of.
  */
 export function sectionsOf({

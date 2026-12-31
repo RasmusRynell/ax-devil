@@ -216,7 +216,7 @@ export function Gallery() {
             ))}
           </ChipRow>
         </div>
-        <IconToggle icon="eye" label="Show hidden items" pressed={eye} onChange={setEye} />
+        <IconToggle icon="eye" label="Show Hidden Items" pressed={eye} onChange={setEye} />
         <SegmentedControl label="Mode" options={MODES} value={mode} onChange={setMode} />
         <div className="w-[16ch]">
           <SegmentedControl label="Mode, narrow" options={MODES} value={mode} onChange={setMode} />
@@ -456,7 +456,7 @@ export function Gallery() {
             note="64 filtered out"
             action={
               <Button size="small" icon="plus">
-                Add stream
+                Add Stream
               </Button>
             }
           />

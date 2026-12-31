@@ -69,12 +69,12 @@ async function checkFrontend(window) {
             `Sidebar tabs and plugin content fit at ${zoom * 100}% zoom`,
           );
           await js(`${plugins}.click()`);
-          const manage = `[...document.querySelectorAll('[role=menuitem]')].find((item) => item.textContent.startsWith('Manage plugins'))`;
+          const manage = `[...document.querySelectorAll('[role=menuitem]')].find((item) => item.textContent.startsWith('Manage Plugins'))`;
           await wait(manage);
           await js(`${manage}.click()`);
           await wait("document.querySelector('dialog[open] input[aria-label=Folder]')");
           await frames({ js });
-          assert.deepEqual(await js(`(${fit.dialog.toString()})()`), [], "Manage plugins fits");
+          assert.deepEqual(await js(`(${fit.dialog.toString()})()`), [], "Manage Plugins fits");
           await saveScreenshot(window, `plugins-manage-${theme}-${zoom}x.webp`);
           await js("document.querySelector('dialog [aria-label=Dismiss]').click()");
           await wait("!document.querySelector('dialog[open]')");

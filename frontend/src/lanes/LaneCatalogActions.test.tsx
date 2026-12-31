@@ -87,7 +87,7 @@ const confirmDelete = () =>
 describe("catalog copy and delete", () => {
   it("need an Owner", () => {
     setup("user:night.json", "built-in:standard", { owner: false });
-    expect(screen.getByRole("button", { name: "Use as default" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Make default" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
   });
@@ -261,7 +261,7 @@ describe("catalog copy and delete", () => {
   it("shows a reload ErrorWire's specific refusal when making a default and stores nothing", async () => {
     routes({ ok: false, reason: "The catalog cannot be read" });
     const { save } = setup("user:night.json", "built-in:standard");
-    fireEvent.click(screen.getByRole("button", { name: "Use as default" }));
+    fireEvent.click(screen.getByRole("button", { name: "Make default" }));
     expect((await screen.findByRole("alert")).textContent).toBe("The catalog cannot be read");
     expect(save).not.toHaveBeenCalled();
   });
@@ -274,7 +274,7 @@ describe("catalog copy and delete", () => {
       { owner: true },
       "user:gone.json",
     );
-    fireEvent.click(screen.getByRole("button", { name: "Use as default" }));
+    fireEvent.click(screen.getByRole("button", { name: "Make default" }));
     await waitFor(() => expect(save).toHaveBeenCalled());
     expect(save).toHaveBeenCalledWith({
       catalogRevision: 1,

@@ -235,7 +235,7 @@ export function FavoritesView({ onLaunch }: { onLaunch?: () => void } = {}) {
       {draft && <FavoriteEditor draft={draft} change={change} onClose={() => setDraft(null)} />}
       {removing && (
         <ChoiceDialog
-          title="Delete favorite"
+          title="Delete Favorite"
           message={`Delete “${removing.name}”?`}
           choices={[
             { id: "delete", label: "Delete" },

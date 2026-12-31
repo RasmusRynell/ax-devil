@@ -233,7 +233,7 @@ describe("stream status", () => {
 });
 
 describe("camera menus and information", () => {
-  it("offers Copy address and Information on every camera, Add only when signed in, Inspect only with a saved login", () => {
+  it("offers Copy Address and Information on every camera, Add only when signed in, Inspect only with a saved login", () => {
     const signedIn = scanned("10.0.0.7", {
       sign_in: { state: "SignedIn", login_index: 0, architecture: "aarch64", soc: "Artpec-8" },
     });

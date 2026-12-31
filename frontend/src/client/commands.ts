@@ -199,7 +199,7 @@ export function menusFor(
   menus.splice(-1, 0, {
     label: "Plugins",
     entries: tidy([
-      ...build([action("plugins")]).map((entry) => ({ ...entry, label: "Manage plugins" })),
+      ...build([action("plugins")]).map((entry) => ({ ...entry, label: "Manage Plugins" })),
       SEPARATOR,
       ...views,
       SEPARATOR,

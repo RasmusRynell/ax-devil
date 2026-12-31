@@ -12,7 +12,7 @@ it("starts a pinned stream from its row and asks to close it on Stop", async () 
   expect(commands()).toEqual([{ type: "openViewer", item: KINDS.ids.cam }]);
   expect(shown().viewers).toMatchObject({ 1: { item: KINDS.ids.cam, pinned: true } });
   fireEvent.contextMenu(screen.getByRole("treeitem", { name: /^Lobby/, current: true }));
-  expect(screen.getByRole("menuitem", { name: "Stop stream" })).toHaveProperty("disabled", false);
+  expect(screen.getByRole("menuitem", { name: "Stop Stream" })).toHaveProperty("disabled", false);
   fireEvent.keyDown(document, { key: "Escape" });
 
   fireEvent.click(screen.getByRole("button", { name: "Stop Lobby" }));
@@ -24,7 +24,7 @@ it("shows an already open stream beside the recording preview without opening it
   const room = await renderTree(KINDS, "all-open");
   act(() => room.publish({ ...room.presenter, ...viewing(KINDS.ids.v) }));
   fireEvent.contextMenu(screen.getByRole("treeitem", { name: /^Lobby/ }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Start stream" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Start Stream" }));
   await act(async () => {});
   expect(shown().viewers).toMatchObject({
     1: { item: KINDS.ids.v, pinned: false },

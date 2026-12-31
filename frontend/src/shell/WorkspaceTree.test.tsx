@@ -85,7 +85,7 @@ describe("rows", () => {
     await renderTree();
     expect(screen.getByRole("heading", { name: "Playlists, 1, 3 hidden" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Sort and filter" }));
-    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Show hidden items" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Show Hidden Items" }));
     expect(screen.getByRole("heading", { name: "Playlists, 1" })).toBeTruthy();
     expect(labels().slice(2)).toEqual(["mot", "A", "GT", "DPM, hidden", "B, hidden", "GT, hidden"]);
   });
@@ -166,7 +166,7 @@ describe("opening", () => {
       viewers: { 2: { item: TREE.ids.mot, pinned: false, entry: TREE.ids["mot/A"] } },
     });
     fireEvent.click(screen.getByRole("button", { name: "Sort and filter" }));
-    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Show hidden items" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Show Hidden Items" }));
     fireEvent.doubleClick(screen.getByRole("treeitem", { name: /^B/ }));
     expect(shown()).toEqual({
       active: 3,
@@ -289,7 +289,7 @@ describe("items", () => {
     await renderTree();
     const exportItem = () => {
       fireEvent.contextMenu(screen.getByRole("treeitem", { name: /^v\.mp4/ }));
-      return screen.getByRole("menuitem", { name: "Export video" }) as HTMLButtonElement;
+      return screen.getByRole("menuitem", { name: "Export Video" }) as HTMLButtonElement;
     };
     const first = exportItem();
     expect(first.disabled).toBe(true);
@@ -311,7 +311,7 @@ describe("items", () => {
     const second = vi.fn();
     const leave = [registerExport(1, item, item, first)];
     const command = () =>
-      screen.getByRole("menuitem", { name: "Export video" }) as HTMLButtonElement;
+      screen.getByRole("menuitem", { name: "Export Video" }) as HTMLButtonElement;
     try {
       fireEvent.contextMenu(screen.getByRole("button", { name: "Focus v.mp4, Pane 2" }));
       expect(command().disabled).toBe(true);

@@ -215,7 +215,12 @@ export function FormCheck({
         title={title}
         className="min-h-row"
       />
-      {note}
+      {note && (
+        <div className="flex gap-m">
+          <span aria-hidden className="w-icon shrink-0" />
+          {note}
+        </div>
+      )}
     </div>
   );
 }
