@@ -158,7 +158,10 @@
   /* An icon button alone over the video: never below the WCAG 2.2 AA 24px target, while rows stay compact. */
   --spacing-target: max(24px, var(--spacing-row));
   --spacing-switch: calc(var(--text-body) + var(--spacing-s) + var(--spacing-xs));
-  --spacing-switch-track: calc(var(--spacing-switch) + var(--spacing-icon));
+  /* Travel in thumb widths so only toggling animates, even when the text size changes. */
+  --switch-travel: 1.2;
+  --spacing-switch-track: calc(var(--spacing-switch) + var(--switch-travel) * var(--text-body));
+  --translate-switch-thumb: calc(var(--switch-travel) * 100%);
   --spacing-header: calc(var(--text-body) + 16px);
   --spacing-bar: calc(var(--text-body) + 18px);
   --spacing-segment: calc(var(--spacing-row) - 2 * (var(--spacing-xs) + var(--spacing-hairline)));

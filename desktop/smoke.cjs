@@ -55,6 +55,12 @@ async function start({ window, ownerCsp }) {
     await frame();
     await saveScreenshot(window, name);
   };
+  const checkFit = async (when) =>
+    assert.deepEqual(
+      await js(`(${fit.dialog.toString()})()`),
+      [],
+      `Initial Setup must fit the 960x600 window ${when}`,
+    );
 
   // A fresh home must show the privacy choices before an agent can attach.
   const size = window.getSize();
@@ -74,11 +80,7 @@ async function start({ window, ownerCsp }) {
     nativeTheme.themeSource = theme;
     await wait(`matchMedia('(prefers-color-scheme: ${theme})').matches`);
     await frame();
-    assert.deepEqual(
-      await js(`(${fit.dialog.toString()})()`),
-      [],
-      `Initial Setup must fit the 960x600 window at ${zoom * 100}% zoom`,
-    );
+    await checkFit(`at ${zoom * 100}% zoom`);
     await shoot(`initial-setup-${theme}${zoom === 1 ? "" : `-${zoom * 100}`}.webp`);
     if (zoom === 1) {
       // Preview the largest text, then restore System before confirming.
@@ -86,14 +88,11 @@ async function start({ window, ownerCsp }) {
       await chooseDropdown(window, field, "Larger");
       await wait("document.documentElement.dataset.textSize === 'larger'");
       await frame();
-      assert.deepEqual(
-        await js(`(${fit.dialog.toString()})()`),
-        [],
-        "Initial Setup must fit the 960x600 window at the largest text size",
-      );
+      await checkFit("at the largest text size");
       await shoot(`initial-setup-larger-${theme}.webp`);
       await chooseDropdown(window, field, "System");
       await wait("document.documentElement.dataset.textSize === 'system'");
+      await checkFit("as text returns to System size");
     }
   }
   await setView(window, size, 1);

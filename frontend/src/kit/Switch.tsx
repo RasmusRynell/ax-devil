@@ -27,7 +27,7 @@ export function Switch({
         checked={checked}
         disabled={disabled}
         onChange={(event) => onChange(event.target.checked)}
-        className="relative h-switch w-switch-track shrink-0 cursor-pointer appearance-none rounded-full border border-line-strong bg-control checked:border-accent checked:bg-accent focus-ring before:absolute before:top-1/2 before:left-xs before:size-(--text-body) before:-translate-y-1/2 before:rounded-full before:bg-muted before:transition-transform checked:before:translate-x-icon checked:before:bg-popup disabled:cursor-default disabled:border-line disabled:before:bg-disabled motion-reduce:before:transition-none"
+        className="relative h-switch w-switch-track shrink-0 cursor-pointer appearance-none rounded-full border border-line-strong bg-control checked:border-accent checked:bg-accent focus-ring before:absolute before:top-1/2 before:left-xs before:size-(--text-body) before:-translate-y-1/2 before:rounded-full before:bg-muted before:transition-transform checked:before:translate-x-switch-thumb checked:before:bg-popup disabled:cursor-default disabled:border-line disabled:before:bg-disabled motion-reduce:before:transition-none"
       />
     </label>
   );
