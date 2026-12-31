@@ -52,7 +52,7 @@ function scanFields(row: NetworkRow, includeAddress: boolean): [string, InfoValu
 /** The settings of the overlay's transport. */
 function overlayFields(overlay: NewLiveOverlayWire): [string, InfoValue][] {
   const handler: [string, InfoValue] = [
-    "handler type",
+    "decoder",
     overlay.mode === "none" ? "" : (overlay.handler ?? ""),
   ];
   switch (overlay.mode) {
@@ -79,7 +79,7 @@ function connectionFields(recipe: NewLiveWire): [string, InfoValue][] {
     ["host", recipe.host ?? ""],
     ["username", recipe.username ?? ""],
     ["camera head", recipe.head ?? ""],
-    ["resolution", recipe.resolution ?? ""],
+    ["resolution", recipe.resolution || "(default)"],
     ["stream URL", recipe.url || "(default)"],
     ["device API protocol", (recipe.protocol ?? "").toUpperCase()],
     ["device port", recipe.port || "(standard)"],

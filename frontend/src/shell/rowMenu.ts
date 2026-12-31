@@ -16,7 +16,7 @@ export const canEdit = (item: ItemState | undefined, powers: Powers): item is It
 
 /**
  * Whether the row is a lane hidden itself (not one inside a hidden entry) that can be unhidden: it opens only through
- * Unhide and open. The menu and every gesture that opens a row decide by this.
+ * Unhide and Open. The menu and every gesture that opens a row decide by this.
  */
 export const isHiddenLane = ({ info, target }: TreeRow): boolean =>
   info.kind === "lane" && info.hidden && target !== null;
@@ -35,10 +35,10 @@ export const isStream = ({ info, itemKind }: TreeRow): boolean =>
 
 /**
  * The menu of a row, in groups: Open and Open to the Side (a row that cannot open says why; a hidden lane offers Unhide
- * and open instead; a live stream offers Start stream, or Stop stream while a viewer shows it, in their place), Information and Export
+ * and open instead; a live stream offers Start Stream, or Stop Stream while a viewer shows it, in their place), Information and Export
  * video, Hide, then Edit and Remove for the whole item, which only a top-level row offers. A row still resolving
  * opens and informs nothing, and an item that was unreadable cannot be edited. A video and an entry export what a
- * viewer shows, so Export video waits for `exportable`: a viewer showing it. A viewer's header offers the same menu
+ * viewer shows, so Export Video waits for `exportable`: a viewer showing it. A viewer's header offers the same menu
  * without Edit (`withEdit` false): editing stays in the sidebar. A ready top-level row ends with the `plugins` entries.
  */
 export function rowMenu(
@@ -63,13 +63,13 @@ export function rowMenu(
     status === "Ready" &&
     (row.info.kind === "entry" || (row.info.kind === "item" && row.itemKind === "video"));
   const hiddenLane = isHiddenLane(row);
-  const why = hiddenLane ? "Hidden lane: choose Unhide and open" : undefined;
+  const why = hiddenLane ? "Hidden lane: choose Unhide and Open" : undefined;
   const groups: MenuEntry[][] = [
     isStream(row)
       ? [
           action(
             running ? "stop" : "start",
-            running ? "Stop stream" : "Start stream",
+            running ? "Stop Stream" : "Start Stream",
             !powers.content,
           ),
         ]
@@ -78,20 +78,20 @@ export function rowMenu(
         : [
             action("open", "Open", hiddenLane, why),
             action("open-side", "Open to the Side", hiddenLane, why),
-            ...(hiddenLane ? [action("unhide-open", "Unhide and open", !powers.content)] : []),
+            ...(hiddenLane ? [action("unhide-open", "Unhide and Open", !powers.content)] : []),
           ],
     status === "Pending"
       ? []
       : [
           action("information", "Information"),
           ...(row.info.location
-            ? [action("copy-path", row.itemKind === "live" ? "Copy address" : "Copy path")]
+            ? [action("copy-path", row.itemKind === "live" ? "Copy Address" : "Copy Path")]
             : []),
           ...(exports
             ? [
                 action(
                   "export-video",
-                  "Export video",
+                  "Export Video",
                   !exportable || !powers.host,
                   exportable ? undefined : "Open it first",
                 ),

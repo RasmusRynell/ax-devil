@@ -145,10 +145,10 @@ describe("plugins view", () => {
     expect(calls).toContain("POST /api/plugins/remove");
     expect(screen.getByRole("region", { name: "Installed" })).toBeTruthy();
 
-    // Sections fold and installed rows offer Copy manifest path, Update and Remove on right click.
+    // Sections fold and installed rows offer Copy Manifest Path, Update and Remove on right click.
     fireEvent.contextMenu(within(installed).getByText("Acme"));
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
-      "Copy manifest path",
+      "Copy Manifest Path",
       "Update",
       "Remove",
     ]);

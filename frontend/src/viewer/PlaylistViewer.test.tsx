@@ -164,7 +164,7 @@ describe("playlist viewer", () => {
     await mount("c-hidden");
     fireEvent.click(screen.getByRole("button", { name: "Entry: A" }));
     expect(screen.getAllByRole("menuitemcheckbox").map((item) => item.textContent)).toEqual([
-      "Keep lane selection",
+      "Keep Lane Selection",
       "A",
       "B",
       "D",
@@ -182,7 +182,7 @@ describe("playlist viewer", () => {
       fireEvent.click(screen.getByRole("menuitemcheckbox", { name }));
     };
     const visible = () => screen.getByLabelText("Visible").textContent;
-    pick("Keep lane selection");
+    pick("Keep Lane Selection");
     fireEvent.click(screen.getByRole("button", { name: "Hide GT" }));
     expect(visible()).toBe("DPM");
     expect(screen.getByLabelText("Next").textContent).toBe(`${scene.ids["mot/B"]}: GT`);
@@ -191,7 +191,7 @@ describe("playlist viewer", () => {
     expect(visible()).toBe("GT");
     run("previous-entry");
     expect(visible()).toBe("DPM");
-    pick("Keep lane selection");
+    pick("Keep Lane Selection");
     expect(visible()).toBe("GT,DPM");
   });
 
@@ -244,7 +244,7 @@ describe("playlist viewer", () => {
     expect(screen.getByRole("button", { name: "Next entry" })).toHaveProperty("disabled", true);
     fireEvent.click(screen.getByRole("button", { name: "Entry: C" }));
     expect(screen.getByRole("menuitemcheckbox", { name: "B" })).toHaveProperty("disabled", true);
-    expect(screen.getByRole("menuitemcheckbox", { name: "Keep lane selection" })).toHaveProperty(
+    expect(screen.getByRole("menuitemcheckbox", { name: "Keep Lane Selection" })).toHaveProperty(
       "disabled",
       true,
     );
@@ -254,7 +254,7 @@ describe("playlist viewer", () => {
     const { room } = await mount("two", undefined, groups);
     const toggle = () => {
       fireEvent.click(screen.getByRole("button", { name: "Entry: A" }));
-      fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Keep lane selection" }));
+      fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Keep Lane Selection" }));
     };
     toggle();
     act(() => room.show(groups, "one-entry"));

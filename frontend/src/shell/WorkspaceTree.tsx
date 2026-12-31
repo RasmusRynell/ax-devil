@@ -194,7 +194,7 @@ export function WorkspaceTree({
         orders={ORDERS.filter(([id]) => orders.includes(id))}
         order={order}
         onOrder={setOrder}
-        filters={[{ kind: "check", id: "hidden", label: "Show hidden items" }]}
+        filters={[{ kind: "check", id: "hidden", label: "Show Hidden Items" }]}
         checked={showHidden ? ["hidden"] : []}
         filtered={showHidden}
         onFilter={() => setShowHidden(!showHidden)}

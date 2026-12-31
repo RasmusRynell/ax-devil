@@ -149,7 +149,7 @@ export function AddVideoDialog({
   };
   return (
     <Dialog
-      title={saveFavorite ? "Video favorite" : editing ? "Edit Video" : "Add Video"}
+      title={saveFavorite ? "Video Favorite" : editing ? "Edit Video" : "Add Video"}
       okLabel={saveFavorite ? "Save favorite" : editing ? "Save" : "Add"}
       onOk={ok}
       onCancel={() => {
@@ -168,7 +168,6 @@ export function AddVideoDialog({
               label="Video path"
               what="video file"
               value={path}
-              placeholder="Required"
               required
               error={videoProblem ?? (tried && !path.trim() ? "Required" : undefined)}
               browse={pick && (() => void choose(VIDEO, (chosen) => setPath(chosen)))}

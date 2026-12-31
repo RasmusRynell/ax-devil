@@ -13,7 +13,7 @@ export function LibraryDialog({
   return (
     <DialogFrame
       asForm={false}
-      title={library === "plugins" ? "Manage plugins" : "Favorites"}
+      title={library === "plugins" ? "Manage Plugins" : "Favorites"}
       onCancel={(event) => {
         event.preventDefault();
         onClose();

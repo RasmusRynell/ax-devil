@@ -316,11 +316,11 @@ describe("split area", () => {
       "Open",
       "Open to the Side",
       "Information",
-      "Copy path",
-      "Export video",
+      "Copy Path",
+      "Export Video",
       "Remove",
     ]);
-    fireEvent.click(screen.getByRole("menuitem", { name: "Export video" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Export Video" }));
     expect([own.mock.calls.length, other.mock.calls.length]).toEqual([1, 0]);
 
     fireEvent.contextMenu(within(pane("a.mp4")).getByText("a.mp4"));
@@ -372,7 +372,7 @@ describe("split area", () => {
     fireEvent.contextMenu(pane("list").querySelector("[draggable]") as HTMLElement);
     // The row of C, which is not hidden: Hide, not Unhide; and C's own export runs.
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toContain("Hide");
-    fireEvent.click(screen.getByRole("menuitem", { name: "Export video" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Export Video" }));
     expect(shownExport).toHaveBeenCalledTimes(1);
     leave();
   });
@@ -384,9 +384,9 @@ describe("split area", () => {
     fireEvent.contextMenu(pane("list").querySelector("[draggable]") as HTMLElement);
     const names = screen.getAllByRole("menuitem").map((item) => item.textContent);
     expect(names).toEqual(
-      expect.arrayContaining(["Open", "Open to the Side", "Information", "Export video", "Remove"]),
+      expect.arrayContaining(["Open", "Open to the Side", "Information", "Export Video", "Remove"]),
     );
-    const exportItem = screen.getByRole("menuitem", { name: "Export video" }) as HTMLButtonElement;
+    const exportItem = screen.getByRole("menuitem", { name: "Export Video" }) as HTMLButtonElement;
     expect([exportItem.disabled, exportItem.title]).toEqual([true, "Open it first"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Information" }));
     const information = screen.getByRole("dialog", { name: "list" });
@@ -394,7 +394,7 @@ describe("split area", () => {
       within(information)
         .getAllByRole("row")
         .map((row) => row.textContent),
-    ).toContain("entries4");
+    ).toContain("Entries4");
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     fireEvent.contextMenu(pane("list").querySelector("[draggable]") as HTMLElement);
     fireEvent.click(screen.getByRole("menuitem", { name: "Remove" }));

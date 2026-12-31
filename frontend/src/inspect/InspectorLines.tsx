@@ -34,6 +34,9 @@ import { useHeldPinFields } from "./useHeldPins";
 
 const ROW = '[role="listitem"]';
 const ROW_HEIGHT = "var(--spacing-row)";
+/** A caption inside a group, level with the labels after the pin column. */
+const SUBHEAD =
+  "flex h-row flex-1 items-center pr-m pl-[calc(var(--spacing-row)+2*var(--spacing-s))] text-small text-muted";
 
 /** Hidden until the row is pointed at or holds focus; a pinned row keeps its pin showing. */
 const ON_ROW = "opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100";
@@ -242,7 +245,7 @@ const CaptionLine = memo(function CaptionLine({
           />
         </div>
       ) : (
-        <span className="flex h-row flex-1 items-center px-m text-small text-muted">{heading}</span>
+        <span className={SUBHEAD}>{heading}</span>
       )}
       {copyable && (
         <IconButton icon="copy" label={`Copy ${heading}`} data-act="copy" className={ON_ROW} />
@@ -299,11 +302,7 @@ function rows(
   return lines.map((line, i) => {
     if (line.kind === "heading") {
       return (
-        <div
-          key={keyOf(line, i)}
-          role="listitem"
-          className="flex h-row items-center px-m text-small text-muted"
-        >
+        <div key={keyOf(line, i)} role="listitem" className={SUBHEAD}>
           <span className="truncate">{line.heading}</span>
         </div>
       );
@@ -485,7 +484,7 @@ export function InspectorLines({
                   {
                     kind: "action" as const,
                     id: "copy-path",
-                    label: `Copy path (${longPath[1]} bytes)`,
+                    label: `Copy Path (${longPath[1]} bytes)`,
                   },
                 ]
               : []),

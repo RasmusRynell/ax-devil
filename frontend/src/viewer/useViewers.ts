@@ -9,7 +9,7 @@ import {
   useSetView,
   useView,
 } from "../session/session";
-import { MAX_PANES } from "../session/views";
+import { PANES_FULL } from "../session/views";
 import { hiddenOf, NOTHING_HIDDEN, type Hidden } from "./hidden";
 import { leaves } from "./layout";
 import { close, leftWithout, open as openIn, openToSide, reuse } from "./placement";
@@ -164,7 +164,7 @@ export function useShow(): (item: string, entry?: string, how?: Show) => Promise
       const place = (view: View) =>
         (how.reuse && reuse(view, item, entry)) ||
         (how.side ? openToSide : openIn)(view, item, entry);
-      const full = () => new Error(`Cap at ${MAX_PANES} panes`);
+      const full = () => new Error(PANES_FULL);
       const release = hold([item]);
       try {
         // The viewer is placed only once the Doc has opened it, so a refusal leaves the window as it was.

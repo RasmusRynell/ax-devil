@@ -51,7 +51,7 @@ module.exports.run = async ({ window }) => {
   await driver.wait("document.querySelector('[role=menu]')");
   await click(
     window,
-    "[...document.querySelectorAll('[role=menuitem]')].find(b => b.textContent === 'Stop sharing')",
+    "[...document.querySelectorAll('[role=menuitem]')].find(b => b.textContent === 'Stop Sharing')",
   );
   await driver.wait("!document.querySelector('header [aria-label=Session]')");
   await driver.js("document.querySelector('nav [aria-label=Sources]').click()");

@@ -9,7 +9,7 @@ useTreeHarness();
 describe("hiding", () => {
   function showHidden() {
     fireEvent.click(screen.getByRole("button", { name: "Sort and filter" }));
-    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Show hidden items" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Show Hidden Items" }));
   }
 
   it("hides a lane and an entry from the row's button or its menu once the Doc changes", async () => {
@@ -40,7 +40,7 @@ describe("hiding", () => {
     ]);
   });
 
-  it("opens a hidden lane only through Unhide and open", async () => {
+  it("opens a hidden lane only through Unhide and Open", async () => {
     await renderTree();
     showHidden();
     const lane = () => screen.getByRole("treeitem", { name: /^DPM/ });
@@ -54,7 +54,7 @@ describe("hiding", () => {
     expect(
       screen.getByRole("menuitem", { name: "Open to the Side" }).hasAttribute("disabled"),
     ).toBe(true);
-    fireEvent.click(screen.getByRole("menuitem", { name: "Unhide and open" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Unhide and Open" }));
     await act(async () => {});
     expect(commands()).toEqual([
       { type: "setHidden", target: { entry: TREE.ids["mot/A"], lane: "DPM" }, hidden: false },
@@ -101,7 +101,7 @@ describe("hiding", () => {
     );
     fireEvent.contextMenu(screen.getByRole("treeitem", { name: /^GT/ }));
     expect(screen.getByRole("menuitem", { name: "Hide" }).hasAttribute("disabled")).toBe(true);
-    expect(screen.queryByRole("menuitem", { name: "Show only this lane" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Show Only This Lane" })).toBeNull();
   });
 
   it("closes the row menu with Escape", async () => {

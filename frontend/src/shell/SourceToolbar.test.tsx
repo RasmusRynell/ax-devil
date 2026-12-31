@@ -49,7 +49,7 @@ it("offers the resolver descriptions and opens Add Playlist with the chosen one"
     </SessionProvider>,
   );
   fireEvent.click(await screen.findByRole("button", { name: "Add source" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: "Playlist resolvers" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Playlist Resolvers" }));
   const resolver = screen.getByRole("menuitem", { name: "MOT Challenge" });
   expect(resolver.title).toBe("Reads sequences.\nFrom Acme Tracks.");
   fireEvent.click(resolver);

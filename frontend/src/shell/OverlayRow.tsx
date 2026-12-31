@@ -127,7 +127,7 @@ export function OverlayRow({
         onChange={(path) => onChange(withPath(entry, path, decoders))}
       />
       <FormSelect
-        label="Data handler"
+        label="Decoder"
         value={entry.picked}
         disabled={!named}
         required={named}

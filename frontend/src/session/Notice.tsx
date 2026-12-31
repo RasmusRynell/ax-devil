@@ -50,7 +50,7 @@ function PasswordDialog({ onClose }: { onClose?: () => void }) {
     window.location.reload();
   };
   return (
-    <Dialog title="Server password" onOk={ok} onCancel={onClose}>
+    <Dialog title="Server Password" onOk={ok} onCancel={onClose}>
       <TextField
         label="Password"
         masked

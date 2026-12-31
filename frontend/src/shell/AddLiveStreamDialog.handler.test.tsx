@@ -74,7 +74,7 @@ const value = (label: string) => (screen.getByLabelText(label) as HTMLInputEleme
 const discovered = async () => {
   await act(async () => release());
   await waitFor(() =>
-    expect(optionLabels(screen.getByLabelText("Data handler"))).toContain("ADF v1 Frame"),
+    expect(optionLabels(screen.getByLabelText("Decoder"))).toContain("ADF v1 Frame"),
   );
 };
 
@@ -91,7 +91,7 @@ it.each(dialogs.flatMap((dialog) => orders.map((order) => ({ ...dialog, order })
     if (order === "discovery first") await discovered();
     if (order !== "no mode edit") pick("Overlay mode", "MQTT");
     if (order !== "discovery first") await discovered();
-    expect(value("Data handler")).toBe(handler);
+    expect(value("Decoder")).toBe(handler);
     expect(value("Overlay mode")).toBe(
       order === "no mode edit"
         ? saved === undefined
@@ -99,7 +99,7 @@ it.each(dialogs.flatMap((dialog) => orders.map((order) => ({ ...dialog, order })
           : "RTSP Embedded"
         : "MQTT",
     );
-    const handlerOptions = optionLabels(screen.getByLabelText("Data handler"));
+    const handlerOptions = optionLabels(screen.getByLabelText("Decoder"));
     if (handler === "GONE_V1 (unavailable)")
       expect(handlerOptions).toContain("GONE_V1 (unavailable)");
     expect(handlerOptions).not.toContain("File only");
@@ -111,11 +111,11 @@ it.each(["Required", "ONVIF XML"])(
   async (handler) => {
     await open();
     await discovered();
-    pick("Data handler", handler);
+    pick("Decoder", handler);
     pick("Overlay mode", "None");
-    expect((screen.getByLabelText("Data handler") as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText("Decoder") as HTMLInputElement).disabled).toBe(true);
     pick("Overlay mode", "RTSP Embedded");
-    expect(value("Data handler")).toBe(handler);
+    expect(value("Decoder")).toBe(handler);
   },
 );
 
@@ -130,12 +130,12 @@ it("says the data handlers did not load, and lists them once Retry gets them", a
   );
   await open();
   pick("Overlay mode", "MQTT");
-  await waitFor(() => expect(value("Data handler")).toBe("Data handlers did not load"));
-  expect(screen.getByLabelText("Data handler").getAttribute("title")).toBe("Backend busy");
+  await waitFor(() => expect(value("Decoder")).toBe("Decoders did not load"));
+  expect(screen.getByLabelText("Decoder").getAttribute("title")).toBe("Backend busy");
   fail = false;
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   await waitFor(() =>
-    expect(optionLabels(screen.getByLabelText("Data handler"))).toContain("ADF v1 Frame"),
+    expect(optionLabels(screen.getByLabelText("Decoder"))).toContain("ADF v1 Frame"),
   );
   expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
 });
@@ -173,11 +173,11 @@ it("auto-selects a matching decoder when switching topics while still allowing m
   await waitFor(() =>
     expect(optionLabels(screen.getByLabelText("DataHub topic"))).toContain("com.acme.frames"),
   );
-  expect(value("Data handler")).toBe("ADF v1 Frame");
+  expect(value("Decoder")).toBe("ADF v1 Frame");
   pick("DataHub topic", "com.acme.frames");
-  expect(value("Data handler")).toBe("Acme Frames");
-  expect(optionLabels(screen.getByLabelText("Data handler"))[1]).toBe("Acme Frames");
+  expect(value("Decoder")).toBe("Acme Frames");
+  expect(optionLabels(screen.getByLabelText("Decoder"))[1]).toBe("Acme Frames");
   // Manual override sticks.
-  pick("Data handler", "ONVIF XML");
-  expect(value("Data handler")).toBe("ONVIF XML");
+  pick("Decoder", "ONVIF XML");
+  expect(value("Decoder")).toBe("ONVIF XML");
 });

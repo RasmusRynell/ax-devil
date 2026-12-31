@@ -216,7 +216,9 @@ describe("video viewer objects", () => {
     act(() => props().onSelect?.(SELECTION));
     const lane = screen.getByRole("button", { name: "DPM: settings" });
     fireEvent.contextMenu(lane);
-    fireEvent.keyDown(screen.getByRole("menuitem", { name: /Media Tools/i }), { key: "Escape" });
+    fireEvent.keyDown(screen.getByRole("menuitemcheckbox", { name: "Media Tools" }), {
+      key: "Escape",
+    });
     expect(screen.queryByRole("menu")).toBeNull();
     expect(outline("selected")?.style.left).toBe("10px");
     fireEvent.keyDown(lane, { key: "Escape" });
@@ -394,7 +396,7 @@ it("opens tools on the targeted lane and leaves the other lane's object page beh
   expect(outline("selected")?.style.left).toBe("205px");
   act(() => focusLane(1, s.ids["list/A"], "DPM"));
   fireEvent.contextMenu(screen.getByRole("button", { name: "DPM: settings" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: /Media Tools/i }));
+  fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Media Tools" }));
   expect(page()?.querySelector("header")?.textContent).toContain("7");
   expect((screen.getByRole("combobox", { name: "Lane" }) as HTMLInputElement).value).toBe("DPM");
   expect(within(inspector()).getByText("7")).toBeTruthy();

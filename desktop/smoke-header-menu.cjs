@@ -26,7 +26,7 @@ module.exports.headerMenu = async (window, { js, wait, key, theme }) => {
     );
     assert.deepEqual(
       header.names,
-      ["Open", "Open to the Side", "Information", "Copy path", "Export video", "Remove"],
+      ["Open", "Open to the Side", "Information", "Copy Path", "Export Video", "Remove"],
       "The header menu is the row's menu without Edit",
     );
     assert.equal(header.inside, true, `The header menu fits the ${String(where)} window`);

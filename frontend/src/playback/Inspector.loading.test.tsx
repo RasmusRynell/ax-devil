@@ -144,7 +144,7 @@ describe("inspector loading transitions", () => {
     const pinned = within(screen.getByRole("region", { name: "Pinned" }));
     expect(pinned.getByText("van")).toBeTruthy();
     expect(pinned.getByText("old preview")).toBeTruthy();
-    // Field b now owns ordinal 1. Neither a click, Ctrl+C nor Copy path may read b for a.
+    // Field b now owns ordinal 1. Neither a click, Ctrl+C nor Copy Path may read b for a.
     const pending = read();
     const copy = pinned.getByRole("button", { name: "Copy debug.a" });
     fireEvent.click(copy);
@@ -153,7 +153,7 @@ describe("inspector loading transitions", () => {
     fireEvent.keyDown(pin, { key: "c", ctrlKey: true });
     expect(read()).toBe(pending);
     fireEvent.contextMenu(pin);
-    expect(screen.queryByRole("menuitem", { name: /Copy path/ })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: /Copy Path/ })).toBeNull();
     fireEvent.keyDown(screen.getByRole("menuitem", { name: "Unpin field" }), { key: "Escape" });
     expect(pinned.queryByText("Loading…")).toBeNull();
     slow();

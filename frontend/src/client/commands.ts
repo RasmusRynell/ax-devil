@@ -28,12 +28,23 @@ type Layout =
 
 const SEPARATOR = { kind: "separator" } as const;
 const action = (id: CommandId): Layout => ({ kind: "action", id });
-const viewer = (id: CommandId): Layout => ({ kind: "action", id, viewer: true });
 const check = (id: CommandId): Layout => ({ kind: "check", id });
+/** The viewer commands that switch something, which every menu shows with a tick while it is on. */
+export const VIEWER_CHECKS: ReadonlySet<CommandId> = new Set([
+  "lane-fullscreen",
+  "media-tools",
+  "info-overlay",
+]);
 const submenu = (label: string, items: readonly Layout[]): Layout => ({
   kind: "submenu",
   label,
   items,
+});
+
+const viewer = (id: CommandId): Layout => ({
+  kind: VIEWER_CHECKS.has(id) ? "check" : "action",
+  id,
+  viewer: true,
 });
 
 /** The menu bar's layout: which commands sit in which menu. Labels, keys and repeat come from the backend. */
@@ -199,7 +210,7 @@ export function menusFor(
   menus.splice(-1, 0, {
     label: "Plugins",
     entries: tidy([
-      ...build([action("plugins")]).map((entry) => ({ ...entry, label: "Manage plugins" })),
+      ...build([action("plugins")]).map((entry) => ({ ...entry, label: "Manage Plugins" })),
       SEPARATOR,
       ...views,
       SEPARATOR,

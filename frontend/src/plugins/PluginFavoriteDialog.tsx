@@ -31,7 +31,7 @@ export function PluginFavoriteDialog({
       command={command}
       target={target}
       initial={initial?.launch.command === id ? initial.launch : undefined}
-      title={initial ? "Edit plugin favorite" : "New plugin favorite"}
+      title={initial ? "Edit Plugin Favorite" : "New Plugin Favorite"}
       okLabel="Save favorite"
       incomplete={!name.trim() || !command}
       header={(tried, busy) => (

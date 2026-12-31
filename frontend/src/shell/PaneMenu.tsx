@@ -16,7 +16,7 @@ export type PaneTarget = { viewer: number; item: string; entry: string | null };
 
 /**
  * The menu of a pane's header: the actions of the row of what the pane shows, without Edit (editing stays in the
- * sidebar), run by the same rules and handlers as the sidebar's row menu. Export video is this pane's own, whatever else
+ * sidebar), run by the same rules and handlers as the sidebar's row menu. Export Video is this pane's own, whatever else
  * shows the item. A pane whose item has no such row has no menu. Render it once for the area: the
  * dialogs Information opens outlive the menu.
  */

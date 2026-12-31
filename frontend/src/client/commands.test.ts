@@ -24,7 +24,7 @@ describe("menu tips", () => {
   it("tips the overlay toggles with the description their settings show", () => {
     const description = (key: string) => SETTINGS.find((row) => row.key === key)?.description;
     const view = entries("View", ["lane-names", "object-details"]);
-    expect(view.filter((entry) => entry.kind === "check")).toMatchObject([
+    expect(view.filter((entry) => "tip" in entry && entry.tip)).toMatchObject([
       { id: "lane-names", tip: description("overlays.lane_names") },
       { id: "object-details", tip: description("overlays.object_details") },
     ]);

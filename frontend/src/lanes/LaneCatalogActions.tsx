@@ -10,7 +10,7 @@ import type {
 } from "../generated/api";
 import { Button } from "../kit/Button";
 import { ChoiceDialog } from "../kit/ChoiceDialog";
-import { TextField } from "../kit/Fields";
+import { FormInput } from "../kit/Form";
 import { refusalOf } from "../client/resource";
 import { ask } from "../client/ask";
 import { useSettings } from "../client/settings";
@@ -23,8 +23,8 @@ export const DEFAULT_CATALOG = "overlays.default_catalog";
 /** What a user catalog's id starts with. */
 export const USER_PREFIX = "user:";
 
-/** What the buttons above already made the menu: the field and a refusal wrap inside it, since the menu opens placed for that width. */
-const BESIDE = "w-0 min-w-full";
+/** What the rows above already made the menu: a refusal wraps inside it, since the menu opens placed for that width. */
+const BESIDE = "col-span-full w-0 min-w-full";
 
 /** How long a new copy may stay missing from the catalog listing before the lane switches to it anyway. */
 const LISTING_WAIT_MS = 3000;
@@ -33,11 +33,11 @@ const LISTING_WAIT_MS = 3000;
 const keepKeys = { onKeyDown: (event: { stopPropagation: () => void }) => event.stopPropagation() };
 
 /**
- * What the Look page does with the lane's catalog: remember it as the default for new views, copy it under a new name
- * and switch to the copy, delete it when it is a user catalog. Copy and Delete change this machine's files, so only
- * the person at it sees them. `revision` is the revision of the catalog the lane compiled, absent while it has none
- * that is current (loading, failed, deleted): then nothing is saved, copied or made the default. `label` is how the
- * picker names it.
+ * The rows of the Look page's form that act on the lane's catalog: remember it as the default for new views, copy it
+ * under a new name and switch to the copy, delete it when it is a user catalog. Copy and Delete change this machine's
+ * files, so only the person at it sees them. `revision` is the revision of the catalog the lane compiled, absent while
+ * it has none that is current (loading, failed, deleted): then nothing is saved, copied or made the default. `label` is
+ * how the picker names it.
  */
 export function LaneCatalogActions({
   catalog,
@@ -210,12 +210,12 @@ export function LaneCatalogActions({
   return (
     <>
       {naming === null && (
-        <div ref={row} className="flex flex-wrap items-start gap-s">
+        <div ref={row} className="col-span-full flex flex-wrap items-start gap-s">
           <Button
             disabled={revision === undefined || savedAsDefault || busy}
             onClick={() => void setDefault(catalog)}
           >
-            Use as default
+            Make default
           </Button>
           {onReload && <Button onClick={() => reread(onReload)}>Reload</Button>}
           {mayChange && (
@@ -234,9 +234,9 @@ export function LaneCatalogActions({
         </div>
       )}
       {mayChange && naming !== null && (
-        <form ref={form} onSubmit={copy} className={`${BESIDE} flex flex-col items-start gap-s`}>
-          <TextField label="Name" value={naming} onChange={setNaming} />
-          <div className="flex gap-s">
+        <form ref={form} onSubmit={copy} className="col-span-full grid grid-cols-subgrid gap-y-s">
+          <FormInput label="Name" value={naming} onChange={setNaming} />
+          <div className="col-span-full flex justify-end gap-s">
             <Button type="submit" disabled={busy || naming.trim() === ""}>
               Create
             </Button>

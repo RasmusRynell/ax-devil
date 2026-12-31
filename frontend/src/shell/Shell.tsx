@@ -20,8 +20,8 @@ import {
   useView,
 } from "../session/session";
 import { useSettings } from "../client/settings";
-import { NO_ACTIONS, ViewerActionsContext, type ViewerActions } from "../viewer/actions";
-import { MAX_PANES } from "../session/views";
+import { checkedOf, NO_ACTIONS, ViewerActionsContext, type ViewerActions } from "../viewer/actions";
+import { PANES_FULL } from "../session/views";
 import { useFrontViewer, useViewers } from "../viewer/useViewers";
 import { SplitArea } from "./SplitArea";
 import { AboutDialog } from "./AboutDialog";
@@ -130,7 +130,7 @@ function ShellBody({ version }: { version: string }) {
   const [graphicsDialog, setGraphicsDialog] = useState(() => graphicsError !== null);
   // What Clear Cache removed: news, not a failure, so it is not the alert above.
   const [cleared, setCleared] = useState<string | null>(null);
-  useFrontViewer(() => setNotice(`Cap at ${MAX_PANES} panes`));
+  useFrontViewer(() => setNotice(PANES_FULL));
   // A failed save of a setting: a notice the user acknowledges, as the app's own dialogs do.
   const [refused, setRefused] = useState<{
     title: string;
@@ -178,7 +178,7 @@ function ShellBody({ version }: { version: string }) {
 
   // Commands with behavior; every other command is a placeholder that does nothing yet. The open viewer adds its own.
   const plugins = usePluginCommands();
-  const main = useMainPlugin(() => setNotice(`Cap at ${MAX_PANES} panes`));
+  const main = useMainPlugin(() => setNotice(PANES_FULL));
   const isNarrow = () => Boolean(window.matchMedia?.("(max-width: 39.999rem)")?.matches);
   const openMainPlugin = (id: string) => {
     main.open(id);
@@ -323,6 +323,7 @@ function ShellBody({ version }: { version: string }) {
             checked={
               new Set([
                 ...checked,
+                ...checkedOf(viewerActions),
                 ...(fullscreen ? ["fullscreen"] : []),
                 ...(sidebar.open ? ["sidebar"] : []),
                 ...Object.entries(OVERLAY_CHECKS)

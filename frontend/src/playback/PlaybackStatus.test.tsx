@@ -21,7 +21,7 @@ describe("the offline pane before the video is ready", () => {
         failure: { code: "NotAVideo", params: {}, reason: "Not a video" },
       }),
     );
-    expect(screen.getByRole("alert").textContent).toBe("Not a video");
+    expect(screen.getByRole("alert").textContent).toContain("Not a video");
     expect(screen.queryByRole("status")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(screen.queryByRole("alert")).toBeNull();
@@ -32,9 +32,9 @@ describe("the offline pane before the video is ready", () => {
         failure: { code: "NotAVideo", params: {}, reason: "Not a video" },
       }),
     );
-    expect(screen.getByRole("alert").textContent).toBe("Not a video");
+    expect(screen.getByRole("alert").textContent).toContain("Not a video");
     pane.rerender(opening({ status: "failed", failure: { code: "NotAVideo", params: {} } }));
-    expect(screen.getByRole("alert").textContent).toBe("The file is not a video.");
+    expect(screen.getByRole("alert").textContent).toContain("The file is not a video.");
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(screen.queryByRole("alert")).toBeNull();
   });

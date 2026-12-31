@@ -94,9 +94,8 @@ export function plainForm(
 
 const text = (form: FieldForm, field: Field) => shown(field, form.values);
 
-/** What an empty box says: the default the backend uses, else that the field is required. */
-const placeholder = (field: Field) =>
-  fallback(field) || (needsValue(field) ? "Required" : undefined);
+/** What an empty box says: the default the backend uses. The label marks a field that needs a value. */
+const placeholder = (field: Field) => fallback(field) || undefined;
 
 /** A text box for the field's text; typing sets it, and so does the folder or file picked beside it. */
 const pathBox = (field: Field, form: FieldForm, request: PathRequest, row: RowState) => (
@@ -271,9 +270,7 @@ const CONTROLS: Record<FieldKind["kind"], Control> = {
       value={text(form, field)}
       options={[
         ["", "Select a decoder"],
-        ...form.decoders.map(
-          (decoder) => [decoder.handler, `${decoder.display_name} (${decoder.handler})`] as const,
-        ),
+        ...form.decoders.map((decoder) => [decoder.handler, decoder.display_name] as const),
       ]}
       onChange={(value) => form.set(field.key, value)}
     />

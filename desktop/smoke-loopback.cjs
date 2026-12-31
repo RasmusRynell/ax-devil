@@ -160,7 +160,7 @@ module.exports.run = async () => {
               );
             };
             await wait(row);
-            const start = `document.querySelector('aside [aria-label="Start stream"]')`;
+            const start = `document.querySelector('aside [aria-label="Start Stream"]')`;
             await wait(start);
             await js(`${start}.click()`);
             await wait(`${toolbar}?.textContent.includes('Connecting')`);

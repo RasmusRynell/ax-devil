@@ -176,9 +176,7 @@ fn launch_reports_never_expose_expanded_defaults_and_storage_stays_actionable() 
         let stderr = String::from_utf8_lossy(&result.stderr);
         assert!(!stdout.contains("AX-SYNTHETIC-SECRET"), "{stdout}");
         assert!(!stderr.contains("AX-SYNTHETIC-SECRET"), "{stderr}");
-        assert!(
-            format!("{stdout}{stderr}").contains("handler: Unknown live overlay handler type.")
-        );
+        assert!(format!("{stdout}{stderr}").contains("handler: Unknown live decoder."));
     }
     std::fs::write(
         &path,

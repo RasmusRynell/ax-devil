@@ -1,11 +1,18 @@
-import { command, pluginEntries, scopeOf, type Scope, type Shortcuts } from "../client/commands";
+import {
+  command,
+  pluginEntries,
+  scopeOf,
+  VIEWER_CHECKS,
+  type Scope,
+  type Shortcuts,
+} from "../client/commands";
 import type { CommandInfo } from "../generated/api";
 import type { CommandId } from "../generated/settings";
 import type { MenuEntry } from "../kit/Menu";
 
 /**
  * What a right click on a lane offers, in order, of the commands its viewer handles; each is a command, so labels and
- * keys match the menus. A live stream handles neither Export video nor Add Bookmark.
+ * keys match the menus. A live stream handles neither Export Video nor Add Bookmark.
  */
 export const LANE_COMMANDS: readonly CommandId[] = [
   "export-video",
@@ -25,9 +32,9 @@ export const HIDE_LANE = "hide-lane";
 /** Recording lane actions shared by the sidebar and the picture's context menu. */
 export function comparisonEntries(several: boolean, restore: boolean): MenuEntry[] {
   const entries: MenuEntry[] = [];
-  if (several) entries.push({ kind: "action", id: "showOnlyLane", label: "Show only this lane" });
+  if (several) entries.push({ kind: "action", id: "showOnlyLane", label: "Show Only This Lane" });
   if (restore)
-    entries.push({ kind: "action", id: "restoreLanes", label: "Restore previous lanes" });
+    entries.push({ kind: "action", id: "restoreLanes", label: "Restore Previous Lanes" });
   return entries;
 }
 
@@ -38,10 +45,10 @@ export function comparisonCommand(id: string, entry: string, lane: string) {
   return null;
 }
 
-/** What Export video tells in its tooltip once the clicked lane can be drawn. */
+/** What Export Video tells in its tooltip once the clicked lane can be drawn. */
 export const EXPORT_TIP = "Export video with overlays";
 
-/** Why Export video is disabled while the clicked lane's render catalog has not loaded. */
+/** Why Export Video is disabled while the clicked lane's render catalog has not loaded. */
 export const EXPORT_WAITS = "Export is available once the render catalog has loaded";
 
 /**
@@ -60,9 +67,9 @@ export function laneContextEntries(
   const entries: MenuEntry[] = commands.map((id) => {
     const waits = id === "export-video" && cold;
     return {
-      kind: "action",
+      kind: VIEWER_CHECKS.has(id) ? "check" : "action",
       id,
-      label: id === "export-video" ? "Export video" : command(id).label,
+      label: id === "export-video" ? "Export Video" : command(id).label,
       shortcut: shortcuts[id] ?? undefined,
       disabled: waits || !allowed[scopeOf(id)],
       reason: waits ? EXPORT_WAITS : undefined,

@@ -31,7 +31,7 @@ it("lists a playlist's own fields in order and an entry's overlay with its file 
     expect.arrayContaining([
       ["video", "SEQ-01"],
       ["path", "/data/runs/GT.txt"],
-      ["handler type", "MOT_FILE"],
+      ["decoder", "MOT_FILE"],
       ["detector", "Yes"],
     ]),
   );

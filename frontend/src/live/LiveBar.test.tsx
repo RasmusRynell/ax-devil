@@ -28,7 +28,7 @@ function setup(
 }
 
 describe("live bar", () => {
-  it("toggles pause/resume and Media tools, keeping PAUSED visible in the docked toolbar", () => {
+  it("toggles pause/resume and Media tools, keeping Paused visible in the docked toolbar", () => {
     const { controls, tools, rerender } = setup();
     fireEvent.click(screen.getByRole("button", { name: "Pause" }));
     expect(controls.pause).toHaveBeenCalledTimes(1);
@@ -46,7 +46,7 @@ describe("live bar", () => {
         tools={{ ...tools, open: true }}
       />,
     );
-    const paused = screen.getByText("PAUSED");
+    const paused = screen.getByText("Paused");
     expect(screen.getByRole("toolbar", { name: "Live" }).contains(paused)).toBe(true);
     expect(screen.getByRole("button", { name: "Media tools" }).getAttribute("aria-pressed")).toBe(
       "true",

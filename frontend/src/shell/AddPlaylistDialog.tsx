@@ -102,7 +102,7 @@ export function AddPlaylistDialog({
   const actions = useRef<Actions | null>(null);
   return (
     <Dialog
-      title={saveFavorite ? "Playlist favorite" : editing ? "Edit Playlist" : "Add Playlist"}
+      title={saveFavorite ? "Playlist Favorite" : editing ? "Edit Playlist" : "Add Playlist"}
       okLabel={saveFavorite ? "Save favorite" : editing ? "Save" : "Add"}
       onOk={controls && !controls.lost ? () => void actions.current?.add() : undefined}
       busy={!controls || controls.busy}

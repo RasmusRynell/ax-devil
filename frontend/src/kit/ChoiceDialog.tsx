@@ -38,7 +38,7 @@ export function ChoiceDialog({ title, message, choices, defaultId, onChoose }: P
         onChoose(defaultId);
       }}
       footer={
-        <div ref={footer} className="flex flex-wrap justify-center gap-m">
+        <div ref={footer} className="flex flex-wrap justify-end gap-m border-t border-line pt-m">
           {choices.map(({ id, label }) => (
             <Button
               key={id}
@@ -51,7 +51,7 @@ export function ChoiceDialog({ title, message, choices, defaultId, onChoose }: P
         </div>
       }
     >
-      <p className="m-0 max-w-prose min-h-0 overflow-y-auto text-center break-words whitespace-pre-wrap select-text">
+      <p className="m-0 max-w-prose min-h-0 overflow-y-auto break-words whitespace-pre-wrap select-text">
         {message}
       </p>
     </DialogFrame>

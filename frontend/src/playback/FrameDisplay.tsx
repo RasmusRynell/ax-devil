@@ -30,7 +30,13 @@ import { RunCommandContext } from "../plugins/RunDialog";
 import { useAllowed, useDoc, useFollowing, useOverlays, useOwnerSeat } from "../session/session";
 import { MediaToolsPanel, type ObjectSource } from "../tools/MediaToolsPanel";
 import { useMediaTools } from "../tools/useMediaTools";
-import { PaneActiveContext, useViewerActions, type ViewerActions } from "../viewer/actions";
+import {
+  checkedOf,
+  PaneActiveContext,
+  switching,
+  useViewerActions,
+  type ViewerActions,
+} from "../viewer/actions";
 import { NOTHING_HIDDEN, type Hidden } from "../viewer/hidden";
 import { useLaneFocus } from "../viewer/laneFocus";
 import { useViewerFocus } from "../viewer/paneFocus";
@@ -243,10 +249,19 @@ export function FrameDisplay({
         "zoom-in": () => zoom(ZOOM_STEP),
         "zoom-out": () => zoom(1 / ZOOM_STEP),
         "zoom-reset": () => onViewport?.(FIT),
-        "media-tools": toggleTools,
-        "lane-fullscreen": fullscreen.toggle,
+        "media-tools": switching(toggleTools, tools),
+        "lane-fullscreen": switching(fullscreen.toggle, fullscreen.solo !== null),
       }),
-      [actions, navigation.actions, zoom, onViewport, toggleTools, fullscreen.toggle],
+      [
+        actions,
+        navigation.actions,
+        zoom,
+        onViewport,
+        toggleTools,
+        tools,
+        fullscreen.toggle,
+        fullscreen.solo,
+      ],
     ),
   );
   return (
@@ -273,6 +288,7 @@ export function FrameDisplay({
             <div data-popover-bounds="" className="relative mt-xs min-h-0 min-w-0 flex-1">
               <ContextMenu
                 className="absolute inset-0"
+                checked={new Set(checkedOf(commands))}
                 entries={() => {
                   const lane = fullscreen.target();
                   const cold = choicesOf(view.lanes).find((choice) => choice.lane === lane)?.cold;

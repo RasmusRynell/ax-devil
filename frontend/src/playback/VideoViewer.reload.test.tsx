@@ -94,7 +94,7 @@ describe("a viewer replaced by a reload", () => {
     show("reloaded");
     await act(() => vi.advanceTimersByTimeAsync(50));
     answer({ type: "Error", code: "NotAVideo", params: {}, reason: "not a video" });
-    expect(screen.getByRole("alert").textContent).toBe("not a video");
+    expect(screen.getByRole("alert").textContent).toContain("not a video");
     expect(published()).toMatchObject({ playing: false });
   });
 

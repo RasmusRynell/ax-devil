@@ -351,7 +351,7 @@ export function AddLiveStreamDialog({
   }
   return (
     <Dialog
-      title={saveFavorite ? "Live stream favorite" : title}
+      title={saveFavorite ? "Live Stream Favorite" : title}
       footerStart={
         !saveFavorite && (
           <Button disabled={!hostUsable || adding} onClick={() => setInspecting(true)}>

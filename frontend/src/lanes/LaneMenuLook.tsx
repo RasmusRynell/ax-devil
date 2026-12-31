@@ -80,17 +80,15 @@ export function LaneMenuLook({
         ])}
         onChange={(catalog) => onChange({ catalog, theme: null })}
       />
-      <div className="col-span-full flex flex-col gap-s">
-        <LaneCatalogActions
-          catalog={settings.catalog}
-          label={entries.find(({ id }) => id === settings.catalog)?.label ?? settings.catalog}
-          catalogs={catalogs}
-          defaultId={defaultId}
-          revision={judgedRevision(lane, catalogs)}
-          onChange={onChange}
-          onReload={onReload}
-        />
-      </div>
+      <LaneCatalogActions
+        catalog={settings.catalog}
+        label={entries.find(({ id }) => id === settings.catalog)?.label ?? settings.catalog}
+        catalogs={catalogs}
+        defaultId={defaultId}
+        revision={judgedRevision(lane, catalogs)}
+        onChange={onChange}
+        onReload={onReload}
+      />
       {look && look.themes.length > 0 && (
         <FormSelect
           label="Theme"

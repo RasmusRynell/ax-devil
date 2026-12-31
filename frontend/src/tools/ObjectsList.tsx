@@ -281,7 +281,7 @@ export function ObjectsList({
   return (
     <UnderPage open={open} steps={steps}>
       {header}
-      <div className="flex items-center gap-m border-b border-line py-xs pr-xs pl-m">
+      <div className="flex items-center gap-m border-b border-line px-m py-xs">
         {hasFile && (
           <div className="min-w-0" title={scopeHints}>
             <SegmentedControl

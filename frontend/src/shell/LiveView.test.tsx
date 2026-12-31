@@ -366,11 +366,11 @@ describe("workspace streams", () => {
 
   it("starts and stops a stream by opening and closing its viewer", async () => {
     await renderView("initial");
-    fireEvent.click(await screen.findByRole("button", { name: "Start stream" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Start Stream" }));
     await waitFor(() =>
       expect(sent()).toContainEqual({ type: "openViewer", item: streams.ids.lobby }),
     );
-    fireEvent.click(await screen.findByRole("button", { name: "Stop stream" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Stop Stream" }));
     await waitFor(() =>
       expect(sent()).toContainEqual({ type: "closeViewer", item: streams.ids.lobby }),
     );
@@ -381,7 +381,7 @@ describe("workspace streams", () => {
     act(() =>
       room.publish({ sidebar: { view: "live", open: true }, ...viewing(streams.ids.dock) }),
     );
-    fireEvent.click(await screen.findByRole("button", { name: "Start stream" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Start Stream" }));
     await waitFor(() => expect(Object.keys(room.presenter.viewers)).toHaveLength(2));
     expect(Object.values(room.presenter.viewers).map((viewer) => viewer?.item)).toEqual([
       streams.ids.dock,
@@ -398,15 +398,15 @@ describe("stream menu", () => {
     fireEvent.keyDown(tree, { key: "ArrowRight" });
     fireEvent.contextMenu(await screen.findByText("Video only"));
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
-      "Start stream",
+      "Start Stream",
       "Information",
       "Edit",
       "Remove",
-      "Copy address",
+      "Copy Address",
     ]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Information" }));
     const dialog = await screen.findByRole("dialog");
-    expect(dialog.textContent).toContain("device API protocol");
+    expect(dialog.textContent).toContain("Device API protocol");
     expect(dialog.textContent).toContain("HTTPS");
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     fireEvent.contextMenu(await screen.findByText("Video only"));
@@ -418,10 +418,10 @@ describe("stream menu", () => {
     loginRefused = true;
     await renderView("initial");
     expect(await screen.findByText("The camera refused the login saved with it.")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Start stream" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Start Stream" })).toBeNull();
   });
 
-  it("opens camera Information on added and discovered cameras and seeds Add stream", async () => {
+  it("opens camera Information on added and discovered cameras and seeds Add Stream", async () => {
     const added = vi.fn();
     await renderView("initial", added);
     fireEvent.contextMenu(await screen.findByText("Lobby"));
@@ -435,7 +435,7 @@ describe("stream menu", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
 
     fireEvent.contextMenu(screen.getByText("10.0.0.2"));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Add stream" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Add Stream" }));
     expect(added).toHaveBeenCalledWith({
       found: expect.objectContaining({ address: "10.0.0.2" }),
     });
@@ -445,7 +445,7 @@ describe("stream menu", () => {
 it("inspects with the saved login rather than sending credentials", async () => {
   const room = await renderView("initial");
   fireEvent.contextMenu(await screen.findByText("Lobby"));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Inspect camera" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Inspect Camera" }));
   await waitFor(() => expect(fetched).toHaveBeenCalledWith("/api/live/optics", expect.any(String)));
   const request = fetched.mock.calls.find(([url]) => url === "/api/live/optics");
   expect(JSON.parse(String(request?.[1]))).toEqual({
@@ -483,7 +483,7 @@ describe("keyboard", () => {
   it("leaves Enter on a button inside a row to the button", async () => {
     await renderView("initial");
     const tree = await focusTree("In workspace");
-    fireEvent.keyDown(await screen.findByRole("button", { name: "Start stream" }), {
+    fireEvent.keyDown(await screen.findByRole("button", { name: "Start Stream" }), {
       key: "Enter",
     });
     expect(sent()).toEqual([]);

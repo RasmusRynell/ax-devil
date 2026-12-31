@@ -188,8 +188,8 @@ module.exports.run = async ({ window }) => {
       await js(`${dialogButton("Cancel")}.click()`);
       await wait("!document.querySelector('dialog')");
       await js(`${add}.click()`);
-      await wait(choice("Playlist resolvers"));
-      await js(`${choice("Playlist resolvers")}.click()`);
+      await wait(choice("Playlist Resolvers"));
+      await js(`${choice("Playlist Resolvers")}.click()`);
       await wait(choice("Folder Pair"));
       await js(`${choice("MOT Challenge")}.click()`);
       await wait(

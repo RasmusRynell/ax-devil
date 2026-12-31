@@ -335,7 +335,7 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
   const disabled = (name) =>
     `[...document.querySelectorAll(${JSON.stringify(`${menu} button`)})].find((b) => b.textContent === ${JSON.stringify(name)}).disabled`;
   await wait(`${catalog}.includes('(invalid)')`);
-  for (const name of ["Use as default", "Copy", "Apply to all lanes"])
+  for (const name of ["Make default", "Copy", "Apply to all lanes"])
     assert.ok(await js(disabled(name)), `${name} is disabled while the lane's catalog is invalid`);
   for (const theme of THEMES) {
     await setTheme(theme);

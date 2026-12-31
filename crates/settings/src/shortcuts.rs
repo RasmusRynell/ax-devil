@@ -188,7 +188,7 @@ pub const COMMANDS: &[Command] = &[
     ),
     command(
         "lane-fullscreen",
-        "Toggle Lane Fullscreen",
+        "Lane Fullscreen",
         Category::View,
         CommandScope::View,
         Some("F"),
@@ -220,7 +220,7 @@ pub const COMMANDS: &[Command] = &[
     ),
     command(
         "media-tools",
-        "Toggle Media Tools Panel",
+        "Media Tools",
         Category::View,
         CommandScope::View,
         Some("Ctrl+B"),
@@ -346,7 +346,7 @@ pub const COMMANDS: &[Command] = &[
     ),
     command(
         "info-overlay",
-        "Toggle Info Overlay",
+        "Info Overlay",
         Category::View,
         CommandScope::View,
         Some("I"),

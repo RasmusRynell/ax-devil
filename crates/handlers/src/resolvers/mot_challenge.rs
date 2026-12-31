@@ -43,7 +43,7 @@ impl MotChallengeResolver {
                     .to_owned(),
                 form: Form {
                     fields: vec![
-                        Field::new("root", "MOT Root", FieldKind::Folder)
+                        Field::new("root", "MOT root", FieldKind::Folder)
                             .required()
                             .positional(),
                         Field::new(
@@ -168,14 +168,17 @@ struct Sequence {
 }
 
 impl Sequence {
-    /// The scan's offer for this sequence: its name, with the size, rate and length as the second line, worded as the
-    /// reference's list row after its name (the rate as a decimal: `25.0`).
+    /// The scan's offer for this sequence: its name, with the size, rate and length as the second line, worded as
+    /// the header of an open video.
     fn into_choice(self) -> Choice {
         let info = &self.info;
         Choice {
             detail: format!(
-                "{}x{} @ {:?} fps, {} frames",
-                info.width, info.height, info.fps, info.frame_count
+                "{}×{} · {} fps · {} frames",
+                info.width,
+                info.height,
+                (info.fps * 100.0).round() / 100.0,
+                info.frame_count
             ),
             label: self.name.clone(),
             value: self.name,

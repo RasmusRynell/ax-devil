@@ -18,7 +18,7 @@ function videoLane(video: string, lane: string, recipe: ItemRecipe | undefined):
   const file = recipe?.type === "Video" ? recipe.overlays.find((o) => o.label === lane) : undefined;
   const source: Fields = [
     ...(file ? [["path", file.path] as [string, string]] : []),
-    ...(file?.handler ? [["handler type", file.handler] as [string, string]] : []),
+    ...(file?.handler ? [["decoder", file.handler] as [string, string]] : []),
   ];
   return info(lane, [
     ["type", "overlay"],
@@ -70,7 +70,7 @@ function playlistLane(
     ["video", entry.label],
     ["overlay source", SOURCES.file],
     ...(path ? [["path", path] as [string, string]] : []),
-    ["handler type", entry.handlers[at]],
+    ["decoder", entry.handlers[at]],
     ...entry.lane_metadata[at],
   ]);
 }

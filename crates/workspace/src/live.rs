@@ -478,7 +478,7 @@ fn check_overlay(overlay: &LiveOverlay, handlers: &Handlers) -> Result<(), UserE
         let Some(decoder) = handlers.decoder(handler) else {
             return Err(UserError::new(
                 ErrorCode::UnknownHandler,
-                "Unknown live overlay handler type. List them with: ax-devil list-handlers",
+                "Unknown live decoder. List them with: ax-devil list-handlers",
             )
             .at(Location::field("handler")));
         };

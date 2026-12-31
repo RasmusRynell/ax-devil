@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { useAccess } from "../client/access";
 import { chooseFolder, usePickPath } from "../client/pickPath";
 import { ask } from "../client/ask";
@@ -15,7 +15,6 @@ import type {
   UpdateRequest,
 } from "../generated/api";
 import { BrowseButton, Button } from "../kit/Button";
-import { Chip } from "../kit/Chips";
 import { ContextMenu } from "../kit/ContextMenu";
 import { useDelayedLoading } from "../kit/delayedLoading";
 import { IconButton } from "../kit/IconButton";
@@ -81,6 +80,16 @@ const nameOf = ({ source, status }: PluginInfo) =>
     ? status.name
     : lastPart(source.kind === "installed" ? source.folder : "");
 
+/** One line about a plugin; every label takes the same column so the values share an edge. */
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex gap-m text-small">
+      <span className="w-title-least shrink-0 grow basis-0 text-muted">{label}</span>
+      <span className="min-w-0 grow-3 basis-0">{children}</span>
+    </div>
+  );
+}
+
 /** A plugin's contributions by kind, then the file extensions its decoders read, then the ones it lists that are not used. */
 function Contributions({ rows }: { rows: readonly ContributionRow[] }) {
   const used = rows.filter((row) => row.skipped === undefined);
@@ -95,18 +104,20 @@ function Contributions({ rows }: { rows: readonly ContributionRow[] }) {
         const ofKind = used.filter((row) => row.kind === kind);
         return (
           ofKind.length > 0 && (
-            <div key={kind} className="flex flex-wrap items-center gap-s">
-              <span className="text-muted">{heading}</span>
-              {ofKind.map((row) => (
-                <Chip key={row.id} title={row.id}>
-                  {row.name}
-                </Chip>
-              ))}
-            </div>
+            <Fact key={kind} label={heading}>
+              {ofKind
+                .filter((row) => row.name !== heading)
+                .map((row, index) => (
+                  <span key={row.id} title={row.id}>
+                    {index > 0 && ", "}
+                    {row.name}
+                  </span>
+                ))}
+            </Fact>
           )
         );
       })}
-      {extensions.length > 0 && <span className="text-muted">{extensions.join(" ")}</span>}
+      {extensions.length > 0 && <Fact label="Files">{extensions.join(", ")}</Fact>}
       {rows
         .filter((row) => row.skipped !== undefined)
         .map((row, index) => (
@@ -190,7 +201,7 @@ function Row({
   const name = nameOf(plugin);
   const menu: MenuEntry[] = installed
     ? [
-        { kind: "action", id: "copy-manifest", label: "Copy manifest path" },
+        { kind: "action", id: "copy-manifest", label: "Copy Manifest Path" },
         ...(onChange
           ? [
               { kind: "separator" as const },
@@ -201,9 +212,9 @@ function Row({
       ]
     : [];
   const item = (
-    <li data-cursor-id={`plugin:${keyOf(plugin)}`} className="flex flex-col gap-xs px-m py-xs">
+    <li data-cursor-id={`plugin:${keyOf(plugin)}`} className="flex flex-col gap-xs px-m pt-xs pb-m">
       <div className="flex min-h-row items-center gap-s">
-        <span title={installed?.manifest} className="min-w-0 flex-1 truncate">
+        <span title={installed?.manifest} className="min-w-0 flex-1 truncate font-medium">
           {name}
         </span>
         {status.state === "loaded" && (
@@ -259,7 +270,7 @@ function Row({
   );
 }
 
-/** Manage plugins lists failed, installed and bundled plugins and offers install, update and removal. */
+/** Manage Plugins lists failed, installed and bundled plugins and offers install, update and removal. */
 export function PluginsView() {
   // `apply` shows a change's answer instead of any read still pending.
   const { value: info, error, apply, reload } = usePluginListing();

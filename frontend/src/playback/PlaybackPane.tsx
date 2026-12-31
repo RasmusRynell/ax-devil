@@ -3,7 +3,7 @@ import { useBookmarkActions, useSeekRequest } from "../bookmarks/viewerLink";
 import { ExportDialog, ExportNotice } from "../export/ExportDialog";
 import { choicesOf } from "../export/lanes";
 import { useAllowed, useDoc, useSessionId } from "../session/session";
-import { useHeaderDetails } from "../viewer/actions";
+import { switching, useHeaderDetails } from "../viewer/actions";
 import { bindViewer, type BoundViewer } from "../viewer/bound";
 import { registerExport } from "../viewer/exportTargets";
 import type { Hidden } from "../viewer/hidden";
@@ -103,11 +103,11 @@ export function Playback({
       "step-back-10": () => stream.step(-10),
       "speed-up": () => stream.stepSpeed(1),
       "speed-down": () => stream.stepSpeed(-1),
-      "info-overlay": () => setInfo((shown) => !shown),
+      "info-overlay": switching(() => setInfo((shown) => !shown), info),
       "export-video": () => exportLane(null),
       "add-bookmark": addBookmark,
     }),
-    [stream, exportLane, addBookmark],
+    [stream, exportLane, addBookmark, info],
   );
   return (
     <FrameDisplay

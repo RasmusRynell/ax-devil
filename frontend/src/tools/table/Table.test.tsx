@@ -140,7 +140,7 @@ describe("Table", () => {
     try {
       const { unmount } = render(table("objects", 1));
       render(table("events", 2, [rowAt(1), rowAt(2)]));
-      const buttons = screen.getAllByTitle("Copy row");
+      const buttons = screen.getAllByTitle("Copy Row");
       for (const button of buttons) fireEvent.click(button);
       await act(async () => writes[2].finish());
       expect(writes[2].text).toContain("row-2");

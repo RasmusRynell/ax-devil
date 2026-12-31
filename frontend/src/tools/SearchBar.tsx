@@ -101,7 +101,9 @@ export function SearchBar({
   });
   return (
     <div className="flex items-center gap-s">
-      <label className={`relative flex min-w-0 flex-1 items-center gap-s font-mono ${FIELD_IN}`}>
+      <label
+        className={`relative flex min-w-0 flex-1 items-center gap-s ${value === "" ? "" : "font-mono"} ${FIELD_IN}`}
+      >
         <span className="flex text-muted">
           <Icon name="search" />
         </span>

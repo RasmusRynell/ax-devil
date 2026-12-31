@@ -59,14 +59,14 @@ export function ShareControl({ onStartSharing }: { onStartSharing: () => void })
   const presenter = participants.find((participant) => participant.role === "owner");
   const inApp = window.axDevilWindow ? null : openableLink(session?.link ?? null);
   const openInApp: MenuEntry[] = inApp
-    ? [{ kind: "action", id: "open-in-app", label: "Open in app" }]
+    ? [{ kind: "action", id: "open-in-app", label: "Open in App" }]
     : [];
   const entries: MenuEntry[] = [
-    { kind: "check", id: "show", label: "Show others' cursors" },
-    { kind: "check", id: "share", label: "Share my cursor" },
+    { kind: "check", id: "show", label: "Show Others' Cursors" },
+    { kind: "check", id: "share", label: "Share My Cursor" },
     { kind: "separator" },
     ...openInApp,
-    { kind: "action", id: "leave", label: owner ? "Stop sharing" : "Leave" },
+    { kind: "action", id: "leave", label: owner ? "Stop Sharing" : "Leave" },
   ];
   const checked = new Set([
     ...(cursorOptions.show ? ["show"] : []),

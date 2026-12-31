@@ -65,6 +65,7 @@ A control that handles keys the shortcuts also use (Space, Enter, arrows) wraps 
 - **Terse copy.** No taglines, helper text or secondary labels; fix the layout instead. Icons, not glyphs (`×`, `⋯`);
   icon-only controls carry a label. An ellipsis `…` means work in progress (`Loading…`) and appears in no command,
   button, tooltip or placeholder.
+  Menu items, commands and dialog titles use Title Case; buttons, fields and headings use sentence case.
 - **Keyboard first.** Every action is reachable by keyboard; Escape closes, Enter runs the default. Global shortcuts yield to focused text-editing inputs, native range sliders and focused buttons (`shortcutTarget.ts`). Interactive scrubbers (`PresenceStrip`) expose `role="slider"` keyboard control.
 - **Fit.** Let dialogs and popovers use available width before adding height or scrolling. Put independent groups
   or repeated controls side by side when they fit; stack them as space narrows. Let short dialogs hug their content.

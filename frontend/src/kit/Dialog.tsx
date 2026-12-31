@@ -65,6 +65,11 @@ export function DialogFrame({
     if (!element.open) {
       opener.current = document.activeElement as HTMLElement | null;
       element.showModal();
+      // The browser picks the first control, the header's close button; a dialog with fields starts in them instead.
+      if (document.activeElement?.parentElement === element.querySelector("h2")?.parentElement)
+        element
+          .querySelector<HTMLElement>("input:enabled, textarea:enabled, [role=combobox]:enabled")
+          ?.focus();
     }
     return () => {
       // StrictMode replays effects while the node stays mounted. Wait for actual removal before closing;

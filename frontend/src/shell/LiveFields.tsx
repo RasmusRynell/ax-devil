@@ -475,7 +475,7 @@ export function OverlayGroup({
         onChange={onMode}
       />
       <FormSelect
-        label="Data handler"
+        label="Decoder"
         {...rowState(props, "handler")}
         value={form.handler}
         disabled={mode === "none"}
@@ -494,7 +494,7 @@ export function OverlayGroup({
             mode === "none"
               ? "(None)"
               : handlersFailure !== null
-                ? "Data handlers did not load"
+                ? "Decoders did not load"
                 : "Required",
           ],
           ...decoders.map((decoder) => [decoder.handler, decoder.display_name] as const),

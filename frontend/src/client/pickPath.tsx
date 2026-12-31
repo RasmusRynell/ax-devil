@@ -18,7 +18,7 @@ export interface PathRequest {
 /** One video file. */
 export const VIDEO: PathRequest = {
   native: (bridge) => bridge.pickVideo?.(),
-  picker: { mode: "file", title: "Choose video" },
+  picker: { mode: "file", title: "Choose Video" },
 };
 
 /** One file of one of `extensions` (each lowercase with its dot; none lists every file). */
@@ -36,7 +36,7 @@ export const chooseFolder = (title?: string): PathRequest => ({
 /** A saved workspace to open. */
 export const OPEN_WORKSPACE: PathRequest = {
   native: (bridge) => bridge.pickOpenWorkspace?.(),
-  picker: { mode: "file", title: "Open workspace", extensions: [SUFFIX] },
+  picker: { mode: "file", title: "Open Workspace", extensions: [SUFFIX] },
 };
 
 /** Where to save a workspace called `name`, which starts at `current` when it already has a file. */
@@ -44,7 +44,7 @@ export const saveWorkspace = (name: string, current: string | null): PathRequest
   native: (bridge) => bridge.pickSaveWorkspace?.(name, current),
   picker: {
     mode: "save",
-    title: "Save workspace as",
+    title: "Save Workspace As",
     extensions: [SUFFIX],
     start: current ? splitPath(current).folder : undefined,
     name: current ? splitPath(current).name : name,
@@ -61,7 +61,7 @@ export const exportFile = (
   picker: {
     mode: "save",
     start: folder,
-    title: extension === "csv" ? "Export CSV" : "Export video",
+    title: extension === "csv" ? "Export CSV" : "Export Video",
     extensions: [`.${extension}`],
     name,
   },

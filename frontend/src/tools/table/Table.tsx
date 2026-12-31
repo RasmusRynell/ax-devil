@@ -28,7 +28,7 @@ const GRID = "grid grid-cols-[var(--cols,minmax(0,1fr)_var(--spacing-row))] item
 const LEAD = "border-l-edge pl-m";
 /** How long a copied row shows its check, in milliseconds. */
 const COPIED_MS = 1500;
-const MENU: readonly MenuEntry[] = [{ kind: "action", id: "copy", label: "Copy row" }];
+const MENU: readonly MenuEntry[] = [{ kind: "action", id: "copy", label: "Copy Row" }];
 
 /** On hover, gives the element `text` as its tooltip while it is cut short, and none otherwise. */
 const tipIfCut = (text: string) => (event: MouseEvent<HTMLElement>) => {
@@ -152,7 +152,7 @@ const TableRow = memo(function TableRow<Row>({
           type="button"
           tabIndex={-1}
           aria-hidden
-          title="Copy row"
+          title="Copy Row"
           onClick={(event) => {
             event.stopPropagation();
             onCopy(index);

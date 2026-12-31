@@ -91,7 +91,7 @@ describe("sessions view", () => {
 
     // The cursor option is this person's own, sent to the backend.
     fireEvent.click(screen.getByRole("button", { name: "Session" }));
-    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Share my cursor" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Share My Cursor" }));
     expect(FakeSocket.latest.received).toContainEqual({
       type: "cursorOptions",
       show: true,
@@ -199,7 +199,7 @@ describe("sessions view", () => {
       </SessionProvider>,
     );
     fireEvent.click(await screen.findByRole("button", { name: "Session" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Open in app" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open in App" }));
 
     const joinLink = `${origin}${pathname}#join=${encodeURIComponent(room.link)}`;
     expect(assign).toHaveBeenCalledExactlyOnceWith(

@@ -8,8 +8,19 @@ import {
   type SetStateAction,
 } from "react";
 
+/** One viewer command; one that switches something on and off says in `checked` whether it is on. */
+type ViewerAction = (() => void) & { readonly checked?: boolean };
+
 /** Commands of the viewer that has the screen, by command id; the shell runs them for its shortcuts and menus. */
-export type ViewerActions = Readonly<Record<string, () => void>>;
+export type ViewerActions = Readonly<Record<string, ViewerAction>>;
+
+/** The command that switches something now `checked`. */
+export const switching = (run: () => void, checked: boolean): ViewerAction =>
+  Object.assign(() => run(), { checked });
+
+/** The ids of the commands whose menu entry is ticked. */
+export const checkedOf = (actions: ViewerActions): string[] =>
+  Object.keys(actions).filter((id) => actions[id].checked);
 
 /** No viewer commands. */
 export const NO_ACTIONS: ViewerActions = {};
