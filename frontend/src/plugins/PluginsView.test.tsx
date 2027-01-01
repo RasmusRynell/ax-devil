@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { AccessContext } from "../client/access";
 import { KeptStateProvider } from "../kit/keptState";
 import type { PluginInfo, PluginsInfo } from "../generated/api";
@@ -201,10 +201,11 @@ describe("plugins view", () => {
 
   it("keeps a refused install visible after the list reloads, and recovers when the request fails outright", async () => {
     let outcome: "refused" | "unreachable" = "refused";
+    let listing: PluginsInfo | Promise<PluginsInfo> = { plugins: [MOT] };
     vi.stubGlobal(
       "fetch",
       vi.fn(async (_url: string, init?: RequestInit) => {
-        if (init?.method !== "POST") return { ok: true, json: async () => ({ plugins: [MOT] }) };
+        if (init?.method !== "POST") return { ok: true, json: async () => listing };
         if (outcome === "unreachable") throw new TypeError("backend restarting");
         return {
           ok: false,
@@ -222,11 +223,13 @@ describe("plugins view", () => {
     const install = screen.getByRole("button", { name: "Install" }) as HTMLButtonElement;
     const folder = screen.getByLabelText("Folder");
 
+    let answerReload = (_info: PluginsInfo) => {};
+    listing = new Promise((resolve) => (answerReload = resolve));
     fireEvent.change(folder, { target: { value: "/p/new" } });
     fireEvent.click(install);
     await screen.findByText("no manifest in /p/new");
-    window.dispatchEvent(new Event("focus")); // a list reload answers after the refusal
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    answerReload({ plugins: [MOT, ACME] });
+    await screen.findByText("Acme");
     expect(screen.getByText("no manifest in /p/new")).toBeTruthy();
 
     outcome = "unreachable";
@@ -258,8 +261,7 @@ describe("plugins view", () => {
     fireEvent.click(screen.getByRole("button", { name: "Install" }));
     await screen.findByRole("region", { name: "Installed" });
 
-    answerOldList({ plugins: [] });
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await act(async () => answerOldList({ plugins: [] }));
     expect(screen.getByRole("region", { name: "Installed" })).toBeTruthy();
     expect(screen.getByText("Acme")).toBeTruthy();
   });

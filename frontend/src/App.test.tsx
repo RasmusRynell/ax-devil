@@ -160,9 +160,8 @@ describe("app shell", () => {
     expect(screen.queryByRole("dialog", { hidden: true })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     await folder("/two");
-    finish();
-    await waitFor(() => expect(puts).toHaveLength(1));
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await act(async () => finish());
+    expect(puts).toHaveLength(1);
     expect(screen.getByRole("dialog", { hidden: true })).toBeTruthy();
     expect((screen.getByLabelText("Cache folder") as HTMLInputElement).value).toBe("/two");
   });

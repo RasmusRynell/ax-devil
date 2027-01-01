@@ -58,7 +58,7 @@ rather than real delays. A desktop smoke check drives clicks, text inputs and wi
 `setView`) and `desktop/smoke-input.cjs` (`fillInput`) rather than raw Electron calls (`webContents.selectAll`,
 `insertText`, `setSize`, `setBounds`, `setZoomFactor`): separate Chromium IPC pipes are not ordered against each
 other (so `selectAll()` can land after `insertText()`), and a layout that trails a resize passes on a fast Linux
-runner and fails on macOS and Windows. `desktop/smoke-hygiene.test.cjs` enforces this, and
+runner and fails on macOS and Windows. `scripts/test-hygiene.test.cjs` enforces this, and
 `AX_DEVIL_SMOKE_SLOWDOWN=4 make test-desktop` runs the smoke four times slower to show timing races locally.
 
 Polling helpers (`waitFor`, `until`) waiting on a child process or local service must check process exit first, treat

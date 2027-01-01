@@ -67,15 +67,15 @@ set, which makes the skip a failure.
 
 ## Desktop suite and screenshots
 
-`make test-desktop` builds the debug backend and runs the smoke scenarios in the Electron window. A scenario is
-`desktop/smoke-<name>.cjs` exporting `run(ctx)`, listed once in `desktop/smoke-groups.cjs` (the launcher refuses a
-scenario in no group). A group is one fresh app launch and runs its scenarios in order, each inheriting the state the
-one before left, so add a scenario after the one whose state it needs. `SMOKE=<token>` names a group, which runs whole,
-or a scenario, which runs with the ones before it in its group; without it every group runs. Each scenario has its own
-timeout, shorter than the launch's own deadline, so a hang fails by scenario name. Screenshots are captured only after the compositor has drawn a frame for
-the current state; capturing earlier fails. In smoke
-mode the desktop's listener for other machines takes a free loopback port through the hidden `--share-address`, so
-nothing leaves the machine. `desktop/fit-coverage.test.cjs` fails until each new dialog names the scenario that fit-checks it, or a reason for exclusion. `desktop/smoke-hygiene.test.cjs` fails if a smoke script uses raw Electron input or geometry calls instead of `desktop/smoke-input.cjs` / `desktop/smoke-kit.cjs`.
+`make test-desktop` builds the debug backend. Every group in `desktop/smoke-groups.cjs` gets a fresh Electron profile
+and a private loopback listener. Scenarios in a group share state in order. List each `desktop/smoke-<name>.cjs`
+exporting `run(ctx)` once, after its prerequisites. `SMOKE=<token>` runs a group or a scenario with its prerequisites.
+Each scenario has a deadline. Use `AX_DEVIL_SMOKE_SLOWDOWN=4` to exercise slow renderers.
+
+Send each action once. Wait for its observable result with `page.wait` or `until`, or for delivery with `afterInput`
+when nothing should change. Use `fillInput` for text, `setView` for geometry and `capture(window, geometry)` to
+measure pixels and layout together. `scripts/test-hygiene.test.cjs` guards against unsynchronized input, resizing
+and timer-based waits. `desktop/fit-coverage.test.cjs` requires each new dialog to name its fit scenario or an exclusion.
 
 ## Sharing across two machines
 

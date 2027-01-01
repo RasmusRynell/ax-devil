@@ -17,9 +17,6 @@ export const FRAME_BYTES = 100;
 
 export type OpenedMessage = Extract<ServerMessage, { type: "Opened" }>;
 
-/** Lets the ticket the stream asked for arrive, so it can open its socket. */
-export const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-
 export function videoFrame(sequenceId: number): VideoFrame {
   const empty = new Uint8Array(0);
   return {
@@ -49,17 +46,17 @@ export async function setup(
   const sent: ClientMessage[] = [];
   const intents: PlaybackIntent[] = [];
   let tickets = 0;
-  let ticket: () => Promise<string> = async () => `ticket-${++tickets}`;
+  let ticket = deps.ticket ?? (async () => `ticket-${++tickets}`);
+  let requested: Promise<string> | undefined;
   const presented: number[] = [];
   const drawn: { sequenceId: number; lanes: (LaneFrame | undefined)[] }[] = [];
   const time = { now: 1000 };
   const refreshes: (() => void)[] = [];
-  const retries: { run: () => void; ms: number }[] = [];
+  const retries: { run: () => Promise<void>; ms: number }[] = [];
   let deliver: (incoming: Incoming) => void = () => {};
   let connections = 0;
   let closedConnections = 0;
   const stream = new PlaybackStream({
-    ticket: () => ticket(),
     release: () => {},
     onIntent: (intent) => intents.push(intent),
     connect: (onIncoming) => {
@@ -73,13 +70,22 @@ export async function setup(
       return () => void refreshes.splice(refreshes.indexOf(callback) >>> 0, 1);
     },
     after: (run, ms) => {
-      const retry = { run, ms };
+      const retry = {
+        ms,
+        async run() {
+          const before = requested;
+          run();
+          // The link handles both answers, including a refused ticket, before the test resumes.
+          if (requested && requested !== before) await Promise.allSettled([requested]);
+        },
+      };
       retries.push(retry);
       return () => void retries.splice(retries.indexOf(retry) >>> 0, 1);
     },
     budgetBytes: 10 * FRAME_BYTES,
     resume,
     ...deps,
+    ticket: () => (requested = ticket()),
   });
   stream.setSurface({
     present: (frame, lanes) => {
@@ -135,7 +141,7 @@ export async function setup(
   };
   const wants = () => sent.filter((message) => message.type === "Want");
   stream.start();
-  await flush();
+  await requested;
   return {
     stream,
     server,

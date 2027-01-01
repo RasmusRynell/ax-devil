@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import feed from "../../../fixtures/catalog-export/http-feed.json";
 import { choicesOf } from "../export/lanes";
 import { catalogDocument } from "../stream/fakeData";
-import { flush, opened, setup, type OpenedMessage } from "../playback/fakePlayback";
+import { opened, setup, type OpenedMessage } from "../playback/fakePlayback";
 import { READY } from "../inspect/fakeFileAnswer";
 import { LANE_SETTINGS } from "./fakeOpened";
 import { judgedRevision } from "./lanes";
@@ -226,8 +226,7 @@ describe("catalog actions", () => {
     expect(choices()[0].wire?.catalog.id).toBe(ids[0]);
     const before = requests().length;
     server.drop();
-    retries[0].run();
-    await flush();
+    await retries[0].run();
     open();
     const resumed = requests()
       .slice(before)

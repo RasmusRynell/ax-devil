@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vite-plus/test";
 import { CommandRefused } from "../client/errors";
-import { flush, opened, setup, type OpenedMessage } from "./fakePlayback";
+import { opened, setup, type OpenedMessage } from "./fakePlayback";
 import { PLAYBACK_PROTOCOL } from "../stream/protocol";
 
 describe("opening", () => {
@@ -403,8 +403,7 @@ describe("connection loss and closing", () => {
     expect(refreshes).toEqual([]);
     expect(retries).toHaveLength(1);
 
-    retries[0].run();
-    await flush();
+    await retries[0].run();
     expect(connections()).toBe(2);
     // A ticket works once: the new connection spends a new one.
     expect(sent.at(-1)).toEqual({
@@ -432,8 +431,7 @@ describe("connection loss and closing", () => {
     stream.play();
     expect(intents.at(-1)).toMatchObject({ playing: true });
     server.drop();
-    retries[0].run();
-    await flush();
+    await retries[0].run();
     server.open();
     server.frames(0, 1, 2, 3);
     refresh();
@@ -448,7 +446,6 @@ describe("connection loss and closing", () => {
       tickets(async () => `ticket-${++asked}`);
       server.open();
       server.drop(code);
-      await flush();
       expect(stream.getSnapshot()).toMatchObject({ status: "failed" });
       expect(stream.getSnapshot().failure?.reason).toBeTruthy();
       expect(retries).toEqual([]);
@@ -478,8 +475,7 @@ describe("tickets", () => {
     const refused = await setup();
     refused.tickets(() => Promise.reject(new CommandRefused("ContentUnavailable")));
     refused.server.drop();
-    refused.retries[0].run();
-    await flush();
+    await refused.retries[0].run();
     expect(refused.stream.getSnapshot()).toMatchObject({ status: "failed" });
     // Only the retry that asked is there: no other was scheduled.
     expect(refused.retries).toHaveLength(1);
@@ -487,8 +483,7 @@ describe("tickets", () => {
     const offline = await setup();
     offline.tickets(() => Promise.reject(new Error("The connection is down.")));
     offline.server.drop();
-    offline.retries[0].run();
-    await flush();
+    await offline.retries[0].run();
     expect(offline.stream.getSnapshot().status).toBe("reconnecting");
     expect(offline.retries).toHaveLength(2);
   });
@@ -512,8 +507,7 @@ describe("following a presenter", () => {
 
     stream.follow(intent, () => 135_000);
     server.drop();
-    retries[0].run();
-    await flush();
+    await retries[0].run();
     server.open();
     // At 2×, reconnecting at 135 ms lands 30 ms into frame 8. Frame 9 is due in 5 ms.
     server.frames(8, 9);

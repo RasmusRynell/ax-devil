@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { SampleView } from "../present";
 import { catalogDocument, EMPTY, NONE } from "../stream/fakeData";
 import { LANE_SETTINGS } from "../lanes/fakeOpened";
-import { flush, opened, setup, type OpenedMessage } from "./fakePlayback";
+import { opened, setup, type OpenedMessage } from "./fakePlayback";
 import type { ClientMessage, LaneInfo, LaneStatusWire } from "../stream/protocol";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -96,8 +96,7 @@ describe("lanes", () => {
     ]);
     stream.setLane(0, { visible: false });
     server.drop();
-    retries[0].run();
-    await flush();
+    await retries[0].run();
     server.open(10, [...TWO_LANES, { label: "v", slot: "v", source: null }]);
     expect(policies(sent).slice(3)).toMatchObject([
       { lane: 0, revision: 3, subscribed: false },
@@ -116,8 +115,7 @@ describe("lanes", () => {
     expect(catalogs(sent)).toHaveLength(2);
     server.catalog("built-in:classic", catalogDocument("classic"));
     server.drop();
-    retries[0].run();
-    await flush();
+    await retries[0].run();
     server.open(10, TWO_LANES);
     expect(catalogs(sent).map((m) => m.id)).toEqual([
       "built-in:standard",
@@ -243,8 +241,7 @@ describe("lanes", () => {
     inspected("Found");
 
     server.drop();
-    retries[0].run();
-    await flush();
+    await retries[0].run();
     server.open(10, [DPM]);
     server.catalog();
     server.status(0, READY);
@@ -290,7 +287,7 @@ describe("lanes", () => {
     expect(presented).toEqual([]);
     const nextRefresh = 1267;
     now.mockReturnValue(nextRefresh);
-    for (const timer of retries) if (arrival + timer.ms <= nextRefresh) timer.run();
+    for (const timer of retries) if (arrival + timer.ms <= nextRefresh) await timer.run();
     refresh();
     expect(presented).toEqual([2]);
     expect(drawn.at(-1)?.lanes).toEqual([undefined]);
