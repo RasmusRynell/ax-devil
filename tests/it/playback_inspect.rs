@@ -1,4 +1,4 @@
-//! A playback socket can still inspect held samples after refusing a stale revision.
+//! Inspecting held samples and reading stored object pictures.
 
 use crate::common;
 
@@ -6,8 +6,92 @@ use api_types::{
     inspect::InspectionWire,
     playback::{ClientMessage, Direction, LanePolicyWire, ServerMessage, StickyWire},
 };
+use axum::{
+    body::{Body, to_bytes},
+    http::{Request, StatusCode},
+};
 use common::{Backend, Event, Viewer, fixture};
 use scene::inspection::{FieldGroup, Leaf};
+use sessions::session::{Access, Command, Control, Overlay};
+use tower::ServiceExt;
+use workspace::intake::{NewOverlay, video};
+
+#[tokio::test]
+async fn guest_snapshots_follow_object_details_in_the_current_view() {
+    let backend = Backend::start().await;
+    let path = backend.folder.path().join("pictures.jsonl");
+    std::fs::write(
+        &path,
+        r#"{"object_track_id":"car","timestamp":"2024-07-01T12:00:00Z","data":"aW1n","crop_box":{"left":0.1,"top":0.2,"right":0.5,"bottom":0.8}}"#,
+    )
+    .unwrap();
+    let picture = NewOverlay {
+        path,
+        handler: Some("ADF_V1_OBJECT_SNAPSHOT".into()),
+        label: None,
+        slot: None,
+        options: Default::default(),
+    };
+    let item = video(
+        &fixture("cfr_h264_gop10_bf2.mp4"),
+        &[picture],
+        &backend.state.plugins.handlers(),
+    )
+    .unwrap();
+    let other = backend.add_item(item.clone()).await;
+    let added = backend.add_item(item).await;
+    let owner = added.owner;
+    let control = |change| owner.command(Command::Control(change)).unwrap();
+    control(Control::Share {
+        access: Access::Explore,
+    });
+    let link = owner.state().sharing.as_ref().unwrap().link.clone();
+    let guest = backend
+        .state
+        .sessions
+        .join(&link, Default::default())
+        .unwrap();
+    let router = ax_devil::app(backend.state.clone());
+    let get = async |path: String| {
+        let request = Request::get(path)
+            .header("host", "127.0.0.1")
+            .header("x-join-link", link.to_string())
+            .header("x-seat-token", guest.resume_token().to_string())
+            .body(Body::empty())
+            .unwrap();
+        router.clone().oneshot(request).await.unwrap()
+    };
+    let query = |session| format!("session={session}&entry={}", added.key.entry);
+    let snapshot = |session| {
+        get(format!(
+            "/api/entity-snapshot?{}&entity=car",
+            query(session)
+        ))
+    };
+    let session = owner.session();
+    let response = snapshot(session).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = to_bytes(response.into_body(), 8).await.unwrap();
+    assert_eq!(&bytes[..], b"img");
+    assert_eq!(
+        snapshot(other.owner.session()).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    let thumbnail = get(format!("/api/thumbnail?{}", query(session))).await;
+    assert_eq!(thumbnail.status(), StatusCode::UNAUTHORIZED);
+
+    let details = |shown| Command::SetOverlay {
+        overlay: Overlay::ObjectDetails,
+        shown,
+    };
+    control(Control::SetPluginViews { enabled: true });
+    owner.command(details(false)).unwrap();
+    assert_eq!(snapshot(session).await.status(), StatusCode::UNAUTHORIZED);
+    guest.command(details(true)).unwrap();
+    assert_eq!(snapshot(session).await.status(), StatusCode::OK);
+    control(Control::Stop);
+    assert_eq!(snapshot(session).await.status(), StatusCode::UNAUTHORIZED);
+}
 
 async fn next(viewer: &mut Viewer, deadline: tokio::time::Instant) -> Event {
     match tokio::time::timeout_at(deadline, viewer.next())

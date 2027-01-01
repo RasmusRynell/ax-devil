@@ -27,9 +27,8 @@ state home to find it. A loopback address alone grants no role. Processes runnin
 
 ## Routes
 
-Each route row names who may call it: **Public**, **Owner**, **Plugin view read**, or **Local**
-(meaningful only on the server's own machine: the launch hand-off). A session socket is seated by its first message.
-No handler checks an address, a listener or a list of grants itself.
+Each route names its callers and listeners. Only the Local listener accepts the launch hand-off.
+A session socket is seated by its first message. No handler checks an address, a listener or a list of grants itself.
 
 A plugin's frontend files (`/plugins/{token}/...`) are served from the frontend entry's parent directory as
 token-gated **Public** rows on every listener (`Local`, `Server`), with `X-Content-Type-Options: nosniff` and
@@ -47,9 +46,9 @@ WebSocket. This path is not authentication: tasks must validate the origin and r
   The one exception is presentation-only: whether a plugin's video layer is on is window-local, not Session state, and
   nothing a Guest or the host acts on reads it.
 - A Guest seat follows the Presenter View, or explores its own view when the Sharing options allow it.
-- A Guest's playback lease permits inspection only while its current view shows object details: the Presenter View
-  while following, its own while exploring. Inspection admission and delivery both read that current permission;
-  Owner inspection is independent of the toggle.
+- Guest inspection and object pictures require object details in the current view at admission and delivery.
+  Following uses the Presenter View and exploring uses the Guest's own view. Guest picture requests need the
+  current `X-Seat-Token` to identify that view. Owners may always inspect.
 - Sharing options are what the Owner allows every Guest of a Session (Watch or Explore, and whether plugin views are
   allowed). Plugin views are off by default. Sharing options are Session state, never settings.
 - An Owner who opens a server attaches to one of its Sessions as an Owner seat, or starts a new one.
@@ -118,7 +117,7 @@ can change these permissions.
 
 | Adding | Decide |
 |--------|--------|
-| A route | Public, Owner, Plugin view read, or Local |
+| A route | Public, Owner, Plugin view read, Object details or socket upgrade, and which listeners serve it |
 | A setting | One table row: scope (`global` or `user`), `secret` |
 | A frontend plugin capability | Exposed via `PluginContext` in `frontend/src/plugins/types.ts` and `context.ts`; read-only when running in a Guest seat |
 | A Session field | Whether a Guest receives it; if so, it passes the projection rule |

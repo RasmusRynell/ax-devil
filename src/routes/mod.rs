@@ -3,7 +3,7 @@
 //! [`ROUTES`] is the only place a route is mounted: its method, its path, the listeners that serve it and who may
 //! call it. A listener mounts the rows that name it; everything else is not found there, and a method no row lists
 //! for a path is answered with 405 whoever asks. `scripts/check-architecture.cjs` rejects `.route(` anywhere else.
-//! What an Owner without Full access still may not see is decided by the handler from its [`Principal`](crate::access).
+//! Session read handlers use the [`Caller`](crate::access::Caller) admitted by the route to scope Guest reads.
 
 mod cache;
 pub(crate) mod catalogs;
@@ -241,7 +241,7 @@ pub(crate) const ROUTES: &[Route] = &[
         MethodFilter::GET,
         "/api/entity-snapshot",
         EVERY,
-        Who::PluginViewRead,
+        Who::ObjectDetails,
         |m| on(m, entity_snapshot::get),
     ),
     raw(

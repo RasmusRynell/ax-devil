@@ -185,6 +185,20 @@ pub(super) fn standing(
     }
 }
 
+/// Playback inspection and entity pictures follow the same view, including a Guest's private view.
+pub(super) fn may_inspect(state: &SessionState, seat: SeatId, lease: Lease) -> bool {
+    match standing(state, seat, lease) {
+        Ok(Standing::Owner) => true,
+        Ok(Standing::Exploring) => state
+            .seats
+            .get(&seat)
+            .and_then(|seat| seat.view.as_ref())
+            .is_some_and(|view| view.overlays.object_details),
+        Ok(Standing::Watching | Standing::Following) => state.presenter.overlays.object_details,
+        Err(_) => false,
+    }
+}
+
 /// Whether `seat` at `lease` may do `use_`. A stream also needs its Content to be open, resolved and at the
 /// generation the key names.
 pub fn authorize(

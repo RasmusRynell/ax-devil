@@ -117,7 +117,7 @@ where
     }
 }
 
-/// Who a route lets through, as the route table states it. Everything beyond `Principal` checks stays in the handler.
+/// Who a route lets through, as the route table states it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Who {
     /// Anyone; the handler may show more to an Owner.
@@ -130,43 +130,26 @@ pub enum Who {
     /// What a shared plugin reads: the Owner, or a Guest whose [`SEAT_TOKEN`] or [`JOIN_LINK`] header names a session
     /// shared with plugin views allowed. The handler takes a [`Caller`] and keeps a Guest to that session.
     PluginViewRead,
+    /// The Owner, or a seated Guest whose current view allows inspection.
+    ObjectDetails,
 }
 
 /// The header a Guest's plugin sends its join link (`<id>.<secret>`) in.
 pub const JOIN_LINK: &str = "x-join-link";
 
-/// The header an already-seated Guest sends its current seat resume token in, so regenerating the join link does not
-/// break plugin HTTP reads for Guests already admitted.
+/// The current seat resume token identifies a Guest's view even after a join link rotates.
 pub const SEAT_TOKEN: &str = "x-seat-token";
 
-/// Who passed a [`Who::PluginViewRead`] gate.
+/// Who passed a session read gate. Handlers keep a Guest scoped to the admitted session.
 #[derive(Clone, Copy, Debug)]
 pub enum Caller {
     /// The Owner, as [`Principal`] says.
     Owner(Principal),
-    /// A Guest of this session, which is shared with plugin views allowed.
+    /// A Guest of this session.
     Guest(SessionId),
 }
 
 impl Caller {
-    /// The caller of a request with `headers`, or `None` for one that is neither an Owner nor holds a valid seat token
-    /// or join link of a session shared with plugin views allowed.
-    fn of(state: &AppState, headers: &HeaderMap) -> Option<Self> {
-        let principal = state.policy.principal(headers);
-        if principal.is_owner() {
-            return Some(Self::Owner(principal));
-        }
-        if let Some(token) = headers
-            .get(SEAT_TOKEN)
-            .and_then(|value| value.to_str().ok())
-            && let Some(session) = state.sessions.plugin_view_seat_session(token)
-        {
-            return Some(Self::Guest(session));
-        }
-        let link = headers.get(JOIN_LINK)?.to_str().ok()?;
-        state.sessions.plugin_view_session(link).map(Self::Guest)
-    }
-
     /// What this caller may read of a failure: a Guest never learns host details.
     pub fn audience(self) -> Audience {
         match self {
@@ -213,47 +196,80 @@ impl Caller {
 impl FromRequestParts<AppState> for Caller {
     type Rejection = Response;
 
-    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Response> {
-        Self::of(state, &parts.headers).ok_or_else(|| {
-            refuse(
-                StatusCode::UNAUTHORIZED,
-                "this needs the server password or a join link that allows plugin views",
-                "authorization",
-            )
-        })
+    async fn from_request_parts(parts: &mut Parts, _: &AppState) -> Result<Self, Response> {
+        parts
+            .extensions
+            .get::<Self>()
+            .copied()
+            .ok_or_else(unauthorized)
     }
 }
 
 impl Who {
     /// The status that refuses `principal` at this gate, or `None` when it passes: 401 for a caller that is not an
-    /// Owner. A join link or seat token can still pass [`Self::PluginViewRead`] for a caller this refuses.
+    /// Owner. A Guest can still pass a session read gate with the appropriate credential.
     pub fn refusal(self, principal: Principal) -> Option<StatusCode> {
         match self {
             Self::Public | Self::Upgrade => None,
-            Self::Owner | Self::PluginViewRead if !principal.is_owner() => {
-                Some(StatusCode::UNAUTHORIZED)
+            Self::Owner | Self::PluginViewRead | Self::ObjectDetails => {
+                (!principal.is_owner()).then_some(StatusCode::UNAUTHORIZED)
             }
-            Self::Owner | Self::PluginViewRead => None,
         }
     }
+}
+
+fn unauthorized() -> Response {
+    refuse(
+        StatusCode::UNAUTHORIZED,
+        "this needs the server password or session access",
+        "authorization",
+    )
 }
 
 /// Answers 401 unless the caller passes the gate `who` of the route.
 pub async fn require(
     State((state, who)): State<(AppState, Who)>,
-    request: Request,
+    mut request: Request,
     next: Next,
 ) -> Response {
-    let refusal = match who {
-        Who::PluginViewRead => {
-            Caller::of(&state, request.headers()).map_or(Some(StatusCode::UNAUTHORIZED), |_| None)
-        }
-        _ => who.refusal(state.policy.principal(request.headers())),
-    };
-    match refusal {
-        None => next.run(request).await,
-        Some(status) => refuse(status, "this needs the server password", "authorization"),
+    let principal = state.policy.principal(request.headers());
+    if !matches!(who, Who::PluginViewRead | Who::ObjectDetails) {
+        return match who.refusal(principal) {
+            None => next.run(request).await,
+            Some(status) => refuse(status, "this needs the server password", "authorization"),
+        };
     }
+    if principal.is_owner() {
+        request.extensions_mut().insert(Caller::Owner(principal));
+        return next.run(request).await;
+    }
+
+    let headers = request.headers();
+    let token = headers
+        .get(SEAT_TOKEN)
+        .and_then(|value| value.to_str().ok());
+    if who == Who::ObjectDetails {
+        // A join link alone cannot identify the Guest's view. File reads can outlive that view or seat.
+        let Some((session, allowed)) =
+            token.and_then(|token| state.sessions.guest_inspection(token))
+        else {
+            return unauthorized();
+        };
+        request.extensions_mut().insert(Caller::Guest(session));
+        let response = next.run(request).await;
+        return if allowed() { response } else { unauthorized() };
+    }
+    let session = token
+        .and_then(|token| state.sessions.plugin_view_seat_session(token))
+        .or_else(|| {
+            let link = headers.get(JOIN_LINK)?.to_str().ok()?;
+            state.sessions.plugin_view_session(link)
+        });
+    let Some(session) = session else {
+        return unauthorized();
+    };
+    request.extensions_mut().insert(Caller::Guest(session));
+    next.run(request).await
 }
 
 /// Keeps other websites off the Local listener. A page reached through a rebound DNS name has the same `Origin` and

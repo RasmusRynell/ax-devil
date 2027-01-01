@@ -366,26 +366,40 @@ impl Service {
             .then_some(link.session)
     }
 
-    /// The session a seated participant's `token` (its current resume token) belongs to, if the session is still open
-    /// and shared with plugin views allowed. Compares every seat token in constant time so rotating the join link does
-    /// not cut off Guests already seated.
-    pub fn plugin_view_seat_session(&self, token: &str) -> Option<SessionId> {
+    /// Compare every seat token. Rotating a join link does not cut off Guests already seated.
+    fn token_seat(&self, token: &str) -> Option<(Arc<SessionState>, SeatId)> {
         let sessions = common::locked(&self.inner.sessions);
         let mut found = None;
-        for (id, live) in sessions.iter() {
-            let allowed = live.state.ended.is_none()
-                && live
-                    .state
-                    .sharing
-                    .as_ref()
-                    .is_some_and(|sharing| sharing.plugin_views);
-            for private in live.private.values() {
-                if private.token.matches(token) && allowed {
-                    found = Some(*id);
+        for live in sessions.values() {
+            for (id, private) in &live.private {
+                if private.token.matches(token) {
+                    found = Some((Arc::clone(&live.state), *id));
                 }
             }
         }
         found
+    }
+
+    /// The session a seated participant may read plugin views from with its current resume token.
+    pub fn plugin_view_seat_session(&self, token: &str) -> Option<SessionId> {
+        let (state, _) = self.token_seat(token)?;
+        (state.ended.is_none() && state.sharing.as_ref()?.plugin_views).then_some(state.id)
+    }
+
+    /// Admits a connected Guest to inspect objects. Recheck the same seat and lease before delivering
+    /// the result, without holding the resume token or scanning every session again.
+    pub fn guest_inspection(&self, token: &str) -> Option<(SessionId, impl Fn() -> bool + use<>)> {
+        let (state, id) = self.token_seat(token)?;
+        let seat = state.seats.get(&id)?;
+        seat.kind.sharing()?;
+        let lease = seat.lease;
+        let current = self.subscribe(state.id)?;
+        let allowed = move || {
+            let state = current.borrow();
+            state.seats.get(&id).is_some_and(|seat| seat.present)
+                && super::authorize::may_inspect(&state, id, lease)
+        };
+        allowed().then_some((state.id, allowed))
     }
 
     /// The session's state as it changes, or `None` for a session that is gone. The last value stays readable after

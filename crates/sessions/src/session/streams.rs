@@ -6,7 +6,7 @@
 
 use super::{
     ContentRef, GrantId, Lease, Refusal, SeatId, SeatKind, SessionState, SharingGen, Use,
-    authorize::{authorize, authorize_stream, open_stream},
+    authorize::{authorize, authorize_stream, may_inspect, open_stream},
     layout::ViewerId,
     transition::{Effects, Fresh, Outcome},
 };
@@ -192,21 +192,7 @@ impl SessionState {
         let Some(grant) = self.grants.get(id) else {
             return false;
         };
-        if authority_now(self, grant).is_none() {
-            return false;
-        }
-        match super::authorize::standing(self, grant.seat, grant.lease) {
-            Ok(super::authorize::Standing::Owner) => true,
-            Ok(super::authorize::Standing::Exploring) => self
-                .seats
-                .get(&grant.seat)
-                .and_then(|seat| seat.view.as_ref())
-                .is_some_and(|view| view.overlays.object_details),
-            Ok(super::authorize::Standing::Watching | super::authorize::Standing::Following) => {
-                self.presenter.overlays.object_details
-            }
-            Err(_) => false,
-        }
+        authority_now(self, grant).is_some() && may_inspect(self, grant.seat, grant.lease)
     }
 
     fn streams_of(&self, seat: SeatId) -> usize {
