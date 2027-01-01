@@ -397,7 +397,7 @@ async function resize(scenario: TableScenario): Promise<TableResult> {
     const start = performance.now();
     send("pointermove", x + 60 * Math.sin(index / 10));
     // Layout is part of what a move costs.
-    void rig.scroller.offsetHeight;
+    rig.scroller.getBoundingClientRect();
     work.push(performance.now() - start);
     widths.add(divider.getAttribute("aria-valuenow"));
   });
@@ -479,7 +479,7 @@ async function inspectorPin(scenario: TableScenario): Promise<TableResult> {
     const button = rig.host.querySelector<HTMLElement>(`[data-act="pin"][aria-label^="${label}"]`)!;
     const start = performance.now();
     flushSync(() => button.click());
-    void rig.scroller.offsetHeight;
+    rig.scroller.getBoundingClientRect();
     work.push(performance.now() - start);
     if (Boolean(rig.host.querySelector('section[aria-label="Pinned"]')) !== (label === "Pin "))
       throw new Error("the pin click did not change the pinned rows");

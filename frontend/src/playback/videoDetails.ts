@@ -17,10 +17,13 @@ function roundsUp(digits: string, rest: string): boolean {
   );
 }
 
+// Use the full precision of toFixed so an exact tie stays distinct from a nearby double.
+const FRACTION_DIGITS = 100;
+
 /** Python's `format(x, "g")` for a positive `x` below 1e21: six significant digits of its exact value, a tie to even. */
 function formatG(x: number): string {
   if (x === 0) return "0";
-  const [whole, fraction] = x.toFixed(100).split(".");
+  const [whole, fraction] = x.toFixed(FRACTION_DIGITS).split(".");
   const digits = `${whole}${fraction}`.replace(/^0+/, "");
   let exponent =
     whole === "0" ? -(fraction.length - fraction.replace(/^0+/, "").length + 1) : whole.length - 1;
@@ -48,7 +51,7 @@ function formatG(x: number): string {
  * (`toFixed(100)` shows them all) and kept down when the last kept digit is even.
  */
 function roundedRate(x: number): string {
-  const exact = x.toFixed(100);
+  const exact = x.toFixed(FRACTION_DIGITS);
   const cut = exact.indexOf(".") + 3;
   const tie = exact[cut] === "5" && /^0*$/.test(exact.slice(cut + 1));
   const kept = exact.slice(0, cut);

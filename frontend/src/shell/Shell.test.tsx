@@ -135,7 +135,9 @@ describe("about", () => {
 });
 
 describe("about on the desktop", () => {
-  afterEach(() => void delete window.axDevilWindow);
+  afterEach(() => {
+    delete window.axDevilWindow;
+  });
 
   it("shows the desktop's own version, and for a remote server also its address and version", async () => {
     for (const remote of [false, true]) {

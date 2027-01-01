@@ -39,9 +39,11 @@ export function shown(field: Field, values: Settings): string {
   return typeof value === "string" ? value : fallback(field);
 }
 
+const fieldText = (value: unknown) =>
+  typeof value === "string" || typeof value === "number" ? `${value}` : undefined;
+
 /** The text of the default the backend uses while the field is empty. */
-const fallback = (field: Field) =>
-  typeof field.default === "string" || typeof field.default === "number" ? `${field.default}` : "";
+const fallback = (field: Field) => fieldText(field.default) ?? "";
 
 /** Why the typed text of an `Integer` field cannot be sent: the backend would take it for missing. */
 export function misread(field: Field, values: Settings): string | undefined {
@@ -54,31 +56,33 @@ export function misread(field: Field, values: Settings): string | undefined {
 /** Whether the field must be filled in: required, with no default for the backend to use. */
 export const needsValue = (field: Field) => field.required && field.default == null;
 
+type Draft = Partial<Record<string, string>>;
+
 /** The text each field of `fields` shows for the stored `values`. */
-export const textOf = (fields: readonly Field[], values: Settings): Settings =>
+export const textOf = (fields: readonly Field[], values: Settings): Draft =>
   Object.fromEntries(
-    fields.flatMap(({ key }) => (values[key] == null ? [] : [[key, String(values[key])]])),
+    fields.flatMap(({ key }) => {
+      const value = fieldText(values[key]);
+      return value === undefined ? [] : [[key, value]];
+    }),
   );
 
 /** What a form's text sends: a value per filled field, a number for an `Integer` one. */
-export function settingsOf(fields: readonly Field[], text: Settings): Settings {
+export function settingsOf(fields: readonly Field[], text: Draft): Settings {
   const values: Settings = {};
-  for (const field of fields) {
-    if (field.kind.kind === "Choice") {
-      const chosen = typeof text[field.key] === "string" ? (text[field.key] as string) : "";
-      if (chosen !== "") values[field.key] = chosen;
-      continue;
-    }
-    const typed = String(text[field.key] ?? "").trim();
-    if (typed !== "") values[field.key] = field.kind.kind === "Integer" ? Number(typed) : typed;
+  for (const { key, kind } of fields) {
+    const raw = text[key];
+    if (typeof raw !== "string") continue;
+    const typed = kind.kind === "Choice" ? raw : raw.trim();
+    if (typed !== "") values[key] = kind.kind === "Integer" ? Number(typed) : typed;
   }
   return values;
 }
 
 /** A form of plain fields, with no scans or decoders, over the typed text `draft`. */
 export function plainForm(
-  draft: Settings,
-  setDraft: (change: (current: Settings) => Settings) => void,
+  draft: Draft,
+  setDraft: (change: (current: Draft) => Draft) => void,
 ): FieldForm {
   return {
     decoders: [],

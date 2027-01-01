@@ -1,4 +1,3 @@
-import type { MenuCommand } from "../kit/Menu";
 import { useSettings } from "../client/settings";
 import { EditableLabel } from "../kit/EditableLabel";
 import { IconButton } from "../kit/IconButton";
@@ -17,9 +16,7 @@ interface Props {
   activeMain: ReadonlySet<string>;
   onMain: (id: string) => void;
   onRun: (id: string) => void;
-  /** The commands that do something today; the menus show only these. */
   wired: ReadonlySet<string>;
-  onSelect: (command: MenuCommand) => void;
   /** Starts sharing the window's Session and shows the Sessions view. */
   onStartSharing: () => void;
 }
@@ -59,7 +56,7 @@ export function TitleBar({ onStartSharing, onRun, ...menu }: Props) {
         >
           ax-devil
         </span>
-        <MenuBar {...menu} />
+        <MenuBar {...menu} onSelect={({ id }) => onRun(id)} />
         <div data-cursor-id="title:drag" className="h-full min-w-m flex-1" />
       </div>
       <div

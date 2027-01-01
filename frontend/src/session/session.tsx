@@ -142,11 +142,6 @@ export function useOverlays(): Overlays {
   return useMemo(() => shown ?? { objectDetails, laneNames }, [shown, objectDetails, laneNames]);
 }
 
-/** How many viewers the window shows. */
-export function usePanes(): number {
-  return useSelect((state) => Object.keys(state.view.viewers).length);
-}
-
 /** The active session's ID, or `null` before the session is seated. */
 export function useSessionId(): string | null {
   return useSelect((state) => state.session);

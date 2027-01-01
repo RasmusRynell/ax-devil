@@ -14,29 +14,23 @@ import type { Geometry } from "./renderer";
 import { FIT, regionOf, viewportOf } from "./viewport";
 
 /** The least time between two viewport changes sent while a gesture goes on. */
-export const REGION_EVERY_MS = 100;
+const REGION_EVERY_MS = 100;
 
 /**
  * Sends the region a viewer shows, at most one every `REGION_EVERY_MS`. A region offered while another waits replaces
  * it, so the last one of a gesture is always sent. `busy` holds from the offer until the backend has answered.
  */
-export class RegionSender {
+class RegionSender {
   readonly #send: (region: Region | undefined) => Promise<void>;
-  readonly #now: () => number;
   readonly #settled: () => void;
   #waiting: { region: Region | undefined } | null = null;
   #unanswered = 0;
   #sentAt = -REGION_EVERY_MS;
   #timer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(
-    send: (region: Region | undefined) => Promise<void>,
-    settled: () => void,
-    now = () => performance.now(),
-  ) {
+  constructor(send: (region: Region | undefined) => Promise<void>, settled: () => void) {
     this.#send = send;
     this.#settled = settled;
-    this.#now = now;
   }
 
   /** Whether a region of this window is on its way and the backend has not settled it. */
@@ -47,7 +41,7 @@ export class RegionSender {
   offer(region: Region | undefined): void {
     this.#waiting = { region };
     if (this.#timer !== undefined) return;
-    const wait = this.#sentAt + REGION_EVERY_MS - this.#now();
+    const wait = this.#sentAt + REGION_EVERY_MS - performance.now();
     if (wait <= 0) this.flush();
     else this.#timer = setTimeout(() => this.flush(), wait);
   }
@@ -59,9 +53,9 @@ export class RegionSender {
     const waiting = this.#waiting;
     if (!waiting) return;
     this.#waiting = null;
-    this.#sentAt = this.#now();
+    this.#sentAt = performance.now();
     this.#unanswered += 1;
-    this.#send(waiting.region).finally(() => {
+    void this.#send(waiting.region).finally(() => {
       this.#unanswered -= 1;
       if (!this.busy) this.#settled();
     });

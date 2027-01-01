@@ -41,7 +41,10 @@ const hostAsked = (host: string) =>
     { initialProps: { host } },
   );
 
-const settle = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+const settle = (ms: number) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {

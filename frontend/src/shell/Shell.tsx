@@ -6,7 +6,6 @@ import { COMMANDS } from "../generated/settings";
 import { reasonOf } from "../client/errors";
 import { Button } from "../kit/Button";
 import { ChoiceDialog } from "../kit/ChoiceDialog";
-import type { MenuCommand } from "../kit/Menu";
 import { shortcutOf } from "../kit/shortcut";
 import type { Scopes } from "../session/cursor";
 import { Presence } from "../session/Presence";
@@ -124,7 +123,6 @@ function ShellBody({ version }: { version: string }) {
   const workspace = useDoc()?.workspace;
   const recents = useRecents(viewers.length === 0);
   const libraryOwner = useOwnerSeat();
-  const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const [notice, setNotice] = useState<string | null>(null);
   const [graphicsError] = useState(() => probeWebgl2());
   const [graphicsDialog, setGraphicsDialog] = useState(() => graphicsError !== null);
@@ -176,7 +174,6 @@ function ShellBody({ version }: { version: string }) {
     );
   };
 
-  // Commands with behavior; every other command is a placeholder that does nothing yet. The open viewer adds its own.
   const plugins = usePluginCommands();
   const main = useMainPlugin(() => setNotice(PANES_FULL));
   const isNarrow = () => Boolean(window.matchMedia?.("(max-width: 39.999rem)")?.matches);
@@ -243,16 +240,6 @@ function ShellBody({ version }: { version: string }) {
     if (!find("add-live-stream")) return;
     setAddSeed(seed);
     setDialog("add-live-stream");
-  };
-  const select = (item: MenuCommand) => {
-    // A check with no command behind it only flips its mark.
-    if (item.kind === "check" && !(item.id in actions) && !(item.id in viewerActions))
-      setChecked((now) => {
-        const next = new Set(now);
-        if (!next.delete(item.id)) next.add(item.id);
-        return next;
-      });
-    else run(item.id);
   };
   // What each region of this window shows, so a cursor lands by region only where the same thing is shown.
   const scopes: Scopes = {
@@ -322,7 +309,6 @@ function ShellBody({ version }: { version: string }) {
           <TitleBar
             checked={
               new Set([
-                ...checked,
                 ...checkedOf(viewerActions),
                 ...(fullscreen ? ["fullscreen"] : []),
                 ...(sidebar.open ? ["sidebar"] : []),
@@ -338,7 +324,6 @@ function ShellBody({ version }: { version: string }) {
               if (main.activeIds.has(id) && !(sidebar.open && isNarrow())) main.close(id);
               else openMainPlugin(id);
             }}
-            onSelect={select}
             onStartSharing={startSharing}
           />
           {graphicsError && <GraphicsBanner onDetails={() => setGraphicsDialog(true)} />}

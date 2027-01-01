@@ -58,7 +58,7 @@ function firstFolds(
 }
 
 /** The item a row key belongs to: keys start with the item's id, then `/` and names, or the lane separator. */
-const itemOf = (key: string) => key.split(/[/\u001f]/, 1)[0];
+const itemOf = (key: string) => key.split("\u001f", 1)[0].split("/", 1)[0];
 
 /**
  * `collapsed` without `key` and every row above it, so the row is drawn; the same set when it already is. The rows

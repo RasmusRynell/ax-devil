@@ -26,7 +26,6 @@ function selectableTarget(l: Lowerer, node: IR, target: string): Selectable | "t
 /** Wrap scalars of one type, or texts, for the callers that pick between values. */
 function pick(
   l: Lowerer,
-  node: IR,
   target: Selectable | "text",
   make: (scalar: (n: IR) => RowFn) => RowFn,
   makeText: (text: (n: IR) => Emitter) => Emitter,
@@ -40,7 +39,6 @@ const ifCall: Lower = (l, node, target) => {
   const condition = l.scalar(node.args[0], "bool").fn;
   return pick(
     l,
-    node,
     kind,
     (s) => {
       const [then, otherwise] = [s(node.args[1]), s(node.args[2])];
@@ -63,7 +61,6 @@ const caseCall: Lower = (l, node, target) => {
   const fallback = rest[last];
   return pick(
     l,
-    node,
     kind,
     (s) => {
       const picked = results.map((result) => s(result));

@@ -24,7 +24,7 @@ export class TypeVar {
 
   /** The type once something has determined it, else null. */
   get kind(): ExprType | null {
-    return this.root().known;
+    return this.parent ? this.parent.kind : this.known;
   }
 
   /** Narrow to `type`; false when the uses disagree. */
