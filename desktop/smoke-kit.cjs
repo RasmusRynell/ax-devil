@@ -4,6 +4,8 @@ const fsSync = require("node:fs");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
+const { setTimeout: pollInterval } = require("node:timers/promises");
+const { isDeepStrictEqual } = require("node:util");
 
 // Fixtures and screenshots live under the repository, or under `AX_DEVIL_SMOKE_ROOT` when the app is packaged.
 const {
@@ -20,7 +22,6 @@ const { SCENARIO_TIMEOUT_MS, START_TIMEOUT_MS } = require("./smoke-budget.cjs");
 // AX_DEVIL_SMOKE_SLOWDOWN=4 runs every page's scripts that many times slower, and makes the start and scenario timeouts and the launch
 // deadline that much longer; the waits inside a scenario keep their own limits.
 const slowdown = () => Math.max(1, Number(process.env.AX_DEVIL_SMOKE_SLOWDOWN) || 1);
-const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * The folder the app under test keeps its state in, from the environment the app got (`scripts/isolated` and
@@ -51,16 +52,12 @@ function isolatedState() {
 // an expression must not evaluate to a DOM node.
 const page = (window) => {
   const js = (expression) => window.webContents.executeJavaScript(expression);
-  // Polled every 20 ms for 10 s: a state that arrives between two polls costs the smoke the gap.
-  const wait = async (expression) => {
-    for (let i = 0; i < 500; i++) {
-      if (await js(`Boolean(${expression})`)) return;
-      await delay(20);
-    }
-    throw new Error(
-      `Timed out: ${expression}\n${await js("document.body.innerText")}\n${await saveFailure(window)}`,
+  const wait = (expression) =>
+    until(
+      () => js(`Boolean(${expression})`),
+      async () =>
+        `${expression}\n${await js("document.body.innerText")}\n${await saveFailure(window)}`,
     );
-  };
   return { js, wait };
 };
 
@@ -130,20 +127,16 @@ async function setView(window, target, zoom) {
   else window.setBounds(target);
   window.webContents.setZoomFactor(zoom);
   const expected = [width / zoom, height / zoom];
-  let seen = [];
-  for (let i = 0; i < 500; i++) {
-    seen = await js("[innerWidth, innerHeight]");
-    if (seen.every((size, axis) => Math.abs(size - expected[axis]) <= 1)) return frames({ js });
-    await delay(20);
-  }
-  throw new Error(
-    `Timed out: the page must be ${expected.join("x")} CSS pixels at ${width}x${height} and ${zoom * 100}% zoom, but is ${seen.join("x")}`,
+  let seen;
+  await until(
+    async () => {
+      seen = await js("[innerWidth, innerHeight]");
+      return seen.every((size, axis) => Math.abs(size - expected[axis]) <= 1);
+    },
+    () =>
+      `the page must be ${expected.join("x")} CSS pixels at ${width}x${height} and ${zoom * 100}% zoom, but is ${seen.join("x")}`,
   );
-}
-
-// The transport is docked below the video and stays visible; hideChrome just waits a frame for layout to settle.
-async function hideChrome(window) {
-  await frames(page(window));
+  await frames({ js });
 }
 
 // The docked transport is always visible and interactive; verify it is present when a video pane is shown.
@@ -161,21 +154,43 @@ async function showChrome(window) {
   await frames({ js });
 }
 
-// The window as drawn: its pixels (device pixels, four bytes each) and the device pixels per CSS pixel. The picture
-// is bare: the transport is faded out.
-async function capture(window) {
+// Read the page and the pixels as a pair. Resizing can move a pane while Chromium captures it.
+async function capture(window, geometry) {
   const { js } = page(window);
-  await hideChrome(window);
-  await frames({ js });
-  const image = await window.webContents.capturePage();
-  const { width, height } = image.getSize();
-  return { bitmap: image.toBitmap(), width, height, scale: width / (await js("innerWidth")) };
+  const measure = () => js(`JSON.stringify([innerWidth, innerHeight, ${geometry}])`);
+  let before = await measure();
+  for (let i = 0; i < 20; i++) {
+    await frames({ js });
+    const image = await window.webContents.capturePage();
+    const after = await measure();
+    if (after === before) {
+      const [cssWidth, , bounds] = JSON.parse(after);
+      const { width, height } = image.getSize();
+      return { bitmap: image.toBitmap(), width, height, scale: width / cssWidth, bounds };
+    }
+    before = after;
+  }
+  throw new Error(`Layout kept changing during capture: ${geometry}`);
+}
+
+// Only whole bitmap pixels inside the CSS rectangle. Rounding outwards can sample the adjacent
+// sidebar divider, and a zoomed picture can extend past the bitmap. Right and bottom are exclusive.
+function pixelsInside({ width, height, scale }, { x, y, right, bottom }) {
+  return {
+    left: Math.max(0, Math.ceil(x * scale)),
+    top: Math.max(0, Math.ceil(y * scale)),
+    right: Math.min(width, Math.floor(right * scale)),
+    bottom: Math.min(height, Math.floor(bottom * scale)),
+  };
 }
 
 // Whether a captured pixel carries colour: the grey picture, white text and dark name tags do not.
 function colourful({ bitmap, width }, x, y) {
   const at = (y * width + x) * 4;
-  return Math.max(...bitmap.subarray(at, at + 3)) - Math.min(...bitmap.subarray(at, at + 3)) >= 80;
+  const b = bitmap[at];
+  const g = bitmap[at + 1];
+  const r = bitmap[at + 2];
+  return Math.max(r, g, b) - Math.min(r, g, b) >= 80;
 }
 
 // The frame number the transport shows.
@@ -184,7 +199,10 @@ const SHOWN = `Number.parseInt(document.querySelector("input[aria-label=Frame]")
 // Pauses and steps the viewer to this frame.
 async function goToFrame(window, target) {
   const { js, wait } = page(window);
+  // Autoplay starts when the first frame is presented. Reopening an entry may already be paused.
+  await wait(`${SHOWN} >= 0`);
   await js("document.querySelector('[aria-label=Pause]')?.click()");
+  await wait("document.querySelector('[aria-label=Play]:enabled')");
   for (;;) {
     const at = await js(SHOWN);
     if (at === target) return;
@@ -195,38 +213,47 @@ async function goToFrame(window, target) {
   }
 }
 
-// Read the actual picture bounds, independent of whether the names fit beside the shared controls.
-const laneCells = (window) =>
-  page(window).js(`[...document.querySelectorAll('main [data-lane]')].map((cell) => {
-    const { left, top, right, bottom } = cell.getBoundingClientRect();
-    return { label: cell.ariaLabel, x: left, y: top, right, bottom };
-  })`);
-
-// Wait for the requested entry's pictures, which can arrive after its viewer.
+// The labels can arrive after their viewer. Read all lanes together so they belong to the same entry.
 async function laneCellsLabelled(window, labels) {
-  let seen = [];
-  try {
-    return await until(
-      async () => {
-        const cells = await laneCells(window);
-        seen = cells.map((cell) => cell.label);
-        return JSON.stringify(seen) === JSON.stringify(labels) && cells;
-      },
-      `lanes labelled ${JSON.stringify(labels)}`,
-    );
-  } catch (error) {
-    throw new Error(`${error.message}; the tags read ${JSON.stringify(seen)}`);
-  }
+  const { js } = page(window);
+  let seen;
+  await until(
+    async () => {
+      seen = await js(
+        `[...document.querySelectorAll('main [data-lane]')].map(cell => cell.ariaLabel)`,
+      );
+      return isDeepStrictEqual(seen, labels);
+    },
+    () => `expected lanes ${JSON.stringify(labels)}, got ${JSON.stringify(seen)}`,
+  );
 }
 
 // How many pixels of a lane cell carry colour.
-async function colourCount(window, cell) {
-  const shot = await capture(window);
+function colourCount(shot, cell) {
+  const { left, top, right, bottom } = pixelsInside(shot, cell);
   let count = 0;
-  for (let y = Math.round(cell.y * shot.scale); y < Math.round(cell.bottom * shot.scale); y++)
-    for (let x = Math.round(cell.x * shot.scale); x < Math.round(cell.right * shot.scale); x++)
-      if (colourful(shot, x, y)) count++;
+  for (let y = top; y < bottom; y++)
+    for (let x = left; x < right; x++) if (colourful(shot, x, y)) count++;
   return count;
+}
+
+// Check all lanes in one settled screenshot. Skip the name chips at the top of each picture.
+async function waitForBoxes(window, count, frame) {
+  const pictures = `({ frame: ${SHOWN}, cells: [...document.querySelectorAll('main [data-cursor-id^="frame:"]')]
+    .map(element => element.getBoundingClientRect().toJSON()) })`;
+  let seen;
+  await until(
+    async () => {
+      const shot = await capture(window, pictures);
+      const pixels = shot.bounds.cells.map((rect) =>
+        colourCount(shot, { ...rect, y: rect.y + rect.height / 4 }),
+      );
+      seen = `frame ${shot.bounds.frame}, coloured pixels per lane [${pixels.join(", ")}]`;
+      return shot.bounds.frame === frame && pixels.length === count && pixels.every((n) => n > 0);
+    },
+    () => `boxes in all ${count} lanes on frame ${frame}, saw ${seen}`,
+    5000,
+  );
 }
 
 // A real mouse pointer at a CSS pixel of the page (the window's coordinates are the page's times its zoom).
@@ -244,7 +271,11 @@ const button = (label) =>
   `[...document.querySelectorAll('aside button')].find((b) => b.textContent === '${label}')`;
 // The center and box of the element with this cursor id.
 const center = (id) =>
-  `(() => { const r = document.querySelector('[data-cursor-id="${id}"]').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), left: r.left, right: r.right, top: r.top, bottom: r.bottom }; })()`;
+  `(() => {
+    const r = document.querySelector('[data-cursor-id="${id}"]')?.getBoundingClientRect();
+    if (!r?.width || !r.height) return;
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+  })()`;
 // The name tag of a remote cursor.
 const tag = (name) =>
   `[...document.querySelectorAll('[aria-hidden=true] span')].find((s) => s.textContent === '${name}')`;
@@ -279,21 +310,39 @@ async function settled(window, expression) {
   throw new Error(`Timed out: ${expression} did not settle`);
 }
 
+// A negative assertion needs proof the renderer processed the input, even if the UI stays unchanged.
+async function afterInput(window, event, send) {
+  const { js, wait } = page(window);
+  await js(`window.smokeInputReceived = false;
+    window.addEventListener(${JSON.stringify(event)}, () => { window.smokeInputReceived = true; },
+      { once: true, capture: true })`);
+  await send();
+  await wait("window.smokeInputReceived");
+  await js("delete window.smokeInputReceived");
+  await frames({ js });
+}
+
 // A real left click at the center of the element with this cursor id.
 async function click(window, id) {
-  const { x, y } = await settled(window, center(id));
-  for (const type of ["mouseMove", "mouseDown", "mouseUp"])
-    window.webContents.sendInputEvent({ type, x, y, button: "left", clickCount: 1 });
+  const at = await settled(window, center(id));
+  const zoom = window.webContents.getZoomFactor();
+  const x = Math.round(at.x * zoom);
+  const y = Math.round(at.y * zoom);
+  await afterInput(window, "pointerup", () => {
+    for (const type of ["mouseMove", "mouseDown", "mouseUp"])
+      window.webContents.sendInputEvent({ type, x, y, button: "left", clickCount: 1 });
+  });
 }
 
 // Polls until `find` returns something.
-async function until(find, what) {
-  for (let i = 0; i < 500; i++) {
+async function until(find, what, timeout = 10000) {
+  const end = performance.now() + timeout;
+  do {
     const found = await find();
     if (found) return found;
-    await delay(20);
-  }
-  throw new Error(`Timed out: ${what}`);
+    await pollInterval(20);
+  } while (performance.now() < end);
+  throw new Error(`Timed out: ${typeof what === "function" ? await what() : what}`);
 }
 
 // Switches Electron's theme to `theme` ("light" or "dark") and waits until the page has drawn it.
@@ -370,17 +419,16 @@ module.exports = {
   colourCount,
   colourful,
   click,
-  delay,
+  afterInput,
   dialogSize,
   frames,
   goToFrame,
-  hideChrome,
   isolatedState,
-  laneCells,
   laneCellsLabelled,
   moveTo,
   openAddVideo,
   page,
+  pixelsInside,
   reload,
   restoreTheme,
   settled,
@@ -390,6 +438,7 @@ module.exports = {
   showChrome,
   tag,
   until,
+  waitForBoxes,
   watchCsp,
   withDialog,
 };

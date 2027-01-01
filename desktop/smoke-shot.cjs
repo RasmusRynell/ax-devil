@@ -1,11 +1,11 @@
 // WebP screenshot encoding and saving for desktop smoke scenarios.
 const fs = require("node:fs/promises");
 const path = require("node:path");
+const { setTimeout: deadline } = require("node:timers/promises");
 const { FAILURE_MS } = require("./smoke-budget.cjs");
 
 const SMOKE_ROOT = process.env.AX_DEVIL_SMOKE_ROOT || path.resolve(__dirname, "..");
 const SCREENSHOTS = path.join(SMOKE_ROOT, "artifacts/screenshots");
-const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Encodes an Electron NativeImage as WebP using the window's 2D canvas (Electron's NativeImage exposes only PNG/JPEG).
 // Feeds raw BGRA pixels via ImageData so no `data:` URL is loaded and no CSP rule is touched.
@@ -50,7 +50,7 @@ async function saveFailure(window) {
     // A window the system is not drawing may never answer.
     await Promise.race([
       saveScreenshot(window, file),
-      delay(FAILURE_MS).then(() => {
+      deadline(FAILURE_MS, undefined, { ref: false }).then(() => {
         throw new Error("no picture in 5 seconds");
       }),
     ]);

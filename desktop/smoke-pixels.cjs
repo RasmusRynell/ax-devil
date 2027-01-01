@@ -19,17 +19,17 @@ function rgb({ bitmap, width, scale }, x, y) {
 
 module.exports.run = () =>
   inBackendWindow(["--video", CHECKER], async (window) => {
-    const { js, wait } = page(window);
+    const { wait } = page(window);
     await wait(`${SHOWN} >= 0`);
+    const canvas = "document.querySelector('canvas').getBoundingClientRect().toJSON()";
     const [darkShot, lightShot] = await restoreTheme(async () => {
       await setTheme(window, "dark");
-      const first = await capture(window);
+      const first = await capture(window, canvas);
       await setTheme(window, "light");
-      return [first, await capture(window)];
+      return [first, await capture(window, canvas)];
     });
-    const box = await js(
-      `(() => { const r = document.querySelector('canvas').getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; })()`,
-    );
+    const box = darkShot.bounds;
+    assert.deepEqual(lightShot.bounds, box, "Changing theme preserves the canvas layout");
     const side = Math.min(box.width, box.height);
     const left = box.left + (box.width - side) / 2;
     const top = box.top + (box.height - side) / 2;

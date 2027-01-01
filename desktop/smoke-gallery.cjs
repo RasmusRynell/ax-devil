@@ -5,7 +5,7 @@ const { clickVisible } = require("./settings-smoke-kit.cjs");
 const assert = require("node:assert/strict");
 const fit = require("./fit.cjs");
 const {
-  delay,
+  afterInput,
   frames,
   page,
   reload,
@@ -146,16 +146,14 @@ async function gallery(window) {
     await wait("document.querySelector('dialog[open]')");
     await wait("document.activeElement?.textContent === 'Later'");
     await shoot(`kit-choice-dialog-${theme}.webp`);
-    key(window, "Escape");
-    await delay(300);
+    await afterInput(window, "keyup", () => key(window, "Escape"));
     assert.ok(await dialogOpen(), `Escape must not close the choice dialog (${theme})`);
     assert.equal(
       await js("document.activeElement?.textContent"),
       "Later",
       "Escape keeps the default focused",
     );
-    key(window, "Escape");
-    await delay(300);
+    await afterInput(window, "keyup", () => key(window, "Escape"));
     assert.ok(await dialogOpen(), `A second Escape must not close the choice dialog (${theme})`);
     key(window, "Return");
     await wait("!document.querySelector('dialog[open]')");

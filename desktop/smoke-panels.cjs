@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const fit = require("./fit.cjs");
 const {
-  delay,
+  afterInput,
   frames,
   goToFrame,
   moveTo,
@@ -357,8 +357,7 @@ module.exports.panels = async (window, { setTheme, shoot, showEntry, point }) =>
     );
     await shoot(`lane-menu-delete-${theme}-200.webp`);
   }
-  pressShortcut(window, "Escape");
-  await delay(300);
+  await afterInput(window, "keyup", () => pressShortcut(window, "Escape"));
   assert.ok(
     await js(
       `Boolean(document.querySelector('dialog[open]') && document.querySelector(${JSON.stringify(menu)}))`,

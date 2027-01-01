@@ -5,13 +5,15 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const {
   SCREENSHOTS,
+  SHOWN,
   SMOKE_ROOT,
+  capture,
   openAddVideo,
-  delay,
   frames,
   goToFrame,
   page,
   ownerFetch,
+  pixelsInside,
   saveScreenshot,
   setTheme,
   setView,
@@ -25,23 +27,8 @@ const { panZoom } = require("./smoke-pan-zoom.cjs");
 const { transport } = require("./smoke-transport.cjs");
 
 const FIXTURE = path.join(SMOKE_ROOT, "fixtures/video/long_gop_h264.mp4");
-const SHOWN = `Number.parseInt(document.querySelector("input[aria-label=Frame]")?.value ?? "")`;
 /** Frame 12 is grey, clear of the dark and light fields on either side. */
 const CONTRAST = 40;
-
-/**
- * Pauses a video that just opened and steps back to its first frame: an ordinary open starts playing once that frame is
- * shown, a clip that ended first paused itself, and an entry shown again opens paused where it was left, which the
- * short wait lets pass.
- */
-module.exports.pauseAtStart = async (window) => {
-  const { js } = page(window);
-  for (let i = 0; i < 30; i++) {
-    if (await js(`!!document.querySelector('[aria-label=Pause]') || ${SHOWN} > 0`)) break;
-    await delay(100);
-  }
-  await goToFrame(window, 0);
-};
 
 /**
  * Runs in the page: how the open frame info sits in its room, as readable problems, and whether it is cut. Every line in
@@ -149,13 +136,14 @@ async function expectHeaderPriority(window, what) {
  */
 async function expectInfoHud(window, what, cut) {
   let found;
-  for (let i = 0; i < 30; i++) {
-    found = await page(window).js(`(${infoHud.toString()})()`);
-    if (found.problems.length === 0 && found.cut === cut) return;
-    await delay(100);
-  }
-  assert.deepEqual(found.problems, [], `The frame info must fit ${what}`);
-  assert.equal(found.cut, cut, `The frame info must adapt to ${what}`);
+  await until(
+    async () => {
+      found = await page(window).js(`(${infoHud.toString()})()`);
+      return found.problems.length === 0 && found.cut === cut;
+    },
+    () => `frame info ${what} (expected cut=${cut}): ${JSON.stringify(found)}`,
+    3000,
+  );
 }
 
 /**
@@ -261,69 +249,49 @@ module.exports.run = async ({ window }) => {
     opening.release();
   }
 
-  // Frame N of this video is flat with luma 7 N, so frame 0 is black and frame 12 a visible grey.
-  const snap = async () => {
-    await frames({ js });
-    const image = await window.webContents.capturePage();
-    const { width } = image.getSize();
-    return { bitmap: image.toBitmap(), width, scale: width / (await js("innerWidth")) };
+  // Frame N is flat with luma 7 N, so frame 0 is black and frame 12 a visible grey.
+  const layout = `[document.querySelector('canvas'), document.querySelector('[data-cursor-id^="frame:"]')]
+    .map(element => element.getBoundingClientRect().toJSON())`;
+  const sample = async () => {
+    const shot = await capture(window, layout);
+    const [canvas, anchor] = shot.bounds;
+    const box = pixelsInside(shot, canvas);
+    const x = Math.floor((box.left + box.right) / 2);
+    const y = Math.floor((box.top + box.bottom) / 2);
+    const brightness = (col, row) => {
+      const at = (row * shot.width + col) * 4;
+      return Math.max(shot.bitmap[at], shot.bitmap[at + 1], shot.bitmap[at + 2]);
+    };
+    return { canvas, anchor, box, x, y, brightness, scale: shot.scale };
   };
-  const brightness = ({ bitmap, width, scale }, x, y) => {
-    const at = (Math.round(y * scale) * width + Math.round(x * scale)) * 4;
-    return Math.max(bitmap[at], bitmap[at + 1], bitmap[at + 2]);
-  };
-  const box = (selector) =>
-    js(
-      `(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; })()`,
-    );
-  await module.exports.pauseAtStart(window);
-  let canvas = await box("canvas");
-  const centre = () => ({
-    x: (canvas.left + canvas.right) / 2,
-    y: (canvas.top + canvas.bottom) / 2,
-  });
-  let middle = centre();
-  const black = brightness(await snap(), middle.x, middle.y);
+  await goToFrame(window, 0);
+  const first = await sample();
+  const black = first.brightness(first.x, first.y);
+  assert.ok(black < 16, `Frame 0 of the video is black, got ${black}`);
   for (let step = 1; step <= 12; step++) {
     await js("document.querySelector('[aria-label=\"Forward 1 frame\"]').click()");
     await wait(`${SHOWN} === ${step}`);
   }
-  // The split area can still be taking back a scroll bar's width from the 200% view above, so the picture is read
-  // from a screenshot the canvas and the pointer anchor hold still across.
-  const placed = () =>
-    Promise.all([box("canvas"), box('[data-cursor-id^="frame:"]')]).then(JSON.stringify);
-  let shot;
-  let anchor;
-  for (let tries = 0; ; tries++) {
-    const before = await placed();
-    shot = await snap();
-    const after = await placed();
-    if (after === before) {
-      [canvas, anchor] = JSON.parse(after);
-      middle = centre();
-      break;
-    }
-    assert.ok(tries < 20, "The video pane kept changing its layout");
-  }
-  const grey = brightness(shot, middle.x, middle.y);
-  assert.ok(black < 16, `Frame 0 of the video is black, got ${black}`);
+  const { canvas, anchor, box, x, y, brightness, scale } = await sample();
+  const grey = brightness(x, y);
   const isGrey = (level) => level > CONTRAST && level < 255 - CONTRAST;
   assert.ok(isGrey(grey), `Frame 12 must be a visible grey, got ${grey}`);
 
-  // The pointer anchor lies over the picture itself, not over the bars the canvas keeps around it.
-  const edge = (from, to, at) => {
-    let value = from;
-    while (value !== to && !isGrey(brightness(shot, ...at(value)))) value += Math.sign(to - from);
-    return value;
+  // Measure the contiguous picture from its centre out to the surrounding bars, independently
+  // of the pointer anchor. Compare in CSS pixels only after finding the edges in the bitmap.
+  const edge = (from, limit, read) => {
+    const step = Math.sign(limit - from);
+    let at = from;
+    while (at !== limit && isGrey(read(at))) at += step;
+    return (at + (step < 0 ? 1 : 0)) / scale;
   };
-  const left = edge(Math.floor(canvas.left), Math.ceil(canvas.right), (x) => [x, middle.y]);
-  const right =
-    edge(Math.ceil(canvas.right) - 1, Math.floor(canvas.left), (x) => [x, middle.y]) + 1;
-  const top = edge(Math.floor(canvas.top), Math.ceil(canvas.bottom), (y) => [middle.x, y]);
+  const across = (col) => brightness(col, y);
+  const down = (row) => brightness(x, row);
   for (const [what, drawn, anchored] of [
-    ["left", left, anchor.left],
-    ["right", right, anchor.right],
-    ["top", top, anchor.top],
+    ["left", edge(x, box.left - 1, across), anchor.left],
+    ["right", edge(x, box.right, across), anchor.right],
+    ["top", edge(y, box.top - 1, down), anchor.top],
+    ["bottom", edge(y, box.bottom, down), anchor.bottom],
   ])
     assert.ok(
       Math.abs(drawn - anchored) <= 2,
@@ -333,6 +301,7 @@ module.exports.run = async ({ window }) => {
     Math.abs(anchor.top - canvas.top - (canvas.bottom - anchor.bottom)) <= 2,
     "The pointer anchor must be centred like the picture",
   );
+  const middle = { x: (canvas.left + canvas.right) / 2, y: (canvas.top + canvas.bottom) / 2 };
   await panZoom(window, middle, anchor.right - anchor.left);
   await transport(window);
   await fullscreen(window);

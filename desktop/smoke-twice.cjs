@@ -2,17 +2,13 @@
 // the file and numbered, and both draw. This runs a second
 // backend of its own, started like `ax-devil local --video V --overlay F --overlay F`, in a window of its own.
 const { app } = require("electron");
-const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { backendExecutable, startProcess } = require("./backend.cjs");
 const { localUrl } = require("./local-owner.cjs");
 const { openWindow } = require("./window.cjs");
 const {
-  SHOWN,
   SMOKE_ROOT,
-  colourCount,
-  delay,
   goToFrame,
   isolatedState,
   laneCellsLabelled,
@@ -22,6 +18,7 @@ const {
   setTheme,
   setView,
   showSources,
+  waitForBoxes,
 } = require("./smoke-kit.cjs");
 
 const VIDEO = path.join(SMOKE_ROOT, "fixtures/video/long_gop_h264.mp4");
@@ -91,19 +88,10 @@ module.exports.run = async () => {
       "ONVIF_XML",
     ],
     async (window) => {
-      const { wait } = page(window);
       // The video the command line added is open at once; its two lanes are one file under two names.
-      await wait(`${SHOWN} >= 0`);
       await goToFrame(window, 0);
-      const cells = await laneCellsLabelled(window, ["frames", "frames (2)"]);
-      // Check the picture, so a coloured chip on the header cannot pass for a box.
-      for (const cell of cells) {
-        const picture = { ...cell, y: cell.y + (cell.bottom - cell.y) / 4 };
-        const deadline = Date.now() + 5000;
-        while ((await colourCount(window, picture)) === 0 && Date.now() < deadline)
-          await delay(100);
-        assert.ok(await colourCount(window, picture), `${cell.label}: no boxes on frame 0`);
-      }
+      await laneCellsLabelled(window, ["frames", "frames (2)"]);
+      await waitForBoxes(window, 2, 0);
       await saveScreenshot(window, "overlay-twice.webp");
     },
   );
@@ -122,7 +110,6 @@ module.exports.run = async () => {
     }
     await inBackendWindow(args, async (window) => {
       const { wait } = page(window);
-      await wait(`${SHOWN} >= 0`);
       await goToFrame(window, 0);
       await showSources(window, "List");
       await laneCellsLabelled(window, [`${stem} · baseline`, `${stem} (2) · candidate`]);

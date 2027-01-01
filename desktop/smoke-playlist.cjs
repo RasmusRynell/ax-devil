@@ -10,19 +10,7 @@ const { overlays } = require("./smoke-overlays.cjs");
 const { panels } = require("./smoke-panels.cjs");
 const { chooseDropdown, fillInput } = require("./smoke-input.cjs");
 const kit = require("./smoke-kit.cjs");
-const { pauseAtStart } = require("./smoke-video.cjs");
-const {
-  SHOWN,
-  SMOKE_ROOT,
-  begin,
-  delay,
-  dialogSize,
-  frames,
-  page,
-  saveScreenshot,
-  setView,
-  showChrome,
-} = kit;
+const { SMOKE_ROOT, begin, dialogSize, frames, page, saveScreenshot, setView, showChrome } = kit;
 
 const THEMES_AND_ZOOMS = [
   ["light", 1],
@@ -40,7 +28,12 @@ module.exports.run = async ({ window }) => {
   await fs.cp(path.join(SMOKE_ROOT, "fixtures/datasets/mot"), DATASET, { recursive: true });
   const mini = path.join(DATASET, "test/MINI-02");
   const info = path.join(mini, "seqinfo.ini");
-  await fs.writeFile(info, (await fs.readFile(info, "utf8")).replace("imWidth=64", "imWidth=65"));
+  // The decoder normalizes annotations by this declared extent even though the images are 64×48.
+  const extent = { width: 65, height: 48 };
+  await fs.writeFile(
+    info,
+    (await fs.readFile(info, "utf8")).replace("imWidth=64", `imWidth=${extent.width}`),
+  );
   await fs.appendFile(path.join(mini, "det/det.txt"), "\nincomplete row\n");
   const { js, wait } = page(window);
   const shoot = async (name) => {
@@ -164,52 +157,16 @@ module.exports.run = async ({ window }) => {
   const showEntry = async (label, lanes) => {
     await wait(`document.querySelector('[aria-label="Entry: ${label}"]')`);
     await wait(`document.querySelectorAll('main [data-lane]').length === ${lanes}`);
-    await wait(`${SHOWN} >= 0`);
-    await pauseAtStart(window);
+    await goToFrame(0);
   };
 
   // Every lane has boxes on frame 0; frame 5 has no rows in any file, which the files leave open, so sticky keeps
   // frame 4's boxes on it.
   const expectOverlays = async (lanes) => {
-    for (const [at, drawn] of [
-      [0, true],
-      [5, true],
-      [0, true],
-    ]) {
+    for (const at of [0, 5, 0]) {
       await goToFrame(at);
-      const cells = await kit.laneCellsLabelled(window, lanes);
-      // Marks are drawn once the lane's sample is held, and again when its lane is resized: wait until they are on
-      // screen. One capture serves every lane.
-      const drawnCells = async () => {
-        const shot = await kit.capture(window);
-        return cells.map((cell) => {
-          for (
-            let y = Math.round(cell.y * shot.scale);
-            y < Math.round(cell.bottom * shot.scale);
-            y++
-          )
-            for (
-              let x = Math.round(cell.x * shot.scale);
-              x < Math.round(cell.right * shot.scale);
-              x++
-            )
-              if (kit.colourful(shot, x, y)) return true;
-          return false;
-        });
-      };
-      const deadline = Date.now() + 5000;
-      let seen = await drawnCells();
-      while (!seen.every((found) => found === drawn) && Date.now() < deadline) {
-        await delay(100);
-        seen = await drawnCells();
-      }
-      cells.forEach((cell, i) =>
-        assert.equal(
-          seen[i],
-          drawn,
-          `${cell.label}, frame ${at}: boxes ${drawn ? "missing" : "left over"}`,
-        ),
-      );
+      await kit.laneCellsLabelled(window, lanes);
+      await kit.waitForBoxes(window, lanes.length, at);
     }
   };
 
@@ -391,7 +348,7 @@ module.exports.run = async ({ window }) => {
   await showEntry("MINI-02", 1);
   await goToFrame(0);
   begin("playlist: overlays");
-  const { point } = await overlays(window, { setTheme });
+  const { point } = await overlays(window, { setTheme, extent });
   begin("playlist: panels");
   await panels(window, { setTheme, shoot, showEntry, point });
   begin("playlist: objects");

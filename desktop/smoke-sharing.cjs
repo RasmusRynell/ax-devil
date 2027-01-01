@@ -7,7 +7,6 @@ const {
   button,
   center,
   click,
-  delay,
   frames,
   page,
   ownerFetch,
@@ -97,8 +96,7 @@ module.exports.run = async ({ window, shell, ownerCsp }) => {
   await reload(other);
   await second.wait(`${participants} === 2`);
   assert.equal(await second.js(you), guest, "A reload must keep the guest's seat");
-  await delay(500);
-  assert.equal(await js(participants), 2);
+  await wait(`${participants} === 2`);
   const both = [
     ["-window-1", window, owner],
     ["-window-2", other, second],
@@ -128,7 +126,6 @@ module.exports.run = async ({ window, shell, ownerCsp }) => {
   const closeId = await second.js(`${close}.dataset.cursorId`);
   for (const id of ["tab:bookmarks", "tab:sources", "title:sidebar", closeId])
     await click(other, id);
-  await delay(500);
   assert.equal(
     await ownerView(),
     ownerBefore,

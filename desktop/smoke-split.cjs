@@ -7,7 +7,7 @@ const assert = require("node:assert/strict");
 const fit = require("./fit.cjs");
 const { headerFailure } = require("./smoke-header-failure.cjs");
 const {
-  delay,
+  settled,
   frames,
   moveTo,
   page,
@@ -163,37 +163,23 @@ module.exports.run = async ({ window }) =>
         clickCount: 1,
         modifiers,
       });
-    const drag = async (dy) => {
+    const drag = async (dy, start) => {
       const { x, y } = await where();
       await moveTo(window, x, y);
       press("mouseDown", x, y);
       for (let step = 1; step <= 6; step++)
         press("mouseMove", x, y + (dy * step) / 6, ["leftButtonDown"]);
       press("mouseUp", x, y + dy);
-      await delay(300);
-      await frames({ js });
+      await wait(`${BOXES}[1].height > ${start}`);
+      return settled(window, BOXES);
     };
-    // The panes follow the area a frame behind a resize, and slower where frames are slow: read them once two reads
-    // 100 ms apart agree.
-    const settled = async () => {
-      let was = JSON.stringify(await js(BOXES));
-      for (let attempt = 0; attempt < 30; attempt++) {
-        await delay(100);
-        const now = JSON.stringify(await js(BOXES));
-        if (now === was) return JSON.parse(now);
-        was = now;
-      }
-      throw new Error("The panes did not settle");
-    };
-    const before = (await settled())[1].height;
-    await drag(60);
-    const grown = (await settled())[1].height;
+    const before = (await settled(window, BOXES))[1].height;
+    const grown = (await drag(60, before))[1].height;
     assert.ok(
       Math.abs(grown - before - 60) <= 3,
       `The seam moves with the mouse: ${before} to ${grown}`,
     );
-    await drag(2000);
-    const [low, high] = (await js(BOXES)).map(({ height }) => height);
+    const [low, high] = (await drag(2000, grown)).map(({ height }) => height);
     assert.ok(low > 100 && high > 100, `Neither pane collapses: ${low} and ${high}`);
     await shoot("split-resized.webp");
 

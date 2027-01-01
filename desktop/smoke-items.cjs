@@ -6,7 +6,7 @@ const os = require("node:os");
 const path = require("node:path");
 const fit = require("./fit.cjs");
 const {
-  delay,
+  until,
   frames,
   openAddVideo,
   page,
@@ -86,16 +86,14 @@ module.exports.run = async ({ window }) => {
             return (r + g + b) / 3 > 128 === (${JSON.stringify(shown)} === 'light');
           })()`,
           );
-          let shot;
-          for (let attempt = 0; attempt < 20; attempt++) {
-            await frames({ js });
-            shot = await toWebp(window, await window.webContents.capturePage());
-            if (!before || !shot.equals(before)) break;
-            await delay(100);
-          }
-          assert.ok(
-            !before || !shot.equals(before),
-            "The light and dark Add video screenshots must differ",
+          const shot = await until(
+            async () => {
+              await frames({ js });
+              const image = await toWebp(window, await window.webContents.capturePage());
+              if (!before || !image.equals(before)) return image;
+            },
+            "the light and dark Add video screenshots to differ",
+            2000,
           );
           await fs.writeFile(path.join(SCREENSHOTS, `add-video-local-${shown}.webp`), shot);
           before = shot;

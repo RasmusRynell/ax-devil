@@ -6,7 +6,7 @@ const { pressShortcut } = require("./shortcut-input.cjs");
 const assert = require("node:assert/strict");
 const fit = require("./fit.cjs");
 const { fillInput } = require("./smoke-input.cjs");
-const { delay, goToFrame, page, setView } = require("./smoke-kit.cjs");
+const { goToFrame, page, setView, settled } = require("./smoke-kit.cjs");
 
 const PANEL = 'aside[aria-label="Media tools"]';
 const PAGE = `${PANEL} section[aria-label="Object page"]`;
@@ -38,7 +38,11 @@ module.exports.objects = async (window, { setTheme, shoot }) => {
     await js(`${input}.dispatchEvent(new Event('input', { bubbles: true }))`);
   };
   const fits = async (what) =>
-    assert.deepEqual(await js(`(${fit.panel.toString()})(${JSON.stringify(PANEL)})`), [], what);
+    assert.deepEqual(
+      await settled(window, `(${fit.panel.toString()})(${JSON.stringify(PANEL)})`),
+      [],
+      what,
+    );
 
   await setView(window, [1100, 720], 1);
   await goToFrame(window, 0);
@@ -179,7 +183,6 @@ module.exports.objects = async (window, { setTheme, shoot }) => {
   await wait("!document.querySelector('aside[aria-label=Sidebar]')");
   for (const theme of THEMES) {
     await setTheme(theme);
-    await delay(100);
     await fits(`The media tools must fit the 960x600 window at 150% zoom, ${theme}`);
     await shoot(`objects-${theme}-200.webp`);
   }

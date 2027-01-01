@@ -6,16 +6,14 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const fit = require("./fit.cjs");
 const {
-  SHOWN,
   SMOKE_ROOT,
-  colourCount,
   goToFrame,
   page,
   setTheme,
   setView,
   saveScreenshot,
   settled,
-  until,
+  waitForBoxes,
 } = require("./smoke-kit.cjs");
 const { VIDEO, inBackendWindow } = require("./smoke-twice.cjs");
 
@@ -83,15 +81,11 @@ module.exports.run = () =>
       };
       const inspector = () => js(`document.querySelector('${INSPECTOR}')?.innerText ?? ''`);
 
-      await wait(`${SHOWN} >= 0`);
       await goToFrame(window, 0);
       // The media tools show the page of the object picked on a picture.
       pressShortcut(window, "Ctrl+B");
       await wait(`document.querySelector('${PANEL}')`);
-      for (const lane of [0, 1]) {
-        const rect = await picture(lane);
-        await until(() => colourCount(window, rect), `boxes in lane ${lane + 1} on frame 0`);
-      }
+      await waitForBoxes(window, 2, 0);
 
       // The first lane's car: its class and score, its colours as swatches under their attribute, and its motion.
       await select(0);

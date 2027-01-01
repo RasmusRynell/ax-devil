@@ -1,91 +1,72 @@
 // The smoke test's overlay scenarios on the real canvas: what the picture's marks are made of must not depend on the app
 // theme or the page zoom, and what the pointer shows (outline, chip, object page) must sit on the marks that are drawn.
-// Run on frame 0 of MINI-02 (one lane, DET), whose object 3 is the box 31,22 16x24 of its 64x48 picture.
+// Run on frame 0 of MINI-02 (one lane, DET), whose object 3 is the box 31,22 16×24 in the declared extent.
 const { pressShortcut } = require("./shortcut-input.cjs");
 const assert = require("node:assert/strict");
 const {
   capture,
+  colourCount,
   colourful,
-  delay,
+  until,
   moveTo,
   page,
+  pixelsInside,
   saveScreenshot,
   setView,
 } = require("./smoke-kit.cjs");
 
-const IMAGE = { width: 64, height: 48 };
 const OBJECT = { x: 31, y: 22, width: 16, height: 24 };
+const PICTURE = `document.querySelector('[data-cursor-id^="frame:"]').getBoundingClientRect().toJSON()`;
 
-/** The picture and the lane's name tag in CSS pixels, as the page lays them out. */
-const GEOMETRY = `(() => {
-  const rect = (element) => element.getBoundingClientRect().toJSON();
-  const grid = document.querySelector('canvas').parentElement.parentElement;
-  return {
-    picture: rect(document.querySelector('[data-cursor-id^="frame:"]')),
-    tag: rect(grid.querySelector(':scope > div.absolute:not(.inset-0)')),
-  };
-})()`;
-
-/** Where object 3 is in CSS pixels, from the picture's rectangle. */
-const boxOf = ({ left, top, width, height }) => ({
-  left: left + (OBJECT.x / IMAGE.width) * width,
-  right: left + ((OBJECT.x + OBJECT.width) / IMAGE.width) * width,
-  top: top + (OBJECT.y / IMAGE.height) * height,
-  bottom: top + ((OBJECT.y + OBJECT.height) / IMAGE.height) * height,
-});
-
-module.exports.overlays = async (window, { setTheme }) => {
+module.exports.overlays = async (window, { setTheme, extent }) => {
   const { js, wait } = page(window);
   const away = () => moveTo(window, 4, 4);
-  const geometry = () => js(GEOMETRY);
+  const boxOf = ({ left, top, width, height }) => ({
+    left: left + (OBJECT.x / extent.width) * width,
+    right: left + ((OBJECT.x + OBJECT.width) / extent.width) * width,
+    top: top + (OBJECT.y / extent.height) * height,
+    bottom: top + ((OBJECT.y + OBJECT.height) / extent.height) * height,
+  });
 
   // A theme or zoom is shown once the marks were drawn for it: the picture holds colour and stops changing.
   const drawn = async () => {
-    let last = null;
-    for (let i = 0; i < 50; i++) {
-      const shot = await capture(window);
-      const { picture } = await geometry();
-      const count = colourCount(shot, picture);
-      if (count > 0 && count === last?.count) return { ...shot, picture, count };
-      last = { count };
-      await delay(100);
-    }
-    throw new Error("The overlay marks did not settle on the picture");
-  };
-  const colourCount = (shot, picture) => {
-    let count = 0;
-    forPixels(shot, picture, (x, y) => colourful(shot, x, y) && count++);
-    return count;
-  };
-  const forPixels = ({ scale }, picture, visit) => {
-    for (let y = Math.ceil(picture.top * scale); y < Math.floor(picture.bottom * scale); y++)
-      for (let x = Math.ceil(picture.left * scale); x < Math.floor(picture.right * scale); x++)
-        visit(x, y);
+    let last;
+    return until(
+      async () => {
+        const shot = await capture(window, PICTURE);
+        const count = colourCount(shot, shot.bounds);
+        if (count > 0 && count === last) return shot;
+        last = count;
+      },
+      "the overlay marks to settle on the picture",
+      5000,
+    );
   };
 
   // The sidebar is closed: at 150% zoom a window of this size is narrow enough for it to fill the window.
   await js("document.querySelector('header [aria-label=Sidebar]').click()");
   await away();
 
-  // (a) The app theme does not touch the marks: the picture's pixels are the same in light and dark. The name tag is
-  // interface, so it is left out.
-  const pictures = {};
-  for (const theme of ["light", "dark"]) {
-    await setTheme(theme);
-    pictures[theme] = await drawn();
-  }
-  const { tag } = await geometry();
-  const [light, dark] = [pictures.light, pictures.dark];
+  // (a) With one lane its name is in the header. Check the entire picture in both themes.
+  await setTheme("light");
+  const light = await drawn();
+  await setTheme("dark");
+  const dark = await drawn();
   assert.equal(light.scale, dark.scale);
+  assert.deepEqual(light.bounds, dark.bounds, "Changing theme preserves the overlay layout");
+  const area = pixelsInside(light, light.bounds);
   let differing = 0;
-  forPixels(light, light.picture, (x, y) => {
-    const [px, py] = [x / light.scale, y / light.scale];
-    if (px >= tag.left - 1 && px <= tag.right + 1 && py >= tag.top - 1 && py <= tag.bottom + 1)
-      return;
-    const at = (y * light.width + x) * 4;
-    for (let channel = 0; channel < 3; channel++)
-      if (Math.abs(light.bitmap[at + channel] - dark.bitmap[at + channel]) > 2) return differing++;
-  });
+  for (let y = area.top; y < area.bottom; y++) {
+    for (let x = area.left; x < area.right; x++) {
+      const at = (y * light.width + x) * 4;
+      for (let channel = at; channel < at + 3; channel++) {
+        if (Math.abs(light.bitmap[channel] - dark.bitmap[channel]) > 2) {
+          differing++;
+          break;
+        }
+      }
+    }
+  }
   assert.equal(
     differing,
     0,
@@ -94,17 +75,18 @@ module.exports.overlays = async (window, { setTheme }) => {
   await setTheme("light");
 
   // (b) A label keeps its size on screen when the page is zoomed: the id label above object 3 is as many device pixels
-  // tall at 100% as at 200%. It is the tallest run of coloured pixels, in the first columns from the box's top-left
+  // tall at 100% as at 150%. It is the tallest run of coloured pixels, in the first columns from the box's top-left
   // corner, that ends at the corner: the box's side below it is left out, and the columns are several because where the
   // label's text starts shifts by a pixel with the picture's size, so some column is always free of it.
-  const labelHeight = ({ scale, picture, ...shot }) => {
-    const { left, top } = boxOf(picture);
+  const labelHeight = (shot) => {
+    const { scale, bounds } = shot;
+    const { left, top } = boxOf(bounds);
     const [x, y] = [Math.round(left * scale), Math.round(top * scale)];
     let tallest = 0;
     for (const dx of [0, 1, 2, 3, 4, 5]) {
       let run = 0;
       for (let at = y - 60; at <= y; at++) {
-        run = colourful({ scale, ...shot }, x + dx, at) ? run + 1 : 0;
+        run = colourful(shot, x + dx, at) ? run + 1 : 0;
         tallest = Math.max(tallest, run);
       }
     }
@@ -129,7 +111,7 @@ module.exports.overlays = async (window, { setTheme }) => {
   // from the pixels with the pointer away, the outline's from the page once the pointer is over the object.
   const middle = (box) => [(box.left + box.right) / 2, (box.top + box.bottom) / 2];
   let shot = await drawn();
-  const [wheelX, wheelY] = middle(boxOf(shot.picture));
+  const [wheelX, wheelY] = middle(boxOf(shot.bounds));
   await moveTo(window, wheelX, wheelY);
   for (let notch = 0; notch < 3; notch++)
     window.webContents.sendInputEvent({
@@ -139,7 +121,7 @@ module.exports.overlays = async (window, { setTheme }) => {
       deltaX: 0,
       deltaY: 100,
     });
-  const before = shot.picture.width;
+  const before = shot.bounds.width;
   const canvasSize = () =>
     js(
       "(() => { const r = document.querySelector('canvas').getBoundingClientRect(); return [r.width, r.height]; })()",
@@ -164,13 +146,13 @@ module.exports.overlays = async (window, { setTheme }) => {
   );
   await wait("!document.querySelector('[data-outline]')");
   shot = await drawn();
-  const expected = boxOf(shot.picture);
+  const expected = boxOf(shot.bounds);
   const edges = (box) => {
     const { scale } = shot;
     const [midX, midY] = middle(box).map((value) => Math.round(value * scale));
     const near = (from, to, along) => {
       for (let at = from; at !== to; at += Math.sign(to - from)) if (along(at)) return at;
-      return Number.NaN;
+      assert.fail(`No box edge between device pixels ${from} and ${to} at scale ${scale}`);
     };
     const slack = 10;
     const left = near(Math.round(box.left * scale) - slack, midX, (x) => colourful(shot, x, midY));
