@@ -1,0 +1,42 @@
+import { expect, it } from "vite-plus/test";
+import type { LiveFeedStatus } from "../generated/api";
+import { headline, needsRetry, placeholderLines, problemLine, utcTime } from "./words";
+
+it("shows feed failures, retry attempts and capture time in UTC", () => {
+  const reconnecting = { status: "Reconnecting", attempt: 2, reason: "Unreachable" } as const;
+  expect(headline(reconnecting)).toBe("Reconnecting (2)");
+  expect(problemLine("Video", reconnecting)).toBe("Video: Unreachable");
+  expect(problemLine("Overlay", { status: "Failed", reason: "LoginRejected" })).toBe(
+    "Overlay: Login rejected",
+  );
+  expect(problemLine("Overlay", { status: "Failed", reason: "SourceUnavailable" })).toBe(
+    "Overlay: Data source not available. Choose another in Edit.",
+  );
+  expect(
+    problemLine("Overlay", { status: "Failed", reason: "SourceUnavailable" }, "scene#2, tracks#2"),
+  ).toBe(
+    "Overlay: Data source not available. Available sources: scene#2, tracks#2. Choose another in Edit.",
+  );
+  expect(problemLine("Video", { status: "Stalled", seconds: 5 })).toBe("Video: No frames for 5 s");
+  expect(problemLine("Video", { status: "Failed", reason: "NoCaptureTime" })).toBe(
+    "Video: No capture timestamps. Include onvifreplayext=1 in custom Axis stream URLs.",
+  );
+  expect(problemLine("Video", { status: "Connecting" })).toBeNull();
+  // The empty pane says the same of the video, whether or not it is a problem.
+  expect(placeholderLines({ status: "Connecting" })).toEqual([
+    "Connecting…",
+    "Waiting for the device to answer.",
+  ]);
+  expect(placeholderLines(reconnecting)).toEqual(["Reconnecting (2)", "Unreachable"]);
+  // Retry is offered for a feed only a manual retry recovers, not for one that is connecting or retrying itself.
+  const feeds: LiveFeedStatus[] = [
+    { status: "Connecting" },
+    { status: "Live" },
+    reconnecting,
+    { status: "Stalled", seconds: 5 },
+    { status: "Failed", reason: "Lost" },
+  ];
+  expect(feeds.map(needsRetry)).toEqual([false, false, false, true, true]);
+  expect(utcTime(1_700_000_012_345_678)).toBe("22:13:32.345678");
+  expect(utcTime(5)).toBe("00:00:00.000005");
+});

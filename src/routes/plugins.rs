@@ -1,0 +1,268 @@
+//! Owner routes that install, remove and configure plugins. Listing is in [`super::handlers`].
+
+use crate::{AppState, Failure, access::Principal};
+use api_types::{
+    Audience,
+    handlers::{InstallRequest, PluginsInfo, RemoveRequest, SettingsRequest, UpdateRequest},
+    project,
+};
+use axum::{Json, extract::State, http::StatusCode};
+use foundation::{ErrorCode, UserError};
+use std::{path::PathBuf, sync::Arc};
+
+/// Runs a change of the installed plugins on a blocking thread and answers with the plugins as they are after it. A
+/// refusal carries the host's reasons and paths only for `audience`.
+async fn changed(
+    audience: Audience,
+    change: impl FnOnce() -> Result<Arc<PluginsInfo>, UserError> + Send + 'static,
+) -> Result<Json<PluginsInfo>, Failure> {
+    let answer = tokio::task::spawn_blocking(change)
+        .await
+        .unwrap_or_else(|error| {
+            tracing::error!("Changing the plugins failed: {error}");
+            Err(UserError::new(
+                ErrorCode::Internal,
+                "The change stopped unexpectedly",
+            ))
+        });
+    match answer {
+        Ok(info) => Ok(Json(PluginsInfo::clone(&info))),
+        Err(error) => {
+            let status = match error.code {
+                ErrorCode::PluginInvalid => StatusCode::BAD_REQUEST,
+                ErrorCode::UnknownHandler => StatusCode::NOT_FOUND,
+                _ => StatusCode::INTERNAL_SERVER_ERROR,
+            };
+            Err((status, Json(project(&error, audience))))
+        }
+    }
+}
+
+/// Validates the settings of an installed plugin and reloads its handlers with the new values.
+pub(crate) async fn settings(
+    principal: Principal,
+    State(state): State<AppState>,
+    Json(request): Json<SettingsRequest>,
+) -> Result<Json<PluginsInfo>, Failure> {
+    changed(super::audience(principal), move || {
+        state.plugins.set_settings(
+            &request.plugin,
+            request.values,
+            request.merge.unwrap_or(false),
+        )
+    })
+    .await
+}
+
+/// Installs the plugin in a folder, or at a manifest file, and loads it.
+pub(crate) async fn install(
+    State(state): State<AppState>,
+    Json(request): Json<InstallRequest>,
+) -> Result<Json<PluginsInfo>, Failure> {
+    let path = PathBuf::from(request.path);
+    changed(Audience::HOST, move || {
+        // A relative path would mean this backend's working folder, which nobody typing it has in mind.
+        if !path.is_absolute() {
+            return Err(UserError::new(
+                ErrorCode::PluginInvalid,
+                format!("{} is not an absolute path", path.display()),
+            ));
+        }
+        state.plugins.install(&path)
+    })
+    .await
+}
+
+/// Stops loading an installed plugin, which stays in its folder.
+pub(crate) async fn remove(
+    State(state): State<AppState>,
+    Json(request): Json<RemoveRequest>,
+) -> Result<Json<PluginsInfo>, Failure> {
+    changed(Audience::HOST, move || {
+        state.plugins.remove(&request.target)
+    })
+    .await
+}
+
+/// Reads an installed plugin's manifest again, which also retries one that failed.
+pub(crate) async fn update(
+    State(state): State<AppState>,
+    Json(request): Json<UpdateRequest>,
+) -> Result<Json<PluginsInfo>, Failure> {
+    changed(Audience::HOST, move || {
+        state.plugins.reread(&request.target)
+    })
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{
+        plugins::Plugins,
+        test_support::{TestApp, json},
+    };
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+    };
+    use handlers::Handlers;
+    use serde_json::{Value, json};
+
+    fn post(uri: &str, body: Value) -> Request<Body> {
+        Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_plugin_is_installed_listed_and_removed_and_a_refusal_says_why() {
+        let test = TestApp::over(|folder| {
+            Plugins::new(Ok(folder.join("plugins.json")), Handlers::built_in())
+        });
+        let plugin = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/plugins/shell-times");
+        let replaced = test.state.plugins.revisions();
+        let installed = |info: &Value| {
+            info["plugins"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|entry| entry["source"]["kind"] == "installed")
+                .map(|entry| entry["status"]["id"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+
+        let (status, body) = test
+            .send(post("/api/plugins/install", json!({ "path": plugin })))
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(installed(&json(&body)), ["shell-times"]);
+        assert!(replaced.has_changed().unwrap(), "the plugins topic rose");
+
+        // Installing it again, or from a path that means nothing here, is refused and changes nothing.
+        for path in [plugin, "shell-times"] {
+            let (status, body) = test
+                .send(post("/api/plugins/install", json!({ "path": path })))
+                .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{path}");
+            assert_eq!(json(&body)["code"], "PluginInvalid", "{path}");
+        }
+
+        for route in ["/api/plugins/update", "/api/plugins/remove"] {
+            let (status, body) = test.send(post(route, json!({ "target": "nobody" }))).await;
+            assert_eq!(status, StatusCode::NOT_FOUND);
+            assert_eq!(json(&body)["code"], "UnknownHandler");
+        }
+
+        let (status, body) = test
+            .send(post(
+                "/api/plugins/remove",
+                json!({ "target": "shell-times" }),
+            ))
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(installed(&json(&body)).is_empty());
+    }
+
+    fn demo_status(body: &[u8]) -> Value {
+        json(body)["plugins"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["status"]["id"] == "derived-demo")
+            .unwrap()["status"]
+            .clone()
+    }
+
+    #[tokio::test]
+    async fn settings_change_the_derived_lane_identity_and_survive_a_refusal_and_update() {
+        let test = TestApp::over(|folder| {
+            Plugins::new(Ok(folder.join("plugins.json")), Handlers::built_in())
+        });
+        let plugin = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/plugins/derived-demo");
+        let (status, body) = test
+            .send(post("/api/plugins/install", json!({ "path": plugin })))
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        let listed = demo_status(&body);
+        let kinds: Vec<_> = listed["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["kind"].as_str().unwrap())
+            .collect();
+        assert_eq!(kinds, ["frontend", "derived_lane", "task", "command"]);
+        assert_eq!(listed["values"], json!({ "label": "demo" }));
+        assert_eq!(
+            listed["commands"][0]["id"],
+            "derived-demo.derived-count-run"
+        );
+        assert!(listed["frontend"].is_string());
+        let task = "derived-demo.derived-count";
+        assert_eq!(listed["commands"][0]["runs"], task);
+        let readers = listed["readers"].as_array().unwrap();
+        assert_eq!(readers.len(), 2);
+        assert!(readers.iter().any(|reader| reader["id"] == task));
+        assert!(test.state.plugins.task(task).is_some());
+
+        let code_hash = || {
+            test.state
+                .plugins
+                .handlers()
+                .deriver("derived-demo.derived-union")
+                .unwrap()
+                .code_hash()
+                .unwrap()
+        };
+        let before = code_hash();
+        let (status, body) = test
+            .send(post(
+                "/api/plugins/settings",
+                json!({ "plugin": "derived-demo", "values": { "label": "changed", "stray": 1 } }),
+            ))
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        let stored = demo_status(&body);
+        assert_eq!(stored["values"], json!({ "label": "changed" }));
+        assert_eq!(stored["frontend"], listed["frontend"]);
+        let configured = code_hash();
+        assert_ne!(configured, before);
+
+        // A value the form refuses, or a plugin that is not installed, changes nothing.
+        let (status, body) = test
+            .send(post(
+                "/api/plugins/settings",
+                json!({ "plugin": "derived-demo", "values": { "label": 5 }, "merge": true }),
+            ))
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(json(&body)["location"], "label");
+        let (status, _) = test
+            .send(post(
+                "/api/plugins/settings",
+                json!({ "plugin": "nobody", "values": {} }),
+            ))
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(code_hash(), configured);
+
+        let (status, body) = test
+            .send(post("/api/plugins/update", json!({ "target": plugin })))
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(demo_status(&body)["values"], stored["values"]);
+        assert_eq!(code_hash(), configured);
+
+        let (status, body) = test
+            .send(post(
+                "/api/plugins/settings",
+                json!({ "plugin": "derived-demo", "values": { "label": null }, "merge": true }),
+            ))
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(demo_status(&body)["values"], listed["values"]);
+        assert_eq!(code_hash(), before);
+    }
+}

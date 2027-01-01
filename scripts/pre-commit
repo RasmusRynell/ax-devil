@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -o pipefail
+
+# Match the UTF-8 bytes of an em dash even in a non-Unicode locale.
+git diff --cached --no-color --no-ext-diff --no-textconv --output-indicator-new='>' | LC_ALL=C awk '
+  /^\+\+\+ / { file = substr($0, 5); next }
+  /^>/ && tolower($0) ~ /\342\200\224|as +an +ai +language +model|i +hope +this +helps|utm_source=chatgpt[.]com/ {
+    print file ": " substr($0, 2)
+    found = 1
+  }
+  END {
+    if (found) {
+      print "Commit blocked. Replace em dashes, remove chatbot boilerplate or tracking tags, and stage the cleanup."
+      exit 1
+    }
+  }
+' >&2

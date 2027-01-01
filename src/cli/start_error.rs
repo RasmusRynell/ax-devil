@@ -1,0 +1,103 @@
+//! Launch diagnostics are hidden unless their owner explicitly grants a safe display contract.
+use std::{error::Error, net::SocketAddr, path::PathBuf};
+
+#[derive(Debug)]
+pub(super) enum StartError {
+    Settings(settings::Error),
+    Paths(String),
+    Launch(String),
+    Tls(String),
+    Fixed(&'static str),
+    Electron(PathBuf),
+    Listen {
+        address: SocketAddr,
+        kind: std::io::ErrorKind,
+    },
+    Hidden(Box<dyn Error>),
+}
+
+impl<E: Into<Box<dyn Error>>> From<E> for StartError {
+    fn from(error: E) -> Self {
+        Self::Hidden(error.into())
+    }
+}
+
+impl StartError {
+    /// Only explicitly classified reasons may reach the terminal or shell dialog.
+    pub(super) fn shown(&self) -> String {
+        match self {
+            Self::Settings(error) => error.to_string(),
+            Self::Paths(reason) | Self::Launch(reason) | Self::Tls(reason) => reason.clone(),
+            Self::Fixed(reason) => (*reason).to_owned(),
+            Self::Electron(path) => ax_devil::desktop::missing_electron(path),
+            Self::Listen { address, kind } => format!(
+                "Cannot listen on {address}: {kind}. Change PORT or the listener address, or stop the process using it."
+            ),
+            Self::Hidden(_) => {
+                "Application failed to start. Run with --log-level debug for the cause.".to_owned()
+            }
+        }
+    }
+
+    /// Unclassified diagnostics, including their cause chain, are confined to DEBUG logging.
+    pub(super) fn detail(&self) -> Option<String> {
+        let Self::Hidden(error) = self else {
+            return None;
+        };
+        let mut lines = vec![error.to_string()];
+        lines.extend(
+            std::iter::successors(error.source(), |cause| (*cause).source())
+                .map(|cause| format!("caused by: {cause}")),
+        );
+        Some(lines.join("\n"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn private_failure_and_its_causes_are_only_in_debug_detail() {
+        #[derive(Debug)]
+        struct Because(&'static str, Option<Box<Because>>);
+        impl std::fmt::Display for Because {
+            fn fmt(&self, out: &mut std::fmt::Formatter) -> std::fmt::Result {
+                out.write_str(self.0)
+            }
+        }
+        impl Error for Because {
+            fn source(&self) -> Option<&(dyn Error + 'static)> {
+                self.1.as_deref().map(|cause| cause as _)
+            }
+        }
+        let failure = StartError::from(Because(
+            "private launch error",
+            Some(Box::new(Because(
+                "private write error",
+                Some(Box::new(Because("private disk error", None))),
+            ))),
+        ));
+        let shown = failure.shown();
+        assert!(!shown.contains("private"), "{shown}");
+        assert!(shown.contains("--log-level debug"), "{shown}");
+        assert_eq!(
+            failure.detail().as_deref(),
+            Some(
+                "private launch error\ncaused by: private write error\ncaused by: private disk error"
+            )
+        );
+    }
+
+    #[test]
+    fn public_launch_failures_identify_the_resource_and_how_to_recover() {
+        let electron = StartError::Electron(PathBuf::from("missing-electron")).shown();
+        assert!(electron.contains("missing-electron") && electron.contains("AX_DEVIL_ELECTRON"));
+        let listen = StartError::Listen {
+            address: "127.0.0.1:7330".parse().unwrap(),
+            kind: std::io::ErrorKind::AddrInUse,
+        }
+        .shown();
+        assert!(listen.contains("127.0.0.1:7330") && listen.contains("PORT"));
+    }
+}

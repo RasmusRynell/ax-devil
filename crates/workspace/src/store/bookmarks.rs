@@ -1,0 +1,474 @@
+//! Bookmarks and reviewed marks: the commands that change them and the groups the Bookmarks view lists.
+
+use crate::store::{Resolution, WorkspaceState};
+use crate::{Bookmark, BookmarkId, BookmarkKind, BookmarkTarget, Content, ContentId, ItemId};
+use foundation::MediaTime;
+
+/// A change to the workspace's bookmarks or reviewed marks.
+#[derive(Clone, Debug)]
+pub enum BookmarkCommand {
+    /// Marks a frame of an entry of a resolved video or playlist item, with kind Note and no text. Does nothing when
+    /// the item is not such an item, `entry` is not one of its Content's entries or `time` is negative.
+    Add {
+        /// Names the new bookmark.
+        id: BookmarkId,
+        /// The item.
+        item: ItemId,
+        /// The entry marked: the item's own id for a video.
+        entry: ContentId,
+        /// The frame's index.
+        frame: u64,
+        /// The frame's time.
+        time: MediaTime,
+    },
+    /// Mark each requested frame once, including when another editor marked it first.
+    AddMissing {
+        /// The item.
+        item: ItemId,
+        /// The entry, as for a single bookmark.
+        entry: ContentId,
+        /// New bookmark id, frame index and presentation time for each frame.
+        frames: Vec<(BookmarkId, u64, MediaTime)>,
+    },
+    /// Changes a bookmark's text (surrounding whitespace dropped) or kind. Does nothing for an unknown bookmark.
+    Edit {
+        /// The bookmark.
+        id: BookmarkId,
+        /// The new text, if it changes.
+        note: Option<String>,
+        /// The new kind, if it changes.
+        kind: Option<BookmarkKind>,
+    },
+    /// Deletes a bookmark. Does nothing for an unknown one.
+    Remove(BookmarkId),
+    /// Marks a video or entry reviewed or not. Marking needs a target a resolved video or playlist item has now;
+    /// clearing is always allowed, so the mark of an entry that left its playlist can go.
+    SetReviewed {
+        /// What is reviewed.
+        target: BookmarkTarget,
+        /// Whether it is reviewed afterwards.
+        reviewed: bool,
+    },
+}
+
+/// Whether a group can be opened.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Standing {
+    /// The target exists now; opening it opens this entry.
+    Open(ContentId),
+    /// The item is still resolving.
+    Pending,
+    /// The item resolved, or failed, without the target: its entry left the playlist or the item cannot be read.
+    Missing,
+}
+
+/// A video or playlist entry with bookmarks or a reviewed mark, and its bookmarks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BookmarkGroup {
+    /// What the group is about.
+    pub target: BookmarkTarget,
+    /// The item's name.
+    pub item_name: String,
+    /// The entry's display label, prefixed with its playlist when several are present. An
+    /// unavailable entry falls back to its saved key. A standalone video has no entry label.
+    pub entry: String,
+    /// Whether the target is marked reviewed.
+    pub reviewed: bool,
+    /// Whether it can be opened.
+    pub standing: Standing,
+    /// The group's bookmarks by frame, then time.
+    pub bookmarks: Vec<Bookmark>,
+}
+
+/// Applies `command` to `state`.
+pub(crate) fn apply(next: &mut WorkspaceState, command: BookmarkCommand) {
+    let note = |id, target, frame, time| Bookmark {
+        id,
+        target,
+        frame,
+        time,
+        kind: BookmarkKind::Note,
+        note: String::new(),
+    };
+    match command {
+        BookmarkCommand::Add {
+            id,
+            item,
+            entry,
+            frame,
+            time,
+        } => {
+            if time < MediaTime::ZERO {
+                return;
+            }
+            if let Some(target) = target_of(next, &item, &entry) {
+                next.workspace.bookmarks.push(note(id, target, frame, time));
+            }
+        }
+        BookmarkCommand::AddMissing {
+            item,
+            entry,
+            frames,
+        } => {
+            let Some(target) = target_of(next, &item, &entry) else {
+                return;
+            };
+            if frames.iter().any(|(_, _, time)| *time < MediaTime::ZERO) {
+                return;
+            }
+            let bookmarks = &mut next.workspace.bookmarks;
+            let mut marked: std::collections::HashSet<_> = bookmarks
+                .iter()
+                .filter(|b| b.target == target)
+                .map(|b| b.frame)
+                .collect();
+            for (id, frame, time) in frames {
+                if marked.insert(frame) {
+                    bookmarks.push(note(id, target.clone(), frame, time));
+                }
+            }
+        }
+        BookmarkCommand::Edit { id, note, kind } => {
+            if let Some(bookmark) = next.workspace.bookmarks.iter_mut().find(|b| b.id == id) {
+                if let Some(note) = note {
+                    bookmark.note = note.trim().to_owned();
+                }
+                if let Some(kind) = kind {
+                    bookmark.kind = kind;
+                }
+            }
+        }
+        BookmarkCommand::Remove(id) => next.workspace.bookmarks.retain(|b| b.id != id),
+        BookmarkCommand::SetReviewed { target, reviewed } => {
+            if !reviewed {
+                next.workspace.reviewed.remove(&target);
+            } else if finds(next, &target) {
+                next.workspace.reviewed.insert(target);
+            }
+        }
+    }
+}
+
+/// The target of `entry` of `item`, when the item is a resolved video or playlist with that entry.
+fn target_of(state: &WorkspaceState, item: &ItemId, entry: &ContentId) -> Option<BookmarkTarget> {
+    let Some(Resolution::Resolved { content, .. }) = state.resolutions.get(item) else {
+        return None;
+    };
+    target_in(item, content, entry)
+}
+
+fn target_in(item: &ItemId, content: &Content, entry: &ContentId) -> Option<BookmarkTarget> {
+    let entry = content.entry(entry)?;
+    let own = match content {
+        Content::SeekableVideo(_) => None,
+        Content::Playlist(_) => Some(entry_text(item, &entry.id)),
+        Content::LiveVideo(_) => return None,
+    };
+    Some(BookmarkTarget {
+        item: *item,
+        entry: own,
+    })
+}
+
+/// An entry's text in a target: its id without the item.
+fn entry_text(item: &ItemId, id: &ContentId) -> String {
+    id.as_str()
+        .strip_prefix(&format!("{item}/"))
+        .unwrap_or(id.as_str())
+        .to_owned()
+}
+
+/// Whether the target names something its item's resolved Content has.
+fn finds(state: &WorkspaceState, target: &BookmarkTarget) -> bool {
+    open_entry(state, target).is_some()
+}
+
+/// The entry id and position of the target in its item's Content, when the item has resolved to it.
+fn open_entry(state: &WorkspaceState, target: &BookmarkTarget) -> Option<(ContentId, usize)> {
+    let Some(Resolution::Resolved { content, .. }) = state.resolutions.get(&target.item) else {
+        return None;
+    };
+    content
+        .entries()
+        .iter()
+        .enumerate()
+        .find(|(_, entry)| match (&target.entry, content) {
+            (None, Content::SeekableVideo(_)) => true,
+            (Some(text), Content::Playlist(_)) => entry_text(&target.item, &entry.id) == *text,
+            _ => false,
+        })
+        .map(|(position, entry)| (entry.id.clone(), position))
+}
+
+/// One group per target with a bookmark or a reviewed mark, in the order of the workspace's items, then of the
+/// entries their playlists have now, a target its item no longer has an entry for last, by its text. Every bookmark
+/// stored is listed, also those of an item this build cannot read.
+pub fn groups(state: &WorkspaceState) -> Vec<BookmarkGroup> {
+    let workspace = &state.workspace;
+    let mut groups = Vec::new();
+    for item in &workspace.items {
+        let mut targets: Vec<&BookmarkTarget> = workspace
+            .reviewed
+            .iter()
+            .chain(workspace.bookmarks.iter().map(|b| &b.target))
+            .filter(|target| target.item == item.id)
+            .collect();
+        targets.sort();
+        targets.dedup();
+        let resolution = state.resolutions.get(&item.id);
+        let position = |target: &BookmarkTarget| {
+            open_entry(state, target).map_or(usize::MAX, |(_, position)| position)
+        };
+        targets.sort_by_key(|target| position(target));
+        for target in targets {
+            let found = open_entry(state, target);
+            let entry = match (&found, resolution) {
+                (
+                    Some((_, position)),
+                    Some(Resolution::Resolved {
+                        content: Content::Playlist(playlist),
+                        ..
+                    }),
+                ) => playlist.entry_label(*position),
+                _ => target.entry.clone().unwrap_or_default(),
+            };
+            let mut bookmarks: Vec<Bookmark> = workspace
+                .bookmarks
+                .iter()
+                .filter(|bookmark| bookmark.target == *target)
+                .cloned()
+                .collect();
+            bookmarks.sort_by_key(|bookmark| (bookmark.frame, bookmark.time));
+            let standing = match (found, resolution) {
+                (Some((id, _)), _) => Standing::Open(id),
+                (None, Some(Resolution::Resolved { .. } | Resolution::Failed(_))) => {
+                    Standing::Missing
+                }
+                (None, Some(Resolution::Pending { .. }) | None) => Standing::Pending,
+            };
+            groups.push(BookmarkGroup {
+                target: target.clone(),
+                item_name: item.display_name(),
+                entry,
+                reviewed: workspace.reviewed.contains(target),
+                standing,
+                bookmarks,
+            });
+        }
+    }
+    groups
+}
+
+/// What a kind is called.
+pub fn kind_label(kind: BookmarkKind) -> &'static str {
+    match kind {
+        BookmarkKind::Note => "Note",
+        BookmarkKind::Issue => "Issue",
+        BookmarkKind::Example => "Example",
+        BookmarkKind::Question => "Question",
+    }
+}
+
+/// Every bookmark of `state` as CSV text, in the order of [`groups`]: a header, then a row each of the item's name,
+/// the entry as shown, the frame, the time in seconds to the millisecond, the kind's name and the text. A reviewed
+/// target without bookmarks has no row. A name or text that a spreadsheet would run as a formula starts with `'`
+/// (see [`inert`]).
+pub fn csv(state: &WorkspaceState) -> String {
+    let mut text = String::from("target,entry,frame,time,kind,note\r\n");
+    for group in groups(state) {
+        for bookmark in &group.bookmarks {
+            let micros = bookmark.time.as_us();
+            // Half a millisecond rounds away from zero; the time is never negative.
+            let millis = (micros + 500) / 1000;
+            let time = format!("{}.{:03}", millis / 1000, millis % 1000);
+            let fields = [
+                &inert(&group.item_name),
+                &inert(&group.entry),
+                &bookmark.frame.to_string(),
+                &time,
+                kind_label(bookmark.kind),
+                &inert(&bookmark.note),
+            ];
+            let row: Vec<String> = fields.iter().map(|field| quoted(field)).collect();
+            text.push_str(&row.join(","));
+            text.push_str("\r\n");
+        }
+    }
+    text
+}
+
+/// `text` with a `'` in front when a spreadsheet would run it as a formula (it starts with `=`, `+`, `-`, `@`, a tab or
+/// a carriage return). Notes come from every seat of a shared session, so the file must not carry their formulas.
+fn inert(text: &str) -> String {
+    if text.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        format!("'{text}")
+    } else {
+        text.to_owned()
+    }
+}
+
+/// A CSV field, quoted when it holds a comma, a quote or a line break.
+fn quoted(field: &str) -> String {
+    if field.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", field.replace('"', "\"\""))
+    } else {
+        field.to_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::{
+        DocCommand,
+        tests::{add, apply as apply_doc, finish, item},
+    };
+    use handlers::Handlers;
+
+    fn resolved(path: &std::path::Path) -> (WorkspaceState, ItemId) {
+        let item = item(path);
+        let id = item.id;
+        let (state, jobs) = add(&WorkspaceState::default(), vec![item], false);
+        (finish(&state, &jobs[0]), id)
+    }
+
+    fn mark(state: &WorkspaceState, item: ItemId, frame: u64, micros: i64) -> WorkspaceState {
+        let command = BookmarkCommand::Add {
+            id: BookmarkId::generate(),
+            item,
+            entry: ContentId::of_item(&item),
+            frame,
+            time: MediaTime::from_us(micros),
+        };
+        apply_doc(state, DocCommand::Bookmarks(command)).0
+    }
+
+    #[test]
+    fn a_marked_frame_is_a_note_and_a_bad_mark_changes_nothing() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("gate.mp4");
+        std::fs::write(&file, "x").unwrap();
+        let (state, item) = resolved(&file);
+
+        let marked = mark(&state, item, 75, 3_000_000);
+        let [bookmark] = marked.workspace.bookmarks.as_slice() else {
+            panic!("expected one bookmark");
+        };
+        assert_eq!(
+            (bookmark.frame, bookmark.kind, bookmark.note.as_str()),
+            (75, BookmarkKind::Note, "")
+        );
+        assert_eq!(bookmark.target.entry, None);
+        assert_eq!(
+            mark(&marked, item, 75, 3_000_000).workspace.bookmarks.len(),
+            2
+        );
+        assert_eq!(
+            mark(&state, item, 1, -1),
+            state,
+            "a negative time is refused"
+        );
+        assert_eq!(
+            mark(&state, ItemId::generate(), 1, 0),
+            state,
+            "an unknown item is refused"
+        );
+    }
+
+    #[test]
+    fn groups_follow_frames_and_a_text_is_trimmed_or_cleared() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("gate.mp4");
+        std::fs::write(&file, "x").unwrap();
+        let (state, item) = resolved(&file);
+        let state = mark(&mark(&state, item, 9, 900_000), item, 2, 200_000);
+        let id = state.workspace.bookmarks[0].id;
+        let edit = |state: &WorkspaceState, note: &str| {
+            let command = BookmarkCommand::Edit {
+                id,
+                note: Some(note.into()),
+                kind: Some(BookmarkKind::Issue),
+            };
+            apply_doc(state, DocCommand::Bookmarks(command)).0
+        };
+
+        let state = edit(&state, "  blur  ");
+        let [group] = groups(&state).try_into().unwrap();
+        let frames: Vec<u64> = group.bookmarks.iter().map(|b| b.frame).collect();
+        assert_eq!(frames, [2, 9]);
+        assert_eq!(group.standing, Standing::Open(ContentId::of_item(&item)));
+        let edited = &group.bookmarks[1];
+        assert_eq!(
+            (edited.note.as_str(), edited.kind),
+            ("blur", BookmarkKind::Issue)
+        );
+        assert_eq!(edit(&state, "  ").workspace.bookmarks[0].note, "");
+    }
+
+    #[test]
+    fn a_reviewed_mark_needs_a_target_but_can_always_be_cleared() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("gate.mp4");
+        std::fs::write(&file, "x").unwrap();
+        let (state, item) = resolved(&file);
+        let set = |state: &WorkspaceState, entry: Option<&str>, reviewed| {
+            let target = BookmarkTarget {
+                item,
+                entry: entry.map(str::to_owned),
+            };
+            let command = BookmarkCommand::SetReviewed { target, reviewed };
+            apply_doc(state, DocCommand::Bookmarks(command)).0
+        };
+
+        assert_eq!(set(&state, Some("list/a"), true), state);
+        let reviewed = set(&state, None, true);
+        let [group] = groups(&reviewed).try_into().unwrap();
+        assert!(group.reviewed && group.bookmarks.is_empty());
+        assert!(set(&reviewed, None, false).workspace.reviewed.is_empty());
+    }
+
+    #[test]
+    fn csv_quotes_text_escapes_spreadsheet_formulas_and_rounds_times_to_milliseconds() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("gate.mp4");
+        std::fs::write(&file, "x").unwrap();
+        let (state, item) = resolved(&file);
+        // Exactly half a millisecond, which rounds up.
+        let mut state = mark(&state, item, 41, 1_366_500);
+        let first = &mut state.workspace.bookmarks[0];
+        first.note = "blur - here, \"b\"\nc".into();
+        first.kind = BookmarkKind::Question;
+        state.workspace.reviewed.insert(first.target.clone());
+
+        // A saved playlist can still be resolving, and its notes may start with whitespace.
+        let settings =
+            serde_json::Map::from_iter([("root".into(), serde_json::json!(folder.path()))]);
+        let mut playlist =
+            crate::intake::playlist("mot_challenge", settings, &Handlers::built_in()).unwrap();
+        playlist.label = "=1+1".into();
+        let item = playlist.id;
+        state.workspace.items.push(playlist);
+        for (entry, note) in [("+run/a", "@SUM(A1)"), ("-run/b", "\tx"), ("run/c", "\rx")] {
+            state.workspace.bookmarks.push(Bookmark {
+                id: BookmarkId::generate(),
+                target: BookmarkTarget {
+                    item,
+                    entry: Some(entry.into()),
+                },
+                frame: 0,
+                time: MediaTime::ZERO,
+                kind: BookmarkKind::Note,
+                note: note.into(),
+            });
+        }
+
+        assert_eq!(
+            csv(&state),
+            "target,entry,frame,time,kind,note\r\n\
+             gate.mp4,,41,1.367,Question,\"blur - here, \"\"b\"\"\nc\"\r\n\
+             '=1+1,'+run/a,0,0.000,Note,'@SUM(A1)\r\n\
+             '=1+1,'-run/b,0,0.000,Note,'\tx\r\n\
+             '=1+1,run/c,0,0.000,Note,\"'\rx\"\r\n"
+        );
+    }
+}

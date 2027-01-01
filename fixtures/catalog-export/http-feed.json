@@ -1,0 +1,35 @@
+{
+  "broken": {
+    "document": "{\"schema\":4,\"name\":\"Broken\",\"layers\":null}",
+    "id": "user:export.json",
+    "problem": null,
+    "revision": 3,
+    "type": "Catalog"
+  },
+  "expired": {
+    "document": "{\"schema\":4,\"name\":\"Broken 16\",\"layers\":null}",
+    "evicted": {
+      "id": "user:export.json",
+      "revision": 1
+    },
+    "id": "user:export.json",
+    "problem": null,
+    "revision": 18,
+    "type": "Catalog"
+  },
+  "http": {
+    "document": "{\"description\":\"\",\"layers\":[],\"name\":\"HTTP only\",\"rules\":[],\"schema\":4,\"vars\":{}}",
+    "revision": 2
+  },
+  "initial": {
+    "document": "{\"schema\":4,\"name\":\"Original\",\"description\":\"\",\"vars\":{},\"rules\":[],\"layers\":[]}",
+    "id": "user:export.json",
+    "problem": null,
+    "revision": 1,
+    "type": "Catalog"
+  },
+  "retained": [
+    1,
+    3
+  ]
+}

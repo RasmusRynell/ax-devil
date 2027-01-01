@@ -1,0 +1,291 @@
+{
+  "docs": {
+    "discarded": {
+      "guest": {
+        "workspace": {
+          "bookmarks": [],
+          "epoch": 2,
+          "file": null,
+          "items": [],
+          "modified": false,
+          "name": null,
+          "recovered": false,
+          "rows": []
+        }
+      },
+      "owner": {
+        "workspace": {
+          "bookmarks": [],
+          "epoch": 2,
+          "file": null,
+          "items": [],
+          "modified": false,
+          "name": null,
+          "recovered": false,
+          "rows": []
+        }
+      }
+    },
+    "initial": {
+      "guest": {
+        "workspace": {
+          "bookmarks": [],
+          "epoch": 0,
+          "file": null,
+          "items": [],
+          "modified": false,
+          "name": null,
+          "recovered": false,
+          "rows": []
+        }
+      },
+      "owner": {
+        "workspace": {
+          "bookmarks": [],
+          "epoch": 0,
+          "file": null,
+          "items": [],
+          "modified": false,
+          "name": null,
+          "recovered": false,
+          "rows": []
+        }
+      }
+    },
+    "kept": {
+      "guest": {
+        "workspace": {
+          "bookmarks": [],
+          "epoch": 1,
+          "file": null,
+          "items": [],
+          "modified": true,
+          "name": null,
+          "recovered": false,
+          "rows": []
+        }
+      },
+      "owner": {
+        "workspace": {
+          "bookmarks": [],
+          "epoch": 1,
+          "file": null,
+          "items": [],
+          "modified": true,
+          "name": null,
+          "recovered": false,
+          "rows": []
+        }
+      }
+    },
+    "plugin-reload": {
+      "guest": {
+        "pluginFrontends": [
+          {
+            "id": "demo",
+            "settings": {
+              "mode": "a"
+            },
+            "url": "/plugins/tok2/entry.js"
+          }
+        ],
+        "workspace": {
+          "bookmarks": [],
+          "epoch": 0,
+          "file": null,
+          "items": [],
+          "modified": false,
+          "name": null,
+          "recovered": false,
+          "rows": []
+        }
+      },
+      "owner": {
+        "workspace": {
+          "bookmarks": [],
+          "epoch": 0,
+          "file": null,
+          "items": [],
+          "modified": false,
+          "name": null,
+          "recovered": false,
+          "rows": []
+        }
+      }
+    },
+    "plugin-views": {
+      "guest": {
+        "pluginFrontends": [
+          {
+            "id": "demo",
+            "settings": {
+              "mode": "a"
+            },
+            "url": "/plugins/tok1/entry.js"
+          }
+        ],
+        "workspace": {
+          "bookmarks": [],
+          "epoch": 0,
+          "file": null,
+          "items": [],
+          "modified": false,
+          "name": null,
+          "recovered": false,
+          "rows": []
+        }
+      },
+      "owner": {
+        "workspace": {
+          "bookmarks": [],
+          "epoch": 0,
+          "file": null,
+          "items": [],
+          "modified": false,
+          "name": null,
+          "recovered": false,
+          "rows": []
+        }
+      }
+    },
+    "recovered": {
+      "guest": {
+        "workspace": {
+          "bookmarks": [],
+          "epoch": 1,
+          "file": null,
+          "items": [],
+          "modified": true,
+          "name": null,
+          "recovered": true,
+          "rows": []
+        }
+      },
+      "owner": {
+        "workspace": {
+          "bookmarks": [],
+          "epoch": 1,
+          "file": null,
+          "items": [],
+          "modified": true,
+          "name": null,
+          "recovered": true,
+          "rows": []
+        }
+      }
+    },
+    "review-0": {
+      "guest": {
+        "workspace": {
+          "bookmarks": [],
+          "epoch": 0,
+          "file": null,
+          "items": [],
+          "modified": true,
+          "name": "Review 0",
+          "recovered": false,
+          "rows": []
+        }
+      },
+      "owner": {
+        "workspace": {
+          "bookmarks": [],
+          "epoch": 0,
+          "file": null,
+          "items": [],
+          "modified": true,
+          "name": "Review 0",
+          "recovered": false,
+          "rows": []
+        }
+      }
+    },
+    "review-29": {
+      "guest": {
+        "workspace": {
+          "bookmarks": [],
+          "epoch": 0,
+          "file": null,
+          "items": [],
+          "modified": true,
+          "name": "Review 29",
+          "recovered": false,
+          "rows": []
+        }
+      },
+      "owner": {
+        "workspace": {
+          "bookmarks": [],
+          "epoch": 0,
+          "file": null,
+          "items": [],
+          "modified": true,
+          "name": "Review 29",
+          "recovered": false,
+          "rows": []
+        }
+      }
+    }
+  },
+  "ids": {},
+  "steps": [
+    {
+      "command": {
+        "command": {
+          "epoch": 0,
+          "name": "Review 0",
+          "type": "renameWorkspace"
+        },
+        "type": "content"
+      },
+      "from": "initial",
+      "to": "review-0"
+    },
+    {
+      "command": {
+        "command": {
+          "epoch": 0,
+          "name": "Review 29",
+          "type": "renameWorkspace"
+        },
+        "type": "content"
+      },
+      "from": "review-0",
+      "to": "review-29"
+    },
+    {
+      "command": {
+        "command": {
+          "epoch": 0,
+          "name": "Review 0",
+          "type": "renameWorkspace"
+        },
+        "type": "content"
+      },
+      "from": "review-29",
+      "to": "review-0"
+    },
+    {
+      "command": {
+        "command": {
+          "epoch": 1,
+          "type": "keep"
+        },
+        "type": "workspace"
+      },
+      "from": "recovered",
+      "to": "kept"
+    },
+    {
+      "command": {
+        "command": {
+          "epoch": 1,
+          "type": "discard"
+        },
+        "type": "workspace"
+      },
+      "from": "recovered",
+      "to": "discarded"
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+packages:
+  - frontend
+  - desktop
+catalog:
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.5000
+  vite-plus: 1.12.0
+overrides:
+  vite@*: "catalog:"
+  # Remove these pins when the packaging tools accept the patched releases themselves.
+  "app-builder-lib@26.18.1>tar": 8.2.3
+  "node-gyp@12.4.0>tar": 8.2.3
+  "semver@7": 7.8.6
+  "app-builder-lib@26.18.1>minimatch": 11.0.25
+  "@electron/universal@2.0.3>minimatch": 11.0.25
+peerDependencyRules:
+  allowAny:
+    - vite
+  allowedVersions:
+    vite: "*"
+# electron-builder pulls in electron-winstaller for Squirrel installers, which the Windows zip target does not use.
+allowBuilds:
+  electron-winstaller: false

@@ -1,0 +1,12 @@
+{
+  "schema": 4,
+  "name": "Gate review",
+  "description": "Class colors over a themed default",
+  "vars": { "color": "#111111" },
+  "themes": { "dark": { "color": "#222222" } },
+  "rules": [
+    { "when": "class == 'car'", "set": { "color": "#333333" } },
+    { "when": "class != null", "set": { "color": "#444444" } }
+  ],
+  "layers": [{ "marks": [{ "mark": "box", "stroke": "color" }] }]
+}

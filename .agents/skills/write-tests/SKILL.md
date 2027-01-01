@@ -6,7 +6,7 @@ description: Decide whether and where an ax-devil test is worth having, delete t
 # Write Tests
 
 Follow [AGENTS.md](../../../AGENTS.md) and the [testing runbook](../../../docs/runbooks/testing.md), which owns
-fixtures, isolation, Qt lifecycle rules and commands. Read the relevant
+fixtures, isolation and commands. Read the relevant
 [domain invariants](../../../docs/domain/invariants.md) when establishing a requirement.
 
 ## Delete First, Then Decide
@@ -35,8 +35,8 @@ clarify unclear intended behavior first. Strengthen an existing relevant test be
 ## Choose And Assert
 
 Exercise the behavior through a stable interface at the lowest level that can expose the real failure: a pure
-function, controller, component, or integrated workflow. Use widget interactions only for layout, focus, input or
-rendering. Keep owned behavior real; fake external devices, transports and processes at their boundaries. Use small,
+function, Rust module, backend route, React component, or the desktop app. Use rendered-UI interactions only for
+layout, focus, input or rendering. Keep owned behavior real; fake external devices, transports and processes at their boundaries. Use small,
 realistic inputs and relevant boundary cases.
 
 Assert outcomes: correct frames and overlays, usable controls, preserved settings, valid output, released resources.
@@ -53,6 +53,30 @@ tolerance merely to turn a failure green.
 
 Follow the runbook's isolation and cleanup rules and reuse its fixtures. Wait for the observable state the assertion
 needs, not arbitrary sleeps or an intermediate animation value, with bounded waits so broken behavior still fails.
+Inject time and scheduling: policy tests use a virtual clock (Vitest fake timers, a controllable clock in Rust)
+rather than real delays. A desktop smoke check drives clicks, text inputs and window geometry through `desktop/smoke-kit.cjs` (`settled`,
+`setView`) and `desktop/smoke-input.cjs` (`fillInput`) rather than raw Electron calls (`webContents.selectAll`,
+`insertText`, `setSize`, `setBounds`, `setZoomFactor`): separate Chromium IPC pipes are not ordered against each
+other (so `selectAll()` can land after `insertText()`), and a layout that trails a resize passes on a fast Linux
+runner and fails on macOS and Windows. `scripts/test-hygiene.test.cjs` enforces this, and
+`AX_DEVIL_SMOKE_SLOWDOWN=4 make test-desktop` runs the smoke four times slower to show timing races locally.
+
+Polling helpers (`waitFor`, `until`) waiting on a child process or local service must check process exit first, treat
+transient startup/restart states (`ENOENT`/`EPERM`/`EBUSY` on key/state files, `ECONNREFUSED`/`ECONNRESET` on sockets,
+`401` across a key rotation) as not-yet-ready rather than fatal exceptions, and attach redacted child output on both
+early exit and timeout. Trigger watched rebuilds with a single filesystem write and assert the new process identity so
+a double restart cannot race the probe.
+
+Account for Windows and macOS before pushing:
+
+- Process trees: use `scripts/child.cjs` (`spawnOwned` with `windowsTree: true`) instead of ad-hoc `taskkill` calls,
+  because Windows reports `Access is denied` for descendants already in kernel teardown and does not kill grandchildren
+  automatically.
+- UI layout and transitions: Linux fonts hide Windows (`Segoe UI`) line wraps and overlaps; verify dialog fit across
+  zoom levels (100%–200%) and text sizes with Windows font metrics when changing dialog layout, and make sure CSS
+  transitions cannot momentarily overflow containers during resize or text-size changes.
+- Stress timing-sensitive tests locally before pushing: repeat new process/integration tests several times and run
+  changed smoke scenarios with `AX_DEVIL_SMOKE_SLOWDOWN=4`.
 
 For a flaky test, first decide whether its assertion protects a real requirement. If it does, tell a product defect
 from a synchronization problem before repairing it; if not, delete it. Never just raise the timeout, relax the

@@ -1,0 +1,417 @@
+// The smoke test's video scenario: add a video the way a user does, then check the picture on the real canvas.
+const { pressShortcut, shortcutDisplay } = require("./shortcut-input.cjs");
+const fs = require("node:fs/promises");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const {
+  SCREENSHOTS,
+  SHOWN,
+  SMOKE_ROOT,
+  capture,
+  openAddVideo,
+  frames,
+  goToFrame,
+  page,
+  ownerFetch,
+  pixelsInside,
+  saveScreenshot,
+  setTheme,
+  setView,
+  until,
+  withDialog,
+  showSources,
+} = require("./smoke-kit.cjs");
+
+const { headerMenu } = require("./smoke-header-menu.cjs");
+const { panZoom } = require("./smoke-pan-zoom.cjs");
+const { transport } = require("./smoke-transport.cjs");
+
+const FIXTURE = path.join(SMOKE_ROOT, "fixtures/video/long_gop_h264.mp4");
+/** Frame 12 is grey, clear of the dark and light fields on either side. */
+const CONTRAST = 40;
+
+/**
+ * Runs in the page: how the open frame info sits in its room, as readable problems, and whether it is cut. Every line in
+ * sight lies whole inside the HUD's padding box, the last one of a cut HUD is the standalone `…` row and no heading
+ * is last in sight, the first row left out really has no room, and the HUD stays inside the video pane.
+ */
+function infoHud() {
+  const hud = document.querySelector('[aria-label$="frame info"]');
+  const pane = hud?.closest("[data-chrome-idle]");
+  if (!pane) return { problems: ["the frame info is not in a video pane"], cut: false };
+  const problems = [];
+  const style = getComputedStyle(hud);
+  const box = hud.getBoundingClientRect();
+  const room = {
+    top: box.top + parseFloat(style.paddingTop),
+    bottom: box.bottom - parseFloat(style.paddingBottom),
+  };
+  const lines = [...hud.querySelectorAll("[data-line]")];
+  const seen = lines.filter((line) => getComputedStyle(line).visibility !== "hidden");
+  const left = lines.filter((line) => !seen.includes(line));
+  for (const line of seen) {
+    const { top, bottom } = line.getBoundingClientRect();
+    if (top < room.top - 1 || bottom > room.bottom + 1)
+      problems.push(
+        `half cut: "${line.textContent}" at ${top}-${bottom} in ${room.top}-${room.bottom}`,
+      );
+  }
+  const last = seen.at(-1);
+  if (!last) problems.push("no line in sight");
+  else if (last.dataset.line === "heading")
+    problems.push(`heading last in sight: "${last.textContent}"`);
+  if (left.length > 0 && last?.textContent !== "…")
+    problems.push(`cut, but the last line in sight is "${last?.textContent}"`);
+  if (left.length === 0 && seen.some((line) => line.textContent === "…"))
+    problems.push("a row of … with nothing left out");
+  const next = left.find((line) => line.dataset.line === "row");
+  if (next && next.getBoundingClientRect().bottom <= room.bottom - 1)
+    problems.push(`left out with room: "${next.textContent}"`);
+  const into = pane.getBoundingClientRect();
+  if (
+    box.left < into.left - 1 ||
+    box.right > into.right + 1 ||
+    box.top < into.top - 1 ||
+    box.bottom > into.bottom + 1
+  )
+    problems.push("the frame info is outside the video pane");
+  return { problems, cut: left.length > 0 };
+}
+
+/**
+ * Shrink one pane from its real width to the room for its title and only half the details.
+ * It should drop the secondary metadata without clipping the recording's name.
+ */
+function headerDetails() {
+  const details = document.querySelector("[data-header-details]");
+  const header = details?.parentElement;
+  if (!header) return null;
+  const pane = header.parentElement;
+  const title = header.querySelector("[data-pane-title]");
+  const chrome = header.clientWidth - title.clientWidth - details.offsetWidth;
+  const width = pane.style.width;
+  const text = document.createRange();
+  text.selectNodeContents(title);
+  const titleWidth =
+    text.getBoundingClientRect().width + parseFloat(getComputedStyle(title).paddingInline) * 2;
+  const read = (size) => {
+    pane.style.width = size;
+    return {
+      beside:
+        details.offsetWidth > 0 &&
+        details.getBoundingClientRect().top < title.getBoundingClientRect().bottom - 1,
+      titleWhole: title.offsetWidth > 0 && title.scrollWidth <= title.clientWidth,
+    };
+  };
+  try {
+    return {
+      text: details.textContent,
+      wide: read(width),
+      narrow: read(`${chrome + titleWidth + details.offsetWidth / 2}px`),
+    };
+  } finally {
+    pane.style.width = width;
+  }
+}
+
+/** Asserts the pane header gives the title the room first, and the details only the room that is left. */
+async function expectHeaderPriority(window, what) {
+  const found = await page(window).js(`(${headerDetails.toString()})()`);
+  assert.deepEqual(
+    [found?.wide.beside, found?.wide.titleWhole],
+    [true, true],
+    `The details sit beside the title ${what}`,
+  );
+  assert.deepEqual(
+    [found.narrow.beside, found.narrow.titleWhole],
+    [false, true],
+    `The title wins the header ${what}`,
+  );
+  return found.text;
+}
+
+/**
+ * Waits for the frame info to settle after a change of view (a missed measurement stays missed, so the last check is
+ * the answer), then asserts it fits and only cuts the last rows when expected.
+ */
+async function expectInfoHud(window, what, cut) {
+  let found;
+  await until(
+    async () => {
+      found = await page(window).js(`(${infoHud.toString()})()`);
+      return found.problems.length === 0 && found.cut === cut;
+    },
+    () => `frame info ${what} (expected cut=${cut}): ${JSON.stringify(found)}`,
+    3000,
+  );
+}
+
+/**
+ * Holds the playback socket's handshake, so a viewer stays in its first state, opening, until `release`. The workspace
+ * session's own socket is another path and goes through.
+ */
+function holdPlayback(window) {
+  const requests = window.webContents.session.webRequest;
+  const held = [];
+  requests.onBeforeRequest(
+    { urls: ["ws://*/api/playback", "wss://*/api/playback"] },
+    (_details, answer) => held.push(answer),
+  );
+  return {
+    release() {
+      requests.onBeforeRequest(null);
+      for (const answer of held.splice(0)) answer({});
+    },
+  };
+}
+
+/**
+ * Runs in the page: how the loading indicator sits in its pane, as readable problems. It covers the whole pane, so
+ * nothing under it takes a click, and its arc and message lie inside it.
+ */
+function loadingCover() {
+  const cover = document.querySelector("[data-loading]");
+  if (!cover) return ["there is no loading indicator"];
+  const problems = [];
+  const pane = cover.parentElement.getBoundingClientRect();
+  const box = cover.getBoundingClientRect();
+  for (const side of ["left", "top", "right", "bottom"])
+    if (Math.abs(box[side] - pane[side]) > 1)
+      problems.push(`the cover's ${side} is off the pane's`);
+  const hit = document.elementFromPoint((pane.left + pane.right) / 2, (pane.top + pane.bottom) / 2);
+  if (!cover.contains(hit)) problems.push("something under the cover takes the pointer");
+  const arc = cover.querySelector("svg").getBoundingClientRect();
+  for (const part of [arc, ...[...cover.children].slice(1).map((e) => e.getBoundingClientRect())])
+    if (part.left < box.left - 1 || part.right > box.right + 1 || part.bottom > box.bottom + 1)
+      problems.push("the arc or its message is outside the cover");
+  return problems;
+}
+
+/** Checks the loading indicator and takes a screenshot of it in both themes, at the normal view and the smallest at 200%. */
+async function loadingShots(window) {
+  const { js } = page(window);
+  await fs.mkdir(SCREENSHOTS, { recursive: true });
+  for (const theme of ["light", "dark"]) {
+    await setTheme(window, theme);
+    /** @type {[number[], number, string][]} */
+    const views = [
+      [[1100, 720], 1, ""],
+      [[960, 600], 1.5, "-150"],
+    ];
+    for (const [size, zoom, suffix] of views) {
+      // The sidebar fills the smallest window, so it is closed there as in the frame info check.
+      if (zoom > 1) await js("document.querySelector('header [aria-label=Sidebar]').click()");
+      await setView(window, size, zoom);
+      assert.deepEqual(
+        await js(`(${loadingCover.toString()})()`),
+        [],
+        `The loading indicator must cover the pane at ${size.join("x")} and ${zoom * 100}% zoom in the ${theme} theme`,
+      );
+      await saveScreenshot(window, `video-loading-${theme}${suffix}.webp`);
+      if (zoom > 1) {
+        await setView(window, [1100, 720], 1);
+        await js("document.querySelector('header [aria-label=Sidebar]').click()");
+      }
+    }
+  }
+}
+
+module.exports.run = async ({ window }) => {
+  const { js, wait } = page(window);
+  await setView(window, [1100, 720], 1);
+  // Add Video opens its dialog; the native file dialog behind Browse answers with the fixture, and Add sends the command.
+  const opening = holdPlayback(window);
+  try {
+    await withDialog(
+      "showOpenDialog",
+      async () => ({ canceled: false, filePaths: [FIXTURE] }),
+      async () => {
+        await showSources(window, "List");
+        await frames({ js });
+        await openAddVideo(window);
+        await wait("document.querySelector('dialog[open] [aria-label=\"Choose video file\"]')");
+        await js(
+          "document.querySelector('dialog[open] [aria-label=\"Choose video file\"]').click()",
+        );
+        const add =
+          "[...document.querySelectorAll('dialog[open] button')].find((b) => b.textContent === 'Add')";
+        await wait(`${add}.matches(':enabled:not([aria-disabled=true])')`);
+        await js(`${add}.click()`);
+        // The picture is not there yet: the loading indicator covers the pane, in the smallest window and at 200% too.
+        await wait("document.querySelector('[data-loading]')");
+        await loadingShots(window);
+        opening.release();
+        await wait(`${SHOWN} >= 0`);
+        assert.equal(await js("document.querySelector('[data-loading]')"), null);
+      },
+    );
+  } finally {
+    opening.release();
+  }
+
+  // Frame N is flat with luma 7 N, so frame 0 is black and frame 12 a visible grey.
+  const layout = `[document.querySelector('canvas'), document.querySelector('[data-cursor-id^="frame:"]')]
+    .map(element => element.getBoundingClientRect().toJSON())`;
+  const sample = async () => {
+    const shot = await capture(window, layout);
+    const [canvas, anchor] = shot.bounds;
+    const box = pixelsInside(shot, canvas);
+    const x = Math.floor((box.left + box.right) / 2);
+    const y = Math.floor((box.top + box.bottom) / 2);
+    const brightness = (col, row) => {
+      const at = (row * shot.width + col) * 4;
+      return Math.max(shot.bitmap[at], shot.bitmap[at + 1], shot.bitmap[at + 2]);
+    };
+    return { canvas, anchor, box, x, y, brightness, scale: shot.scale };
+  };
+  await goToFrame(window, 0);
+  const first = await sample();
+  const black = first.brightness(first.x, first.y);
+  assert.ok(black < 16, `Frame 0 of the video is black, got ${black}`);
+  for (let step = 1; step <= 12; step++) {
+    await js("document.querySelector('[aria-label=\"Forward 1 frame\"]').click()");
+    await wait(`${SHOWN} === ${step}`);
+  }
+  const { canvas, anchor, box, x, y, brightness, scale } = await sample();
+  const grey = brightness(x, y);
+  const isGrey = (level) => level > CONTRAST && level < 255 - CONTRAST;
+  assert.ok(isGrey(grey), `Frame 12 must be a visible grey, got ${grey}`);
+
+  // Measure the contiguous picture from its centre out to the surrounding bars, independently
+  // of the pointer anchor. Compare in CSS pixels only after finding the edges in the bitmap.
+  const edge = (from, limit, read) => {
+    const step = Math.sign(limit - from);
+    let at = from;
+    while (at !== limit && isGrey(read(at))) at += step;
+    return (at + (step < 0 ? 1 : 0)) / scale;
+  };
+  const across = (col) => brightness(col, y);
+  const down = (row) => brightness(x, row);
+  for (const [what, drawn, anchored] of [
+    ["left", edge(x, box.left - 1, across), anchor.left],
+    ["right", edge(x, box.right, across), anchor.right],
+    ["top", edge(y, box.top - 1, down), anchor.top],
+    ["bottom", edge(y, box.bottom, down), anchor.bottom],
+  ])
+    assert.ok(
+      Math.abs(drawn - anchored) <= 2,
+      `The pointer anchor's ${what} edge is at ${anchored}, the picture's at ${drawn}`,
+    );
+  assert.ok(
+    Math.abs(anchor.top - canvas.top - (canvas.bottom - anchor.bottom)) <= 2,
+    "The pointer anchor must be centred like the picture",
+  );
+  const middle = { x: (canvas.left + canvas.right) / 2, y: (canvas.top + canvas.bottom) / 2 };
+  await panZoom(window, middle, anchor.right - anchor.left);
+  await transport(window);
+  await fullscreen(window);
+};
+
+// Lane fullscreen takes the viewer pane with its transport, Escape leaves it and Space plays; application fullscreen
+// (F11) is the window's and survives Escape. The fullscreen steps run where the OS completes the transition: the
+// macOS CI runner enters it (the pane fills the screen) but never leaves it on Escape, so macOS skips them and
+// keeps the menu and Space checks, which do not depend on it.
+async function fullscreen(window) {
+  const native = process.platform !== "darwin";
+  const { js, wait } = page(window);
+  const key = async (keyCode) => {
+    pressShortcut(window, keyCode);
+    await frames({ js });
+  };
+  const fullscreenPane = `document.fullscreenElement?.querySelector('canvas') && document.fullscreenElement.querySelector('[data-keeps-chrome]')`;
+  const playing = "document.querySelector('[aria-label=Pause]')";
+  const shoot = async (name) => {
+    await frames({ js });
+    await fs.mkdir(SCREENSHOTS, { recursive: true });
+    await saveScreenshot(window, name);
+  };
+
+  for (const theme of ["light", "dark"]) {
+    await setTheme(window, theme);
+    if (native) {
+      await key("F");
+      await wait(fullscreenPane);
+      await shoot(`video-lane-fullscreen-${theme}.webp`);
+      await key("Escape");
+      await wait("!document.fullscreenElement");
+    }
+    const info = "document.querySelector('[aria-label$=\"frame info\"]')";
+    await key("I");
+    await wait(info);
+    await shoot(`video-info-${theme}.webp`);
+    await expectInfoHud(window, `the 1100x720 window in the ${theme} theme`, false);
+    assert.match(
+      await expectHeaderPriority(window, `in the 1100x720 window in the ${theme} theme`),
+      /^\d+×\d+ · [\d.]+ fps · \d+:\d\d$/,
+      "The header tells the video",
+    );
+    // The frame info stays open while the window shrinks to its minimum and zooms to 200%, with the sidebar closed.
+    await js("document.querySelector('header [aria-label=Sidebar]').click()");
+    for (const zoom of [1, 1.5]) {
+      await setView(window, [960, 600], zoom);
+      await expectInfoHud(
+        window,
+        `the 960x600 window at ${zoom * 100}% zoom in the ${theme} theme`,
+        zoom > 1,
+      );
+      await shoot(`video-info-min-${theme}${zoom === 1 ? "" : "-150"}.webp`);
+      await expectHeaderPriority(
+        window,
+        `in the 960x600 window at ${zoom * 100}% zoom in the ${theme} theme`,
+      );
+    }
+    await setView(window, [1100, 720], 1);
+    await js("document.querySelector('header [aria-label=Sidebar]').click()");
+    await expectInfoHud(window, `the 1100x720 window again in the ${theme} theme`, false);
+    await key("I");
+    await wait(`!${info}`);
+    // A right click on the picture offers the lane's commands, each with its key.
+    const { x, y } = await js(
+      "(() => { const r = document.querySelector('canvas').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 3) }; })()",
+    );
+    for (const type of ["mouseMove", "mouseDown", "mouseUp"])
+      window.webContents.sendInputEvent({ type, x, y, button: "right", clickCount: 1 });
+    await wait("document.querySelector('[role=menu] [role^=menuitem]')");
+    const items = await js(
+      "[...document.querySelectorAll('[role=menu] [role^=menuitem]')].map((item) => item.textContent)",
+    );
+    const shortcuts = await js(
+      `${ownerFetch}('/api/settings').then(r => r.json()).then(state => state.shortcuts)`,
+    );
+    const expected = [
+      ["Export Video", "export-video"],
+      ["Media Tools", "media-tools"],
+      ["Lane Fullscreen", "lane-fullscreen"],
+      ["Add Bookmark", "add-bookmark"],
+      ["Reset Zoom", "zoom-reset"],
+    ].map(([label, id]) => `${label}${shortcuts[id] ? shortcutDisplay(shortcuts[id]).text : ""}`);
+    assert.deepEqual(items.slice(0, 5), expected, "The lane menu lists the lane's commands");
+    await shoot(`video-lane-menu-${theme}.webp`);
+    await key("Escape");
+    await wait("!document.querySelector('[role=menu]')");
+    await headerMenu(window, { js, wait, key, theme });
+  }
+  if (native)
+    assert.equal(
+      await js(
+        "document.activeElement === document.querySelector('[data-chrome-idle]').closest('[tabindex]')",
+      ),
+      true,
+      "Leaving lane fullscreen puts the keyboard back on the viewer",
+    );
+  await key("Space");
+  await wait(playing);
+  await key("Space");
+  await wait("!document.querySelector('[aria-label=Pause]')");
+
+  if (!native) return;
+  await key("F11");
+  await until(() => window.isFullScreen() || undefined, "the window to fill the screen");
+  await key("F");
+  await wait(fullscreenPane);
+  await key("Escape");
+  await wait("!document.fullscreenElement");
+  assert.equal(window.isFullScreen(), true, "Escape leaves lane fullscreen, not the window's");
+  await key("F11");
+  await until(() => !window.isFullScreen() || undefined, "the window to leave fullscreen");
+}
