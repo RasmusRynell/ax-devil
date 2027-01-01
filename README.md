@@ -42,11 +42,10 @@ Tracking gives each track its own color so you can follow a car through traffic.
 
 ## Find what matters
 
-Search the whole recording for `class:train`. Pin the train's x coordinate to follow its progress
-across the bridge.
+Search an entire recording for a train, then follow its track across the bridge.
 
 <p align="center">
-  <img src="docs/media/demo-train.webp" alt="The search finds track 22 and its pinned position updates as the train moves" width="100%" />
+  <img src="docs/media/demo-train.webp" alt="A white box follows the train from left to right above the highway as its position updates" width="100%" />
 </p>
 
 ## Review together
