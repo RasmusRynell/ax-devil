@@ -7,8 +7,10 @@
 //! Retina's records never reach the console or the file: its messages quote the request URL and what the camera
 //! answered, and the camera crate words its failures itself. The caller's own layer (`init`'s `extra`) still sees them.
 //!
-//! TODO: redact credentials and URL userinfo before they are logged.
+//! The console and file omit fields that look like credentials or private links. Keep secrets out of events at the
+//! source too, since arbitrary free text can hide secrets and the caller's extra layer sees the original event.
 
+mod fields;
 mod rotating;
 
 use rotating::RotatingFile;
@@ -102,11 +104,12 @@ const ROTATE_BYTES: u64 = 25 << 20;
 const BACKUPS: usize = 10;
 
 /// The line format shared by the console and the file: every line carries the source file and line of its event.
-fn lines<S>() -> tracing_subscriber::fmt::Layer<S>
+fn lines<S>() -> tracing_subscriber::fmt::Layer<S, fields::SafeFields>
 where
     S: tracing::Subscriber + for<'a> LookupSpan<'a>,
 {
     tracing_subscriber::fmt::layer()
+        .fmt_fields(fields::SafeFields)
         .with_file(true)
         .with_line_number(true)
 }
@@ -208,6 +211,21 @@ mod tests {
         let out = logged(Level::Info, || tracing::info!("opened"));
         assert!(out.contains("opened"), "{out}");
         assert!(out.contains(concat!(file!(), ":")), "{out}");
+    }
+
+    #[test]
+    fn credentials_stay_out_of_events_and_their_spans() {
+        let out = logged(Level::Debug, || {
+            let _span = tracing::info_span!("connect", password = "PRIVATE span").entered();
+            tracing::warn!("rtsp://PRIVATE:pass@camera/live");
+            tracing::debug!("https://host/#join=room.PRIVATE");
+            tracing::warn!("Authorization: Bearer PRIVATE");
+            tracing::error!(detail = r#"{"password":"PRIVATE value"}"#);
+            tracing::debug!("--mqtt-password=PRIVATE");
+            tracing::info!("retrying http://camera/live");
+        });
+        assert!(!out.contains("PRIVATE"));
+        assert!(out.contains("retrying http://camera/live"), "{out}");
     }
 
     #[test]

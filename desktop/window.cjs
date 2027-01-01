@@ -155,7 +155,6 @@ async function openWindow(
   contents.on("will-frame-navigate", (details) => {
     if (details.isMainFrame) return;
     details.preventDefault();
-    console.error(`Subframe navigation blocked: ${details.url.slice(0, 200)}`);
   });
   contents.session.setPermissionRequestHandler((requester, permission, allow, details) =>
     allow(allowsPermission(requester, permission, details)),
@@ -174,12 +173,8 @@ async function openWindow(
   } catch (error) {
     window.destroy();
     // Chromium load errors can include the full URL, including its private fragment.
-    if (!remote && url.includes("#password=")) {
-      throw new Error(
-        `Cannot load the local desktop at ${origin} (${error.code ?? "load failed"}).`,
-      );
-    }
-    throw error;
+    const page = remote ? "the server" : "the local desktop";
+    throw new Error(`Cannot load ${page} at ${origin} (${error.code ?? "load failed"}).`);
   }
   return window;
 }

@@ -319,6 +319,23 @@ void test("a window on another machine's server is refused this machine's channe
   assert.deepEqual([restarts, calls.opens, calls.saves, calls.folders], [0, [], [], []]);
 });
 
+void test("a failed page load reports the error code without the private link", async (t) => {
+  t.mock.method(FakeBrowserWindow.prototype, "loadURL", async (url) => {
+    throw Object.assign(new Error(`Failed to load ${url}`), { code: "ERR_CONNECTION_RESET" });
+  });
+  for (const [remote, fragment] of [
+    [false, "password"],
+    [true, "join"],
+  ]) {
+    const url = `${origin}/#${fragment}=PRIVATE`;
+    await assert.rejects(openWindow(origin, { url, remote }), (error) => {
+      assert.match(error.message, /ERR_CONNECTION_RESET/);
+      assert.doesNotMatch(error.message, /PRIVATE/);
+      return true;
+    });
+  }
+});
+
 void test("a shared page can copy and go fullscreen without gaining access to local devices", async () => {
   const page = await pageContents({ remote: true });
   const permits = (permission, isMainFrame, expected) => {

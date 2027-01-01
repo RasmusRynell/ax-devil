@@ -201,10 +201,10 @@ function parseTarget(text, password) {
   try {
     url = new URL(text);
   } catch {
-    throw new Error(`"${text}" is not a web address.`);
+    throw new Error("Enter a server address or a join link.");
   }
   if (url.protocol !== "http:" && url.protocol !== "https:")
-    throw new Error(`"${text}" is not an http or https address.`);
+    throw new Error("Use an http or https address for the server.");
   const base = `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
   const fragment = url.hash || (password ? `#password=${encodeURIComponent(password)}` : "");
   return { base, origin: url.origin, url: `${base}/${fragment}` };

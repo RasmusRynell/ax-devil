@@ -41,12 +41,13 @@ describe("connect dialog", () => {
 
     cleanup();
     render(<ConnectDialog onClose={onClose} />);
+    const reason = "Enter a server address or a join link.";
     connect.mockRejectedValue(
-      new Error("Error invoking remote method 'window:connect': Error: nope is not a web address."),
+      new Error(`Error invoking remote method 'window:connect': Error: ${reason}`),
     );
     type(address, "nope");
     submit();
-    expect((await screen.findByRole("alert")).textContent).toBe("nope is not a web address.");
+    expect((await screen.findByRole("alert")).textContent).toBe(reason);
   });
 
   it("says the address is missing instead of connecting without one", () => {
