@@ -105,10 +105,9 @@ caches; nothing is shared between tests through the filesystem.
 
 ## CI
 
-[CI](../../.github/workflows/ci.yml) runs on pull requests, pushes to `main` and `rewrite`, and `v*` tags.
-Only superseded PR runs are cancelled. For `rewrite` into `main`, [the plan](../../scripts/ci-plan.cjs) reuses the
-exact push run when its tree matches the proposed merge. If the trees differ or no run is found, the PR runs everything.
-Require `Ready for main` on `main` to gate merges on both the suite (including any reused result) and the Mac package.
+[CI](../../.github/workflows/ci.yml) runs on pull requests, pushes to `main` and `v*` tags.
+Only superseded PR runs are cancelled. Require `Ready for main` on `main` to gate merges on the full suite
+and all three platform packages.
 
 - `check` (Ubuntu 24.04) runs `make check SKIP_DESKTOP=1`: every check and suite except the desktop one. It builds
   and tests against the Linux package's FFmpeg recipe (`FFMPEG_DIR`, separate caches per Ubuntu version) and installs clang
