@@ -25,6 +25,9 @@ type Script = Arc<dyn Fn(Graphics, u16, String) + Send + Sync>;
 
 fn connect_as_page(port: u16) -> Socket {
     let stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).expect("the host listens");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .expect("bound the fake page's wait for the host");
     tungstenite::client(format!("ws://127.0.0.1:{port}"), stream)
         .expect("the handshake completes")
         .0
@@ -209,7 +212,7 @@ fn only_a_page_with_the_secret_is_taken_and_one_built_for_another_protocol_is_re
             .ok();
         let mut page = connect_as_page(port);
         hello(&mut page, RENDER_PROTOCOL, &secret);
-        thread::sleep(Duration::from_millis(500));
+        let _ = page.read();
     });
     assert!(
         host.is_ok(),
@@ -225,7 +228,7 @@ fn only_a_page_with_the_secret_is_taken_and_one_built_for_another_protocol_is_re
     let refused = start(|_, port, secret| {
         let mut page = connect_as_page(port);
         hello(&mut page, RENDER_PROTOCOL + 1, &secret);
-        thread::sleep(Duration::from_millis(500));
+        let _ = page.read();
     });
     let error = refused
         .err()
@@ -313,7 +316,7 @@ fn a_page_that_cannot_start_on_the_gpu_is_started_again_on_software_once() {
                 },
             ),
         }
-        thread::sleep(Duration::from_millis(500));
+        let _ = socket.read();
     });
     let mut host = RenderHost::with_spawner(
         spawner(script, Arc::clone(&started)),
@@ -374,7 +377,7 @@ fn dropping_the_host_kills_the_page_process() {
         thread::spawn(move || {
             let mut socket = connect_as_page(port);
             hello(&mut socket, RENDER_PROTOCOL, &secret);
-            thread::sleep(Duration::from_secs(5));
+            let _ = socket.read();
         });
         Ok(Page::new(child, None))
     });
@@ -392,8 +395,9 @@ fn dropping_the_host_kills_the_page_process() {
 #[test]
 fn a_page_that_only_pings_cannot_hold_a_cancelled_job() {
     let cancel = CancelToken::new();
+    let canceller = cancel.clone();
     let spawn = spawner(
-        Arc::new(|_, port, secret| {
+        Arc::new(move |_, port, secret| {
             let mut socket = connect_as_page(port);
             hello(&mut socket, RENDER_PROTOCOL, &secret);
             let Ok(Message::Text(_)) = socket.read() else {
@@ -407,9 +411,16 @@ fn a_page_that_only_pings_cannot_hold_a_cancelled_job() {
                     renderer: "fake".to_owned(),
                 },
             );
-            // Alive and talking, but never sends a picture.
-            while socket.send(Message::Ping(Vec::new().into())).is_ok() {
-                thread::sleep(Duration::from_millis(20));
+            // A pong proves the host is reading while waiting for the picture. Keep pinging it.
+            while let Ok(message) = socket.read() {
+                match message {
+                    Message::Text(_) => {}
+                    Message::Pong(_) => canceller.cancel(),
+                    _ => continue,
+                }
+                if socket.send(Message::Ping(Vec::new().into())).is_err() {
+                    return;
+                }
             }
         }),
         Arc::default(),
@@ -417,11 +428,6 @@ fn a_page_that_only_pings_cannot_hold_a_cancelled_job() {
     let mut host = RenderHost::with_spawner(spawn, Graphics::Gpu, &cancel).expect("starts");
     host.setup(setup(4, 2)).expect("set up");
     host.submit(&draw(1, &picture(), &[])).unwrap();
-    let canceller = cancel.clone();
-    thread::spawn(move || {
-        thread::sleep(Duration::from_millis(300));
-        canceller.cancel();
-    });
 
     let started = std::time::Instant::now();
     let error = host.receive().expect_err("the wait ends");
@@ -456,27 +462,26 @@ fn a_hung_page_is_killed_with_everything_it_started_and_its_folder_removed() {
 #[test]
 fn a_connection_that_trickles_bytes_cannot_hold_a_cancelled_start() {
     let cancel = CancelToken::new();
+    let canceller = cancel.clone();
     let spawn = spawner(
-        Arc::new(|_, port, _| {
+        Arc::new(move |_, port, _| {
             // A Hello frame (masked, 4095 bytes of text) sent a byte at a time, fast enough that no read times out, and
             // ended on its own so a broken host fails the test instead of hanging it.
             let mut socket = connect_as_page(port);
             let head = [0x81, 0xfe, 0x0f, 0xff, 1, 2, 3, 4];
-            for byte in head.iter().chain(std::iter::repeat(&b'a')).take(400) {
-                if socket.get_mut().write_all(&[*byte]).is_err() {
+            socket.get_mut().write_all(&head).expect("frame header");
+            for sent in 1..=400 {
+                if socket.get_mut().write_all(b"a").is_err() {
                     return;
+                }
+                if sent == 2 {
+                    canceller.cancel();
                 }
                 thread::sleep(Duration::from_millis(20));
             }
         }),
         Arc::default(),
     );
-    let canceller = cancel.clone();
-    thread::spawn(move || {
-        thread::sleep(Duration::from_millis(300));
-        canceller.cancel();
-    });
-
     let started = std::time::Instant::now();
     let error = RenderHost::with_spawner(spawn, Graphics::Gpu, &cancel)
         .err()

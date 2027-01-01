@@ -136,6 +136,21 @@ async fn what_a_superseded_job_read_is_never_recorded_for_the_item() {
     assert_eq!(changed(&owner, id), None, "nothing is watched for the item");
 }
 
+async fn wait_for_resolution(service: &Service, owner: &Handle, id: ItemId) {
+    let mut states = service.subscribe(owner.session()).unwrap();
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        states.wait_for(|state| match state.doc.workspace.resolutions.get(&id) {
+            Some(Resolution::Resolved { .. }) => true,
+            Some(Resolution::Failed(error)) => panic!("the item failed: {error}"),
+            _ => false,
+        }),
+    )
+    .await
+    .expect("the item did not resolve")
+    .unwrap();
+}
+
 #[tokio::test]
 async fn resolving_records_the_files_and_each_window_with_the_item_is_told() {
     let dir = tempfile::tempdir().unwrap();
@@ -166,19 +181,7 @@ async fn resolving_records_the_files_and_each_window_with_the_item_is_told() {
         })
         .collect();
     for owner in &owners {
-        let mut states = service.subscribe(owner.session()).unwrap();
-        tokio::time::timeout(
-            Duration::from_secs(10),
-            states.wait_for(|state| {
-                matches!(
-                    state.doc.workspace.resolutions.get(&id),
-                    Some(Resolution::Resolved { .. })
-                )
-            }),
-        )
-        .await
-        .unwrap()
-        .unwrap();
+        wait_for_resolution(&service, owner, id).await;
     }
 
     service.check_sources();
@@ -291,16 +294,16 @@ async fn a_reference_reads_the_environment() {
             open: false,
         }))
         .unwrap();
-    let host = loop {
-        if let Some(Resolution::Resolved { content, .. }) =
-            owner.state().doc.workspace.resolutions.get(&id)
-            && let Content::LiveVideo(video) = content
-        {
-            break video.camera.host.clone();
-        }
-        tokio::time::sleep(Duration::from_millis(5)).await;
+    wait_for_resolution(&service, &owner, id).await;
+    let state = owner.state();
+    let Some(Resolution::Resolved {
+        content: Content::LiveVideo(video),
+        ..
+    }) = state.doc.workspace.resolutions.get(&id)
+    else {
+        panic!("expected a live video");
     };
-    assert_eq!(host, std::env::var("PATH").unwrap());
+    assert_eq!(video.camera.host, std::env::var("PATH").unwrap());
 }
 
 #[tokio::test(start_paused = true)]

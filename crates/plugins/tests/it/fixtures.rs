@@ -424,12 +424,21 @@ fn a_resolve_that_breaks_the_rules_fails_naming_the_line_and_a_failing_plugin_le
 #[test]
 fn cancelling_stops_a_scan_that_is_still_running() {
     let folder = tempfile::tempdir().expect("folder");
-    let resolver = scripted(folder.path(), "sleep \"$1\"", "60");
+    let ready = folder.path().join("scanning");
+    let resolver = scripted(
+        folder.path(),
+        r#": > "$1" && exec sleep 60"#,
+        &ready.to_string_lossy(),
+    );
     let cancel = CancelToken::new();
     let stopper = cancel.clone();
     let thread = std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(200));
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !ready.exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
         stopper.cancel();
+        assert!(ready.exists(), "the resolver did not start its scan");
     });
 
     let started = std::time::Instant::now();

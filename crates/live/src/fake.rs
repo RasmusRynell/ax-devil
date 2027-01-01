@@ -48,8 +48,19 @@ pub struct VideoWire {
     /// The connection's status.
     pub status: watch::Sender<Status>,
     pub(crate) closed: Arc<AtomicBool>,
-    /// Set when closing the connection has begun, which [`FakeConnector::hold_closing`] can keep from finishing.
-    pub(crate) closing: Arc<AtomicBool>,
+    closing: watch::Sender<bool>,
+}
+
+#[cfg(test)]
+impl VideoWire {
+    /// Waits for the old connection to begin closing, even if the close is held.
+    pub(crate) async fn wait_closing(&self) {
+        let mut closing = self.closing.subscribe();
+        tokio::time::timeout(Duration::from_secs(5), closing.wait_for(|started| *started))
+            .await
+            .expect("video transport did not start closing")
+            .unwrap();
+    }
 }
 
 /// What a test pushes into one MQTT or DataHub connection and reads of it.
@@ -154,7 +165,7 @@ impl Connector for FakeConnector {
             docs,
             status: status_tx,
             closed: Arc::default(),
-            closing: Arc::default(),
+            closing: watch::Sender::default(),
         });
         let count = {
             let mut videos = lock(&self.0.videos);
@@ -170,7 +181,7 @@ impl Connector for FakeConnector {
                 status,
             },
             async move {
-                wire.closing.store(true, Ordering::Release);
+                wire.closing.send_replace(true);
                 let _ = held.wait_for(|held| !*held).await;
                 wire.closed.store(true, Ordering::Release);
             },

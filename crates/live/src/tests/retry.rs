@@ -23,15 +23,14 @@ async fn retry_reopens_a_stalled_video_and_leaves_a_live_one_alone() {
     update(&mut viewer).await;
 
     viewer.retry();
-    tokio::time::sleep(Duration::from_millis(1)).await;
-    assert_eq!(rig.fake.videos().len(), 1, "a live video is not reopened");
-
+    // Let the same connection reach its stall deadline before counting the opens.
     let Update::Status(stalled) = update(&mut viewer).await else {
         panic!("a status");
     };
+    assert_eq!(rig.fake.videos().len(), 1, "a live video is not reopened");
     assert_eq!(stalled.video, LiveFeedStatus::Stalled { seconds: 5 });
     viewer.retry();
-    tokio::time::sleep(Duration::from_millis(1)).await;
+    rig.fake.wait_videos(2).await;
     assert_eq!(rig.fake.videos().len(), 2, "a stalled video is reopened");
 }
 
@@ -51,9 +50,7 @@ async fn a_retry_does_not_reconnect_when_the_last_viewer_leaves_while_it_closes_
     // The retry is in the middle of closing the old connection when the window closes.
     rig.fake.hold_closing(true);
     viewer.retry();
-    while !video.closing.load(Ordering::Acquire) {
-        tokio::time::sleep(Duration::from_millis(1)).await;
-    }
+    video.wait_closing().await;
     drop(viewer);
     rig.fake.hold_closing(false);
     rig.sources.shutdown(Duration::from_secs(3)).await;
@@ -72,9 +69,7 @@ async fn retries_asked_while_the_old_connections_close_wait_in_one_task() {
 
     rig.fake.hold_closing(true);
     viewer.retry();
-    while !video.closing.load(Ordering::Acquire) {
-        tokio::time::sleep(Duration::from_millis(1)).await;
-    }
+    video.wait_closing().await;
     let tasks = || {
         tokio::runtime::Handle::current()
             .metrics()
@@ -84,7 +79,7 @@ async fn retries_asked_while_the_old_connections_close_wait_in_one_task() {
     for _ in 0..10 {
         viewer.retry();
     }
-    tokio::time::sleep(Duration::from_millis(1)).await;
+    // Spawned tasks count immediately, and the original retry still cannot finish.
     assert_eq!(tasks(), one_retry);
 
     rig.fake.hold_closing(false);
@@ -122,7 +117,7 @@ async fn a_video_that_delivers_only_pictures_it_cannot_decode_stalls_and_offers_
     assert!(stalled.is_ok(), "the video was shown as live");
 
     viewer.retry();
-    tokio::time::sleep(Duration::from_millis(1)).await;
+    rig.fake.wait_videos(2).await;
     assert_eq!(rig.fake.videos().len(), 2, "the stalled video is reopened");
 }
 

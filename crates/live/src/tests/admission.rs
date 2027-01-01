@@ -105,7 +105,7 @@ async fn mixed_streams_share_mqtt_but_only_owners_hold_the_plugin_extra_in_eithe
         }
         rig.fake.hold_closing(true);
         viewer.retry();
-        until(|| video.closing.load(Ordering::Acquire)).await;
+        video.wait_closing().await;
         assert!(!plugin.closed.load(Ordering::Acquire));
         second_owner.retry();
         until(|| rig.fake.messages().len() == 3).await;

@@ -7,6 +7,7 @@ use std::{
     sync::{
         Arc,
         atomic::{AtomicBool, AtomicUsize, Ordering},
+        mpsc,
     },
     thread,
     time::{Duration, Instant, SystemTime},
@@ -18,7 +19,24 @@ use handler_api::{
     InputMode, LaneSource, OnEqualKey, OverlayRef, SceneSink, Settings, Spec, Values, VideoRef,
 };
 use scene::{Coverage, FilterPolicy, MatchBasis, Scene, SceneTime, TimeSlice};
-use scene_store::{Admission, TrackRead, TrackRegistry};
+use scene_store::{Admission, Ingest, TrackRead, TrackRegistry};
+
+fn wait_for(what: &str, ready: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !ready() {
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn completed(track: &dyn TrackRead) -> usize {
+    wait_for("the derived lane", || {
+        track.snapshot().ingest != Ingest::Reading
+    });
+    let result = track.snapshot();
+    assert_eq!(result.ingest, Ingest::Complete);
+    result.keys.len()
+}
 
 /// A decoder that counts its runs. It emits one Scene per line of its file, and with `hold` set waits until it is
 /// cancelled.
@@ -74,9 +92,9 @@ impl Decoder for Counting {
         cancel: &CancelToken,
     ) -> Result<DecodeSummary, Interrupt<DecodeError>> {
         self.runs.fetch_add(1, Ordering::SeqCst);
-        while self.hold.load(Ordering::SeqCst) {
+        if self.hold.load(Ordering::SeqCst) {
+            wait_for("the held decoder to be cancelled", || cancel.is_cancelled());
             cancel.check()?;
-            thread::sleep(Duration::from_millis(5));
         }
         let record = input.next(cancel)?.expect("the file");
         let lines = record.bytes.iter().filter(|byte| **byte == b'\n').count();
@@ -241,40 +259,35 @@ fn a_guest_never_runs_plugin_code_to_build_a_lane() {
     fs::write(&other, "a\n").expect("source");
     let held = file("PLUGIN", &other);
     plugin.hold.store(true, Ordering::SeqCst);
-    let registry = Arc::new(registry);
+    let (arrived, lookups) = mpsc::channel();
+    let decoder = plugin.clone();
+    let registry = TrackRegistry::new(
+        move |_| {
+            arrived.send(()).expect("decoder lookup");
+            Some(decoder.clone())
+        },
+        Some(&cache),
+    );
     let abandoned = CancelToken::new();
-    let computing = {
-        let (registry, held, abandoned) = (registry.clone(), held.clone(), abandoned.clone());
-        thread::spawn(move || {
-            registry
-                .open_as(&held, Admission::Compute, &abandoned)
-                .map(drop)
-        })
-    };
-    let started = Instant::now();
-    while plugin.runs() < 2 {
-        assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "the decode started"
-        );
-        thread::sleep(Duration::from_millis(5));
-    }
-    let waiting = {
-        let (registry, held) = (registry.clone(), held.clone());
-        thread::spawn(move || {
-            registry
-                .open_as(&held, Admission::Reuse, &CancelToken::new())
-                .map(drop)
-        })
-    };
-    thread::sleep(Duration::from_millis(100));
-    abandoned.cancel();
-    assert!(matches!(
-        computing.join().expect("joined"),
-        Err(Interrupt::Cancelled)
-    ));
-    let waited = waiting.join().expect("joined");
-    assert!(matches!(waited, Err(Interrupt::Failed(error)) if error.reason == "Not built yet"));
+    thread::scope(|scope| {
+        let computing = scope.spawn(|| registry.open_as(&held, Admission::Compute, &abandoned));
+        wait_for("the decode to start", || plugin.runs() == 2);
+        let waiting =
+            scope.spawn(|| registry.open_as(&held, Admission::Reuse, &CancelToken::new()));
+        // Both opens must have reached decoder lookup while the owner was still computing.
+        for _ in 0..2 {
+            lookups
+                .recv_timeout(Duration::from_secs(5))
+                .expect("concurrent open");
+        }
+        abandoned.cancel();
+        assert!(matches!(
+            computing.join().expect("joined"),
+            Err(Interrupt::Cancelled)
+        ));
+        let waited = waiting.join().expect("joined");
+        assert!(matches!(waited, Err(Interrupt::Failed(error)) if error.reason == "Not built yet"));
+    });
     assert_eq!(plugin.runs(), 2, "only the abandoned open decoded");
 }
 
@@ -330,10 +343,7 @@ fn a_derived_lane_rebuilds_when_an_input_changes_and_is_reused_when_it_does_not(
         let track = registry
             .open_as(&lane, Admission::Compute, &CancelToken::new())
             .expect("opens");
-        while matches!(track.snapshot().ingest, scene_store::Ingest::Reading) {
-            thread::sleep(Duration::from_millis(5));
-        }
-        track.snapshot().keys.len()
+        completed(&*track)
     };
 
     assert_eq!((open(), derived.runs()), (2, 1));
@@ -385,9 +395,7 @@ fn a_derived_lane_with_an_image_sequence_rebuilds_when_one_image_changes() {
         let track = registry
             .open_as(&lane, Admission::Compute, &CancelToken::new())
             .expect("opens");
-        while matches!(track.snapshot().ingest, scene_store::Ingest::Reading) {
-            thread::sleep(Duration::from_millis(5));
-        }
+        completed(&*track);
     };
 
     open();

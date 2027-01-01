@@ -16,7 +16,7 @@ use handler_api::{LaneSource, OverlayRef};
 use handlers::Handlers;
 use plugins::Registry;
 use scene::MatchBasis;
-use scene_store::{TrackRead, TrackRegistry};
+use scene_store::{Ingest, TrackRead, TrackRegistry, TrackSnapshot};
 use std::{
     io::Read,
     path::{Path, PathBuf},
@@ -186,6 +186,22 @@ async fn a_lane_over_a_plugins_file_gets_its_samples_and_ends_complete() {
     assert_eq!(samples, 4);
 }
 
+fn completed(track: &dyn TrackRead) -> Arc<TrackSnapshot> {
+    let deadline = Instant::now() + common::WAIT;
+    loop {
+        let snapshot = track.snapshot();
+        if snapshot.ingest != Ingest::Reading {
+            assert_eq!(snapshot.ingest, Ingest::Complete);
+            return snapshot;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the plugin never finished reading"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 #[test]
 fn a_plugin_that_writes_out_of_order_has_its_samples_sorted_and_the_replaced_one_dropped() {
     let home = tempfile::tempdir().unwrap();
@@ -203,15 +219,7 @@ fn a_plugin_that_writes_out_of_order_has_its_samples_sorted_and_the_replaced_one
     let track = TrackRegistry::new(plugins.set().decoder_lookup(), None)
         .open(&overlay, &CancelToken::new())
         .unwrap();
-    let snapshot = loop {
-        let snapshot = track.snapshot();
-        if snapshot.ingest != scene_store::Ingest::Reading {
-            break snapshot;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    };
-
-    assert_eq!(snapshot.ingest, scene_store::Ingest::Complete);
+    let snapshot = completed(&*track);
     assert_eq!(snapshot.keys.len(), 5);
     let ids = |index: usize| -> Vec<String> {
         let scene = track.scene_in(&snapshot, index).unwrap();
@@ -249,15 +257,7 @@ fn a_records_plugin_reads_a_file_line_by_line_and_a_bad_line_costs_one_record() 
     let track = TrackRegistry::new(plugins.set().decoder_lookup(), None)
         .open(&overlay, &CancelToken::new())
         .unwrap();
-    let snapshot = loop {
-        let snapshot = track.snapshot();
-        if snapshot.ingest != scene_store::Ingest::Reading {
-            break snapshot;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    };
-
-    assert_eq!(snapshot.ingest, scene_store::Ingest::Complete);
+    let snapshot = completed(&*track);
     assert_eq!(snapshot.keys.len(), 3);
 }
 
