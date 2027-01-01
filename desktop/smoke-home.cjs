@@ -19,4 +19,16 @@ function isolatedHome(
   return home;
 }
 
-module.exports = { isolatedHome };
+/** Set these before app readiness. Windows in one launch share a device, separate launches never do. */
+function isolateElectron(app) {
+  const home = isolatedHome();
+  const profile = fs.mkdtempSync(path.join(home, "electron-"));
+  const chromium = path.join(profile, "chromium");
+  fs.mkdirSync(chromium);
+  app.setPath("home", home);
+  app.setPath("appData", profile);
+  app.setPath("userData", chromium);
+  app.setPath("sessionData", chromium);
+}
+
+module.exports = { isolatedHome, isolateElectron };

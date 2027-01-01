@@ -65,6 +65,11 @@ async function start({ window, ownerCsp }) {
   // A fresh home must show the privacy choices before an agent can attach.
   const size = window.getSize();
   await wait("document.querySelector('dialog[open] h2')?.textContent.startsWith('Initial Setup')");
+  assert.deepEqual(
+    await js("Object.keys(window.axDevilWindow.deviceValues().values)"),
+    [],
+    "Initial Setup inherited device preferences from another launch",
+  );
   await wait("document.querySelector('dialog figure img')?.naturalWidth > 0");
   assert.ok(
     !(await fs.readdir(localState())).some((file) => file.startsWith("agent-")),

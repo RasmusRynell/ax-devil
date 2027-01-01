@@ -67,10 +67,10 @@ if (smoke) {
         .catch(() => undefined);
     });
 }
-// Electron's own data (Chromium profile, crash dumps) is browser state, not ax-devil data: the backend owns the
-// app's folders, so keep Electron out of them.
-app.setPath("userData", path.join(app.getPath("cache"), "ax-devil-chromium"));
-// The theme and text size of this device, kept beside the backend's own files and apart from Chromium's cache.
+// The OS account's appData can outlive a smoke launch even with a private HOME and XDG folders.
+if (smoke) require("./smoke-home.cjs").isolateElectron(app);
+else app.setPath("userData", path.join(app.getPath("cache"), "ax-devil-chromium"));
+// Device preferences belong to the shell, separate from Chromium's cache.
 const shellFolder = path.join(app.getPath("appData"), "ax-devil");
 const device = createDeviceValues(path.join(shellFolder, "device.json"));
 // The first local window of this run is remembered: where it was and how big, in a file no page can reach.
