@@ -167,7 +167,12 @@ fn the_shared_search_cases_match_the_records_the_reference_matched() {
 
 #[test]
 fn class_toggles_judge_every_class_an_object_was_recorded_with() {
-    let policy = policy_of(&[("show_car", "car"), ("show_bus", "bus")]);
+    let mut policy = policy_of(&[
+        ("show_car", "car"),
+        ("show_bus", "bus"),
+        ("show_unknown", "unknown"),
+    ]);
+    policy.options[2].rule.include_empty = true;
     let history = history_of(
         &[
             scene_of(
@@ -179,10 +184,10 @@ fn class_toggles_judge_every_class_an_object_was_recorded_with() {
                     ("odd", &["zebra"]),
                     ("none", &[]),
                     ("van", &["bus"]),
-                    ("taxi", &["car"]),
+                    ("taxi", &[]),
                 ],
             ),
-            scene_of(1, &[("both", &["bus"])]),
+            scene_of(1, &[("both", &["bus"]), ("taxi", &["car"])]),
         ],
         &policy,
     );
@@ -196,23 +201,24 @@ fn class_toggles_judge_every_class_an_object_was_recorded_with() {
     };
 
     assert_eq!(
-        kept(&[0b11]),
+        kept(&[0b111]),
         ids(&["both", "bus", "car", "none", "odd", "taxi", "van"])
     );
     // Car then bus is judged as both: it stays under either; a class no option knows stays while any is on.
-    assert_eq!(kept(&[0b01]), ids(&["both", "car", "none", "odd", "taxi"]));
-    assert_eq!(kept(&[0b10]), ids(&["both", "bus", "none", "odd", "van"]));
+    assert_eq!(kept(&[0b001]), ids(&["both", "car", "odd", "taxi"]));
+    assert_eq!(kept(&[0b010]), ids(&["both", "bus", "odd", "van"]));
+    assert_eq!(kept(&[0b100]), ids(&["none", "odd", "taxi"]));
     assert!(kept(&[0]).is_empty(), "everything off shows nothing");
     assert!(kept(&[]).is_empty());
     // Bits past the options name nothing.
-    assert!(kept(&[0b100]).is_empty());
+    assert!(kept(&[0b1000]).is_empty());
 
     let matches = query(&[0b01], search(Some("class"), "car"), SortKey::Id, false)
         .run(&history, &placement, &CancelToken::new())
         .expect("not cancelled");
     assert_eq!(
         (matches.total(), matches.matched()),
-        (5, 3),
+        (4, 3),
         "total is what the toggles keep"
     );
 }

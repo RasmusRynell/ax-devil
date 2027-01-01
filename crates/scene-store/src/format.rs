@@ -10,10 +10,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{io::read_exact_at, stat::Stat};
 
-/// Changes when the layout of an artifact file changes; older files are rebuilt.
-// v10: history moves before index/summary/identity (covered only by its own CRC-32) so open reads
-// and checksums index..footer without reading history, and History adds a sparse latest-image index.
-pub const STORE_FORMAT_VERSION: u32 = 10;
+/// Changes when an artifact's layout or the meaning of its cached data changes. Older files are rebuilt.
+// v11: file masks also include unclassified observations of entities that later have a class.
+pub const STORE_FORMAT_VERSION: u32 = 11;
 
 const MAGIC: &[u8; 4] = b"AXSC";
 const END: &[u8; 4] = b"AXSE";

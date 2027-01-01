@@ -42,6 +42,8 @@ pub(crate) struct HistoryBuilder {
     /// `(entity, class)` in order of first appearance, and the pairs already in it.
     class_log: Vec<(u32, u32)>,
     class_seen: HashSet<u64>,
+    /// An observation without classes can match a rule even if another sample names a class.
+    unclassified: Vec<bool>,
     /// Per entity: the position of its latest run in `run_log`.
     last_run: Vec<u32>,
     /// `(entity, [first, last])` in order of first sample.
@@ -64,6 +66,7 @@ impl HistoryBuilder {
             words: Interner::default(),
             class_log: Vec::new(),
             class_seen: HashSet::new(),
+            unclassified: Vec::new(),
             last_run: Vec::new(),
             run_log: Vec::new(),
             events_of: Vec::new(),
@@ -79,14 +82,13 @@ impl HistoryBuilder {
         self.samples += 1;
         for entity in scene.entities() {
             let e = self.entity(entity.id().as_str());
-            let classes = entity
-                .latest_observation()
-                .into_iter()
-                .flat_map(|observation| &observation.classifications);
-            for classification in classes {
-                let word = self.word(classification.class_type.as_str());
-                if self.class_seen.insert(u64::from(e) << 32 | u64::from(word)) {
-                    self.class_log.push((e, word));
+            if let Some(observation) = entity.latest_observation() {
+                self.unclassified[e as usize] |= observation.classifications.is_empty();
+                for classification in &observation.classifications {
+                    let word = self.word(classification.class_type.as_str());
+                    if self.class_seen.insert(u64::from(e) << 32 | u64::from(word)) {
+                        self.class_log.push((e, word));
+                    }
                 }
             }
             let run = self.last_run[e as usize];
@@ -131,6 +133,7 @@ impl HistoryBuilder {
     fn entity(&mut self, id: &str) -> u32 {
         let (entity, new) = self.ids.intern(id);
         if new {
+            self.unclassified.push(false);
             self.last_run.push(NO_RUN);
             self.events_of.push(0);
         }
@@ -161,9 +164,14 @@ impl HistoryBuilder {
         cancel.check()?;
         let mut file_mask = vec![0_u32; entities * mask_words];
         if mask_words != 0 {
-            self.words
-                .strings
-                .fill_masks(&classes, &class_ids, options, &mut file_mask, cancel)?;
+            self.words.strings.fill_masks(
+                &classes,
+                &class_ids,
+                &self.unclassified,
+                options,
+                &mut file_mask,
+                cancel,
+            )?;
         }
 
         cancel.check()?;
@@ -196,6 +204,7 @@ impl Strings {
         &self,
         classes: &[[u32; 2]],
         class_ids: &[u32],
+        unclassified: &[bool],
         options: &[FilterOption],
         masks: &mut [u32],
         cancel: &CancelToken,
@@ -213,20 +222,27 @@ impl Strings {
             }
             Ok::<_, Cancelled>(())
         };
-        // Rules match any name, but no names is a separate case. Only build a table for
-        // a small, reused vocabulary (the string table also contains event labels).
+        let mut empty = vec![0; width];
+        apply(&mut empty, &[])?;
+        // Only build a table for a small, reused vocabulary (the string table also contains event labels).
         let mut table = Vec::new();
         if self.len() * 2 < classes.len() && (self.len() + 1) * width <= 16_384 {
-            table.resize((self.len() + 1) * width, 0);
-            apply(&mut table[..width], &[])?;
-            for (id, mask) in table[width..].chunks_exact_mut(width).enumerate() {
+            table.resize(self.len() * width, 0);
+            for (id, mask) in table.chunks_exact_mut(width).enumerate() {
                 apply(mask, &[self.get(id as u32)])?;
             }
         }
         let mut names = Vec::new();
-        for (&[first, count], mask) in classes.iter().zip(masks.chunks_exact_mut(width)) {
+        for (entity, mask) in masks.chunks_exact_mut(width).enumerate() {
             cancel.check()?;
+            let [first, count] = classes[entity];
             let ids = &class_ids[first as usize..(first + count) as usize];
+            if ids.is_empty() || unclassified[entity] {
+                mask.copy_from_slice(&empty);
+            }
+            if ids.is_empty() {
+                continue;
+            }
             if table.is_empty() {
                 names.clear();
                 for &id in ids {
@@ -234,12 +250,10 @@ impl Strings {
                     names.push(self.get(id));
                 }
                 apply(mask, &names)?;
-            } else if ids.is_empty() {
-                mask.copy_from_slice(&table[..width]);
             } else {
                 for &id in ids {
                     cancel.check()?;
-                    let start = (id as usize + 1) * width;
+                    let start = id as usize * width;
                     for (word, bits) in mask.iter_mut().zip(&table[start..]) {
                         *word |= bits;
                     }
