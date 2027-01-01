@@ -268,18 +268,16 @@ export class Layouter {
         circle > 0 ? 2 * circle : len[Len.W].present ? sizes.of(plan, Len.W) : Math.max(0, innerW);
       const h =
         circle > 0 ? 2 * circle : len[Len.H].present ? sizes.of(plan, Len.H) : Math.max(0, innerH);
-      if (
-        !(
-          top >= 0 &&
-          right >= 0 &&
-          bottom >= 0 &&
-          left >= 0 &&
-          w >= 0 &&
-          h >= 0 &&
-          dx === dx &&
-          dy === dy
-        )
-      )
+      if (!(
+        top >= 0 &&
+        right >= 0 &&
+        bottom >= 0 &&
+        left >= 0 &&
+        w >= 0 &&
+        h >= 0 &&
+        dx === dx &&
+        dy === dy
+      ))
         return false;
       rect.x = l + left + (innerW - w) * ax + dx;
       rect.y = t + top + (innerH - h) * ay + dy;
@@ -443,9 +441,14 @@ export class Layouter {
     const half = sizes.of(plan, Len.HeadWidth);
     const threshold = sizes.of(plan, Len.MinSpeed);
     const width = this.stroke(plan, marks, base);
-    if (
-      !(gain >= 0 && maximum >= 0 && headLength >= 0 && half >= 0 && threshold >= 0 && width >= 0)
-    )
+    if (!(
+      gain >= 0 &&
+      maximum >= 0 &&
+      headLength >= 0 &&
+      half >= 0 &&
+      threshold >= 0 &&
+      width >= 0
+    ))
       return false;
     const vx = marks.f32[base + Rec.A];
     const vy = marks.f32[base + Rec.B];
