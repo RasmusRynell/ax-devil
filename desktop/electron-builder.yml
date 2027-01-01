@@ -16,6 +16,9 @@ files:
   - "*.cjs"
   - "!*.test.cjs"
   - "!bench.cjs"
+  # Dependencies can ship nested tests, declarations and source maps alongside runtime files.
+  - "!node_modules/**/{test,tests,__tests__}/**"
+  - "!node_modules/**/*.{map,d.ts,d.cts,d.mts}"
   - generated/**
   - package.json
 # The backend sits beside the app, where a process can be started from (see backendExecutable).
