@@ -4,9 +4,27 @@ const { promisify } = require("node:util");
 const events = require("node:events");
 const { createInterface } = require("node:readline");
 const { nativeImage } = require("electron");
-const { page, setView, setTheme, saveScreenshot, frames, SHOWN } = require("./smoke-kit.cjs");
+const {
+  page,
+  setView,
+  setTheme,
+  saveScreenshot,
+  frames,
+  SHOWN,
+  until,
+} = require("./smoke-kit.cjs");
+const { listWindows } = require("./agent-link.cjs");
 const { clickVisible } = require("./settings-smoke-kit.cjs");
 const { pressShortcut } = require("./shortcut-input.cjs");
+
+// Saving consent starts publication in each renderer. A premature connect can attach to the
+// first window while the second is still opening, so only repeat the side-effect-free probe.
+function waitForWindows(count) {
+  return until(
+    async () => (await listWindows()).length === count,
+    `${count} advertised agent windows`,
+  );
+}
 
 // Send the same JSON-RPC requests a chat host sends. A notification never consumes a request's reply.
 async function withChat(window, run) {
@@ -223,6 +241,7 @@ async function checkPermissions(call) {
 }
 
 module.exports = {
+  waitForWindows,
   withChat,
   once,
   checkReview,

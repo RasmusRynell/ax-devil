@@ -131,15 +131,24 @@ async function open(id, inspect, receive) {
   });
 }
 
+async function offeredIds() {
+  const files = await fs.readdir(localState()).catch(() => []);
+  return files.flatMap((file) => file.match(/^agent-([a-f0-9]{24})\.json$/)?.slice(1) ?? []);
+}
+
+/** Probe live offers without attaching, including while windows are opening or closing. */
+async function listWindows(ids) {
+  const offered = ids ?? (await offeredIds());
+  const probes = offered.map((id) => open(id, true).catch(() => null));
+  return (await Promise.all(probes)).filter(Boolean);
+}
+
 /** Never guess between documents or follow a later focus change. */
 async function join(selected, receive) {
-  const files = await fs.readdir(localState()).catch(() => []);
-  const ids = files.flatMap((file) => file.match(/^agent-([a-f0-9]{24})\.json$/)?.slice(1) ?? []);
+  const ids = await offeredIds();
   let id = selected;
   if (!id && ids.length > 1) {
-    const windows = (await Promise.all(ids.map((key) => open(key, true).catch(() => null)))).filter(
-      Boolean,
-    );
+    const windows = await listWindows(ids);
     if (windows.length > 1)
       return { windows, message: "Several windows are open. Connect with the matching window id." };
     id = windows[0]?.id;
@@ -155,4 +164,4 @@ async function join(selected, receive) {
   };
 }
 
-module.exports = { publish, join, send };
+module.exports = { publish, join, listWindows, send };

@@ -1,6 +1,6 @@
-// Real stdio, device consent, and a plugin that loads while a chat is connected.
 const assert = require("node:assert/strict");
 const {
+  waitForWindows,
   withChat,
   once,
   checkReview,
@@ -39,6 +39,7 @@ const pointer = `document.querySelector('[data-agent-ring]:not([hidden])')`;
 async function chooseWindow(window, call) {
   window.focus();
   await until(() => window.isFocused(), "window focused");
+  await waitForWindows(2);
   const { windows } = await call("connect");
   assert.ok(await page(window).js(idle), "Listing windows does not attach an agent");
   assert.equal(windows.length, 2);
@@ -393,6 +394,7 @@ async function exercise(window, other, call) {
 
 module.exports.run = async ({ window }) => {
   const { js, wait } = page(window);
+  await waitForWindows(1);
   await withChat(window, async (call) => {
     assert.ok(await js(idle), "An initialized MCP server has no controls until it attaches");
     const view = await call("observe");
